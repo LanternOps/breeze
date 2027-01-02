@@ -16,7 +16,7 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, sql, type SQL } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { DEVICE_FACTS } from '@breeze/shared';
 import type { FilterConditionGroup } from '../../services/filterEngine';
@@ -49,13 +49,16 @@ vi.mock('../../jobs/deviceGroupJobs', async (original) => {
 });
 
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { deviceGroupMemberships, deviceGroups, securityStatus } from '../../db/schema';
+import { deviceGroupMemberships, deviceGroups, devices, securityStatus } from '../../db/schema';
 import {
   deviceGroupReevaluationJobId, getDeviceGroupReevaluationQueue, requestDeviceGroupReevaluationAfterCommit, runDeviceGroupReevaluationJob,
 } from '../../jobs/deviceGroupJobs';
 import { handleSecurityCommandResult, upsertSecurityStatusForDevice } from '../../routes/agents/helpers';
 import type { SecurityStatusPayload } from '../../routes/agents/schemas';
 import { agentSecurityRoutes } from '../../routes/agents/security';
+import { changedFactFields, readFactValues } from '../../services/deviceFacts/changes';
+import { securityFactColumns, SECURITY_FACT_NAMES } from '../../services/deviceFacts/securityChanges';
+import { securityStatusProjection } from '../../services/deviceListQuery/projections/securityStatus';
 import { extractFieldsFromFilter } from '../../services/filterEngine';
 import { escrowRecoveryKeys } from '../../services/recoveryKeyEscrow';
 import { insertDevices, seedTwoPartners } from './deviceListQuery.fixtures';
@@ -73,6 +76,39 @@ const REPORT = {
   encryptionDetails: { source: 'bitlocker', volumes: [{ mount: 'C:', protected: true }] },
 } as SecurityStatusPayload;
 const OFF = { ...REPORT, firewallEnabled: false } as SecurityStatusPayload;
+
+/** Reports with every value, with few and with none: a fact can depend on a column only beside certain others. */
+const REPORTS = [
+  {
+    ...REPORT, provider: 'windows_defender', providerVersion: '4.18', definitionsVersion: '1.441', definitionsDate: '2026-12-01T00:00:00.000Z',
+    lastScan: '2026-12-01T00:00:00.000Z', lastScanType: 'quick', gatekeeperEnabled: true,
+    localAdminSummary: { adminCount: 2, localAccountCount: 3, accounts: [{ username: 'a', enabled: true }] },
+    passwordPolicySummary: { source: 'netapi', minLength: 12, maxAgeDays: 90, historyCount: 24, lockoutThreshold: 5, complexityEnabled: true },
+    avProducts: [{ displayName: 'Windows Defender', provider: 'windows_defender', realTimeProtection: true }],
+  },
+  { provider: 'other', firewallEnabled: true, encryptionStatus: 'encrypted', encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'luks', protected: true }] } },
+  { provider: 'other' },
+] as SecurityStatusPayload[];
+
+/** For each column a report writes, values to change it to. A new column needs its own here. */
+const OTHER_VALUES: Record<string, unknown[]> = {
+  provider: ['sentinelone', 'other', 'unknown'],
+  providerVersion: ['x', null],
+  definitionsVersion: ['x', null],
+  definitionsDate: [new Date('2001-01-01'), new Date('2035-01-01'), null],
+  realTimeProtection: [true, false, null],
+  lastScan: [new Date('2001-01-01'), new Date('2035-01-01'), null],
+  lastScanType: ['full', null],
+  threatCount: [0, 7],
+  firewallEnabled: [false, null],
+  encryptionStatus: ['unencrypted', 'partial', 'unknown', null],
+  encryptionDetails: [{ source: 'bitlocker', volumes: [{ mount: 'C:', protected: false }] }, null],
+  localAdminSummary: [{ adminCount: 8, localAccountCount: 9, accounts: [] }, null],
+  passwordPolicySummary: [{ source: 'netapi', minLength: 0 }, null],
+  avProducts: [[{ displayName: 'S1', provider: 'sentinelone', realTimeProtection: false }], [], null],
+  gatekeeperEnabled: [true, false, null],
+  updatedAt: [new Date('2001-01-01'), new Date('2035-01-01')],
+};
 
 /** Every fact a first report announces: all but the recovery key, which is not read from it. */
 const REPORTED_KEYS = DEVICE_FACTS.security.fields.map((field) => field.key).filter((key) => key !== 'securityStatus.recoveryKeyEscrowed');
@@ -186,6 +222,49 @@ describe('security reports re-evaluate the groups on security facts', () => {
     expect(await runQueued(deviceId)).toEqual(['securityStatus.firewallEnabled']);
     expect(await memberIds(firewallOff)).toEqual([]);
     expect(await memberIds(encrypted)).toEqual([deviceId]);
+  }, 30_000);
+
+  runDb('the facts are read from the columns an unchanged report is recognized by, and from no other', async () => {
+    const { orgId, deviceId } = await deviceInOrgA();
+    // What names the row is not written by a report of a device that has one.
+    const written = Object.keys(getTableColumns(securityStatus)).filter((column) => !['id', 'deviceId', 'orgId'].includes(column));
+    expect(Object.keys(OTHER_VALUES).sort()).toEqual(written.sort());
+
+    const setRow = (values: Record<string, unknown>) => getTestDb().update(securityStatus).set(values).where(eq(securityStatus.deviceId, deviceId));
+    const readFacts = () => withDbAccessContext(agentContext(orgId), () => readFactValues(securityStatusProjection, SECURITY_FACT_NAMES, deviceId));
+    const movesAFact = new Set<string>();
+    for (const osType of ['windows', 'macos', 'linux'] as const) {
+      await getTestDb().update(devices).set({ osType }).where(eq(devices.id, deviceId));
+      for (const body of REPORTS) {
+        await report(orgId, deviceId, body);
+        const [row] = await getTestDb().select().from(securityStatus).where(eq(securityStatus.deviceId, deviceId));
+        const before = await readFacts();
+        for (const [column, values] of Object.entries(OTHER_VALUES)) {
+          for (const value of values) {
+            await setRow({ [column]: value });
+            if (changedFactFields(before, await readFacts()).length > 0) movesAFact.add(column);
+          }
+          await setRow({ [column]: row![column as keyof typeof row] });
+        }
+        expect(await readFacts()).toEqual(before);
+      }
+    }
+    expect([...movesAFact].sort()).toEqual(Object.keys(securityFactColumns()).sort());
+  }, 60_000);
+
+  runDb('the same facts with their keys in another order and newer definitions are stored and announce nothing', async () => {
+    const { orgId, deviceId } = await deviceInOrgA();
+    await report(orgId, deviceId, REPORT);
+    await runQueued(deviceId);
+    vi.mocked(requestDeviceGroupReevaluationAfterCommit).mockClear();
+
+    await report(orgId, deviceId, {
+      ...REPORT, encryptionDetails: { volumes: [{ protected: true, mount: 'C:' }], source: 'bitlocker' }, definitionsDate: '2026-12-02T00:00:00.000Z',
+    } as SecurityStatusPayload);
+    const [row] = await getTestDb().select().from(securityStatus).where(eq(securityStatus.deviceId, deviceId));
+    expect(row).toMatchObject({ definitionsDate: new Date('2026-12-02T00:00:00.000Z'), encryptionDetails: REPORT.encryptionDetails });
+    expect(announced()).toEqual([]);
+    await expectNoQueuedJob(deviceId);
   }, 30_000);
 
   runDb('the result of a status command announces like a report', async () => {
