@@ -186,3 +186,34 @@ describe('ConnectSsoCard (#2183)', () => {
     expect(await screen.findByTestId('connect-sso-load-error')).toBeInTheDocument();
   });
 });
+
+describe('ConnectSsoCard: Retry after a failed read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setLocation('');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('shows the providers, and reads once for two presses', async () => {
+    fetchWithAuthMock
+      .mockResolvedValueOnce(jsonResponse({}, false, 500))
+      .mockResolvedValue(jsonResponse({ data: [{ id: 'p-1', name: 'Okta', type: 'oidc', linked: false }] }));
+    render(<ConnectSsoCard />);
+    const retry = await screen.findByTestId('connect-sso-load-retry');
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('connect-sso-p-1')).toBeInTheDocument();
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('connect-sso-load-error')).toBeNull();
+  });
+
+  it('takes the card away when there is nothing to link, and keeps the focus in its place', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({}, false, 500)).mockResolvedValue(jsonResponse({ data: [] }));
+    render(<ConnectSsoCard />);
+    const retry = await screen.findByTestId('connect-sso-load-retry');
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId('connect-sso-card')).toBeNull());
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  });
+});
