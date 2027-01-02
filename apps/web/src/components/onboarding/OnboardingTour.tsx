@@ -40,6 +40,8 @@ const TOUR_STEPS: TourStep[] = [
   }
 ];
 
+/** Half the width of the card (`w-72`), and a margin of 8. */
+const HALF_CARD = 144 + 8;
 const TOUR_STORAGE_KEY = 'breeze-onboarding-complete';
 
 /** What a step points at, or undefined when it is not drawn: a phone has no side menu. */
@@ -91,7 +93,8 @@ export default function OnboardingTour() {
       switch (step.position) {
         case 'bottom':
           pos.top = rect.bottom + 8;
-          pos.left = rect.left + rect.width / 2;
+          // The card stands centred under it, and stays inside a narrow window.
+          pos.left = Math.max(HALF_CARD, Math.min(rect.left + rect.width / 2, window.innerWidth - HALF_CARD));
           break;
         case 'right':
           pos.top = rect.top + rect.height / 2;
@@ -112,7 +115,12 @@ export default function OnboardingTour() {
     const target = drawnTarget(step);
     if (target) {
       positionTooltip(target);
+      // An island can draw its target after this card: then there is one more step.
+      const recount = setTimeout(() => {
+        setCard((now) => now && { ...now, total: now.number + drawnAfter(currentStep).length });
+      }, 500);
       return () => {
+        clearTimeout(recount);
         document.removeEventListener('mousedown', handleOutsidePointer, true);
         target.classList.remove('tour-highlight');
       };

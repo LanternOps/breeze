@@ -78,6 +78,29 @@ describe('OnboardingTour', () => {
     expect(document.querySelector('[data-tour="sidebar-nav"]')).toHaveClass('tour-highlight');
   });
 
+  it('counts a target that is drawn after the card, and does not end before it', () => {
+    page({ 'sidebar-nav': true, search: false });
+    render(<OnboardingTour />);
+    pass(1500);
+    expect(screen.getByRole('button', { name: 'Got it' })).toBeInTheDocument();
+    draw('search');
+    pass(500);
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+    next();
+    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+  });
+
+  it.each([['the right', 360, '208px'], ['the left', 10, '152px']])('keeps the card in a narrow window when its target is at %s edge', (_edge, x, left) => {
+    vi.stubGlobal('innerWidth', 360);
+    page({ search: true });
+    document.querySelector('[data-tour="search"]')!.getBoundingClientRect = () => new DOMRect(x, 0, 0, 40);
+    render(<OnboardingTour />);
+    pass(1500);
+    pass(500);
+    expect(document.querySelector<HTMLElement>('.z-61')!.style.left).toBe(left);
+    vi.unstubAllGlobals();
+  });
+
   it('a press on the page before the first card does not end a tour that nobody has seen', () => {
     page({ 'sidebar-nav': false, search: true });
     render(<OnboardingTour />);
