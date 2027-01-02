@@ -89,7 +89,7 @@ describe('a button that says how something stands', () => {
   };
 
   it.each([
-    ['webhooks/WebhookList.tsx', 'handleToggle(webhook, event)}'],
+    ['webhooks/WebhookList.tsx', 'onToggle(webhook, status'],
     ['configurationPolicies/featureTabs/InlineEntityPicker.tsx', 'aria-haspopup="listbox"'],
     ['scripts/ScriptForm.tsx', 'handleOsToggle(os)}'],
     ['settings/CatalogItemEditorDrawer.tsx', 'setItemType(catalogType)}'],
