@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useUnsavedForm } from "../../settings/unsavedForms";
@@ -30,6 +30,9 @@ export default function RuleSetDetailsForm({
   };
   const changed = Object.keys(patch).length > 0;
   useUnsavedForm(changed);
+  // The pencil that opened the form is gone.
+  const nameRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => nameRef.current?.focus(), []);
 
   return (
     <form
@@ -44,6 +47,7 @@ export default function RuleSetDetailsForm({
       <div>
         <label htmlFor={`${id}-name`} className="text-xs font-medium text-muted-foreground">{t("detectionRules.create.name")}</label>
         <input
+          ref={nameRef}
           id={`${id}-name`}
           data-testid="rule-set-name-input"
           value={name}
