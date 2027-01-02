@@ -69,7 +69,7 @@ vi.mock('../db/schema', () => ({
     partnerId: 'organizations.partnerId',
     type: 'organizations.type',
   },
-  partners: {},
+  partners: { id: 'partners.id', timezone: 'partners.timezone', settings: 'partners.settings' },
   deviceGroupMemberships: {
     deviceId: 'deviceGroupMemberships.deviceId',
     groupId: 'deviceGroupMemberships.groupId',
@@ -103,6 +103,7 @@ vi.mock('drizzle-orm', () => {
 import {
   resolveSecurityScanSettingsForDevice,
   resolveAllSecurityScanScheduledDevices,
+  type SecurityScanScheduledPolicy,
 } from './featureConfigResolver';
 import { groupPolicySetRows } from './devicePolicySet';
 
@@ -114,6 +115,7 @@ function makeChain(result: unknown[]) {
   const chain: any = {
     from: vi.fn(() => chain),
     innerJoin: vi.fn(() => chain),
+    leftJoin: vi.fn(() => chain),
     where: vi.fn(() => chain),
     orderBy: vi.fn(() => chain),
     limit: vi.fn(() => Promise.resolve(result)),
@@ -277,6 +279,24 @@ describe('resolveAllSecurityScanScheduledDevices', () => {
     expect(entries.map((e) => [e.configPolicyId, e.deviceIds])).toEqual([[policyB, [deviceD]]]);
     // One lookup for the tick, not one per device and policy.
     expect(loadDevicePolicySets).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks up no device when no policy could be due, and passes each partner time zone to the filter', async () => {
+    const link = { inlineSettings: { scheduledScans: true }, partnerId: null, timezoneColumn: null, timezoneSetting: null };
+    selectMock.mockReturnValueOnce(makeChain([
+      { ...link, configPolicyId: 'column', orgId: 'org-a', timezoneColumn: 'Asia/Kathmandu', timezoneSetting: 'Europe/Paris' },
+      { ...link, configPolicyId: 'setting', orgId: 'org-b', timezoneColumn: 'UTC', timezoneSetting: 'Europe/Paris' },
+      { ...link, configPolicyId: 'partner-wide', orgId: null, partnerId: 'partner-1' },
+      { ...link, configPolicyId: 'off', orgId: 'org-a', inlineSettings: { scheduledScans: false } },
+    ]));
+    const couldBeDue = vi.fn((_policy: SecurityScanScheduledPolicy) => false);
+
+    await expect(resolveAllSecurityScanScheduledDevices(couldBeDue)).resolves.toEqual([]);
+    expect(couldBeDue.mock.calls.map(([policy]) => [policy.configPolicyId, policy.partnerTimezone])).toEqual([
+      ['column', 'Asia/Kathmandu'], ['setting', 'Europe/Paris'], ['partner-wide', null],
+    ]);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(loadDevicePolicySets).not.toHaveBeenCalled();
   });
 
   it('carries the policy ownership axes through so the caller can resolve a timezone', async () => {
