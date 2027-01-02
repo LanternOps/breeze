@@ -753,7 +753,7 @@ export default function SecurityIntegration() {
                   placeholder={
                     integration ? "••••••••••••••••" : t("securityIntegration.pasteYourApiToken")
                   }
-                  className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm pointer-coarse:pr-11 outline-hidden focus:ring-2 focus:ring-primary/30"
+                  className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
                   data-testid="s1-api-token"
                 />
                 <button

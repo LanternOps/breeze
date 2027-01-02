@@ -827,7 +827,7 @@ export default function Pax8Integration() {
                     ? t("pax8Integration.storedSecret")
                     : t("pax8Integration.clientSecretPlaceholder")
                 }
-                className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm pointer-coarse:pr-11 outline-hidden focus:ring-2 focus:ring-primary/30"
+                className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
                 data-testid="pax8-client-secret"
               />
               <button

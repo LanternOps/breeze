@@ -447,7 +447,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
                     ? t("googleWorkspaceIntegration.storedKeyPlaceholder")
                     : t("googleWorkspaceIntegration.pasteKeyPlaceholder")
                 }
-                className={`w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 pointer-coarse:pr-11 ${showKey || !serviceAccountKey ? "" : "blur-[3px] focus:blur-0"}`}
+                className={`w-full rounded-md border bg-background px-3 py-2 pr-10! text-sm outline-hidden focus:ring-2 focus:ring-primary/30 pointer-coarse:pr-11! ${showKey || !serviceAccountKey ? "" : "blur-[3px] focus:blur-0"}`}
               />
               <button
                 type="button"
