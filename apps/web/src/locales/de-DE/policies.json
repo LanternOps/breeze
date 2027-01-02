@@ -928,17 +928,17 @@
         "checkIntervalLabel": "Prüfintervall (Sekunden)",
         "checkIntervalHint": "Wie oft Agenten unter dieser Richtlinie Dienst- und Prozessmonitore prüfen (10–3600).",
         "checkIntervalInvalid": "Das Prüfintervall muss zwischen 10 und 3600 Sekunden liegen.",
-        "attachMonitor": "Überwachung hinzufügen",
-        "loadingMonitors": "Überwachungen werden geladen…",
-        "noMoreMonitorsToAttach": "Keine weiteren Überwachungen zum Hinzufügen verfügbar",
-        "selectAMonitorToAttach": "Überwachung zum Hinzufügen auswählen…",
-        "noMonitorsAttached": "Dieser Richtlinie sind noch keine Überwachungen zugeordnet.",
+        "attachMonitor": "Monitor hinzufügen",
+        "loadingMonitors": "Monitore werden geladen…",
+        "noMoreMonitorsToAttach": "Keine weiteren Monitore zum Hinzufügen verfügbar",
+        "selectAMonitorToAttach": "Monitor zum Hinzufügen auswählen…",
+        "noMonitorsAttached": "Dieser Richtlinie sind noch keine Monitore zugeordnet.",
         "inherited": "Geerbt",
         "overrideValue": "Überschreibungswert",
         "overrideIgnored": "Diese Art von Monitor verwendet keinen Überschreibungswert. Leeren Sie das Feld, um ihn zu entfernen.",
         "overridesLabel": "Überschreibungen:",
-        "failedToLoadMonitors": "Überwachungen konnten nicht geladen werden",
-        "monitorsUnread": "Die auswählbaren Überwachungen konnten nicht geladen werden.",
+        "failedToLoadMonitors": "Monitore konnten nicht geladen werden",
+        "monitorsUnread": "Die auswählbaren Monitore konnten nicht geladen werden.",
         "createMonitor": "Monitor erstellen",
         "helpText": "Monitordefinitionen finden Sie unter Warnungen > Monitore. Hier legen Sie fest, welche Monitore für diese Richtlinie gelten, und können den Wert eines Monitors überschreiben.",
         "notAttachable": "Dieser Monitor kann dieser Richtlinie nicht zugewiesen werden. Partnereigene Richtlinien können nur partnerweite Monitore verwenden.",
@@ -1801,7 +1801,7 @@
         "admittedUnknown": "Funktionen, die auf dem Gerät ausgeführt werden, gelten nur für zugelassene Geräte",
         "removalProposed_one": "{{count}} zur Entfernung vorgeschlagenes Gerät gilt weiterhin",
         "removalProposed_other": "{{count}} zur Entfernung vorgeschlagene Geräte gelten weiterhin",
-        "differsFromReach": "Zählt die Geräte, die die Geräteliste anzeigt. Die Reichweite der Richtlinie zählt außerdem außer Betrieb genommene Geräte und zugelassene Geräte, auf die die Regel nicht mehr zutrifft, und Überwachungen, die nur erkennen, verwenden gespeicherte Mitglieder."
+        "differsFromReach": "Zählt die Geräte, die die Geräteliste anzeigt. Die Reichweite der Richtlinie zählt außerdem außer Betrieb genommene Geräte und zugelassene Geräte, auf die die Regel nicht mehr zutrifft, und Monitore, die nur erkennen, verwenden gespeicherte Mitglieder."
       }
     },
     "targetPicker": {

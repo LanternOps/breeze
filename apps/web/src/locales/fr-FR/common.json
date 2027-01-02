@@ -279,7 +279,7 @@
       "checkFailed": "Impossible de vérifier si les programmes d’IA peuvent se connecter à ce serveur"
     },
     "progress": {
-      "count": "{{current}} de {{total}}",
+      "count": "{{current}} sur {{total}}",
       "remaining": "et {{count}} plus...",
       "remaining_one": "et {{count}} plus...",
       "remaining_other": "et {{count}} plus...",

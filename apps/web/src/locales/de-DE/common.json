@@ -3118,7 +3118,7 @@
         "statusLine": "Status: {{status}}",
         "executionPreview": "Ausführungsvorschau",
         "preview": {
-          "willRun": "Wird laufen",
+          "willRun": "Wird ausgeführt",
           "where": "Wo",
           "source": "Quelle",
           "risk": "Risiko",
@@ -3126,7 +3126,7 @@
           "expectedAction": "Erwartete Aktion",
           "parameters": "Parameter"
         },
-        "accept": "Akzeptiere",
+        "accept": "Akzeptieren",
         "reject": "Ablehnen",
         "execute": "Ausführen",
         "requestApprovalTitle": "Fordern Sie vor der Ausführung eine Genehmigung im Wert von PAM an",

@@ -49,7 +49,7 @@
         "activate": "Aktivieren",
         "pause": "Pausieren",
         "resume": "Fortsetzen",
-        "cancel": "Abbrechen"
+        "cancel": "Kündigen"
       },
       "values": {
         "auto": "auto",
@@ -1276,13 +1276,13 @@
       },
       "liveTotals": {
         "annualRecurring": "Jährlich wiederkehrend",
-        "dueOnAcceptance": "Fällig bei Abnahme",
+        "dueOnAcceptance": "Fällig bei Annahme",
         "firstPeriodSubtotal": "Zwischensumme erster Zeitraum",
         "firstPeriodTotal": "Gesamtsumme der ersten Periode (inkl. wiederkehrende)",
         "monthlyRecurring": "Monatlich wiederkehrend",
         "oneTime": "Einmalig (vor Steuern)",
-        "srUpdated": "Summen aktualisiert. Einmalig {{oneTime}}, monatlich wiederkehrend {{monthly}}, jährlich wiederkehrend {{annual}}, fällig bei Abnahme {{due}}.",
-        "srUpdatedWithTax": "Summen aktualisiert. Einmalig {{oneTime}}, monatlich wiederkehrend {{monthly}}, jährlich wiederkehrend {{annual}}, Steuer {{tax}}, fällig bei Abnahme {{due}}.",
+        "srUpdated": "Summen aktualisiert. Einmalig {{oneTime}}, monatlich wiederkehrend {{monthly}}, jährlich wiederkehrend {{annual}}, fällig bei Annahme {{due}}.",
+        "srUpdatedWithTax": "Summen aktualisiert. Einmalig {{oneTime}}, monatlich wiederkehrend {{monthly}}, jährlich wiederkehrend {{annual}}, Steuer {{tax}}, fällig bei Annahme {{due}}.",
         "subtotal": "Zwischensumme",
         "tax": "Steuer",
         "taxRate": "Steuersatz",
@@ -1750,7 +1750,7 @@
       "terms": "Bedingungen",
       "totals": {
         "annualRecurring": "Jährlich wiederkehrend",
-        "dueOnAcceptance": "Fällig bei Abnahme",
+        "dueOnAcceptance": "Fällig bei Annahme",
         "firstPeriod": "Gesamtsumme der ersten Periode (inkl. wiederkehrende)",
         "monthlyRecurring": "Monatlich wiederkehrend",
         "oneTime": "Einmalig",
@@ -1947,7 +1947,7 @@
         "awaiting": "{{count}} warten",
         "drafts": "Entwürfe",
         "notYetSent": "noch nicht verschickt",
-        "outForSignature": "Zur Unterschrift bereit"
+        "outForSignature": "Zur Unterschrift versendet"
       },
       "subtitle": "Erstellen Sie Angebote mit umfangreichen Blöcken und wiederkehrenden Preisen und senden Sie sie dann an Kunden.",
       "table": {
@@ -2001,9 +2001,9 @@
       },
       "object": "Angebot",
       "tabs": {
-        "editor": "Herausgeber",
+        "editor": "Bearbeiten",
         "preview": "Vorschau",
-        "detail": "Detailansicht"
+        "detail": "Details"
       },
       "revisionBanner": "Dies ist eine Überarbeitung von {{number}}. Beim Senden wird das Original ersetzt und der bereits vorhandene Kundenlink deaktiviert.",
       "stale": {
@@ -2093,7 +2093,7 @@
     "billTo": {
       "addInSettings": "Fügen Sie eine in den Organisationseinstellungen hinzu",
       "noContact": "Kein Rechnungskontakt festgelegt.",
-      "title": "Bill zu"
+      "title": "Rechnung an"
     },
     "errors": {
       "addLine": "Position konnte nicht hinzugefügt werden.",
@@ -2559,9 +2559,9 @@
     },
     "object": "Rechnung",
     "tabs": {
-      "editor": "Herausgeber",
+      "editor": "Bearbeiten",
       "preview": "Vorschau",
-      "detail": "Detailliert"
+      "detail": "Details"
     },
     "stale": {
       "done": "Ihre Änderung wurde ausgeführt, aber diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
