@@ -12,6 +12,7 @@ import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
 import { useUnsavedForm } from "../settings/unsavedForms";
 import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { Drawer } from "../shared/Drawer";
+import { OrgChoice } from "../shared/OrgChoice";
 
 type ExceptionRule = {
   vendor: string;
@@ -296,25 +297,17 @@ export default function PeripheralPolicyForm({
           {/* All-organizations view: an org-owned policy needs an owner (#8338). */}
           {!isEdit && ownerScope === "organization" && fleet.isFleetScope && (
             <div>
-              <label className="text-sm font-medium" htmlFor="peripheral-policy-org">
-                {t("common:labels.organization")}
-              </label>
-              <select
+              <OrgChoice
                 id="peripheral-policy-org"
+                testId="peripheral-policy-org-picker"
+                label={t("common:labels.organization")}
+                labelClassName="text-sm font-medium"
+                options={fleet.organizations}
                 value={fleet.orgId}
-                onChange={(e) => fleet.setOrgId(e.target.value)}
+                onChange={fleet.setOrgId}
+                unchosen={t("common:layout.org.noSelection")}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                data-testid="peripheral-policy-org-picker"
-              >
-                <option value="" disabled>
-                  {t("common:layout.org.noSelection")}
-                </option>
-                {fleet.organizations.map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {org.name}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           )}
 
