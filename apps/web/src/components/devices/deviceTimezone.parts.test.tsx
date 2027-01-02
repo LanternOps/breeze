@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { browserTimezone } from '@/lib/defaultTimezone';
 import { fetchWithAuth } from '../../stores/auth';
 import OperatorTaskActivityFeed from '../aiOperator/OperatorTaskActivityFeed';
@@ -44,7 +45,8 @@ const text = () => `${document.body.textContent} ${[...document.querySelectorAll
 const count = (part: RegExp) => text().match(new RegExp(part, 'g'))?.length ?? 0;
 /** Every time on the page is the one of the site, this many times. */
 const onlySiteClock = (times: number) => waitFor(() => {
-  expect(count(/8:59/)).toBe(0);
+  // The minutes of the clock of the site, and none of a zone of whole hours.
+  expect(count(/:59/)).toBe(0);
   expect(count(/2:29/)).toBe(times);
 });
 
@@ -96,7 +98,8 @@ describe('the Details tab', () => {
     answer({ [`/devices/${ID}`]: device, '/custom-fields': fields });
     render(<DeviceInfoTab deviceId={ID} />);
     await screen.findByText('Bought');
-    await waitFor(() => expect(count(/8:59/)).toBe(7));
+    const own = formatDateTime(AT, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    await waitFor(() => expect(text().split(own)).toHaveLength(8));
     expect(count(/2:29/)).toBe(0);
   });
 });

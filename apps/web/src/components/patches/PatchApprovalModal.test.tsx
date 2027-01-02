@@ -283,9 +283,9 @@ describe('PatchApprovalModal', () => {
     });
 
     it('takes the clock of the site to tell whether a time has passed', async () => {
-      // 2:29 at the site now: 2:00 has passed there, and has not yet come on the clock of the browser.
-      const input = openDefer(ZONE);
-      fireEvent.change(input, { target: { value: '2026-03-04T02:00' } });
+      // 10:59 at the site now, before any other clock of the world: 10:30 has passed there, and not yet for a browser elsewhere.
+      const input = openDefer('Pacific/Kiritimati');
+      fireEvent.change(input, { target: { value: '2026-03-04T10:30' } });
       fireEvent.click(screen.getByTestId('patch-approval-submit'));
       expect(await screen.findByText(/Choose a time in the future/)).toBeInTheDocument();
       expect(fetchMock).not.toHaveBeenCalled();
