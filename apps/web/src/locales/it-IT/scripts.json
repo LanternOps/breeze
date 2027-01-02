@@ -820,6 +820,12 @@
       "partiallyAdmitted": "Alcuni dispositivi sono stati ammessi e messi in coda. Esamina le destinazioni rimanenti.",
       "rejected": "Nessun dispositivo è stato ammesso. Esamina i motivi qui sotto.",
       "queued": "In coda",
+      "queuedCount_one": "{{formatted}} dispositivo in coda",
+      "queuedCount_other": "{{formatted}} dispositivi in coda",
+      "refusedCount_one": "{{formatted}} dispositivo rifiutato",
+      "refusedCount_other": "{{formatted}} dispositivi rifiutati",
+      "runRefusedAgain_one": "Esegui di nuovo sul dispositivo rifiutato",
+      "runRefusedAgain_other": "Esegui di nuovo sui {{formatted}} dispositivi rifiutati",
       "notQueued": {
         "excluded": "Escluso",
         "suppressed": "Saltato",

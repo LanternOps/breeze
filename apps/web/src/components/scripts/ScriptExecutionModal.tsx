@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect, useId, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react';
-import { admissionReasonMessage } from './admissionReason';
 import { useTranslation } from 'react-i18next';
 import { X, Play, Loader2, Clock, AlertCircle, Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -24,6 +23,7 @@ import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDe
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { ChosenGroups } from './ChosenGroups';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
+import { ScriptRunAnswer } from './ScriptRunAnswer';
 import { ScheduleButton } from './schedule/ScheduleButton';
 import { useScheduleScript, type ScheduleTarget } from './schedule/useScheduleScript';
 import { launchRunContextFor, RunContextPermissionHint, useMayChooseRunContext } from '../common/RunContext';
@@ -50,6 +50,7 @@ export type Device = {
 export type Site = {
   id: string;
   name: string;
+  orgId?: string;
 };
 
 type ScriptExecutionModalProps = {
@@ -890,6 +891,19 @@ export default function ScriptExecutionModal({
     }
   };
 
+  const choiceRef = useRef<HTMLButtonElement>(null);
+  /** Back to the choice, with exactly the devices that the last run refused. */
+  const runRefusedAgain = (ids: string[], event: ReactMouseEvent) => {
+    guardAfterPress(event);
+    setTargetMode('devices');
+    handleSelectedIdsChange(ids);
+    setExecutionState('idle');
+    setAdmissionResult(null);
+    setErrorMessage(undefined);
+    // The pressed button goes with the answer.
+    choiceRef.current?.focus();
+  };
+
   const handleClose = () => {
     if (closingHeld) return;
     cancelAutoClose();
@@ -1017,6 +1031,7 @@ export default function ScriptExecutionModal({
                 <button
                   key={mode}
                   type="button"
+                  ref={mode === 'devices' ? choiceRef : undefined}
                   aria-pressed={targetMode === mode}
                   data-testid={`run-target-mode-${mode}`}
                   disabled={executionState === 'submitting'}
@@ -1308,34 +1323,28 @@ export default function ScriptExecutionModal({
                   })}
                 variant={executionState === 'rejected' ? 'error' : executionState === 'partially_admitted' ? 'warning' : 'default'}
               />
-              <div className="space-y-1">
-                {(admissionResult?.targets ?? (groupMode ? [] : Array.from(selectedDeviceIds)).map(requestedDeviceId => ({
-                  requestedDeviceId,
-                  admission: 'admitted' as const,
-                  reasonCode: undefined,
-                }))).map((target) => {
-                  const device = deviceOptions.options.find(d => d.id === target.requestedDeviceId);
-                  const label = device?.displayName ?? device?.hostname
-                    ?? groupSummary?.deviceLabels.get(target.requestedDeviceId)
-                    ?? target.requestedDeviceId;
-                  const targetState = executionState === 'submitting'
-                    ? t('scriptExecutionModal.progress.submittingTarget')
-                    : target.admission === 'admitted'
-                      ? t('scriptExecutionModal.admission.queued')
-                      : t(/* i18n-dynamic */ `scriptExecutionModal.admission.notQueued.${target.admission}`, { defaultValue: target.admission });
-                  return (
-                    <div key={target.requestedDeviceId} className="flex items-center justify-between gap-3 rounded-md px-3 py-1.5 text-sm">
-                      <span className="truncate font-medium">{label}</span>
-                      <span className="shrink-0 text-right text-xs text-muted-foreground">
-                        <span className="font-medium">{targetState}</span>
-                        {executionState !== 'submitting' && target.reasonCode && (
-                          <span className="ml-2" title={target.reasonCode}>{admissionReasonMessage(t, target.reasonCode)}</span>
-                        )}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              {admissionResult ? (
+                <ScriptRunAnswer
+                  targets={admissionResult.targets}
+                  options={deviceOptions.options}
+                  groupLabels={groupSummary?.deviceLabels}
+                  sites={sites}
+                  orgId={orgId}
+                  onRunAgain={runRefusedAgain}
+                />
+              ) : !groupMode && (
+                <div className="space-y-1">
+                  {Array.from(selectedDeviceIds).map((id) => {
+                    const device = deviceOptions.options.find(d => d.id === id);
+                    return (
+                      <div key={id} className="flex items-center justify-between gap-3 rounded-md px-3 py-1.5 text-sm">
+                        <span className="truncate font-medium">{device?.displayName ?? device?.hostname ?? id}</span>
+                        <span className="shrink-0 text-xs font-medium text-muted-foreground">{t('scriptExecutionModal.progress.submittingTarget')}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -828,6 +828,12 @@
       "partiallyAdmitted": "Some devices were admitted and queued. Review the remaining targets.",
       "rejected": "No devices were admitted. Review the reasons below.",
       "queued": "Queued",
+      "queuedCount_one": "{{formatted}} device queued",
+      "queuedCount_other": "{{formatted}} devices queued",
+      "refusedCount_one": "{{formatted}} device refused",
+      "refusedCount_other": "{{formatted}} devices refused",
+      "runRefusedAgain_one": "Run on the refused device again",
+      "runRefusedAgain_other": "Run on the {{formatted}} refused devices again",
       "notQueued": {
         "excluded": "Left out",
         "suppressed": "Skipped",

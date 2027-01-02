@@ -820,6 +820,12 @@
       "partiallyAdmitted": "Einige Geräte wurden zugelassen und in die Warteschlange gestellt. Prüfen Sie die übrigen Ziele.",
       "rejected": "Keine Geräte wurden zugelassen. Prüfen Sie die Gründe unten.",
       "queued": "In Warteschlange",
+      "queuedCount_one": "{{formatted}} Gerät in der Warteschlange",
+      "queuedCount_other": "{{formatted}} Geräte in der Warteschlange",
+      "refusedCount_one": "{{formatted}} Gerät abgelehnt",
+      "refusedCount_other": "{{formatted}} Geräte abgelehnt",
+      "runRefusedAgain_one": "Auf dem abgelehnten Gerät erneut ausführen",
+      "runRefusedAgain_other": "Auf den {{formatted}} abgelehnten Geräten erneut ausführen",
       "notQueued": {
         "excluded": "Ausgelassen",
         "suppressed": "Übersprungen",

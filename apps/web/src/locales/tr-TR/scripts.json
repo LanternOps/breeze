@@ -820,6 +820,12 @@
       "partiallyAdmitted": "Bazı cihazlar kabul edildi ve kuyruğa alındı. Kalan hedefleri inceleyin.",
       "rejected": "Hiçbir cihaz kabul edilmedi. Aşağıdaki nedenleri inceleyin.",
       "queued": "Kuyruğa alındı",
+      "queuedCount_one": "{{formatted}} cihaz kuyruğa alındı",
+      "queuedCount_other": "{{formatted}} cihaz kuyruğa alındı",
+      "refusedCount_one": "{{formatted}} cihaz reddedildi",
+      "refusedCount_other": "{{formatted}} cihaz reddedildi",
+      "runRefusedAgain_one": "Reddedilen cihazda yeniden çalıştır",
+      "runRefusedAgain_other": "Reddedilen {{formatted}} cihazda yeniden çalıştır",
       "notQueued": {
         "excluded": "Dışarıda bırakıldı",
         "suppressed": "Atlandı",
