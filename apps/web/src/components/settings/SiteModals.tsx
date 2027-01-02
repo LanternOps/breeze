@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import SiteForm from './SiteForm';
 import type { Site } from './SiteList';
 import type { SiteFormDefaults, SiteModalMode } from './useSiteCrud';
+import type { LostAnswer } from '@/lib/useLostAnswer';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 
@@ -28,6 +29,8 @@ export interface SiteModalsProps {
   /** Pre-selects a new site's timezone instead of the form's UTC default. */
   partnerTimezone?: string;
   submitting: boolean;
+  /** `useSiteCrud.lostAdd`. */
+  lostAdd?: LostAnswer;
   onSubmit: (values: Record<string, unknown>) => void | Promise<void>;
   onClose: () => void;
   onConfirmDelete: () => void | Promise<void>;
@@ -55,6 +58,7 @@ export default function SiteModals({
   orgName,
   partnerTimezone,
   submitting,
+  lostAdd,
   onSubmit,
   onClose,
   onConfirmDelete,
@@ -172,6 +176,7 @@ export default function SiteModals({
                   : t('organizationsPage.siteModal.create')
             }
             loading={submitting}
+            lost={lostAdd}
           />
         </Dialog>
       )}

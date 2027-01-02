@@ -1,10 +1,12 @@
-import { useMemo, useRef, type FormEvent } from 'react';
+import { useId, useMemo, useRef, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import TimezoneSelect from '@/components/shared/TimezoneSelect';
+import { heldBy, LostAnswerNotice } from '@/components/shared/LostAnswerNotice';
+import type { LostAnswer } from '@/lib/useLostAnswer';
 
 // Only `name` is required server-side (timezone defaults to 'UTC' in the API).
 // The empty-string branch on contactEmail is load-bearing: react-hook-form
@@ -32,6 +34,8 @@ type SiteFormProps = {
   defaultValues?: Partial<SiteFormValues>;
   submitLabel?: string;
   loading?: boolean;
+  /** A save got no answer: says what is known, above the buttons. */
+  lost?: LostAnswer;
   /** Classes on the `<form>`. Defaults to a standalone card; a host that is
    *  already a card (the site dialogs) passes flat padding instead so the
    *  form never renders as a card inside a card. */
@@ -44,6 +48,7 @@ export default function SiteForm({
   defaultValues,
   submitLabel,
   loading,
+  lost,
   className = 'space-y-6 rounded-lg border bg-card p-6 shadow-xs'
 }: SiteFormProps) {
   const { t } = useTranslation('settings');
@@ -78,9 +83,10 @@ export default function SiteForm({
 
   // `loading` comes back with the next drawing; a second press can come before it.
   const sending = useRef(false);
+  const lostId = useId();
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isLoading || sending.current) return;
+    if (isLoading || sending.current || lost?.waiting) return;
     sending.current = true;
     try {
       await handleSubmit(async values => {
@@ -275,6 +281,8 @@ export default function SiteForm({
         </div>
       </div>
 
+      {lost && <LostAnswerNotice lost={lost} id={lostId} testId="site-form-lost" />}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         <button
           type="button"
@@ -289,6 +297,7 @@ export default function SiteForm({
           data-testid="site-form-submit"
           // Not `disabled`: that would drop the focus while it saves.
           aria-disabled={isLoading}
+          {...(lost && heldBy(lost, lostId))}
           className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
         >
           {isLoading ? t('common:states.saving') : resolvedSubmitLabel}

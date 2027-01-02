@@ -100,6 +100,7 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
         guidingFirstSite={siteCrud.guidingFirstSite}
         orgName={orgName}
         submitting={siteCrud.siteSubmitting}
+        lostAdd={siteCrud.lostAdd}
         onSubmit={siteCrud.submit}
         // The list stays usable while a save runs: closing now would let its answer close the next dialog.
         onClose={siteCrud.siteSubmitting ? () => {} : siteCrud.close}
