@@ -57,17 +57,24 @@ describe('DeviceDetails overview stat strip (#7153)', () => {
     expect(strip.className).toMatch(/\bgrid\b/);
     expect(strip.className).toMatch(/grid-cols-2/);
     expect(strip.className).toMatch(/sm:grid-cols-3/);
-    expect(strip.className).toMatch(/xl:grid-cols-6/);
+    // Beside the activity rail six columns leave a label about 50px at 1280.
+    expect(strip.className).toMatch(/(^|\s)lg:grid-cols-2(\s|$)/);
+    expect(strip.className).toMatch(/(^|\s)xl:grid-cols-3(\s|$)/);
+    expect(strip.className).toMatch(/2xl:grid-cols-6/);
   });
 
-  it('truncates the username and its "Logged-in User" label instead of overflowing the cell', () => {
+  it('truncates the username and wraps the labels inside their cell', () => {
     render(<DeviceDetails device={device} />);
     const value = screen.getByTestId('device-stat-user');
     expect(value.className).toMatch(/truncate/);
     expect(value).toHaveAttribute('title', device.lastUser);
     expect(value.parentElement).toHaveClass('min-w-0');
     const label = screen.getByText('Logged-in User');
-    expect(label.className).toMatch(/truncate/);
+    expect(label).toHaveClass('min-w-0');
+    for (const text of [label, screen.getByText('User Idle')]) {
+      expect(text.className).not.toMatch(/truncate/);
+      expect(text.closest('.whitespace-nowrap')).toBeNull();
+    }
   });
 
   it('mutes unknown values so the stats that are present stand out', () => {
