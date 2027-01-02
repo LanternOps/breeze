@@ -119,7 +119,7 @@ export default function AppliesToStrip({ policyOrgId, summary, status, onEdit, r
         <Target className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         {t("policies:configurationPolicies.appliesToStrip.heading")}
       </h2>
-      <div className="min-w-0 flex-1 basis-full sm:basis-0">{body}</div>
+      <div className="min-w-0 flex-1 basis-full sm:basis-64">{body}</div>
       {reach && (state === "applied" || state === "in_use_through_children") && (
         <ReachCount
           reach={reach}
