@@ -14,12 +14,18 @@ function measure(asked: Iterable<HTMLTextAreaElement>): void {
     const known = boxes.get(box);
     return known ? [{ box, known }] : [];
   });
+  // For a moment the page is much shorter. Room below it keeps its scroll bar, which takes
+  // a part of the width, and the place where the person reads.
+  const page = all[0]?.box.closest('main');
+  const padding = page?.style.paddingBottom ?? '';
+  if (page && page.scrollHeight > page.clientHeight) page.style.paddingBottom = `${page.scrollHeight}px`;
   for (const { box } of all) box.style.height = 'auto';
   const heights = all.map(({ box, known }) => {
     known.width = box.offsetWidth;
     return box.scrollHeight;
   });
   all.forEach(({ known }, i) => known.fit(heights[i]!));
+  if (page) page.style.paddingBottom = padding;
 }
 
 function measureWaiting(): void {
@@ -29,18 +35,29 @@ function measureWaiting(): void {
 }
 
 /** Another width (the window, the language, a panel beside the page) breaks the lines elsewhere. */
-function widthChanged(entries: readonly { target: Element }[]): void {
-  const changed = entries
-    .map(({ target }) => target as HTMLTextAreaElement)
-    .filter((box) => { const known = boxes.get(box); return known && known.width !== box.offsetWidth; });
+function widthChanged(): void {
+  const changed = [...boxes].filter(([box, { width }]) => width !== null && width !== box.offsetWidth).map(([box]) => box);
   // In the next frame: new heights inside the observer's own round are an error of the page.
   if (changed.length > 0) requestAnimationFrame(() => measure(changed));
 }
 
 let observer: ResizeObserver | null = null;
+let printed: { heights: [HTMLTextAreaElement, string][]; page: HTMLElement | null | undefined; top: number } | null = null;
+
 /** On paper the style sheet fits every box to its text (styles/print.css), once no height is set on it. */
-const beforePrint = () => { for (const box of boxes.keys()) box.style.height = 'auto'; };
-const afterPrint = () => measure(boxes.keys());
+function beforePrint(): void {
+  const heights = [...boxes.keys()].map((box): [HTMLTextAreaElement, string] => [box, box.style.height]);
+  const page = heights[0]?.[0].closest('main');
+  printed = { heights, page, top: page?.scrollTop ?? 0 };
+  for (const [box] of heights) box.style.height = 'auto';
+}
+
+function afterPrint(): void {
+  if (!printed) return;
+  for (const [box, height] of printed.heights) box.style.height = height;
+  if (printed.page) printed.page.scrollTop = printed.top;
+  printed = null;
+}
 
 function watch(box: HTMLTextAreaElement): void {
   if (boxes.size === 0) {
@@ -59,6 +76,9 @@ function forget(box: HTMLTextAreaElement): void {
   if (boxes.size > 0) return;
   window.removeEventListener('beforeprint', beforePrint);
   window.removeEventListener('afterprint', afterPrint);
+  observer?.disconnect();
+  observer = null;
+  printed = null;
 }
 
 /**
