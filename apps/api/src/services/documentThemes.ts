@@ -19,7 +19,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { explicitDocumentPageSize, resolvePartnerDocumentPageSize, type PartnerPageSizeInput } from '@breeze/shared/documents';
+import { hasBundledLetter, needsFallbackFont, setFallbackFont, textForFallbackFont, warnFallbackFontMissing } from '@breeze/shared/reportPdf/fallbackFont';
+import { FALLBACK_FONT } from '@breeze/shared/reportPdf/fallbackFontData';
 import { breezeRegion } from '../config/env';
+
+// The report PDFs of this process (buildReportPdf) use the same font. The bundle
+// carries it, so there is no file for an image to miss.
+setFallbackFont(FALLBACK_FONT);
 
 export type DocumentThemeId = 'classic' | 'condensed';
 export type DocumentPageSize = 'letter' | 'a4';
@@ -154,6 +160,70 @@ export function pdfPageSize(size: DocumentPageSize): 'LETTER' | 'A4' {
   return size === 'letter' ? 'LETTER' : 'A4';
 }
 
+/** The parts of a pdfkit document the fallback font needs and its types leave out. */
+interface PdfkitFont {
+  name: string;
+  ascender: number;
+  descender: number;
+  lineGap: number;
+  /** Embedded fonts only: the built-in ones have no such method. */
+  font: { hasGlyphForCodePoint?: (code: number) => boolean };
+}
+interface FontState { _font: PdfkitFont; _fontSource: unknown; _fontFamily: unknown }
+type AnyMethod = (...args: unknown[]) => unknown;
+
+/** Does the font that is set lack a letter of `text` that the bundled font has? */
+function lacksLetters(current: PdfkitFont, text: string): boolean {
+  if (typeof current.font.hasGlyphForCodePoint !== 'function') return needsFallbackFont(text);
+  return hasBundledLetter(text) && [...text].some((ch) => hasBundledLetter(ch) && !current.font.hasGlyphForCodePoint!(ch.codePointAt(0)!));
+}
+
+/**
+ * Draw and measure a text whose letters the font in use does not have (Polish,
+ * Turkish, Cyrillic...) in the bundled font, in the same weight, and go back to
+ * the font in use. It takes over the line metrics of the font it stands in for,
+ * so lines keep their height and their baseline. A document without such a text
+ * never opens it and stays the same bytes.
+ *
+ * Call it once, right after the document is made. Not for the certificate of a
+ * signed agreement: that is drawn anew for each download and must stay, byte for
+ * byte, what it was (agreementCertificateVersion.ts).
+ */
+export function useFallbackFont(doc: PDFKit.PDFDocument): void {
+  const state = doc as unknown as FontState;
+  const methods = doc as unknown as Record<string, AnyMethod>;
+  const registered = new Set<string>();
+  let usable = true;
+  for (const method of ['text', 'widthOfString', 'heightOfString']) {
+    const original = methods[method];
+    if (!original) continue;
+    methods[method] = (...args: unknown[]) => {
+      const text = args[0];
+      if (!usable || typeof text !== 'string' || !lacksLetters(state._font, text)) return original.apply(doc, args);
+      const { _font, _fontSource, _fontFamily } = state;
+      const bold = /bold/i.test(_font.name);
+      const name = bold ? 'Doc-Fallback-Bold' : 'Doc-Fallback';
+      try {
+        if (!registered.has(name)) doc.registerFont(name, Buffer.from(bold ? FALLBACK_FONT.bold : FALLBACK_FONT.regular, 'base64'));
+        registered.add(name);
+        doc.font(name);
+      } catch (err) {
+        usable = false;
+        warnFallbackFontMissing(err);
+        Object.assign(state, { _font, _fontSource, _fontFamily });
+        return original.apply(doc, args);
+      }
+      const { ascender, descender, lineGap } = _font;
+      Object.assign(state._font, { ascender, descender, lineGap });
+      try {
+        return original.apply(doc, [textForFallbackFont(text), ...args.slice(1)]);
+      } finally {
+        Object.assign(state, { _font, _fontSource, _fontFamily });
+      }
+    };
+  }
+}
+
 /**
  * Registers the theme's font files on `doc` (no-op for classic) and returns
  * the font-name table to draw with. THROWS if a font file is missing — a
@@ -173,4 +243,45 @@ export function registerThemeFonts(doc: PDFKit.PDFDocument, theme: DocumentTheme
   }
 
   return CONDENSED_FONTS;
+}
+
+/**
+ * The sender's name at the top left of an invoice or a quote: 20pt, smaller
+ * only when it would otherwise run over the header rule at y = 100.
+ */
+export function drawHeaderWordmark(doc: PDFKit.PDFDocument, name: string, x: number, width: number, fonts: PdfThemeFonts): void {
+  doc.fillColor('#111827').font(fonts.heading.bold);
+  let size = 20;
+  while (size > 8 && doc.fontSize(size).heightOfString(name, { width }) > 48) size -= 1;
+  doc.fontSize(size).text(name, x, 50, { width });
+}
+
+/**
+ * The footer band of every page: a name on the left, the document's number and
+ * "Page X of Y" on the right. Call it after all content, on a document made
+ * with `bufferPages`, so the page count is final. The bottom margin is zeroed
+ * while stamping: pdfkit adds a page when text lands inside the margin band,
+ * which would otherwise spawn a blank trailing page per footer.
+ */
+export function drawPageFooters(
+  doc: PDFKit.PDFDocument,
+  fonts: PdfThemeFonts,
+  { left, number, pageOf = (page, count) => `Page ${page} of ${count}` }:
+  { left: string; number: string; pageOf?: (page: number, count: number) => string },
+): void {
+  const range = doc.bufferedPageRange();
+  for (let i = range.start; i < range.start + range.count; i++) {
+    doc.switchToPage(i);
+    const savedBottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    const fLeft = doc.page.margins.left;
+    const fRight = doc.page.width - doc.page.margins.right;
+    const fWidth = fRight - fLeft;
+    const ruleY = doc.page.height - 38;
+    doc.moveTo(fLeft, ruleY).lineTo(fRight, ruleY).lineWidth(0.5).strokeColor('#e5e7eb').stroke();
+    doc.fillColor('#9ca3af').fontSize(7.5).font(fonts.body.regular);
+    doc.text(left, fLeft, ruleY + 7, { width: fWidth * 0.68, height: 10, lineBreak: false, ellipsis: true });
+    doc.text(`${number} · ${pageOf(i + 1, range.count)}`, fLeft, ruleY + 7, { width: fWidth, align: 'right', lineBreak: false });
+    doc.page.margins.bottom = savedBottom;
+  }
 }

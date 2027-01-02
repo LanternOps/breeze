@@ -60,6 +60,8 @@ import {
   type ReportTimeFormat,
 } from './reportLocale';
 
+import { fallbackFontAvailable, needsFallbackFont, useFallbackFont } from './fallbackFont';
+
 /**
  * Branded PDF design system for Breeze reports.
  *
@@ -198,6 +200,10 @@ export type BuildOpts = {
    * its "since <date>" label. */
   previous?: { generatedAt?: string | null; summary?: unknown };
   branding?: ReportBranding;
+  /** The customer a report belongs to, for the line under the title of a generic
+   *  table. Omit it for a report of no single customer. The designed reports
+   *  name the customer from their summary. */
+  organizationName?: string | null;
   /** Device groups the report is scoped to (#13138). One "Device group:" line
    *  per group is printed under the first title block, whatever the renderer. */
   deviceGroups?: Array<{ name: string; evaluationState: 'pending' | 'partial' | 'current'; evaluatedAt: string | null; static: boolean }>;
@@ -479,18 +485,20 @@ function drawFooter(doc: jsPDF, opts: RenderOpts): void {
 // Page-1 content: title block, posture scorecard, control-coverage grid.
 // ----------------------------------------------------------------------------
 
-function drawTitleBlock(doc: jsPDF, title: string, subtitle: string, meta: string, top: number): number {
+function drawTitleBlock(doc: jsPDF, title: string, subtitle: string | string[], meta: string, top: number): number {
   let y = top;
   set.text(doc, C.ink);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(19);
   doc.text(title, PAGE.mx, y);
-  if (subtitle) {
+  const subtitleLines = [subtitle].flat().filter(Boolean);
+  if (subtitleLines.length > 0) {
     y += 6.5;
     set.text(doc, C.primary);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
-    doc.text(subtitle, PAGE.mx, y);
+    doc.text(subtitleLines, PAGE.mx, y);
+    y += (subtitleLines.length - 1) * 5;
   }
   y += 5.5;
   set.text(doc, C.muted);
@@ -1468,13 +1476,14 @@ const WINANSI_FOLDS: Record<string, string> = {
   '\u2212': '-', '\u2010': '-', '\u2011': '-', '\u2009': ' ', '\u202f': ' ',
 };
 
-/** Make free text (alert titles, hostnames) drawable in the standard font:
- * common symbols fold to ASCII, accented letters outside Latin-1 lose their
- * accent, anything else becomes "?". */
+/** Make free text (alert titles, hostnames) drawable: common symbols fold to
+ * ASCII and letters the bundled font has stay (fallbackFont.ts). Without that
+ * font an accented letter outside Latin-1 loses its accent; anything else
+ * becomes "?". */
 function toWinAnsi(text: string): string {
   let out = '';
   for (const ch of text.normalize('NFC')) {
-    if (ch.codePointAt(0)! <= 0xff || CP1252_EXTRA.has(ch)) {
+    if (ch.codePointAt(0)! <= 0xff || CP1252_EXTRA.has(ch) || (fallbackFontAvailable() && needsFallbackFont(ch))) {
       out += ch;
     } else if (WINANSI_FOLDS[ch]) {
       out += WINANSI_FOLDS[ch];
@@ -2550,9 +2559,46 @@ function renderPostureTable(doc: jsPDF, rows: Record<string, unknown>[], opts: R
   });
 }
 
+/** The customer a report belongs to, or '' when it belongs to none. */
+const reportCustomerName = (opts: RenderOpts): string =>
+  opts.organizationName?.trim() || ((opts.summary as { org?: { name?: string } } | undefined)?.org?.name?.trim() ?? '');
+
 // ----------------------------------------------------------------------------
 // Generic report table (any report type): humanized headers + value formatting.
 // ----------------------------------------------------------------------------
+
+// Column heads that the key alone does not put into words.
+const GENERIC_HEADS: Record<string, string> = {
+  osType: 'Operating System',
+  os: 'Operating System',
+  lastSeenAt: 'Last Seen',
+  enrolledAt: 'Enrolled',
+  cpuModel: 'Processor',
+  ramTotalMb: 'Memory (MB)',
+  diskTotalGb: 'Disk (GB)',
+  productSku: 'Product SKU',
+  cveId: 'CVE',
+  deviceHostname: 'Device',
+  ruleName: 'Rule',
+  triggeredAt: 'Triggered',
+  acknowledgedAt: 'Acknowledged',
+  resolvedAt: 'Resolved',
+  isCompliant: 'Compliant',
+};
+
+/** An id of a record (`id`, `deviceId`, `site_ids`). A CVE number is a name people use. */
+const isIdKey = (key: string): boolean => key !== 'cveId' && /^ids?$|[a-z0-9]I[dD]s?$|_ids?$/.test(key);
+
+/** An enum value (operating system, state, severity) in words, other values as they are. */
+function wordsOf(row: Record<string, unknown>, key: string): unknown {
+  const raw = row[key];
+  if (typeof raw !== 'string') return raw;
+  if (key === 'os' || key === 'osType') return OS_LABELS[raw.toLowerCase()] ?? raw;
+  if (key !== 'status' && key !== 'severity') return raw;
+  // The words for the state of a device; an alert names its device in `deviceHostname`.
+  const device = key === 'status' && 'hostname' in row ? EXEC_STATUS_LABELS[raw] : undefined;
+  return device ?? (/^[a-z_]+$/.test(raw) ? titleCase(raw) : raw);
+}
 
 function formatGenericCell(raw: unknown): string {
   if (raw === true) return 'Yes';
@@ -2577,24 +2623,30 @@ function formatGenericCell(raw: unknown): string {
 
 function renderGenericReport(doc: jsPDF, rows: Record<string, unknown>[], opts: RenderOpts): void {
   const title = reportTypeLabel(opts.reportType);
-  drawTitleBlock(doc, title, '', `Generated ${opts.generatedAt}   ·   ${rows.length} record${rows.length === 1 ? '' : 's'}`, PAGE.bandH + 8);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  const customer: string[] = doc.splitTextToSize(reportCustomerName(opts), PAGE.w - PAGE.mx * 2);
+  const headEnd = drawTitleBlock(doc, title, customer, `Generated ${opts.generatedAt}   ·   ${rows.length} record${rows.length === 1 ? '' : 's'}`, PAGE.bandH + 8);
 
   if (rows.length === 0) {
     set.text(doc, C.muted);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(11);
-    doc.text('No data available for the selected filters.', PAGE.mx, PAGE.bandH + 26);
+    doc.text('No data available for the selected filters.', PAGE.mx, Math.max(PAGE.bandH + 26, headEnd + 4));
     drawHeaderBand(doc, opts);
     drawFooter(doc, opts);
     return;
   }
 
-  const keys = Object.keys(rows[0]!);
-  const head = [keys.map(humanizeHeader)];
-  const body = rows.map((row) => keys.map((k) => formatGenericCell(row[k])));
+  // CSV and Excel keep the ids; on paper they only take the room of the names.
+  const all = Object.keys(rows[0]!);
+  const named = all.filter((key) => !isIdKey(key));
+  const keys = named.length > 0 ? named : all;
+  const head = [keys.map((key) => GENERIC_HEADS[key] ?? humanizeHeader(key))];
+  const body = rows.map((row) => keys.map((key) => formatGenericCell(wordsOf(row, key))));
 
   autoTable(doc, {
-    startY: PAGE.bandH + 22,
+    startY: Math.max(PAGE.bandH + 22, headEnd),
     margin: { top: PAGE.bandH + 6, left: PAGE.mx, right: PAGE.mx, bottom: 16 },
     head,
     body,
@@ -2686,11 +2738,12 @@ function generatedAtLabel(value: string | Date): string {
 
 function buildReportPdfWithPalette(rows: unknown[], opts: RenderOpts): jsPDF {
   const doc = new jsPDF({ orientation: 'landscape', format: L.pageSize, compress: true });
+  useFallbackFont(doc);
   const records = rows as Record<string, unknown>[];
   // Document metadata: the title a reader sees in their viewer tab and the
   // language a screen reader announces. Cheap, and the only structure jsPDF
   // can give an assistive reader.
-  const orgName = (opts.summary as { org?: { name?: string } } | undefined)?.org?.name?.trim();
+  const orgName = reportCustomerName(opts);
   if (typeof doc.setProperties === 'function') {
     doc.setProperties({
       title: orgName ? `${reportTypeLabel(opts.reportType)} report for ${orgName}` : `${reportTypeLabel(opts.reportType)} report`,

@@ -13,6 +13,8 @@
     "./documents": "./src/documents/index.ts",
     "./m365": "./src/m365/index.ts",
     "./reportPdf": "./src/reportPdf/index.ts",
+    "./reportPdf/fallbackFont": "./src/reportPdf/fallbackFont.ts",
+    "./reportPdf/fallbackFontData": "./src/reportPdf/fallbackFontData.ts",
     "./canonicalize": "./src/canonicalize/index.ts",
     "./canonicalize/vectors": "./src/canonicalize/vectors.ts",
     "./canonicalize/effectSet": "./src/canonicalize/effectSet.ts",
