@@ -164,6 +164,42 @@ describe('a new ticket without an answer', () => {
     });
   });
 
+  describe('the fields', () => {
+    const all = () => [subject(), ...['description', 'requester', 'category', 'priority', 'type', 'org'].map((f) => screen.getByTestId(`create-ticket-${f}-input`)), screen.getByTestId('create-ticket-form-picker')];
+
+    it('wait while the ticket is sent and looked for, and can be used again when it was not found', async () => {
+      let answer!: () => void;
+      post = () => new Promise((_r, reject) => { answer = () => reject(new TypeError('Failed to fetch')); });
+      read = lost;
+      await press();
+      for (const field of all()) expect(field).toBeDisabled();
+      await act(async () => answer());
+      await screen.findByTestId('create-ticket-not-known');
+      for (const field of all()) expect(field).toBeDisabled();
+      expect(screen.getByTestId('create-ticket-cancel')).toBeInTheDocument();
+      expect(await screen.findByTestId('create-ticket-check-again')).toBeEnabled();
+      read = list();
+      fireEvent.click(screen.getByTestId('create-ticket-check-again'));
+      await screen.findByTestId('create-ticket-outcome');
+      for (const field of all()) expect(field).toBeEnabled();
+    });
+
+    it('Enter in a field: the focus waits on the button, and goes back to the field after a refusal', async () => {
+      let answer!: (r: Response) => void;
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Onboarding' });
+      fireEvent.change(subject(), { target: { value: 'Printer' } });
+      await waitFor(() => expect(button()).toBeEnabled());
+      post = () => new Promise((resolve) => { answer = resolve; });
+      subject().focus();
+      fireEvent.submit(screen.getByTestId('create-ticket-form'));
+      expect(subject()).toBeDisabled();
+      expect(button()).toHaveFocus();
+      await act(async () => answer(json({ error: 'No' }, 400)));
+      expect(subject()).toHaveFocus();
+    });
+  });
+
   it('a refusal is said as before, and no list is read', async () => {
     post = async () => json({ error: 'Device not found' }, 404);
     await press();

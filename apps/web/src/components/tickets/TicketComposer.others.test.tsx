@@ -77,6 +77,16 @@ it('without a name, and with a changed status', async () => {
   expect(news()).toHaveTextContent(/Somebody answered at .*\. ?The status is now Pending\./);
 });
 
+it('says that the customer wrote, before the status', async () => {
+  render(composer());
+  write('Hello');
+  comments = [{ ...answered('Pat'), userId: null, authorRole: 'requester' }, { ...answered(null), id: 's', userId: null, commentType: 'status_change', isPublic: false, newValue: 'pending' }];
+  status = 'pending';
+  await pass(30_000);
+  expect(news()).toHaveTextContent(/^The customer wrote at \d{1,2}:\d\d.*\. The status is now Pending\.$/);
+  expect(box()).toHaveValue('Hello');
+});
+
 it('found at Send: the reply stays in the box and is not sent; the next press sends it', async () => {
   render(composer());
   write('Hello');

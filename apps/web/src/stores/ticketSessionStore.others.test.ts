@@ -65,10 +65,36 @@ describe('readOthers()', () => {
     expect(state().othersNews.t1).toEqual({ status: { status: 'resolved', name: 'Fixed' } });
   });
 
+  it('a message of the customer is news too, and with it the status that it changed', async () => {
+    const wrote = comment({ userId: null, portalUserId: 'p1', authorName: 'Pat', authorRole: 'requester' });
+    answer([wrote, change({ userId: null, oldValue: 'resolved', newValue: 'open', createdAt: '2026-06-15T08:30:01.000Z' })], { statusName: 'Reopened' });
+    await state().readOthers('t1');
+    expect(state().othersNews.t1).toEqual({ customer: { at: '2026-06-15T08:30:00.000Z' }, status: { status: 'open', name: 'Reopened' } });
+  });
+
+  it.each([
+    ['a note of somebody else', comment({ id: 'n-1', commentType: 'internal', isPublic: false })],
+    ['an own reply of another tab', comment({ id: 'r-1', userId: 'u1' })],
+  ])('%s is no news, and the conversation takes it all the same', async (_name, item) => {
+    answer([comment({ id: 'c-1' }), item]);
+    await state().readOthers('t1');
+    expect(state().othersNews.t1).toBeUndefined();
+    expect(reload).toHaveBeenCalledTimes(1);
+    // On the page now: not again.
+    state().noteThreadShown('t1', ticket([comment({ id: 'c-1' }), item]));
+    await state().readOthers('t1');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing new: nothing is read again', async () => {
+    answer([comment({ id: 'c-1' })]);
+    await state().readOthers('t1');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['their own reply', [comment({ userId: 'u1' })], {}],
     ['their own status change', [change({ userId: 'u1' })], { status: 'resolved' }],
-    ['a reply of the customer', [comment({ userId: null, authorRole: 'requester' })], {}],
     ['an internal note', [comment({ commentType: 'internal', isPublic: false })], {}],
     ['a deleted reply', [comment({ deleted: true })], {}],
     ['a status that was changed and put back', [change(), change({ id: 's-3', oldValue: 'resolved', newValue: 'open' })], {}],
@@ -119,6 +145,17 @@ describe('send() after a while', () => {
     // Answered knowingly: the line goes, and only what comes after this is news.
     expect(state().othersNews.t1).toBeUndefined();
     gone();
+  });
+
+  it('the customer writes again and again: only the first press is held', async () => {
+    const wrote = (id: string) => comment({ id, userId: null, authorRole: 'requester', createdAt: new Date().toISOString() });
+    later();
+    answer([wrote('k-1')]);
+    await expect(state().send('t1', 'Hello', true)).rejects.toBeTruthy();
+    later();
+    answer([wrote('k-1'), wrote('k-2')]);
+    await state().send('t1', 'Hello', true);
+    expect(posts()).toBe(1);
   });
 
   it('held while its reply box is not on screen: one message says so', async () => {

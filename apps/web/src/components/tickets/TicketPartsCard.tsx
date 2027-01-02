@@ -11,6 +11,7 @@ import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/watchOutcome';
 import { readForCheck, type ServerRead } from '../../lib/outcomeCheck';
+import { useFieldsLock } from '../../hooks/useFieldsLock';
 import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
@@ -127,6 +128,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   const lostAnswer = useOutcomeCheck();
   const { stop: stopCheck } = lostAnswer;
   const submitRef = useRef<HTMLButtonElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
   // What is missing is said after the first press of Save, not while typing.
   const [asked, setAsked] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PartRow | null>(null);
@@ -237,7 +240,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     return () => stopCheck('gone');
   }, [ticketId, stopCheck]);
 
+  const { fields: fieldsRef, hold: holdFocus } = useFieldsLock(busy, submitRef);
+
   const resetForm = () => {
+    // The form goes, and the focus in it would go to the top of the page.
+    if (formRef.current?.contains(document.activeElement)) addRef.current?.focus();
     stopCheck();
     setFormOpen(false);
     setEditingId(null);
@@ -250,9 +257,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setAsked(false);
   };
 
-  const openAdd = () => { resetForm(); setFormOpen(true); };
+  // While a part is being saved the form is that one's.
+  const openAdd = () => { if (sending.current) return; resetForm(); setFormOpen(true); };
 
   const openEdit = (part: PartRow) => {
+    if (sending.current) return;
     stopCheck();
     setEditingId(part.id);
     setEditingBilled(part.billingStatus === 'billed');
@@ -299,6 +308,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     }
 
     sending.current = true;
+    holdFocus();
     setBusy(true);
     const text = messageText();
     const outcome = watchOutcome(text);
@@ -491,7 +501,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                     <button
                       type="button"
                       onClick={() => openEdit(part)}
-                      className="rounded px-1 py-0.5 text-xs hover:bg-muted"
+                      aria-disabled={busy || undefined}
+                      className="rounded px-1 py-0.5 text-xs hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                       data-testid={`ticket-part-edit-${part.id}`}
                     >
                       {t('common:actions.edit')}
@@ -518,9 +529,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
       {canWrite && <div className="mt-2">
         <button
           type="button"
+          ref={addRef}
           onClick={openAdd}
           disabled={readOnly}
-          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+          aria-disabled={busy || undefined}
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-parts-add-toggle"
         >
           {t('ticketPartsCard.addPart')}
@@ -528,7 +541,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
       </div>}
 
       {showForm && (
-        <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="ticket-parts-form">
+        <div ref={formRef} className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="ticket-parts-form">
+          <fieldset ref={fieldsRef} disabled={busy} className="min-w-0 space-y-1.5">
           {/* Mounted before it has words, so that they are announced. As high as the field that follows. */}
           <p
             role="status"
@@ -634,6 +648,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
             />
             {t('ticketPartsCard.billable')}
           </label>
+          </fieldset>
           {lostAnswer.state && (
             <OutcomeNotice
               id="ticket-parts-not-known"
