@@ -143,4 +143,32 @@
     contain: none;
     overflow: visible;
   }
+
+  /* An open window (Dialog, Drawer) is printed alone, and of two the upper one:
+     each is added at the end of the page, beside the parts of the frame. */
+  .dialog-backdrop {
+    position: static;
+    display: block;
+    overflow: visible;
+    padding: 0;
+    background: none;
+  }
+  [data-frame]:has(~ .dialog-backdrop),
+  .dialog-backdrop:has(~ .dialog-backdrop) {
+    display: none;
+  }
+  .dialog-backdrop > * {
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
+  }
+  .dialog-backdrop :is([class*='overflow-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-y-scroll']) {
+    max-height: none;
+    overflow: visible;
+  }
 }

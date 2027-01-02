@@ -6266,6 +6266,10 @@
     "toolListHint": "Each person sets this for their own connection under Account → Connected apps."
   },
   "mFASettings": {
+    "onPaper": {
+      "account": "Breeze account: {{account}}",
+      "day": "Created on {{date}}"
+    },
     "done": "Done",
     "verifyYourPhoneNumber": "Verify your phone number",
     "enterYourPhoneNumberInE164FormatToReceiveAVerificationCo": "Enter your phone number in E.164 format to receive a verification code.",

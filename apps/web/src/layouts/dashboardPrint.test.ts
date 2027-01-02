@@ -111,6 +111,16 @@ describe('the content of a page on paper', () => {
     expect(printed('<div data-print="whole"><div class="min-h-0 print:hidden" data-target></div></div>', 'display')).toBeUndefined();
   });
 
+  it('an open window is printed alone, and of two the upper one', () => {
+    const open = (page: string, first: string, second: string) => `<div data-frame="window" ${page}><main data-frame="page">a</main></div><div class="dialog-backdrop" ${first}><div class="drawer-panel"><div class="overflow-y-auto"></div></div></div>${second && `<div class="dialog-backdrop" ${second}><button>Close</button></div>`}`;
+    expect(printed(open('data-target', '', ''), 'display')).toBe('none');
+    expect(printed(open('', 'data-target', ''), 'display')).toBe('block');
+    expect(printed(open('', 'data-target', ''), 'position')).toBe('static');
+    expect(printed(open('', 'data-target', 'id="upper"'), 'display')).toBe('none');
+    expect(printed(open('', '', 'data-target'), 'display')).toBe('block');
+    expect(printed('<div data-frame="window"><main data-frame="page" data-target></main></div>', 'display')).toBe('block');
+  });
+
   it('a compact or dense page has the same distances, which its rules would force with !important', () => {
     const source = read('../styles/globals.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
     const start = source.indexOf('@media not print {\n\n');

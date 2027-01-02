@@ -6266,6 +6266,10 @@
     "toolListHint": "Bunu her kişi kendi bağlantısı için Hesap → Bağlı uygulamalar altında ayarlar."
   },
   "mFASettings": {
+    "onPaper": {
+      "account": "Breeze hesabı: {{account}}",
+      "day": "Oluşturulma tarihi: {{date}}"
+    },
     "saveRecoveryCodesDescription": "Bu kodları güvenli bir yerde saklayın. Her kod bir kez kullanılabilir. Kodlar tekrar gösterilemez.",
     "saveRecoveryCodes": "Kurtarma kodlarınızı kaydedin",
     "done": "Bitti",

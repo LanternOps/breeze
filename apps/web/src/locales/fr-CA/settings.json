@@ -6256,6 +6256,10 @@
     "toolListHint": "Chaque personne la définit pour sa propre connexion sous Compte → Applications connectées."
   },
   "mFASettings": {
+    "onPaper": {
+      "account": "Compte Breeze : {{account}}",
+      "day": "Créés le {{date}}"
+    },
     "saveRecoveryCodesDescription": "Conservez ces codes en lieu sûr. Chaque code est utilisable une seule fois. Ils ne peuvent pas être affichés à nouveau.",
     "saveRecoveryCodes": "Enregistrez vos codes de récupération",
     "done": "Terminé",

@@ -6266,6 +6266,10 @@
     "toolListHint": "Das legt jeder Nutzer für seine eigene Verbindung unter Konto → Verbundene Apps fest."
   },
   "mFASettings": {
+    "onPaper": {
+      "account": "Breeze-Konto: {{account}}",
+      "day": "Erstellt am {{date}}"
+    },
     "saveRecoveryCodesDescription": "Bewahren Sie diese Codes sicher auf. Jeder Code kann einmal verwendet werden. Die Codes können nicht erneut angezeigt werden.",
     "saveRecoveryCodes": "Wiederherstellungscodes speichern",
     "done": "Fertig",
