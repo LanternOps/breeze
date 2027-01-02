@@ -85,10 +85,12 @@ export default function AppliesToStrip({ policyOrgId, summary, status, onEdit, r
       <span
         data-testid="config-policy-applies-to-not-applied"
         data-tone="warning"
-        className="inline-flex items-start gap-2 text-sm font-medium text-warning"
+        className="inline-flex items-start gap-2 text-sm font-medium text-warning-ink"
       >
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        {t("policies:configurationPolicies.appliesToStrip.notAppliedWarning")}
+        {onEdit
+          ? t("policies:configurationPolicies.appliesToStrip.notAppliedWarning")
+          : t("policies:configurationPolicies.appliesToStrip.notAppliedReadOnly")}
       </span>
     );
   } else if (state === "not_applied" && tone === "neutral") {

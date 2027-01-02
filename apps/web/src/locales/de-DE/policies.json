@@ -1724,6 +1724,7 @@
     "appliesToStrip": {
       "heading": "Gilt für",
       "unknownState": "Unbekannt",
+      "notAppliedReadOnly": "Auf kein Gerät angewendet.",
       "notAppliedWarning": "Auf kein Gerät angewendet. Diese Richtlinie gilt für nichts, bis Sie festlegen, wo sie gilt.",
       "notAppliedNeutral": "Noch nicht angewendet",
       "inUseCount_one": "In Verwendung über {{count}} Richtlinie",

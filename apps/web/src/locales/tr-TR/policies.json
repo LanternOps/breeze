@@ -1724,6 +1724,7 @@
     "appliesToStrip": {
       "heading": "Uygulandığı yer",
       "unknownState": "Bilinmiyor",
+      "notAppliedReadOnly": "Hiçbir cihaza uygulanmıyor.",
       "notAppliedWarning": "Hiçbir cihaza uygulanmıyor. Nereye uygulanacağını seçene kadar bu politika hiçbir yere uygulanmaz.",
       "notAppliedNeutral": "Henüz uygulanmıyor",
       "inUseCount_one": "{{count}} politika aracılığıyla kullanımda",
