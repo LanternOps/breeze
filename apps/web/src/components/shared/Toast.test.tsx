@@ -470,10 +470,10 @@ describe('ToastContainer bottom anchor (#2151)', () => {
     expect(container.style.top).toBe('var(--breeze-toast-top, auto)');
     expect(container.style.left).toBe('var(--breeze-toast-left, auto)');
     expect(container.className).not.toContain('right-6');
-    // 280px wide at least, unless the screen is narrower than that beside the
-    // stack's right edge. Not a percentage: the shrink-wrapped stack would
+    // 280px wide at least, unless the screen leaves less with the stack's room
+    // at both sides. Not a percentage: the shrink-wrapped stack would
     // resolve it against itself and let a short toast fall below 280px.
-    expect(screen.getByTestId('toast').style.minWidth).toBe('min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1rem))');
+    expect(screen.getByTestId('toast').style.minWidth).toBe('min(280px, calc(100vw - var(--breeze-toast-right, 1.5rem) - 1.5rem))');
   });
 
   it('duration 0 keeps the toast until dismissed and copyValue renders a copyable field (#9603)', () => {
