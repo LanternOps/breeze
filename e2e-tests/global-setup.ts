@@ -15,6 +15,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  */
 export const STORAGE_STATE = path.join(AUTH_DIR, 'user.json');
 
+/**
+ * The development server bundles a dependency when a page first needs it, and then reloads every open page:
+ * the topology map did that to a half-filled form of the other worker. It is asked for them here, while no test
+ * has a page open. A stack with a built web app has no such files, and nothing happens there.
+ */
+async function bundleLateDependencies(baseURL: string): Promise<void> {
+  for (const file of ['layout.worker.ts', 'elkEngine.worker.ts']) {
+    const res = await fetch(new URL(`/src/components/topology/${file}`, baseURL), { redirect: 'manual' });
+    if (!res.ok) continue;
+    // The server answers for a bundled file only once the bundle is done.
+    for (const [dep] of (await res.text()).matchAll(/\/node_modules\/\.vite\/deps\/[^"']+/g)) await fetch(new URL(dep, baseURL));
+  }
+}
+
 export default async function globalSetup(config: FullConfig) {
   // Resolve the optional stack descriptor written by the wt-stack tooling.
   const stackFile = process.env.E2E_STACK_FILE ?? path.resolve(__dirname, '..', '.breeze-stack.json');
@@ -51,6 +65,7 @@ export default async function globalSetup(config: FullConfig) {
   // in again for their own storageState; see fixtures.ts.
   const baseURL =
     process.env.E2E_BASE_URL ?? config.projects[0]?.use?.baseURL ?? 'http://localhost:4321';
+  await bundleLateDependencies(baseURL);
   const browser = await chromium.launch();
   try {
     await loginAndSaveState(browser, baseURL, STORAGE_STATE);
