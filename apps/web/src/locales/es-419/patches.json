@@ -842,6 +842,8 @@
     "noMatches": "Sin coincidencias.",
     "orEnterAPackageIDManually": "O ingrese un paquete ID manualmente",
     "removeRuleFor": "Eliminar regla para {{application}}",
+    "ruleAdded": "Se agregó la regla para {{application}}. Guarde el anillo para aplicarla.",
+    "ruleExists": "{{application}} ya tiene una regla.",
     "ruleFor": "Regla para {{application}}",
     "maxVersionFor": "Versión máxima de {{application}}",
     "scopeNote": "Estas reglas se aplican a todos los dispositivos cuya directiva de configuración vincula este anillo.",
