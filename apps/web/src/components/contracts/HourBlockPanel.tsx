@@ -121,12 +121,12 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
               </p>
             )}
             {est.unapprovedHours > 0 && (
-              <p className="text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-unapproved">
+              <p className="text-xs text-warning-ink" data-testid="hour-block-unapproved">
                 {t('contracts.hourBlock.detail.unapproved', { hours: fmtHours(est.unapprovedHours) })}
               </p>
             )}
             {est.foreignCurrencyHours > 0 && (
-              <p className="text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-foreign">
+              <p className="text-xs text-warning-ink" data-testid="hour-block-foreign">
                 {t('contracts.hourBlock.detail.foreign', { hours: fmtHours(est.foreignCurrencyHours) })}
               </p>
             )}
@@ -150,7 +150,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
             </p>
           </>
         ) : estimateFailed ? (
-          <p className="text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-load-failed">
+          <p className="text-xs text-warning-ink" data-testid="hour-block-load-failed">
             {t('contracts.hourBlock.detail.loadFailed')}
           </p>
         ) : null}
@@ -160,7 +160,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
         {t('contracts.hourBlock.history.title')}
       </h4>
       {failed ? (
-        <p className="px-3 py-4 text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-history-error">
+        <p className="px-3 py-4 text-xs text-warning-ink" data-testid="hour-block-history-error">
           {t('contracts.hourBlock.detail.loadFailed')}
         </p>
       ) : loaded && rows.length === 0 ? (
@@ -201,7 +201,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
                     : Number(r.overageHours) > 0
                       // I7: the ledger says hours were over, but the draft invoice that carried them is gone
                       // (the FK is ON DELETE SET NULL) — nothing billed them. Say so; never a quiet dash.
-                      ? <span className="text-xs text-amber-600 dark:text-amber-500" data-testid={`hour-block-history-removed-${r.id}`}>{t('contracts.hourBlock.history.invoiceRemoved')}</span>
+                      ? <span className="text-xs text-warning-ink" data-testid={`hour-block-history-removed-${r.id}`}>{t('contracts.hourBlock.history.invoiceRemoved')}</span>
                       : <span className="text-muted-foreground">—</span>}
                 </td>
               </tr>
@@ -210,7 +210,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
         </table>
         </div>
         {moreFailed && (
-          <p className="border-t px-3 py-2 text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-history-error">
+          <p className="border-t px-3 py-2 text-xs text-warning-ink" data-testid="hour-block-history-error">
             {t('contracts.hourBlock.detail.loadFailed')}
           </p>
         )}
