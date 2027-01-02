@@ -656,6 +656,7 @@
     "acknowledgeTitle": "Tehlikeli kalıpları onayla",
     "acknowledgeRequirement": "Onaylamak için betik yazma izni ve yakın zamanda yapılmış bir MFA girişi gerekir.",
     "acknowledgeIncomplete": "Onaylamak için her kalıbı işaretleyin.",
+    "decideInRow": "Bu istek hakkında Eylem Onayları altındaki satırında karar verin: bu betik kapalıyken Onayla ve Reddet oradadır.",
     "expiresIn": "{{duration}} içinde sona erer",
     "requestChanges": "Değişiklik iste",
     "notePlaceholder": "Yazar neyi değiştirmeli?",

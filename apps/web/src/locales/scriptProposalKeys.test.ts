@@ -9,7 +9,7 @@ const read = (locale: string, ns: string) => JSON.parse(readFileSync(join(locale
 
 const AI_KEYS = [
   'title','goal','expectedEffect','verificationClaim','rollback','findings','blastRadius','touches','devices',
-  'showCode','hideCode','acknowledgeTitle','acknowledgeRequirement','acknowledgeIncomplete','expiresIn',
+  'showCode','hideCode','acknowledgeTitle','acknowledgeRequirement','acknowledgeIncomplete','decideInRow','expiresIn',
   'requestChanges','notePlaceholder','noteRequired','sendBack','severityInfo','severityWarning','severityBlocking',
   'saveToLibrary','savedToLibrary','verificationPending','verified','verificationFailed','verificationUnknown',
   'notRunAwaitingReview','notRunReviewed','notRunApproved','notRun',

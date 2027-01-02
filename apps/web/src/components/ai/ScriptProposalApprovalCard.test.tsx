@@ -375,6 +375,30 @@ describe('ScriptProposalApprovalCard', () => {
     expect(screen.getByTestId('script-proposal-save-to-library')).toBeDisabled();
   });
 
+  describe('a person who may decide their own request, without the right to decide the others', () => {
+    const LINE = 'script-proposal-decide-in-row';
+    const show = (canDecide: boolean, status = 'reviewed', readOnly = false) => {
+      useScriptProposal.mockReturnValue({
+        data: dto({ proposal: { status }, viewer: { canDecide, canAcknowledge: false, canPromote: false } }), loading: false, error: null, reload: vi.fn(),
+      });
+      render(<ScriptProposalApprovalCard proposalId="p1" readOnly={readOnly} />);
+    };
+    it('reads where the decision is made, in place of the buttons', () => {
+      show(false);
+      expect(screen.getByTestId(LINE)).toHaveTextContent('Decide this request in its row under Action approvals');
+      expect(screen.queryByTestId('script-proposal-approve-button')).toBeNull();
+    });
+    it.each<[string, boolean, string, boolean]>([
+      ['beside the buttons', true, 'reviewed', false],
+      ['on a card that only shows', false, 'reviewed', true],
+      ['once it was decided', false, 'executed', false],
+      ['after a failed review', false, 'review_failed', false],
+    ])('does not read it %s', (_when, canDecide, status, readOnly) => {
+      show(canDecide, status, readOnly);
+      expect(screen.queryByTestId(LINE)).toBeNull();
+    });
+  });
+
   it('renders the verification state line from the outcome', () => {
     useScriptProposal.mockReturnValue({
       data: dto({ verification: { outcome: 'verified', verifiedAt: new Date().toISOString(), attempts: 1, detail: null } }),

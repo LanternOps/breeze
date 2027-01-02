@@ -656,6 +656,7 @@
     "acknowledgeTitle": "Conferma i modelli pericolosi",
     "acknowledgeRequirement": "La conferma richiede il permesso di scrittura degli script e un accesso MFA recente.",
     "acknowledgeIncomplete": "Conferma ogni modello per approvare.",
+    "decideInRow": "Decidi su questa richiesta nella sua riga in Approvazioni di azioni: Approva e Rifiuta sono lì finché questo script è chiuso.",
     "expiresIn": "Scade tra {{duration}}",
     "requestChanges": "Richiedi modifiche",
     "notePlaceholder": "Che cosa deve cambiare l'autore?",

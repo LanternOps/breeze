@@ -656,6 +656,7 @@
     "acknowledgeTitle": "Reconhecer padrões perigosos",
     "acknowledgeRequirement": "Reconhecer exige permissão de escrita de scripts e um login recente com MFA.",
     "acknowledgeIncomplete": "Reconheça todos os padrões para aprovar.",
+    "decideInRow": "Decida esta solicitação na linha dela em Aprovações de ações: Aprovar e Recusar ficam lá enquanto este script está fechado.",
     "expiresIn": "Expira em {{duration}}",
     "requestChanges": "Solicitar alterações",
     "notePlaceholder": "O que o autor deve mudar?",

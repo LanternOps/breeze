@@ -656,6 +656,7 @@
     "acknowledgeTitle": "Acknowledge dangerous patterns",
     "acknowledgeRequirement": "Acknowledging requires script write permission and a recent MFA sign-in.",
     "acknowledgeIncomplete": "Acknowledge every pattern to approve.",
+    "decideInRow": "Decide this request in its row under Action approvals: Approve and Deny are there while this script is closed.",
     "expiresIn": "Expires in {{duration}}",
     "requestChanges": "Request changes",
     "notePlaceholder": "What should the author change?",

@@ -656,6 +656,7 @@
     "acknowledgeTitle": "Gefährliche Muster bestätigen",
     "acknowledgeRequirement": "Das Bestätigen erfordert Schreibrechte für Skripte und eine aktuelle MFA-Anmeldung.",
     "acknowledgeIncomplete": "Bestätigen Sie jedes Muster, um freizugeben.",
+    "decideInRow": "Entscheiden Sie über diese Anfrage in ihrer Zeile unter Aktionsfreigaben: Genehmigen und Ablehnen stehen dort, solange dieses Skript geschlossen ist.",
     "expiresIn": "Läuft ab in {{duration}}",
     "requestChanges": "Änderungen anfordern",
     "notePlaceholder": "Was soll der Autor ändern?",

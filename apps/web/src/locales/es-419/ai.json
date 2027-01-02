@@ -656,6 +656,7 @@
     "acknowledgeTitle": "Reconocer patrones peligrosos",
     "acknowledgeRequirement": "Reconocer requiere permiso de escritura de scripts y un inicio de sesión MFA reciente.",
     "acknowledgeIncomplete": "Reconoce todos los patrones para aprobar.",
+    "decideInRow": "Decide esta solicitud en su fila en Aprobaciones de acciones: Aprobar y Rechazar aparecen allí mientras este script está cerrado.",
     "expiresIn": "Vence en {{duration}}",
     "requestChanges": "Solicitar cambios",
     "notePlaceholder": "¿Qué debe cambiar el autor?",

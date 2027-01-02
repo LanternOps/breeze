@@ -14,6 +14,8 @@ import { scriptPatternName } from '../scripts/scriptPatternText';
 import SaveProposalToLibraryDialog from './SaveProposalToLibraryDialog';
 
 const COLLAPSE_AFTER_LINES = 40;
+/** The statuses in which nobody has decided yet. */
+const UNDECIDED = new Set(['proposed', 'reviewed']);
 
 export interface ScriptProposalApprovalCardProps {
   proposalId: string;
@@ -425,6 +427,11 @@ function ProposalCard({
             {named(t('ai:aiApprovalDialog.reject'))}
           </button>
         </div>
+      )}
+
+      {/* They may decide their own request and not those of others: the buttons here are for the latter, those of the row for both. */}
+      {!readOnly && !data.viewer.canDecide && UNDECIDED.has(data.proposal.status) && (
+        <p className="mt-3 text-sm text-muted-foreground" data-testid="script-proposal-decide-in-row">{t('ai:scriptProposal.decideInRow')}</p>
       )}
 
       {noteOpen && (

@@ -656,6 +656,7 @@
     "acknowledgeTitle": "Reconnaître les motifs dangereux",
     "acknowledgeRequirement": "La reconnaissance exige le droit d'écriture sur les scripts et une connexion MFA récente.",
     "acknowledgeIncomplete": "Reconnaissez chaque motif pour approuver.",
+    "decideInRow": "Décidez de cette demande dans sa ligne sous Approbations d'actions : Approuver et Refuser s'y trouvent tant que ce script est fermé.",
     "expiresIn": "Expire dans {{duration}}",
     "requestChanges": "Demander des modifications",
     "notePlaceholder": "Que doit changer l'auteur ?",
