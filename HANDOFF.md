@@ -1,6 +1,6 @@
 # A look before version 1.0: one piece of work from the first mail to the paid invoice
 ## State
-Working: both ways are read, the billing findings are proven against a real database, the report below is complete as a draft. Running now: one reviewer tries to refute each finding. No product code is changed.
+Finished: both ways are read, 25 findings, the billing findings and some others are proven against a real database. One reviewer tried to refute each finding from the code: none fell, 14 were narrowed or got another fix, and that is worked in. No product code is changed.
 
 Read on `fix/shared-parts-joined-38` (`fa0df1b5fd`). All line numbers are from there.
 
@@ -29,7 +29,7 @@ What works well: the way back to lists, links between invoice, quote and contrac
 | Ticket → connect | Dialog on the ticket | Device, type | The ticket stays open |
 | Ticket → remote tools, files | `/remote/tools?deviceId=`, `/remote/files/:id` | Device, not the ticket | Close leads to the device (17) |
 | Ticket → script | Dialog on the ticket | Device, customer | "Queued", no way to the run (17) |
-| Ticket → timer | Header and ticket | Ticket, work type | The header knows it, the ticket does not (11) |
+| Ticket → timer | Header and ticket | Ticket, work type | The header can stop it, the ticket cannot (11) |
 | Ticket → log time | Form on the ticket | Ticket, rate, work type | Row and totals are read again |
 | Ticket → timesheet | `/timesheet#week&tech&entry` | Nothing, no link (14) | Would open the entry |
 | Ticket → parts | Form on the ticket, catalog picker | Price, currency | Row and totals are read again |
@@ -61,9 +61,9 @@ What works well: the way back to lists, links between invoice, quote and contrac
 | Ticket list and way back | Tab, filter, page and place are restored | – |
 | Review of held mail | Reason shown, "Open" after converting | 8, 15 |
 | Create ticket | Customer and device from the address | – |
-| Ticket, workbench | Status change by two people is refused with words | 10, 18 |
+| Ticket, workbench | A status change that is no longer allowed is refused with words | 10, 18 |
 | Ticket, details | Tags, category, type in place | 10 |
-| Ticket, time and billing | Names work without a rate | 1, 11, 13, 14 |
+| Ticket, time and billing | Names work without a rate | 1, 11, 12, 13, 14 |
 | Ticket, parts | Edit in place, currency kept | 13 |
 | Ticket, move to another customer | Currency is asked | 19 |
 | Ticket, merge | Preview, time and parts move | – |
@@ -73,7 +73,7 @@ What works well: the way back to lists, links between invoice, quote and contrac
 | Organization and device, Tickets tabs | Organization has "New ticket" | Device has none (left out, see below) |
 | Device menu on the ticket | Same menu as on the device | 17 |
 | Remote tools, files | – | 17 |
-| Header timer | Reads again before it stops | 6 of the left out, 25 |
+| Header timer | Reads again before it stops | 12, 25 |
 | Log time form | Rate and work type filled in | 25 |
 | Timesheet | Links to the ticket, asks about a lost approval | 14, 25 |
 | Invoice list and "New invoice" | Names work without a rate and in another currency | 2, 4, 5 |
@@ -110,7 +110,7 @@ What works well: the way back to lists, links between invoice, quote and contrac
 
 ### 3. Work that is written off, priced anew or deleted after the draft is billed as before, or blocks the invoice
 - **Where:** ticket and timesheet against an invoice draft.
-- **Person:** A draft exists. They set an hour to not billable, lower its rate, or correct the price of a part. They issue, and the customer is billed the old amount. Corrected *hours* do bring a question, so they trust that the rest would too. If a part was deleted, issuing fails with "Parts no longer exist for this organization:" and a raw id.
+- **Person:** A draft exists. They set an hour to not billable, lower its rate, or correct the price of a part. They issue, and the customer is billed the old amount. Corrected *hours* do bring a question, so they trust that the rest would too. The draft editor has "Refresh from time entries"; it counts hours that are no longer billable without naming them, and says nothing about a rate or a part. If a part was deleted, issuing fails with "Parts no longer exist for this organization:" and a raw id.
 - **Proof:** Run: after "not billable", `getInvoiceTimeChanges` is empty and 100.00 is issued; after a rate from 100 to 50, empty and 100.00; a part changed from 1 × 300 to 2 × 30 is issued at 300.00; a deleted part gives `SOURCE_NOT_FOUND`. `A/services/invoiceTimeLineRefresh.ts:177-192` reports only `quantityDrifted`; parts are never compared.
 - **Fix:** add these three verdicts to the question that exists, `W/billing/useTimeChangesQuestion.tsx` and `W/billing/BulkIssueQuestion.tsx`, and compare parts in the same way.
 - **Files:** `invoiceTimeLineRefresh.ts`, `invoiceService.ts`, both question files, `InvoiceActions.tsx`, `billing.json`.
@@ -118,8 +118,8 @@ What works well: the way back to lists, links between invoice, quote and contrac
 
 ### 4. Work that is left out of an invoice is not named
 - **Where:** New invoice from unbilled work, and "Create invoice" on the ticket.
-- **Person:** They make the invoice of the month. An hour from seven weeks ago, an hour that waits for the customer's approval and a timer that still runs are missing. The page says nothing. They expect "3 entries were left out", as for hours without a rate.
-- **Proof:** Run: four entries, one billed, and every list of left-out work in the answer is empty. `W/billing/InvoicesPage.tsx:274-277` fills in the last 30 days. `A/services/invoiceAssembly.ts:232-245` drops the others in the filter. No page lists unbilled work; there is only the CSV export.
+- **Person:** They make the invoice of the month. An hour from seven weeks ago is outside the period that the form suggests; an hour that waits for the customer's approval and a timer that still runs are missing too. The page says nothing. On the ticket, where no period is asked, the same holds for the waiting and the running entry: their rows are marked, the answer to "Create invoice" is not. They expect "3 entries were left out", as for hours without a rate.
+- **Proof:** Run: four entries, one billed, and every list of left-out work in the answer is empty. `W/billing/InvoicesPage.tsx:274-277` fills in the last 30 days. `A/services/invoiceAssembly.ts:232-245` drops the others in the filter. No page lists unbilled work or work that waits for the customer; there is only the CSV export. The timesheet's list of unapproved entries (`W/time/UnapprovedEntries.tsx`) is about internal approval.
 - **Fix:** count older, waiting and running entries in the answer and show them with `W/billing/shared/MissingRateList.tsx`, which has the links already.
 - **Files:** `invoiceAssembly.ts`, `invoiceService.ts`, `InvoicesPage.tsx`, `TicketInvoiceAction.tsx`, `MissingRateList.tsx`.
 - **Size:** M, also the API.
@@ -135,7 +135,7 @@ What works well: the way back to lists, links between invoice, quote and contrac
 ### 6. "Retry failed" installs at once, outside the change window, without a question
 - **Where:** `/software`, page of a deployment.
 - **Person:** The change ran on Saturday night and five devices failed. On Monday at ten they press "Retry failed" and five people are interrupted. "Cancel" beside it does ask.
-- **Proof:** Read: `W/software/DeploymentProgress.tsx:322-335,567` posts directly. `A/services/softwareDeploymentLifecycle.ts:330,401` checks only that it ran once, and never looks at the schedule.
+- **Proof:** Read: `W/software/DeploymentProgress.tsx:322-335,567` posts directly. `A/services/softwareDeploymentLifecycle.ts:330,401` checks only that it ran once, and never looks at the schedule. The approved plan for policy windows lets a retry wait, but only for its new type.
 - **Fix:** `ConfirmDialog` with the number of devices and "starts now".
 - **Files:** `DeploymentProgress.tsx`, `policies.json`.
 - **Size:** S, client only. A time for the retry: M, also the API.
@@ -144,7 +144,7 @@ What works well: the way back to lists, links between invoice, quote and contrac
 - **Where:** the same button.
 - **Person:** The package's install method was removed or no longer fits. They read "Retry started", and a moment later the devices are failed again.
 - **Proof:** Read: the API fails all targets and still answers 200 with `message` (`softwareDeploymentLifecycle.ts:193-224,404-438`). The page has one fixed success text (`DeploymentProgress.tsx:329-331`).
-- **Fix:** read `message` and `retriedDeviceIds`, as the wizard does with `extractDeployFailure` (`W/software/DeploymentWizard.tsx:140`).
+- **Fix:** when the answer has a `message`, show it as an error. `retriedDeviceIds` does not help, because it is filled before the sending. The wizard's `extractDeployFailure` looks for a status that this answer does not have; either extend it or send the status.
 - **Files:** `DeploymentProgress.tsx`, `policies.json`. Together with 6.
 - **Size:** S, client only.
 
@@ -166,15 +166,15 @@ What works well: the way back to lists, links between invoice, quote and contrac
 
 ### 10. Two technicians on one ticket: the older page overwrites the newer work
 - **Where:** `/tickets/:id` and the pane in the list.
-- **Person:** B adds a tag and takes the ticket. A has had it open since the morning, adds another tag or chooses an assignee. B's tag and assignment are gone without a word.
+- **Person:** B adds a tag and takes the ticket. A has had it open since the morning, adds another tag or chooses an assignee. B's tag and assignment are gone without a warning; only the feed shows it afterwards.
 - **Proof:** Read: the page reads the ticket once and after its own actions, otherwise only during a live session (`W/tickets/TicketWorkbench.tsx:303,350-378`). Tags are sent as a whole list (`W/tickets/TicketDetailsSections.tsx:206-210`). The API writes by id alone (`A/services/ticketService.ts:2666-2670`), and for the assignee it compares with what it has just read itself (`:2768,2790-2795`).
-- **Fix:** read again when the window comes back, with `hooks/useOnWindowReturn.ts` and `keepIfUnchanged`, which exists. Then refuse an old page as the status change does.
+- **Fix:** read again when the window comes back, with `hooks/useOnWindowReturn.ts` and `keepIfUnchanged`, which exists. Then refuse an old page with `expectedUpdatedAt`, as `W/devices/DeviceGroupMenuConfirm.tsx:48-53,165` does. The ticket's status change is no example: it too compares only with what the server has just read.
 - **Files:** `TicketWorkbench.tsx`; then `ticketService.ts`, `A/routes/tickets/tickets.ts`, `packages/shared/src/validators/tickets.ts`.
 - **Size:** S for reading again, client only. M with the refusal.
 
-### 11. The ticket does not know that its own timer runs
+### 11. The ticket shows its running timer only as a row, and offers no stop
 - **Where:** ticket, Time & billing and the resolve form.
-- **Person:** The timer runs on this ticket, and the ticket offers "Start timer" and no stop. Pressing it splits the work in two entries. Resolving the ticket does not mention the timer, and it runs on for the finished ticket.
+- **Person:** The timer runs on this ticket. Its row says "running", but the ticket offers "Start timer" and no stop. Pressing it splits the work in two entries. Resolving the ticket does not mention the timer, and it runs on for the finished ticket.
 - **Proof:** Run: a second start on the same ticket makes a second entry. Read: the button is always there (`W/tickets/TicketTimeBilling.tsx:418-426`); `submitResolve` has nothing about time (`W/tickets/TicketWorkbench.tsx:719-772`).
 - **Fix:** share `readRunningTimer` of `W/time/TimerWidget.tsx:21` and show Stop; ask on resolving as the open checklist does.
 - **Files:** `TicketTimeBilling.tsx`, `TicketWorkbench.tsx`, `TicketComposerZone.tsx`, `TimerWidget.tsx`, `L/timerActions.ts`.
@@ -182,8 +182,8 @@ What works well: the way back to lists, links between invoice, quote and contrac
 
 ### 12. Starting a timer silently ends the one on another ticket
 - **Where:** "Start timer", everywhere.
-- **Person:** The timer of yesterday still runs on ticket A. They start one on B and read "Timer started". A now has fourteen hours, and nobody says so. Stopping by hand would show a warning with a link to the entry.
-- **Proof:** Run: the answer to the start on B has nothing about A, while A gets its entry. `A/services/timeEntryService.ts:1279-1291,1352`; `L/timerActions.ts:66-80` against `:117-127`, where `saidLongTimer` is used.
+- **Person:** The timer of yesterday still runs on ticket A. They start one on B and read "Timer started". A now has fourteen hours. Only a line in A's feed says so, and they are on B. Stopping by hand would show a warning with a link to the entry.
+- **Proof:** Run: the answer to the start on B has nothing about A, while A gets its entry. `A/services/timeEntryService.ts:1279-1291,1352`; `L/timerActions.ts:66-80` against `:117-127`, where `saidLongTimer` is used. Ending the old timer is a written decision; the silence is not.
 - **Fix:** return the ended entry and say "Saved on A: 14 h" with `saidLongTimer`.
 - **Files:** `timeEntryService.ts`, `timerActions.ts`, `tickets.json`.
 - **Size:** S to M, also the API.
@@ -191,25 +191,25 @@ What works well: the way back to lists, links between invoice, quote and contrac
 ### 13. The totals of the ticket do not change when the work is billed
 - **Where:** ticket, Time & billing and Parts.
 - **Person:** The invoice went out. The ticket still shows 100.00 billable, and no row says "invoiced". They ask a colleague or create the invoice again. A billed part still offers Delete, which the server refuses.
-- **Proof:** Run: the summary is the same before and after issuing. `A/services/timeEntryService.ts:2192-2256` never looks at the billing status. `W/tickets/TicketTimeBilling.tsx:481-530` and `W/tickets/TicketPartsCard.tsx:375-420` receive `billingStatus` and do not show it.
+- **Proof:** Run: the summary is the same before and after issuing. `A/services/timeEntryService.ts:2192-2256` never looks at the billing status. `W/tickets/TicketTimeBilling.tsx:481-530` and `W/tickets/TicketPartsCard.tsx:375-420` use `billingStatus` only to hide Delete or to lock the price, and never say "invoiced".
 - **Fix:** "Invoiced" on the rows, and "Not billed yet" beside the total.
 - **Files:** `TicketTimeBilling.tsx`, `TicketPartsCard.tsx`, `tickets.json`; for the total `timeEntryService.ts`.
 - **Size:** S for the rows, client only. M with the total.
 
 ### 14. Time on the wrong ticket cannot be moved, and the ticket has no way to its entry
 - **Where:** `/timesheet`, edit; ticket, Time & billing.
-- **Person:** They booked 45 minutes on the wrong ticket. The edit form has no ticket, so they delete the entry and type it again. On the ticket itself an entry shows no date and no link, only Delete.
+- **Person:** They booked 45 minutes on the wrong ticket. The edit form has no ticket, so they delete the entry and type it again. On the ticket itself an entry shows no date and no link, only Delete (and "Write off" when it waits).
 - **Proof:** Read: `W/time/TimesheetPage.tsx:626-637` sends no ticket, although the API takes one (`packages/shared/src/validators/timeEntries.ts:103`). Rows on the ticket: `W/tickets/TicketTimeBilling.tsx:481-530`.
-- **Fix:** `W/tickets/TicketChoice.tsx` in the form; the address of `W/billing/shared/MissingRateList.tsx:12-16` on the row.
+- **Fix:** `W/tickets/TicketChoice.tsx` in the form; the address of `W/billing/shared/MissingRateList.tsx:12-16` on the row; it is private there and should move to `L` first.
 - **Files:** `TimesheetPage.tsx`, `TicketTimeBilling.tsx`.
 - **Size:** M and S, client only.
 
 ### 15. A held mail is judged without its text, and its files and the default assignee are lost
 - **Where:** `/tickets`, Review.
-- **Person:** They see sender, subject and a reason, and must choose the customer without reading the mail. After converting, the screenshot is missing, and nobody is assigned although a default assignee is set. Nothing says so.
-- **Proof:** Read: the list has no text (`A/services/ticketConfigService.ts:746-757`), though it is stored and used on converting (`:862-872`). Converting passes only customer, subject, text and sender (`:898-908`); the usual way adds files and assignee (`inboundEmailService.ts:1117-1142`). Files of a held mail are discarded (`A/jobs/inboundEmailWorker.ts:147-151`).
-- **Fix:** show the text in the row; apply the default assignee; write "had attachments, still in the mailbox" into the ticket.
-- **Files:** as 8.
+- **Person:** They see sender, subject and a reason, and must choose the customer without reading the mail. After converting, the screenshot is missing, and nobody is assigned although a default assignee is set. Nothing says so for mail of an unknown sender; only some failed mails carry a note about their files.
+- **Proof:** Read: the list has no text (`A/services/ticketConfigService.ts:746-757`), though it is stored and used on converting (`:862-872`). Converting passes only customer, subject, text and sender (`:898-908`); the usual way adds files and assignee (`inboundEmailService.ts:1117-1142`). Files fetched for a held Microsoft 365 mail are discarded (`A/jobs/inboundEmailWorker.ts:147-151`). The note exists for failed mail only (`inboundEmailService.ts:223-228`).
+- **Fix:** show the text in the row; apply the default assignee; remember on intake that the mail had files, and write it into the ticket. "Still in the mailbox" is true only for a connected mailbox; the ticket address keeps no copy.
+- **Files:** as 8, and `inboundEmailService.ts`.
 - **Size:** M, also the API. The files themselves: L.
 
 ### 16. Voiding the invoice of a quote promises that the work can be billed again
@@ -222,15 +222,15 @@ What works well: the way back to lists, links between invoice, quote and contrac
 
 ### 17. Remote tools and scripts from a ticket do not come back to it
 - **Where:** ticket, menu of the device.
-- **Person:** They open Remote tools from the ticket, close it and stand on the device. They run a script from the ticket, read "queued", and must open the device, its scripts and search for the run.
+- **Person:** They open Remote tools from the ticket, close it and stand on the device, not on the ticket. Only the browser's Back still leads there. They run a script from the ticket, read "queued", and must open the device, its scripts and search for the run.
 - **Proof:** Read: the address carries only the device (`W/devices/useDeviceRecordActions.tsx:326-333`), and close always goes to it, "the only entry point to this page" (`W/remote/RemoteToolsPage.tsx:499-509`, `RemoteFilesPage.tsx:61-68`). The run id exists (`useDeviceRecordActions.tsx:494-502`), but `W/devices/DeviceMenu.tsx:50-63` takes no `onScriptQueued`; the device page does.
-- **Fix:** carry the ticket and close to it; "View run" in the message with `L/deviceScriptsLink.ts`.
-- **Files:** `useDeviceRecordActions.tsx`, `DeviceMenu.tsx`, `RemoteToolsPage.tsx`, `RemoteFilesPage.tsx`, `pages/remote/tools.astro`.
+- **Fix:** carry the ticket and close to it (the fixed way back was a choice, made when the device was the only entry); "View run" in the message with `L/deviceScriptsLink.ts`.
+- **Files:** `useDeviceRecordActions.tsx`, `DeviceMenu.tsx`, `RemoteToolsPage.tsx`, `RemoteFilesPage.tsx`, `pages/remote/tools.astro`, `L/remoteToolsParams.ts`, which drops all other parameters.
 - **Size:** S, client only.
 
 ### 18. Alert and ticket lose each other
 - **Where:** `/alerts`, row menu; ticket, Resolve.
-- **Person:** They create a ticket from the alert list and read "Ticket T-1001 created" without a link, so they search for the number. A second alert of the same failure cannot be put on that ticket. When the ticket is resolved, the alerts stay open and nobody is told.
+- **Person:** They create a ticket from the alert list and read "Ticket T-1001 created" without a link, so they search for the number. A second alert of the same failure cannot be put on that ticket. When the ticket is resolved, the alerts stay open, and the resolve form does not mention them. The ticket lists them with their state elsewhere on the page.
 - **Proof:** Read: `W/alerts/CreateTicketFromAlertDialog.tsx:66-85` reads only the number, though the API returns the ticket (`A/routes/alerts/alerts.ts:1713-1718`). `POST /tickets/:id/alerts` exists (`A/routes/tickets/tickets.ts:1087`) and no page calls it. `TicketWorkbench.tsx:719-734` sends status and note only.
 - **Fix:** the "Open" action of `W/tickets/InboundReviewQueue.tsx:163-169`; "Add to existing ticket" with `TicketChoice.tsx`; one line in the resolve form, "1 linked alert is still active", as for the checklist.
 - **Files:** `CreateTicketFromAlertDialog.tsx`, `TicketWorkbench.tsx`, `TicketComposerZone.tsx`, `alerts.json`, `tickets.json`.
@@ -246,7 +246,7 @@ What works well: the way back to lists, links between invoice, quote and contrac
 
 ### 20. A device that is off during the window installs days later, in working hours
 - **Where:** deployment wizard, step schedule.
-- **Person:** The page says that the deployment "runs in the period shown here, not in later repeats". A notebook is off on Saturday and installs on Tuesday morning when it is opened.
+- **Person:** The page says that the deployment "runs in the period shown here, not in later repeats". A notebook is off on Saturday and installs on Tuesday morning when it is opened. Only the page of the running deployment says "Queued — device offline".
 - **Proof:** Read: `policies.json:2542`; `A/services/softwareDeployment.ts:225` keeps the order for the standard time, 168 hours (`A/services/commandOfflinePolicy.ts:67`). The approved plan for policy windows leaves the older windows as they are, so the sentence stays wrong.
 - **Fix:** one more sentence: "Devices that are off then install when they come back, up to 7 days later", for a fixed time too.
 - **Files:** `W/software/deploymentWizard/MaintenanceWindowPicker.tsx`, `DeploymentWizard.tsx`, `policies.json`.
@@ -263,7 +263,7 @@ What works well: the way back to lists, links between invoice, quote and contrac
 ### 22. /fleet says "Active deployments 0" while a deployment runs
 - **Where:** `/fleet`.
 - **Person:** They look at the overview during the change and read 0, without a link.
-- **Proof:** Read: `W/fleet/FleetOrchestrationPage.tsx:113` reads `/deployments`, a list whose records are never sent to a device, as the product's own documentation says (`apps/docs/src/content/docs/**/deployments.mdx:110`). Software deployments live under `/software/deployments`. The comment at `:50-52` says that no page lists them, which is no longer true.
+- **Proof:** Read: `W/fleet/FleetOrchestrationPage.tsx:113` reads `/deployments`, a list whose records are never sent to a device, as the product's own documentation says (`apps/docs/src/content/docs/features/deployments.mdx:110`). Software deployments live under `/software/deployments`. The comment at `:50-52` says that no page lists them, which is no longer true.
 - **Fix:** read the totals as `W/software/DeploymentSummaryCards.tsx:44-53` and link to the list.
 - **Files:** `FleetOrchestrationPage.tsx`.
 - **Size:** S, client only for one customer; over all customers also the API.
@@ -272,28 +272,28 @@ What works well: the way back to lists, links between invoice, quote and contrac
 - **Where:** issued invoice, due date.
 - **Person:** They give the customer two more weeks. Breeze shows the new date; the accounting keeps the old one and may call the invoice overdue. The card still says that it is synced, and there is no button to send it again.
 - **Proof:** Read: `A/services/invoiceService.ts:933-950` owes no push, unlike issuing. `W/billing/AccountingSyncCard.tsx:72,237` offers the push only for waiting or failed invoices. An update can carry the date (`A/services/accounting/quickbooksProvider.ts:1193-1200`).
-- **Fix:** owe the push as `oweInvoicePush` does on issuing; until then say "Change it in the accounting too".
-- **Files:** `invoiceService.ts`, `accountingInvoiceOutbox.ts`, `InvoiceDetail.tsx`.
-- **Size:** M, API. The sentence: S, client only.
+- **Fix:** say "Change it in the accounting too" now. Sending it needs an owed update of its own kind: `oweInvoicePush` does nothing for an invoice that has a row, and the worker leaves an invoice that is in the books alone on purpose (`A/services/accounting/accountingInvoiceOutbox.ts:109-127,161-173`).
+- **Files:** `invoiceService.ts`, `accountingInvoiceOutbox.ts`, `accountingSyncWorker.ts`, `InvoiceDetail.tsx`.
+- **Size:** M to L, API. The sentence: S, client only.
 
 ### 24. The PO number from "Accept on behalf" does not reach the invoice
 - **Where:** quote, "Accept on behalf".
-- **Person:** They choose purchase order and type the number. The invoice is issued at once without it, and an issued invoice cannot be changed. If the customer needs the number, they void and reissue.
-- **Proof:** Read: the reference is stored on the acceptance only (`A/services/quoteAcceptService.ts:494`); the notes of the invoice are fixed (`:536`). The help text asks for "a PO number" (`billing.json:1589`).
+- **Person:** They choose purchase order and type the number. If the quote has one-time lines, the invoice is issued at once without it, and an issued invoice cannot be changed. If the customer needs the number, they void and reissue.
+- **Proof:** Read: the reference is kept on the acceptance and the signed agreement (`A/services/quoteAcceptService.ts:494,514`) and shown on the quote, not on the invoice; the notes of the invoice are fixed (`:536`). The help text asks for "a PO number" (`billing.json:1589`).
 - **Fix:** add "PO …" to the notes for this method.
 - **Files:** `quoteAcceptService.ts`.
 - **Size:** S, API.
 
 ### 25. The message after saving time is wrong in two cases
 - **Where:** Stop in the header, Log time, timesheet.
-- **Person:** The time is over the customer's limit and waits for approval, but the message says it was saved, so they expect it on the invoice. Or they empty the note before stopping, and the old note is saved.
-- **Proof:** Read: the API answers with `approvalHold` (`A/services/timeEntryService.ts:1004,1134`), and nothing in the web code reads it. `W/time/TimerWidget.tsx:177` sends `description || undefined`, and the API writes only what is sent (`timeEntryService.ts:1125`).
+- **Person:** The time is over the customer's limit and waits for approval, but the message says only that it was saved. The chip on the row is the one place that says it waits. Or they empty the note before stopping, and the old note is saved.
+- **Proof:** Read: the API answers with `approvalHold` (`A/services/timeEntryService.ts:1004,1134`), and nothing in the web code reads it; the chip comes with the next read. `W/time/TimerWidget.tsx:177` sends `description || undefined`, and the API writes only what is sent (`timeEntryService.ts:1125`).
 - **Fix:** another text when it is held; send the note as it stands.
 - **Files:** `timerActions.ts`, `TicketQuickTimeEntry.tsx`, `TimesheetPage.tsx`, `TimerWidget.tsx`.
 - **Size:** S, client only.
 
 ### Left out to stay at 25, all read and none run
-- **Open ticket misses time from a colleague or the phone** until it is loaded again (`TicketTimeBilling.tsx:270-275`). Solved with 10.
+- **Open ticket misses time from a colleague or the phone** until it is loaded again (`TicketTimeBilling.tsx:270-275`). It reads its own data, so 10 does not solve it; the same hook belongs there. S.
 - **Device, Tickets tab has no "New ticket"** (`W/tickets/DeviceTicketsTab.tsx`; example `W/organizations/record/OrgTicketsTab.tsx:283,305`). S.
 - **The ticket does not name the site of its device** (`A/routes/devices/core.ts:1703` sends it, `W/tickets/useTicketEndpoint.ts` does not read it). S.
 - **A note typed in "Create ticket" replaces the alert's message** (`A/services/ticketService.ts:4093`). S.
@@ -303,16 +303,16 @@ What works well: the way back to lists, links between invoice, quote and contrac
 
 ## Packages
 
-No two packages touch the same component, page or service, except where "after" is written. The language files are shared, so packages that run at the same time must join those lines.
+No two packages touch the same component, page or service, except where "after" is written. The language files are shared, so packages that run at the same time must join those lines. For 14, move the address helper out of `MissingRateList` (package A) before C starts. C, D and E use `TicketChoice` and do not change it.
 
 | Package | Findings | Files | Size |
 |---|---|---|---|
-| A. What an invoice takes and leaves | 1, 2, 3, 4, 5, 9, 16, 23 | `invoiceAssembly`, `invoiceService`, `invoiceTimeLineRefresh`, `invoiceSource`, `quotePay`, `contractService`, `accountingInvoiceOutbox`, `TicketInvoiceAction`, `InvoicesPage`, `InvoiceActions`, `InvoiceDetail`, `QuoteDetail`, `MissingRateList`, the two question files | L; start with 5, 16 and the words of 1 and 2, which are S |
+| A. What an invoice takes and leaves | 1, 2, 3, 4, 5, 9, 16, 23 | `invoiceAssembly`, `invoiceService`, `invoiceTimeLineRefresh`, `invoiceSource`, `quotePay`, `contractService`, `accountingInvoiceOutbox`, `accountingSyncWorker`, `TicketInvoiceAction`, `InvoicesPage`, `InvoiceActions`, `InvoiceDetail`, `QuoteDetail`, `MissingRateList`, the two question files | L; start with the sentences of 5, 16 and 23 and the words of 1 and 2, which are S |
 | B. PO number | 24 | `quoteAcceptService` | S |
 | C. Time and timer | 12, 13, 14, 25 and the first half of 11 | `timeEntryService`, `timerActions`, `TimerWidget`, `TicketTimeBilling`, `TicketPartsCard`, `TicketQuickTimeEntry`, `TimesheetPage` | M |
 | D. The ticket page | 10, 19, the second half of 11 (resolve), 18 | `TicketWorkbench`, `TicketComposerZone`, `TicketMoveOrgDialog`, `ticketService`, `tickets` routes and validators, `CreateTicketFromAlertDialog` | M, after C |
-| E. Held mail | 8, 15 | `ticketConfigService`, `ticketConfig` route, `InboundReviewQueue` | M |
-| F. Device tools and the way back | 17 | `useDeviceRecordActions`, `DeviceMenu`, `RemoteToolsPage`, `RemoteFilesPage`, `tools.astro` | S |
+| E. Held mail | 8, 15 | `ticketConfigService`, `inboundEmailService`, `ticketConfig` route, `InboundReviewQueue` | M |
+| F. Device tools and the way back | 17 | `useDeviceRecordActions`, `DeviceMenu`, `RemoteToolsPage`, `RemoteFilesPage`, `tools.astro`, `remoteToolsParams` | S |
 | G. Deployments | 6, 7, 20, 21 | `DeploymentProgress`, `DeploymentWizard`, `MaintenanceWindowPicker`, `DeploymentList` | S |
 | H. Overview | 22 | `FleetOrchestrationPage` | S |
 
