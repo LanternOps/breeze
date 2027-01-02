@@ -465,6 +465,66 @@ describe('the list of devices', () => {
     expect(await screen.findByTestId('time-select-Member')).not.toBeChecked();
   });
 
+  it('keeps the ticks over Refresh, also those of another page, and drops only what left the filter', async () => {
+    let gone = '';
+    const all = ['First', 'Second', 'Third'];
+    m.fetch.mockImplementation(async (url: string) => {
+      const q = new URL(String(url), 'https://example.com').searchParams;
+      const listed = all.filter((id) => id !== gone);
+      if (q.has('deviceIds') || q.has('deviceId')) {
+        const asked = (q.get('deviceIds') ?? q.get('deviceId'))!.split(',');
+        return page(listed.filter((id) => asked.includes(id)).map((id) => row(id)));
+      }
+      return q.get('page') === '2' ? page([row('Third')], { total: 51, page: 2 })
+        : page(listed.filter((id) => id !== 'Third').map((id) => row(id)), { total: 51 });
+    });
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-First');
+    tick('First');
+    tick('Second');
+    fireEvent.click(screen.getByTestId('time-next'));
+    await screen.findByTestId('time-row-Third');
+    tick('Third');
+    const sites = m.sites.mock.calls.length;
+    const reads = () => m.fetch.mock.calls.filter(([url]) => String(url).startsWith('/time-status')).length;
+    let before = reads();
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(reads()).toBe(before + 2));
+    await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+    expect(screen.getByTestId('time-selected-count')).toHaveTextContent('3 selected');
+    expect(screen.getByTestId('time-select-Third')).toBeChecked();
+
+    // On a page that is not on screen, one leaves the filter.
+    gone = 'Second';
+    before = reads();
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(reads()).toBe(before + 2));
+    await waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent('2 selected'));
+    expect(m.sites).toHaveBeenCalledTimes(sites);
+  });
+
+  it('keeps rows and ticks when Refresh fails, and the next one still looks for every ticked device', async () => {
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    tick('Member');
+    m.fetch.mockResolvedValue(response({}, false));
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByTestId('time-select-Member')).toBeChecked();
+    m.fetch.mockResolvedValue(page([]));
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
+  });
+
+  it('reads the sites again with Refresh after they could not be read', async () => {
+    m.sites.mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ id: 's1', name: 'Harbour' }]);
+    render(<FleetTimeSyncReport />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('time-refresh'));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(await within(screen.getByTestId('time-filter-site')).findByRole('option', { name: 'Harbour' })).toBeInTheDocument();
+  });
+
   it('sends nothing to a device that a refresh took off the list, and keeps what became of the commands', async () => {
     let listed = [row('Recovered'), row('Critical')];
     m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
@@ -482,12 +542,11 @@ describe('the list of devices', () => {
     listed = [row('Critical')];
     fireEvent.click(screen.getByTestId('time-refresh'));
     await waitFor(() => expect(screen.queryByTestId('time-row-Recovered')).toBeNull());
-    await screen.findByTestId('time-row-Critical');
-    expect(screen.queryByTestId('time-selected-count')).toBeNull();
-    expect(screen.getByTestId('time-sync-set-timezone')).toBeDisabled();
+    await waitFor(() => expect(screen.getByTestId('time-selected-count')).toHaveTextContent('1 selected'));
+    expect(screen.getByTestId('time-select-Critical')).toBeChecked();
     expect(screen.getByTestId('time-sync-outcome-Recovered')).toBeInTheDocument();
 
-    tick('Critical');
+    await waitFor(() => expect(screen.getByTestId('time-sync-set-timezone')).toBeEnabled());
     m.fetch.mockClear();
     fireEvent.click(screen.getByTestId('time-sync-set-timezone'));
     fireEvent.click(await screen.findByTestId('time-sync-confirm-timezone'));
