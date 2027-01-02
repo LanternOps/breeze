@@ -808,14 +808,14 @@
     "editRing": "{{name}} bearbeiten",
     "deleteRing": "{{name}} löschen",
     "table": {
-      "order": "Reihenfolge",
+      "order": "Nr.",
       "ring": "Updatering",
-      "deferral": "Zurückstellung",
+      "deferral": "Aufschub",
       "deadline": "Frist",
       "devices": "Geräte",
       "updated": "Aktualisiert",
-      "autoApprove": "Automatisch genehmigen",
-      "heldIndefinitely": "Unbegrenzt zurückgehalten"
+      "autoApprove": "Auto-Freigabe",
+      "heldIndefinitely": "Zurückgehalten"
     },
     "badges": {
       "manual": "Manuell",

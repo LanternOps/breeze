@@ -224,11 +224,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   const person = selected ? `${selected.name || selected.email} (${selected.email})` : '';
 
   return (
-    // The address cell of the shared list may break anywhere; here it gets a width that holds a usual address in one line.
-    <div
-      data-testid="org-users-tab"
-      className="[&_td_.break-all]:inline-block [&_td_.break-all]:min-w-44 [&_td_.break-all]:break-normal [&_td_.break-all]:[overflow-wrap:anywhere]"
-    >
+    <div data-testid="org-users-tab">
       <ReadRegion
         read={members}
         label={t('orgRecord.tabs.users')}
