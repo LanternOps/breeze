@@ -1,3 +1,3 @@
 ## State
 
-Working: no point is done yet (S8, S9, S10, S18, S20 all open); the full clone is fetched, the work branch exists and equals its base, and the rules and today's code are being read. Nothing holds the work up.
+Working: S8 is done and pushed; S9 (invoice lines) runs at the moment; S10, S18 and S20 are open. The base is joined-38. Nothing holds the work up.
