@@ -1160,6 +1160,21 @@ describe('UserRiskPage starts where the organization sees a risk', () => {
     ]);
   });
 
+  it('Retry after a failed list asks for the thresholds again too', async () => {
+    let fail = true;
+    policy = () => (fail ? Promise.resolve(response({}, false)) : answer(thresholds(30, 60, 90)));
+    const routed = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((...args: Parameters<typeof fetchWithAuth>) =>
+      fail && String(args[0]).includes('/user-risk/scores') ? Promise.resolve(response({}, false)) : routed(...args));
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-error');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('user-risk-page');
+    await waitFor(() => expect(lists().at(-1)).toBe('/user-risk/scores?limit=25&minScore=30'));
+    await waitFor(() => expect(screen.getByTestId('user-risk-band-30')).toHaveTextContent('Score 30 to 597'));
+  });
+
   it('a person can still choose lower, and comes back with Clear', async () => {
     policy = () => answer(thresholds(70, 80, 90));
     render(<UserRiskPage />);

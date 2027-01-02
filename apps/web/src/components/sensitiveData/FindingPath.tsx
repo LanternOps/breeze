@@ -15,7 +15,7 @@ export default function FindingPath({ path }: { path: string }) {
     <span className="block break-all font-mono text-xs sm:w-56" title={path}>
       {short === path ? path : (
         <>
-          <span aria-hidden="true" className="max-sm:hidden">{short}</span>
+          <span aria-hidden="true" className="select-none max-sm:hidden">{short}</span>
           <span className="sm:sr-only">{path}</span>
         </>
       )}

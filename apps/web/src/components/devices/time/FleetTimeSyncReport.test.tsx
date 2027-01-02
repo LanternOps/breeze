@@ -516,6 +516,21 @@ describe('the list of devices', () => {
     await waitFor(() => expect(screen.queryByTestId('time-selected-count')).toBeNull());
   });
 
+  it('keeps the ticks over Retry when another page could not be read', async () => {
+    m.fetch.mockResolvedValue(page([row('Member')], { total: 51 }));
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    tick('Member');
+    const sites = m.sites.mock.calls.length;
+    m.fetch.mockResolvedValue(response({}, false));
+    fireEvent.click(screen.getByTestId('time-next'));
+    await screen.findByTestId('time-load-error');
+    m.fetch.mockResolvedValue(page([row('Member')], { total: 51 }));
+    fireEvent.click(screen.getByTestId('time-retry'));
+    expect(await screen.findByTestId('time-select-Member')).toBeChecked();
+    expect(m.sites).toHaveBeenCalledTimes(sites);
+  });
+
   it('reads the sites again with Refresh after they could not be read', async () => {
     m.sites.mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ id: 's1', name: 'Harbour' }]);
     render(<FleetTimeSyncReport />);

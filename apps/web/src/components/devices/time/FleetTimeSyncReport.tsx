@@ -68,9 +68,8 @@ export default function FleetTimeSyncReport() {
     [siteError, setSiteError] = useState(false),
     // Counts the reads after one that failed.
     [siteReads, setSiteReads] = useState(0);
-  const [refresh, setRefresh] = useState(0),
-    // Reads the same list again and keeps its rows and ticks meanwhile.
-    [reread, setReread] = useState(0),
+  // Counts the reads of the same list again, which keep its rows and ticks meanwhile.
+  const [reread, setReread] = useState(0),
     [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState(false);
   const [from, setFrom] = useState(''),
@@ -82,8 +81,8 @@ export default function FleetTimeSyncReport() {
   // All but the search, the order and the page. While only those change, the rows stay until the
   // answer is here, so that the column or the button that was used keeps the focus.
   const filters = useMemo(
-    () => `${refresh}|${state.view}|${fleetQuery({ ...state, q: '', sort: '', page: 1 }, currentOrgId).toString()}`,
-    [state, currentOrgId, refresh],
+    () => `${state.view}|${fleetQuery({ ...state, q: '', sort: '', page: 1 }, currentOrgId).toString()}`,
+    [state, currentOrgId],
   );
   const org = currentOrgId || state.orgId;
   const opens = useOpensRecords();
@@ -113,8 +112,8 @@ export default function FleetTimeSyncReport() {
   );
   // Ticks survive paging, sorting and Refresh; other filters or another organization show other devices.
   const resetKey = useMemo(
-    () => `${refresh}|${fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString()}`,
-    [state, currentOrgId, refresh],
+    () => fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString(),
+    [state, currentOrgId],
   );
   const selection = useListSelection<FleetTimeRow>({ getRowId: rowId, isSelectable, resetKey });
   // For answers that come later than the render that asked.
@@ -136,7 +135,7 @@ export default function FleetTimeSyncReport() {
       return device && (device.orgId !== row.orgId || device.status === 'decommissioned') ? [row] : [];
     }));
   };
-  // Refresh looks for every ticked device, until an answer came: one on another page can have left the list too.
+  // Refresh and Retry look for every ticked device, until an answer came: one on another page can have left the list too.
   const checkTicked = useRef(false);
   const refreshList = () => {
     checkTicked.current = true;
@@ -320,7 +319,7 @@ export default function FleetTimeSyncReport() {
       active = false;
       controller.abort();
     };
-  }, [org, refresh, siteReads]);
+  }, [org, siteReads]);
   const rangeDays =
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
       86_400_000 +
@@ -596,7 +595,7 @@ export default function FleetTimeSyncReport() {
           <button
             type="button"
             data-testid="time-retry"
-            onClick={() => setRefresh((n) => n + 1)}
+            onClick={refreshList}
           >
             {t('timeFleet.retry')}
           </button>

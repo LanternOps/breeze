@@ -109,7 +109,7 @@ function Status({ rem, testId }: PartProps) {
         </p>
       )}
       {endText(rem) && (
-        <p data-testid={`${testId}-end-${rem.id}`} title={endText(rem)!} className="mt-1 line-clamp-2 max-w-56 text-xs text-muted-foreground">
+        <p data-testid={`${testId}-end-${rem.id}`} title={endText(rem)!} className="mt-1 max-w-56 sm:line-clamp-2 text-xs text-muted-foreground">
           {endText(rem)}
         </p>
       )}
@@ -294,7 +294,8 @@ export function RemediationRow({ rem, orgName, boxes, refusal, expanded, onToggl
         <td className={cn(DEVICE_TD, 'font-medium')} title={rem.deviceHostname}>
           <Device rem={rem} orgName={orgName} />
         </td>
-        <td className="px-4 py-3"><Baseline rem={rem} /></td>
+        {/* Its link stops beside the device when the keyboard brings it into view, not under it. */}
+        <td className="px-4 py-3 [&_a]:scroll-ml-72"><Baseline rem={rem} /></td>
         <td className="px-4 py-3 capitalize text-muted-foreground">{actionLabel(rem, t)}</td>
         <td className="px-4 py-3"><Status rem={rem} testId={testId} /></td>
         <td className="px-4 py-3"><Approval rem={rem} /></td>

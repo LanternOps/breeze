@@ -24,6 +24,8 @@ describe('the path of a finding', () => {
     expect(container.firstElementChild).toHaveAttribute('title', path);
     expect(screen.getByText(path)).not.toHaveAttribute('aria-hidden');
     expect(screen.getByText(shortFindingPath(path))).toHaveAttribute('aria-hidden', 'true');
+    // A copied row holds the real path only.
+    expect(screen.getByText(shortFindingPath(path))).toHaveClass('select-none');
     rerender(<FindingPath path="/a.txt" />);
     expect(screen.getAllByText('/a.txt')).toHaveLength(1);
   });
