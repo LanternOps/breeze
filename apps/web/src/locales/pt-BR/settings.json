@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "Excluir {{count}} chaves de registro expiradas?",
     "deleteExpiredCountAll_one": "Excluir {{count}} chave de registro expirada?",
     "deleteExpiredCountAll_other": "Excluir {{count}} chaves de registro expiradas?",
-    "newKeyLabel": "Nova chave, exibida uma única vez"
+    "newKeyLabel": "Nova chave, exibida uma única vez",
+    "lostKeyFound": "Nenhuma resposta chegou, mas a chave \"{{name}}\" foi criada. Seu valor nunca foi mostrado e não pode mais ser lido: rotacione a chave para obter um novo valor ou exclua-a."
   },
   "emailTemplates": {
     "title": "Modelos de e-mail",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Rotacionar chave",
     "revoking": "Revogando...",
     "revokeKey": "Revogar chave",
-    "revokedToast": "Chave de API \"{{name}}\" revogada"
+    "revokedToast": "Chave de API \"{{name}}\" revogada",
+    "lostKeyFound": "Nenhuma resposta chegou, mas a chave \"{{name}}\" foi criada. Seu valor nunca foi mostrado e não pode mais ser lido: rotacione a chave para obter um novo valor ou revogue-a."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Este dispositivo agora pode aprovar solicitações",
@@ -6118,7 +6120,8 @@
     "itemDetails": "Detalhes do item",
     "detailNotRead": "Não foi possível ler os preços por organização e o conteúdo do pacote deste item",
     "orgPricesUnknown": "Desconhecido: não foi possível ler os preços por organização.",
-    "choicesNotRead": "Não foi possível ler os itens que você pode adicionar"
+    "choicesNotRead": "Não foi possível ler os itens que você pode adicionar",
+    "lostBundleFound": "Nenhuma resposta chegou, mas \"{{name}}\" está no catálogo. Os componentes do pacote configurável ainda não foram salvos: salve novamente para adicioná-los."
   },
   "catalogItemsTab": {
     "viewArchived": "Arquivados",

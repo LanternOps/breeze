@@ -3595,7 +3595,13 @@
     "submitStepUp": "Vérifier et démarrer",
     "submitting": "Traitement…",
     "cancel": "Annuler",
-    "genericError": "Impossible de démarrer le mode maintenance."
+    "genericError": "Impossible de démarrer le mode maintenance.",
+    "lost": {
+      "reading": "Aucune réponse n'est revenue : on ne sait donc pas si la maintenance a démarré. Les appareils sont en cours de lecture pour le vérifier.",
+      "unread": "Aucune réponse n'est revenue : on ne sait donc pas si la maintenance a démarré, et les appareils n'ont pas pu être lus. Ils seront relus dès le retour de la connexion.",
+      "absent": "Aucune réponse n'est revenue, et l'appareil n'affiche pas cette fenêtre de maintenance. Votre saisie est toujours là : démarrez-la à nouveau, ou vérifiez encore avec Réessayer.",
+      "absentMany": "Aucune réponse n'est revenue, et tous les appareils n'affichent pas cette fenêtre de maintenance. Votre saisie est toujours là : démarrez-la à nouveau pour tous, ou vérifiez encore avec Réessayer."
+    }
   },
   "forceRebootDialog": {
     "title": "Forcer le redémarrage maintenant",

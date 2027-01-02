@@ -3595,7 +3595,13 @@
     "submitStepUp": "Verificar e iniciar",
     "submitting": "Procesando…",
     "cancel": "Cancelar",
-    "genericError": "No se pudo iniciar el modo de mantenimiento."
+    "genericError": "No se pudo iniciar el modo de mantenimiento.",
+    "lost": {
+      "reading": "No llegó respuesta, por lo que no se sabe si el mantenimiento se inició. Se están leyendo los dispositivos para averiguarlo.",
+      "unread": "No llegó respuesta, por lo que no se sabe si el mantenimiento se inició, y no se pudieron leer los dispositivos. Se leerán de nuevo cuando vuelva la conexión.",
+      "absent": "No llegó respuesta y el dispositivo no muestra esta ventana de mantenimiento. Lo que ingresó sigue aquí: iníciela de nuevo o vuelva a comprobar con Reintentar.",
+      "absentMany": "No llegó respuesta y no todos los dispositivos muestran esta ventana de mantenimiento. Lo que ingresó sigue aquí: iníciela de nuevo para todos o vuelva a comprobar con Reintentar."
+    }
   },
   "forceRebootDialog": {
     "title": "Forzar reinicio ahora",

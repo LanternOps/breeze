@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
     "deleteExpiredCountAll_one": "{{count}} abgelaufenen Registrierungsschlüssel löschen?",
     "deleteExpiredCountAll_other": "{{count}} abgelaufene Registrierungsschlüssel löschen?",
-    "newKeyLabel": "Neuer Schlüssel, wird nur einmal angezeigt"
+    "newKeyLabel": "Neuer Schlüssel, wird nur einmal angezeigt",
+    "lostKeyFound": "Es kam keine Antwort, aber der Schlüssel „{{name}}“ wurde erstellt. Sein Wert wurde nie angezeigt und kann nicht mehr gelesen werden: Rotieren Sie den Schlüssel für einen neuen Wert, oder löschen Sie ihn."
   },
   "emailTemplates": {
     "title": "E-Mail-Vorlagen",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Schlüssel rotieren",
     "revoking": "Widerrufen...",
     "revokeKey": "Schlüssel widerrufen",
-    "revokedToast": "API-Schlüssel \"{{name}}\" widerrufen"
+    "revokedToast": "API-Schlüssel \"{{name}}\" widerrufen",
+    "lostKeyFound": "Es kam keine Antwort, aber der Schlüssel „{{name}}“ wurde erstellt. Sein Wert wurde nie angezeigt und kann nicht mehr gelesen werden: Rotieren Sie den Schlüssel für einen neuen Wert, oder widerrufen Sie ihn."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Dieses Gerät kann jetzt Anfragen genehmigen",
@@ -6118,7 +6120,8 @@
     "itemDetails": "Artikeldetails",
     "detailNotRead": "Die Preise je Organisation und der Paketinhalt dieses Artikels konnten nicht gelesen werden",
     "orgPricesUnknown": "Nicht bekannt: Die Preise je Organisation konnten nicht gelesen werden.",
-    "choicesNotRead": "Die Artikel, die Sie hinzufügen können, konnten nicht gelesen werden"
+    "choicesNotRead": "Die Artikel, die Sie hinzufügen können, konnten nicht gelesen werden",
+    "lostBundleFound": "Es kam keine Antwort, aber „{{name}}“ ist im Katalog. Die Bundle-Komponenten sind noch nicht gespeichert: Speichern Sie erneut, um sie hinzuzufügen."
   },
   "catalogItemsTab": {
     "viewArchived": "Archiviert",

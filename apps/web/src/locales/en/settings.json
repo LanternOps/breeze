@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "Delete {{count}} expired enrollment keys?",
     "deleteExpiredCountAll_one": "Delete {{count}} expired enrollment key?",
     "deleteExpiredCountAll_other": "Delete {{count}} expired enrollment keys?",
-    "newKeyLabel": "New key, shown once"
+    "newKeyLabel": "New key, shown once",
+    "lostKeyFound": "No answer came back, but the key \"{{name}}\" was created. Its value was never shown and cannot be read again: rotate the key for a new value, or delete it."
   },
   "emailTemplates": {
     "title": "Email templates",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Rotate Key",
     "revoking": "Revoking...",
     "revokeKey": "Revoke Key",
-    "revokedToast": "API key \"{{name}}\" revoked"
+    "revokedToast": "API key \"{{name}}\" revoked",
+    "lostKeyFound": "No answer came back, but the key \"{{name}}\" was created. Its value was never shown and cannot be read again: rotate the key for a new value, or revoke it."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "This device can now approve requests",
@@ -6118,7 +6120,8 @@
     "itemDetails": "Item details",
     "detailNotRead": "This item's prices per organization and bundle contents could not be read",
     "orgPricesUnknown": "Not known: the prices per organization could not be read.",
-    "choicesNotRead": "The items you can add could not be read"
+    "choicesNotRead": "The items you can add could not be read",
+    "lostBundleFound": "No answer came back, but \"{{name}}\" is in the catalog. Its bundle components are not saved yet: save again to add them."
   },
   "catalogItemsTab": {
     "viewArchived": "Archived",

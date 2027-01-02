@@ -1800,7 +1800,8 @@
     "deleteExpiredCountAll": "Eliminare {{count}} chiavi di registrazione scadute?",
     "deleteExpiredCountAll_one": "Eliminare {{count}} chiave di registrazione scaduta?",
     "deleteExpiredCountAll_other": "Eliminare {{count}} chiavi di registrazione scadute?",
-    "newKeyLabel": "Nuova chiave, mostrata una sola volta"
+    "newKeyLabel": "Nuova chiave, mostrata una sola volta",
+    "lostKeyFound": "Non è arrivata alcuna risposta, ma la chiave \"{{name}}\" è stata creata. Il suo valore non è mai stato mostrato e non può più essere letto: ruota la chiave per ottenere un nuovo valore, oppure eliminala."
   },
   "emailTemplates": {
     "title": "Modelli e-mail",
@@ -5908,7 +5909,8 @@
     "rotateKey": "Ruota chiave",
     "revoking": "Revoca...",
     "revokeKey": "Revoca chiave",
-    "revokedToast": "Chiave API \"{{name}}\" revocata"
+    "revokedToast": "Chiave API \"{{name}}\" revocata",
+    "lostKeyFound": "Non è arrivata alcuna risposta, ma la chiave \"{{name}}\" è stata creata. Il suo valore non è mai stato mostrato e non può più essere letto: ruota la chiave per ottenere un nuovo valore, oppure revocala."
   },
   "approverDevicesSection": {
     "thisDeviceCanNowApproveRequests": "Questo dispositivo ora può approvare richieste",
@@ -6108,7 +6110,8 @@
     "itemDetails": "Dettagli dell'articolo",
     "detailNotRead": "Non è stato possibile leggere i prezzi per organizzazione e il contenuto del pacchetto di questo articolo",
     "orgPricesUnknown": "Non noto: non è stato possibile leggere i prezzi per organizzazione.",
-    "choicesNotRead": "Non è stato possibile leggere gli articoli che si possono aggiungere"
+    "choicesNotRead": "Non è stato possibile leggere gli articoli che si possono aggiungere",
+    "lostBundleFound": "Non è arrivata alcuna risposta, ma \"{{name}}\" è nel catalogo. I componenti del bundle non sono ancora salvati: salva di nuovo per aggiungerli."
   },
   "catalogItemsTab": {
     "viewArchived": "Archiviati",

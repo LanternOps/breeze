@@ -3595,7 +3595,13 @@
     "submitStepUp": "Verify and start",
     "submitting": "Working…",
     "cancel": "Cancel",
-    "genericError": "Failed to start maintenance mode."
+    "genericError": "Failed to start maintenance mode.",
+    "lost": {
+      "reading": "No answer came back, so it is not known whether maintenance was started. The devices are being read to find out.",
+      "unread": "No answer came back, so it is not known whether maintenance was started, and the devices could not be read. They are read again when the connection is back.",
+      "absent": "No answer came back, and the device does not show this maintenance window. What you entered is still here: start it again, or look once more with Retry.",
+      "absentMany": "No answer came back, and not every device shows this maintenance window. What you entered is still here: start it again for all of them, or look once more with Retry."
+    }
   },
   "forceRebootDialog": {
     "title": "Force reboot now",
