@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
-import type { DeviceListQuery, DeviceRow } from '@breeze/shared';
+import type { DeviceListQuery } from '@breeze/shared';
+import type { DeviceRow } from '@/lib/deviceList/types';
 import { loadDevicePage } from '@/lib/deviceList/deviceListClient';
 import { withRequestLimit } from '../../hooks/requestLimit';
 import { useOrgStore } from '../../stores/orgStore';
