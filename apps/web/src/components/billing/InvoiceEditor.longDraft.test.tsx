@@ -57,8 +57,14 @@ beforeEach(() => {
       return 40 + this.value.length;
     },
   });
+  // A box without a width is one in a hidden tab.
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'offsetWidth', { configurable: true, get: () => 300 });
 });
-afterEach(() => { delete (HTMLTextAreaElement.prototype as { scrollHeight?: number }).scrollHeight; });
+afterEach(() => {
+  const proto = HTMLTextAreaElement.prototype as { scrollHeight?: number; offsetWidth?: number };
+  delete proto.scrollHeight;
+  delete proto.offsetWidth;
+});
 
 const LINES = ['l1', 'l2', 'l3'].map((id, i) => line(id, `Work ${i}`, { description: 'x'.repeat(i * 10), sortOrder: i }));
 

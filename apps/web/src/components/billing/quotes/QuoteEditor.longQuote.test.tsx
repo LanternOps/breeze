@@ -82,8 +82,14 @@ beforeEach(() => {
       return 40 + this.value.length;
     },
   });
+  // A box without a width is one in a hidden tab.
+  Object.defineProperty(HTMLTextAreaElement.prototype, 'offsetWidth', { configurable: true, get: () => 300 });
 });
-afterEach(() => { delete (HTMLTextAreaElement.prototype as { scrollHeight?: number }).scrollHeight; });
+afterEach(() => {
+  const proto = HTMLTextAreaElement.prototype as { scrollHeight?: number; offsetWidth?: number };
+  delete proto.scrollHeight;
+  delete proto.offsetWidth;
+});
 
 describe('QuoteEditor: the heights of many descriptions', () => {
   it('are measured together, and only a long one is cut, with a way to see all of it', async () => {
