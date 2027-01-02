@@ -282,13 +282,15 @@ describe('a page the person may not open is not offered', () => {
     ['topology', '/discovery#topology', only('devices:read')],
     ['baseline list', '/audit-baselines#baselines', only('devices:read', 'organizations:read')],
     ['approvals', '/audit-baselines#approvals', only('devices:read', 'organizations:read')],
-    ['hyper-v', '/backup#hyperv', only('backup:read', 'devices:read')],
     ['sql server', '/backup#mssql', only('backup:read', 'devices:read')],
     ['backup encryption', '/backup#encryption', only('backup:read', 'devices:read')],
     ['statuses', '/settings/ticketing#statuses', only('organizations:read')],
     ['update rings', '/patches#rings', { getScope: () => 'organization' }],
     ['ad-hoc report', '/reports/adhoc', only('reports:read', 'reports:write')],
     ['import tickets', '/tickets/import', only('tickets:read')],
+    ['import tickets', '/tickets/import', only('tickets:read', 'organizations:read')],
+    ['quick support', '/remote/quick-support', only('devices:read')],
+    ['quick support', '/remote/quick-support', { getScope: () => 'organization' }],
   ])('%s: not %s', (query, href, over) => {
     expect(all(query)).toContain(href);
     expect(all(query, over)).not.toContain(href);
@@ -302,6 +304,11 @@ describe('a page the person may not open is not offered', () => {
     ['ticketing', '/settings/ticketing', only('organizations:read')],
     ['patches', '/patches', { getScope: () => 'organization' }],
     ['reports', '/reports', only('reports:read', 'reports:write')],
+    // Its restore asks for backup:read only.
+    ['hyper-v', '/backup#hyperv', only('backup:read')],
+    ['import tickets', '/tickets/import', only('tickets:read', 'organizations:read', 'organizations:write')],
+    ['quick support', '/remote/quick-support', only('remote:access')],
+    ['remote access', '/remote', { ...only('remote:access'), getScope: () => 'organization' }],
   ])('%s: still %s', (query, href, over) => {
     expect(all(query, over)).toContain(href);
   });
@@ -309,6 +316,9 @@ describe('a page the person may not open is not offered', () => {
   it.each([
     ['topology', `/devices/${DEVICE}`, 'topology:read', ['devices:read']],
     ['apply', `/audit-baselines/${DEVICE}`, 'audit:read', ['devices:read', 'organizations:read']],
+    // Without it the page shows its overview in place of the tab.
+    ['ai tasks', `/devices/${DEVICE}`, 'ai_agents:read', ['devices:read']],
+    ['scripts', `/devices/${DEVICE}`, 'scripts:read', ['devices:read']],
   ])('%s of an open record asks for the permission of its read', (query, pathname, needed, held) => {
     const tabs = (...permissions: string[]) => all(query, only(...permissions), { pathname }).filter((href) => href.startsWith(`${pathname}#`));
     expect(tabs(...held, needed)).toHaveLength(1);
