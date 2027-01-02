@@ -5,8 +5,9 @@
  * `Dialog` or a `Drawer` and has a text field of its own. One that uses none of
  * the three stands below with the reason, and leaves the list once it does.
  *
- * It sees files, not windows: a second window in a file that uses a hook
- * already, and a field that a component of another file draws, are not seen.
+ * It sees files, not windows. Not seen: a second window in a file that uses a
+ * hook already, a field that a component of another file draws, and a question
+ * (`ConfirmDialog`) with a text field in it.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

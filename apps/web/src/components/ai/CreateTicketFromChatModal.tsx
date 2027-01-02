@@ -53,7 +53,7 @@ export default function CreateTicketFromChatModal({
     String(draft?.suggestedTimeMinutes ?? 0),
   );
   const [billableOverride, setBillableOverride] = useState<boolean | undefined>(undefined);
-  // The draft is mounted with the window, so what it says is what the window opened with.
+  // A draft that arrives later mounts the form anew, so `draft` is what these fields opened with.
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty:
       subject !== (draft?.subject ?? "") ||
