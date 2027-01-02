@@ -27,7 +27,7 @@ import { formatNumber } from '../../lib/i18n/format';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
-import { onTimerChanged, deleteTimeEntryAction } from '../../lib/timerActions';
+import { onTimerChanged, deleteTimeEntryAction, withApprovalHold } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
@@ -58,7 +58,7 @@ import { useDiscardGuard } from '../settings/useDiscardGuard';
 // ---------------------------------------------------------------------------
 
 /** The answer to an edit. `approvalReset`: the entry was approved, and no longer is. */
-type SavedEntry = Partial<TsEntry> & { approvalReset?: true };
+type SavedEntry = Partial<TsEntry> & { approvalReset?: true; approvalHold?: unknown };
 
 interface TsDay {
   date: string;
@@ -653,7 +653,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         successMessage: (answer: { data?: SavedEntry }) => {
           // Any edit takes an approval away, also one this page has not read yet.
           const approval = answer.data?.approvalReset ? t('longTail.time.TimesheetPage.toasts.approvalRemoved') : null;
-          const withApproval = (sentence: string) => (approval ? `${sentence} ${approval}` : sentence);
+          const withApproval = (sentence: string) => withApprovalHold(approval ? `${sentence} ${approval}` : sentence, answer.data);
           const start = answer.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt;
           const day = timesheetDayOf(start);
           const entryWeek = timesheetWeekOf(day);
@@ -665,7 +665,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
             return withApproval(t('longTail.time.TimesheetPage.toasts.entryListed', { day: dayLabel(day) }));
           }
           const updated = t('longTail.time.TimesheetPage.toasts.entryUpdated');
-          return approval ? withApproval(`${updated}.`) : updated;
+          return withApproval(approval ? `${updated}.` : updated);
         },
         friendly,
         parseSuccess: (data) => requireApiAnswer(data) as { data?: SavedEntry },
