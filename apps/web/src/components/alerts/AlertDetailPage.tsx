@@ -156,7 +156,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
       const data = await response.json();
       if (read !== newestRead.current) return;
       const deviceName = isDeviceAlert({ ownerKind: data.ownerKind, deviceId: data.deviceId })
-        ? data.device?.hostname || data.deviceName || stableT('alertDetailPage.unknownDevice')
+        ? data.deviceName || data.device?.hostname || stableT('alertDetailPage.unknownDevice')
         : data.subjectName || data.ownerLabel || stableT(data.ownerKind === 'topology_site' ? 'subject.topologySite' : 'subject.backupWorkload');
       // Map API response to component structure
       setAlert({

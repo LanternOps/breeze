@@ -95,3 +95,15 @@ describe('AlertDetailPage: the header of the record', () => {
     expect(screen.queryByTestId('alert-resolve-note')).toBeNull();
   });
 });
+
+it('names the device as the alert list does: by its display name, else by its host name', async () => {
+  const device = { id: 'd-1', hostname: 'WS-0001', osType: 'windows', status: 'online' };
+  alerts['a-1'] = make('a-1', { message: 'CPU high on {{device}}', deviceName: 'Front desk', device });
+  const view = await open();
+  expect(screen.getByText('CPU high on Front desk')).toBeInTheDocument();
+  expect(screen.queryByText(/WS-0001/)).toBeNull();
+  view.unmount();
+  alerts['a-1'] = make('a-1', { message: 'CPU high on {{device}}', deviceName: undefined, device });
+  await open();
+  expect(screen.getByText('CPU high on WS-0001')).toBeInTheDocument();
+});
