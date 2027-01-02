@@ -149,7 +149,14 @@ export function scheduleStoredLocaleAfterHydration(
     if (resolved !== i18next.language) void applyLocale(resolved);
   };
   schedule(apply);
-  setTimeout(apply, HYDRATION_WAIT_MS);
+  // Each page that follows brings islands of its own, so the wait starts again with it.
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const wait = () => {
+    clearTimeout(limit);
+    if (!done) limit = setTimeout(apply, HYDRATION_WAIT_MS);
+  };
+  wait();
+  document.addEventListener('astro:after-swap', wait);
 }
 
 /**

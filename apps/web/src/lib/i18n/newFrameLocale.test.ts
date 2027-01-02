@@ -123,4 +123,17 @@ describe('the language while a new frame hydrates', () => {
     await vi.advanceTimersByTimeAsync(5_500);
     expect(i18n.language).toBe('de-DE');
   });
+
+  it('the limit of a hard load starts again with a page that keeps the frame', async () => {
+    await i18n.changeLanguage('en');
+    vi.useFakeTimers();
+    document.body.innerHTML = FRAME + ISLAND;
+    scheduleStoredLocaleAfterHydration();
+    await vi.advanceTimersByTimeAsync(19_000);
+    await swapTo(FRAME + ISLAND);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(i18n.language).toBe('en');
+    await vi.advanceTimersByTimeAsync(15_500);
+    expect(i18n.language).toBe('de-DE');
+  });
 });
