@@ -9,6 +9,7 @@ import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { formatElapsedSeconds } from '../../lib/timeFormat';
 import { formatNumber } from '../../lib/i18n/format';
 import { cn } from '@/lib/utils';
+import { useClickOutside } from '../../hooks/useClickOutside';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { showToast } from '../shared/Toast';
 
@@ -73,16 +74,8 @@ export default function TimerWidget() {
   // Only a window in which nothing was typed or changed closes by a press beside it, on
   // the clock or on its ticket: everything else would be lost without a word.
   const untouched = stopFor !== null && !stopping && description === (stopFor.description ?? '') && billable === stopFor.isBillable;
-  useEffect(() => {
-    if (!untouched) return;
-    const onDown = (e: MouseEvent) => {
-      const pressed = e.target as Node;
-      // The clock closes it by its own click: closed here already, that click would open it again.
-      if (!popoverRef.current?.contains(pressed) && !buttonRef.current?.contains(pressed)) setStopFor(null);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [untouched]);
+  // The clock closes it by its own click: closed here already, that click would open it again.
+  useClickOutside(untouched, [popoverRef, buttonRef], () => setStopFor(null));
 
   // Escape closes the popover and returns focus to the stop button. With something
   // typed or changed, an Escape for a menu or a search box of the page is not for it.

@@ -325,6 +325,27 @@ describe('the window "Stop timer" while the person types', () => {
     expect(button).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('untouched, a press into Help closes it; with something typed it stays', async () => {
+    const pressIntoHelp = async () => {
+      await act(async () => {
+        screen.getByTitle('Help').focus();
+        window.dispatchEvent(new Event('blur'));
+        await new Promise((done) => { setTimeout(done, 5); });
+      });
+    };
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<><TimerWidget /><iframe title="Help" /></>);
+    const user = userEvent.setup();
+    const button = await screen.findByTestId('timer-widget-stop');
+    await user.click(button);
+    await pressIntoHelp();
+    expect(screen.queryByTestId('timer-stop-popover')).toBeNull();
+    await user.click(button);
+    await user.type(text(), 'changed');
+    await pressIntoHelp();
+    expect(screen.getByTestId('timer-stop-popover')).toBeInTheDocument();
+  });
+
   it('untouched, a press beside it closes it also when its timer is gone', async () => {
     fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
     render(<main><h1>Devices</h1><TimerWidget /></main>);

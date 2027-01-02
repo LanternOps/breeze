@@ -178,6 +178,16 @@ describe('Header terminal logout UX', () => {
     return rendered;
   }
 
+  it.each(['accountMenu', 'theme'])('a press into Help closes the menu of %s', async (menu) => {
+    render(<><Header /><iframe title="Help" /></>);
+    const button = screen.getByLabelText(`layout.header.${menu}`);
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    screen.getByTitle('Help').focus();
+    fireEvent.blur(window);
+    await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'));
+  });
+
   // #9840 W5: e2e-tests/pages/BasePage.ts signs out by these ids (testid-only suite).
   it('the account menu trigger and its Sign out item carry the ids BasePage.signOut uses', async () => {
     render(<Header />);

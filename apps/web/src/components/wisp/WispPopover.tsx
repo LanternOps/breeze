@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useClickOutside } from '../../hooks/useClickOutside';
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -41,17 +42,12 @@ export function WispPopoverPanel({ open, onClose, label, testId, className = '',
     restoreRef.current = returnFocusRef?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const panel = panelRef.current;
     (panel?.querySelector<HTMLElement>(FOCUSABLE) ?? panel)?.focus();
+  }, [open, returnFocusRef]);
 
-    const onMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      const inside = containerRef?.current ?? panelRef.current;
-      if (inside?.contains(target)) return;
-      if (target instanceof Element && target.closest('[aria-modal="true"]')) return;
-      onCloseRef.current();
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
-  }, [open, containerRef, returnFocusRef]);
+  useClickOutside(open, containerRef ? [containerRef, panelRef] : panelRef, (pressed) => {
+    if (pressed instanceof Element && pressed.closest('[aria-modal="true"]')) return;
+    onCloseRef.current();
+  });
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Escape') return;

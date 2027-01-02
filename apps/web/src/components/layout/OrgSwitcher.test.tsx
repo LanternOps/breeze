@@ -628,6 +628,15 @@ describe('OrgSwitcher (unified control)', () => {
       expect(screen.queryByTestId('org-switcher-panel')).toBeNull();
     });
   });
+  it('closes on a press into Help, which is a page in a frame', async () => {
+    stubLocation('/devices');
+    render(<><OrgSwitcher /><iframe title="Help" /></>);
+    openDropdown();
+    screen.getByTitle('Help').focus();
+    fireEvent.blur(window);
+    await waitFor(() => expect(screen.queryByTestId('org-switcher-panel')).toBeNull());
+  });
+
   it('rows carry a status dot, not the badge', () => {
     stubLocation('/devices');
     mockStoreState.organizations[1].status = 'trial';
