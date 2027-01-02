@@ -192,7 +192,11 @@
       "mailboxOnly": "Aucun fournisseur de messagerie n’est configuré : {{name}} ne reçoit un avis que si une boîte aux lettres Microsoft 365 est connectée. Il ne contient pas votre texte.",
       "wholeText": "{{name}} reçoit votre texte par e-mail.",
       "someEmail": "{{name}} reçoit un e-mail au sujet de votre réponse."
-    }
+    },
+    "sendNotKnown": "Aucune réponse n’est arrivée ; on ignore donc si ce message a été envoyé.",
+    "notInConversation": "Le message ne figure pas dans la conversation.",
+    "replyWasSent": "La réponse a été envoyée.",
+    "noteWasAdded": "La note interne a été ajoutée."
   },
   "ticketFeed": {
     "channel": {

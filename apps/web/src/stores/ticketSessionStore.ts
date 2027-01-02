@@ -9,6 +9,10 @@ import { loginPathWithNext } from '../lib/authNext';
 import { i18n } from '../lib/i18n';
 import { navigateTo } from '../lib/navigation';
 import { runAction } from '../lib/runAction';
+import { watchOutcome } from '../lib/watchOutcome';
+import { requireApiAnswer } from '../lib/unknownOutcome';
+import { readForCheck, readUntilAnswered, type CheckState, type OutcomeCheck } from '../lib/outcomeCheck';
+import { showToast } from '../components/shared/Toast';
 import { fetchWithAuth, useAuthStore } from './auth';
 import { claimDock, registerDockTool, releaseDock, useDockStore } from './dockStore';
 import { registerLogoutHook } from './logoutHooks';
@@ -46,6 +50,10 @@ export type PendingAttachment = {
 export type PendingSend = {
   key: string; ticketId: string; content: string; isPublic: boolean;
   attachmentIds: string[]; status: 'sending' | 'error'; error?: string;
+  /** No answer came: still `sending` until the conversation says whether it was sent. */
+  check?: CheckState;
+  /** With `error`: the conversation could not be read either, so it may have been sent. */
+  notKnown?: true;
 };
 
 // The host uploads the original File. Tag files picked beside a saved internal
@@ -88,6 +96,8 @@ type Session = {
   attachmentFile(ticketId: string, key: string): File | undefined;
   removeAttachment(ticketId: string, key: string): void;
   dismissSend(ticketId: string, key: string): void;
+  /** Retry of the check that follows a lost answer. */
+  checkSendAgain(ticketId: string, key: string): void;
   endLive(ticketId: string, end: AssistLiveEnd): void;
   refresh(): Promise<void>;
   registerPage(ticketId: string, reload: () => void): () => void;
@@ -158,6 +168,8 @@ let localKeys = 0;
 const localKey = () => `${Date.now().toString(36)}-${(localKeys++).toString(36)}`;
 
 const files = new Map<string, File>();
+/** The checks after a lost answer, by the key of their send. */
+const sendChecks = new Map<string, OutcomeCheck<unknown>>();
 const onUnauthorized = () => void navigateTo(loginPathWithNext(), { replace: true });
 const message = (err: unknown) => err instanceof Error ? err.message : String(err);
 const markedReplies = new Map<string, string>();
@@ -385,8 +397,14 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     set({ pendingSends: { ...get().pendingSends, [ticketId]: sends.filter(s => s.key !== key || s.status !== 'error') } });
   },
 
+  checkSendAgain(ticketId, key) {
+    if (get().pendingSends[ticketId]?.some(s => s.key === key)) sendChecks.get(key)?.retry();
+  },
+
   async send(ticketId, content, isPublic, toastText) {
     const owner = generation;
+    const pressedAt = Date.now();
+    const before = knownComments(ticketId);
     const key = localKey();
     const items = get().attachments[ticketId] ?? [];
     const sourcePage = page?.ticketId === ticketId ? page : undefined;
@@ -397,19 +415,47 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     const sends = () => get().pendingSends[ticketId] ?? [];
     // A new send supersedes the earlier failed ones: their text is still in the box.
     set({ pendingSends: { ...get().pendingSends, [ticketId]: [...sends().filter(s => s.status === 'sending'), pending] } });
+    const update = (next: PendingSend) => {
+      if (generation === owner) set({ pendingSends: { ...get().pendingSends, [ticketId]: sends().map(s => s.key === key ? next : s) } });
+    };
+    const text = toastText ?? ((words: string) => words);
+    const outcome = watchOutcome();
     try {
       await runAction({
-        request: () => fetchWithAuth(`/tickets/${ticketId}/comments`, { method: 'POST', body: JSON.stringify(payload) }),
+        request: outcome.sent(() => fetchWithAuth(`/tickets/${ticketId}/comments`, { method: 'POST', body: JSON.stringify(payload) })),
         errorFallback: i18n.t('tickets:ticketWorkbench.toast.replyFailed'),
         toastText,
         onUnauthorized,
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: outcome.suppressErrorToast,
       });
     } catch (err) {
-      if (generation === owner) {
-        const failed: PendingSend = { ...pending, status: 'error', error: message(err) };
-        set({ pendingSends: { ...get().pendingSends, [ticketId]: sends().map(s => s.key === key ? failed : s) } });
+      if (!outcome.isNotKnown()) {
+        update({ ...pending, status: 'error', error: message(err) });
+        throw err;
       }
-      throw err;
+      if (generation !== owner) throw err;
+      // No answer came: a second reply would reach the customer twice. The conversation says what happened.
+      const check = readUntilAnswered(
+        () => readForCheck<TicketDetail>(`/tickets/${ticketId}`),
+        state => update({ ...pending, check: state }),
+      );
+      sendChecks.set(key, check);
+      const answer = (await check.answer)?.value;
+      sendChecks.delete(key);
+      if (generation !== owner) throw err;
+      const wasSent = answer && answer.data.comments?.some(comment =>
+        !before.has(comment.id) && answer.since(comment.createdAt, pressedAt)
+        && isSameMessage(comment, payload, useAuthStore.getState().user?.id));
+      if (!wasSent) {
+        const error = i18n.t(answer ? 'tickets:ticketComposer.notInConversation' : 'tickets:ticketComposer.sendNotKnown');
+        update({ ...pending, status: 'error', error, ...(answer ? {} : { notKnown: true }) });
+        showToast(answer
+          ? { type: 'error', message: text(i18n.t('tickets:ticketComposer.failedSend', { error })) }
+          : { type: 'warning', message: text(error) });
+        throw err;
+      }
+      showToast({ type: 'success', message: text(i18n.t(isPublic ? 'tickets:ticketComposer.replyWasSent' : 'tickets:ticketComposer.noteWasAdded')) });
     }
     if (generation !== owner) return;
     // Only what was sent leaves; a failed chip stays so the composer can say it was not sent.
@@ -469,6 +515,20 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
 const { getState, setState } = useTicketSessionStore;
 setState(initialState(true));
 
+/** The comments of a ticket that this tab has shown. */
+function knownComments(ticketId: string): Set<string> {
+  const shown = [page?.ticketId === ticketId ? page.ticket : undefined, getState().thread.ticket];
+  return new Set(shown.flatMap(ticket => (ticket?.id === ticketId ? ticket.comments ?? [] : []).map(comment => comment.id)));
+}
+
+/** `comment` is what this person sent: same words, same readers, same files. */
+function isSameMessage(comment: TicketComment, sent: { content: string; isPublic: boolean; attachmentIds: string[] }, userId: string | undefined): boolean {
+  return comment.commentType === 'comment' && !comment.deleted
+    && !!userId && comment.userId === userId
+    && comment.isPublic === sent.isPublic && comment.content.trim() === sent.content.trim()
+    && sent.attachmentIds.every(id => comment.attachments?.some(file => file.id === id));
+}
+
 async function reloadPage(reload: () => void) {
   try { await reload(); } catch { /* The registered page owns its read error. */ }
 }
@@ -514,6 +574,8 @@ function reset(restore = false) {
   seen = undefined;
   reading = undefined;
   files.clear();
+  for (const check of sendChecks.values()) check.stop();
+  sendChecks.clear();
   setState(initialState(restore));
   releaseDock('ticketReply');
 }

@@ -192,7 +192,11 @@
       "mailboxOnly": "Yapılandırılmış bir e-posta sağlayıcısı yok: {{name}} yalnızca bir Microsoft 365 posta kutusu bağlıysa bildirim alır. Bildirim sizin metninizi içermez.",
       "wholeText": "{{name}} metninizi e-postayla alır.",
       "someEmail": "{{name}} yanıtınızla ilgili bir e-posta alır."
-    }
+    },
+    "sendNotKnown": "Yanıt gelmedi, bu yüzden bunun gönderilip gönderilmediği bilinmiyor.",
+    "notInConversation": "Mesaj konuşmada yok.",
+    "replyWasSent": "Yanıt gönderildi.",
+    "noteWasAdded": "Dahili not eklendi."
   },
   "ticketFeed": {
     "channel": {

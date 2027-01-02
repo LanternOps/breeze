@@ -3841,5 +3841,9 @@
     "get_operator_task": "Get AI Task",
     "create_operator_task": "Create AI Task",
     "operator_recipe": "AI Task"
+  },
+  "outcome": {
+    "checking": "Checking whether it was done…",
+    "checkFailed": "The check got no answer either. It is repeated when the connection is back."
   }
 }

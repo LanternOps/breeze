@@ -192,7 +192,11 @@
       "mailboxOnly": "No mail provider is set up: {{name}} gets a notice only if a Microsoft 365 mailbox is connected. It does not contain your text.",
       "wholeText": "{{name}} gets your text by email.",
       "someEmail": "{{name}} gets an email about your reply."
-    }
+    },
+    "sendNotKnown": "No answer came back, so it is not known whether this was sent.",
+    "notInConversation": "The message is not in the conversation.",
+    "replyWasSent": "The reply was sent.",
+    "noteWasAdded": "The internal note was added."
   },
   "ticketFeed": {
     "channel": {

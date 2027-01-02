@@ -3841,5 +3841,9 @@
     "get_operator_task": "Obtenir une tâche IA",
     "create_operator_task": "Créer une tâche IA",
     "operator_recipe": "Tâche IA"
+  },
+  "outcome": {
+    "checking": "Vérification en cours…",
+    "checkFailed": "La vérification n’a pas eu de réponse non plus. Elle est relancée au retour de la connexion."
   }
 }

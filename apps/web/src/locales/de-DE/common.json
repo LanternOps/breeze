@@ -3841,5 +3841,9 @@
     "get_operator_task": "KI-Aufgabe abrufen",
     "create_operator_task": "KI-Aufgabe erstellen",
     "operator_recipe": "KI-Aufgabe"
+  },
+  "outcome": {
+    "checking": "Es wird geprüft, ob es geschehen ist…",
+    "checkFailed": "Auch die Prüfung bekam keine Antwort. Sie wird wiederholt, sobald die Verbindung wieder da ist."
   }
 }

@@ -28,7 +28,7 @@ const posts = () => vi.mocked(fetchWithAuth).mock.calls.map(([, init]) => JSON.p
 /** Each send waits here for its answer. */
 let answers: Array<(response: Response) => void>;
 const succeed = () => act(async () => answers.shift()!(Response.json({ success: true })));
-const fail = () => act(async () => answers.shift()!(Response.json({ error: 'Unavailable' }, { status: 503 })));
+const fail = () => act(async () => answers.shift()!(Response.json({ error: 'Unavailable' }, { status: 409 })));
 
 beforeEach(() => {
   resetTicketSessionStoreForTests();

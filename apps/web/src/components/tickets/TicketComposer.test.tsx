@@ -124,7 +124,7 @@ describe('TicketComposer', () => {
       expect(screen.queryByTestId('ticket-composer-lost-attachments')).toBeNull();
       expect(screen.getByTestId('ticket-composer-pending-send')).toHaveTextContent('Sending…');
       expect(screen.getByTestId('ticket-composer-send')).toHaveAttribute('aria-disabled', 'true');
-      await act(async () => finish(Response.json({ error: 'Unavailable' }, { status: 503 })));
+      await act(async () => finish(Response.json({ error: 'Unavailable' }, { status: 409 })));
       dock.unmount();
       render(<TicketComposer {...props} />);
       expect(screen.getByText(/Not sent: Unavailable/)).toBeVisible();

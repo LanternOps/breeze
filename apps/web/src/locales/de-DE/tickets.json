@@ -192,7 +192,11 @@
       "mailboxOnly": "Es ist kein E-Mail-Anbieter eingerichtet: {{name}} bekommt nur dann eine Benachrichtigung, wenn ein Microsoft 365-Postfach verbunden ist. Ihr Text steht nicht darin.",
       "wholeText": "{{name}} bekommt Ihren Text per E-Mail.",
       "someEmail": "{{name}} bekommt eine E-Mail zu Ihrer Antwort."
-    }
+    },
+    "sendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gesendet wurde.",
+    "notInConversation": "Die Nachricht steht nicht im Verlauf.",
+    "replyWasSent": "Die Antwort wurde gesendet.",
+    "noteWasAdded": "Die interne Notiz wurde hinzugefügt."
   },
   "ticketFeed": {
     "channel": {

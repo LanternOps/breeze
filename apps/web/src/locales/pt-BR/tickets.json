@@ -192,7 +192,11 @@
       "mailboxOnly": "Nenhum provedor de e-mail está configurado: {{name}} recebe um aviso somente se uma caixa de correio do Microsoft 365 estiver conectada. Ele não contém o seu texto.",
       "wholeText": "{{name}} recebe o seu texto por e-mail.",
       "someEmail": "{{name}} recebe um e-mail sobre a sua resposta."
-    }
+    },
+    "sendNotKnown": "Nenhuma resposta chegou, então não se sabe se isto foi enviado.",
+    "notInConversation": "A mensagem não está na conversa.",
+    "replyWasSent": "A resposta foi enviada.",
+    "noteWasAdded": "A nota interna foi adicionada."
   },
   "ticketFeed": {
     "channel": {

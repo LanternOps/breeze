@@ -3841,5 +3841,9 @@
     "get_operator_task": "Ottieni attività IA",
     "create_operator_task": "Crea attività IA",
     "operator_recipe": "Attività IA"
+  },
+  "outcome": {
+    "checking": "Verifica in corso…",
+    "checkFailed": "Neanche la verifica ha avuto risposta. Viene ripetuta quando torna la connessione."
   }
 }

@@ -3841,5 +3841,9 @@
     "get_operator_task": "Obtener tarea de IA",
     "create_operator_task": "Crear tarea de IA",
     "operator_recipe": "Tarea de IA"
+  },
+  "outcome": {
+    "checking": "Comprobando si se hizo…",
+    "checkFailed": "La comprobación tampoco obtuvo respuesta. Se repite cuando vuelva la conexión."
   }
 }

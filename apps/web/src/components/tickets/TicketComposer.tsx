@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useState, useCallback, useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { TICKET_ATTACHMENT_LIMITS, type TicketTemplateVars } from '@breeze/shared';
@@ -12,6 +12,7 @@ import {
 } from '@/lib/ticketComposerDrafts';
 import { composerAttachments, markReplyFile, useTicketSessionStore } from '@/stores/ticketSessionStore';
 import { ActionError } from '../../lib/runAction';
+import OutcomeNotice from '../shared/OutcomeNotice';
 import ReplyMailLine from './ReplyMailLine';
 import { useTicketMessageText } from './ticketActionContext';
 import { mergedIntoTicketId, permanentAttachmentRejection } from './ticketAttachmentErrors';
@@ -145,6 +146,7 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
     : localChips;
   const inFlight = pending?.find(item => item.status === 'sending');
   const sending = submitting || !!inFlight;
+  const notKnownId = useId();
   // Not an internal note in the dock: its box is always a public reply.
   const [outgoing, setOutgoing] = useState<Outgoing | null>(() => inFlight && (!compact || inFlight.isPublic)
     ? { content: inFlight.content, mode: inFlight.isPublic ? 'reply' : 'internal', key: inFlight.key }
@@ -551,11 +553,24 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
         {/* Mounted before it has words, so that they are announced. A failure is
             announced by its toast; the line below is what stays of it. */}
         <div role="status" data-testid="ticket-composer-send-status">
-          {inFlight && <p className="mt-2 text-xs" data-testid="ticket-composer-pending-send">{t('ticketComposer.pendingSend')}</p>}
+          {inFlight && !inFlight.check && <p className="mt-2 text-xs" data-testid="ticket-composer-pending-send">{t('ticketComposer.pendingSend')}</p>}
         </div>
+        {inFlight?.check && (
+          <OutcomeNotice
+            id={notKnownId}
+            state={inFlight.check}
+            message={t('ticketComposer.sendNotKnown')}
+            onRetry={() => useTicketSessionStore.getState().checkSendAgain(inFlight.ticketId, inFlight.key)}
+            returnFocus={() => textareaRef.current?.focus()}
+            testId="ticket-composer-not-known"
+            retryTestId="ticket-composer-check-again"
+          >
+            {inFlight.content && <p className="whitespace-pre-wrap break-words text-foreground">{inFlight.content}</p>}
+          </OutcomeNotice>
+        )}
         {pending?.map(item => item.status === 'error' && (
           <div key={item.key} className="mt-2 text-xs text-destructive-ink" data-testid="ticket-composer-pending-send">
-            {t('ticketComposer.failedSend', { error: item.error })}
+            {item.notKnown ? item.error : t('ticketComposer.failedSend', { error: item.error })}
             <button type="button" className="ml-2 font-medium underline"
               onClick={() => useTicketSessionStore.getState().dismissSend(item.ticketId, item.key)}>
               {t('ticketComposer.dismissSend')}
@@ -661,13 +676,14 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
             onClick={() => void send()}
             // Not `disabled`: that would drop the focus of whoever pressed it.
             aria-disabled={sendBlocked}
+            aria-describedby={inFlight?.check ? notKnownId : undefined}
             data-testid="ticket-composer-send"
             className={cn(
               'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
               isPublic ? 'bg-primary hover:bg-primary/90' : 'bg-warning hover:bg-warning/90 text-warning-foreground'
             )}
           >
-            {sending ? t('ticketComposer.sending') : isPublic ? t('ticketComposer.sendReply') : t('ticketComposer.addInternalNote')}
+            {sending && !inFlight?.check ? t('ticketComposer.sending') : isPublic ? t('ticketComposer.sendReply') : t('ticketComposer.addInternalNote')}
           </button>
         </div>
       </div>

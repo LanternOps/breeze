@@ -192,7 +192,11 @@
       "mailboxOnly": "Nessun provider di posta è configurato: {{name}} riceve un avviso solo se è collegata una casella di posta Microsoft 365. Non contiene il testo della risposta.",
       "wholeText": "{{name}} riceve il testo della risposta via email.",
       "someEmail": "{{name}} riceve un'email sulla risposta."
-    }
+    },
+    "sendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se è stato inviato.",
+    "notInConversation": "Il messaggio non è nella conversazione.",
+    "replyWasSent": "La risposta è stata inviata.",
+    "noteWasAdded": "La nota interna è stata aggiunta."
   },
   "ticketFeed": {
     "channel": {
