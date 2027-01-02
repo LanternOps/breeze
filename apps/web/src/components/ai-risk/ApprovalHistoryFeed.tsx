@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { scrollWithinNearest } from "../../lib/scrollWithin";
 import { formatRelativeTime, formatToolName } from "../../lib/utils";
+import { CHIP_TONE } from "../shared/chipTones";
 import type { ActionRequest, ToolExecution } from "./AiRiskDashboard";
 import { ConversationName, type ConversationOf } from "./useConversations";
 import { useTempPasswordOutcomeText, useTempPasswordReveal, type TempPasswordReveal } from "./TempPasswordWindow";
@@ -27,7 +28,7 @@ const STATUS_BADGE: Record<
 > = {
   approved: {
     icon: CheckCircle,
-    className: "bg-green-500/15 text-green-700 border-green-500/30",
+    className: CHIP_TONE.success,
   },
   // Approved and running now: nothing waits for a person.
   executing: {
@@ -36,32 +37,32 @@ const STATUS_BADGE: Record<
   },
   completed: {
     icon: CheckCircle,
-    className: "bg-green-500/15 text-green-700 border-green-500/30",
+    className: CHIP_TONE.success,
   },
   rejected: {
     icon: XCircle,
-    className: "bg-red-500/15 text-red-700 border-red-500/30",
+    className: CHIP_TONE.danger,
   },
   // #10411: the platform refused the call before it ran — never "pending".
   refused: {
     icon: XCircle,
-    className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+    className: CHIP_TONE.neutral,
   },
   expired: {
     icon: XCircle,
-    className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+    className: CHIP_TONE.neutral,
   },
   cancelled: {
     icon: XCircle,
-    className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+    className: CHIP_TONE.neutral,
   },
   failed: {
     icon: XCircle,
-    className: "bg-red-500/15 text-red-700 border-red-500/30",
+    className: CHIP_TONE.danger,
   },
   pending: {
     icon: Clock,
-    className: "bg-amber-500/15 text-amber-700 border-amber-500/30",
+    className: CHIP_TONE.warning,
   },
 };
 /** A status this build does not know: shown by its name, never as one that waits. */
@@ -136,7 +137,7 @@ function RequestRow({ request }: { request: ActionRequest }) {
         <StatusBadge status={request.status} />
       </div>
       <p className="mt-0.5 break-words text-xs text-muted-foreground">{formatToolName(request.toolName)}</p>
-      {request.errorMessage && <p className="mt-0.5 break-words text-xs text-red-600">{errorText(request.errorMessage)}</p>}
+      {request.errorMessage && <p className="mt-0.5 break-words text-xs text-destructive-ink">{errorText(request.errorMessage)}</p>}
       <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
         <span>{formatRelativeTime(new Date(request.createdAt))}</span>
         {/* bare-hash-anchor-exempt: this page is never /approvals */}
@@ -318,10 +319,10 @@ function ApprovalList({
                   )}
                   {exec.errorMessage && (
                     <div className="mt-2">
-                      <p className="mb-1 text-xs font-medium text-red-600">
+                      <p className="mb-1 text-xs font-medium text-destructive-ink">
                         {t("aiRiskApprovalHistoryFeed.error")}
                       </p>
-                      <p className="text-xs text-red-600">
+                      <p className="text-xs text-destructive-ink">
                         {errorText(exec.errorMessage)}
                       </p>
                     </div>

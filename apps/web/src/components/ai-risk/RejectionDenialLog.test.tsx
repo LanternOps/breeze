@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { useState, type ComponentProps } from 'react';
 import { RejectionDenialLog as Log, type DenialStatusFilter } from './RejectionDenialLog';
 import type { SecurityEvent, ToolExecution } from './AiRiskDashboard';
+import { expectReadable, QUEUE_BASES } from '../../testUtils/themeContrast';
 
 function RejectionDenialLog(props: Omit<ComponentProps<typeof Log>, 'filter' | 'onFilterChange'>) {
   const [filter, setFilter] = useState<DenialStatusFilter>('all');
@@ -182,5 +183,20 @@ describe('RejectionDenialLog on a narrow screen', () => {
     expect(frame).toHaveClass('overflow-x-auto');
     expect(frame).not.toHaveClass('overflow-hidden');
     expect(within(frame).getAllByRole('columnheader')).toHaveLength(5);
+  });
+});
+
+describe('RejectionDenialLog in both themes', () => {
+  it('shows each outcome in a readable mark', () => {
+    render(
+      <RejectionDenialLog
+        executions={[execution({ id: 'a', status: 'failed' }), execution({ id: 'b', status: 'rejected' }), execution({ id: 'c', status: 'refused' })]}
+        securityEvents={[guardrailBlock()]}
+        loading={false}
+      />,
+    );
+    const marks = [...document.querySelectorAll('td .rounded-full')];
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) expectReadable(mark.textContent!, mark.className, [], QUEUE_BASES);
   });
 });

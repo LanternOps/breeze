@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
+import { CHIP_TONE } from '../shared/chipTones';
 import { CardActions, CardField, DataCard } from '../shared/ResponsiveTable';
 import { DeviceCell } from '../shared/list';
 import { TICKED_CARD_CLASS, type ListRowSelection } from '../shared/list/parts';
@@ -31,19 +32,19 @@ const endText = (rem: Remediation) => {
 const hasEvidence = (rem: Remediation) =>
   Boolean(requestReason(rem) || rem.approvedBy || rem.approvedAt || rem.approvalNote || rem.beforeState || rem.afterState || rem.rollbackHint);
 
-const statusBadge: Record<string, string> = {
-  pending_approval: 'bg-amber-500/20 text-amber-800 border-amber-500/40',
-  queued: 'bg-blue-500/20 text-blue-700 border-blue-500/30',
-  in_progress: 'bg-sky-500/20 text-sky-700 border-sky-500/30',
-  completed: 'bg-emerald-500/20 text-emerald-700 border-emerald-500/30',
-  failed: 'bg-red-500/20 text-red-700 border-red-500/40',
-  cancelled: 'bg-gray-500/20 text-gray-700 border-gray-500/30',
+export const statusBadge: Record<string, string> = {
+  pending_approval: CHIP_TONE.warning,
+  queued: CHIP_TONE.info,
+  in_progress: CHIP_TONE.info,
+  completed: CHIP_TONE.success,
+  failed: CHIP_TONE.danger,
+  cancelled: CHIP_TONE.neutral,
 };
 
-const approvalBadge: Record<string, string> = {
-  pending: 'bg-amber-500/20 text-amber-800 border-amber-500/40',
-  approved: 'bg-emerald-500/20 text-emerald-700 border-emerald-500/30',
-  rejected: 'bg-red-500/20 text-red-700 border-red-500/40',
+export const approvalBadge: Record<string, string> = {
+  pending: CHIP_TONE.warning,
+  approved: CHIP_TONE.success,
+  rejected: CHIP_TONE.danger,
 };
 
 /** The column of the device stays in view while the table scrolls: nobody decides about a row without seeing whose it is. */

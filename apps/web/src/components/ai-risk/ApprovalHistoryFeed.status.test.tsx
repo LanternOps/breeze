@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
+import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 import ApprovalHistoryFeed from './ApprovalHistoryFeed';
 import type { ToolExecution } from './AiRiskDashboard';
 
@@ -37,4 +38,9 @@ describe('ApprovalHistoryFeed status', () => {
   it('names a call the platform stopped in words', () => {
     expect(badge('refused').text).toBe('Stopped');
   });
+
+  it.each(['approved', 'executing', 'completed', 'rejected', 'refused', 'expired', 'cancelled', 'failed', 'pending'])(
+    'the mark of %s is readable in light and dark',
+    (status) => expectReadable(status, badge(status).look, [], PANE_BASES),
+  );
 });
