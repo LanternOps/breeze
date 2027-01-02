@@ -317,6 +317,25 @@ describe('i18n runtime (namespaced, lazy locales)', () => {
       await vi.waitFor(() => expect(i18n.language).toBe('pt-BR'));
     });
 
+    it('does not wait for ever for an island whose code never arrives', async () => {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, 'pt-BR');
+      await loadLocale('pt-BR');
+      const island = document.createElement('astro-island');
+      island.setAttribute('ssr', '');
+      island.setAttribute('client', 'load');
+      document.body.appendChild(island);
+      vi.useFakeTimers();
+      try {
+        scheduleStoredLocaleAfterHydration();
+        await vi.advanceTimersByTimeAsync(19_000);
+        expect(i18n.language).toBe('en');
+        await vi.advanceTimersByTimeAsync(1_500);
+        expect(i18n.language).toBe('pt-BR');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     // Astro clears `ssr` when hydration is DISPATCHED, not when React commits it. React works in
     // slices, and timers and idle callbacks run between them: a language that changes there meets
     // the English markup of the server in the middle of hydration.

@@ -140,26 +140,32 @@ export function scheduleStoredLocaleAfterHydration(
 ): void {
   // English is what the server drew. A change from now on comes through `subscribeLocale`.
   if (readResolvedLocalePreference() === i18next.language) return;
-  schedule(() => {
+  let done = false;
+  const apply = () => {
+    // A new frame that came meanwhile waits for islands of its own.
+    if (done || newFrame) return;
+    done = true;
     const resolved = readResolvedLocalePreference();
     if (resolved !== i18next.language) void applyLocale(resolved);
-  });
+  };
+  schedule(apply);
+  setTimeout(apply, HYDRATION_WAIT_MS);
 }
 
 /**
- * Longest wait for the islands of a new frame: one whose code never loads keeps its `ssr` marker for
+ * Longest wait for the islands of a page: one whose code never loads keeps its `ssr` marker for
  * ever. Long, because a language that changes before a slow line has brought the code is the mismatch again.
  */
-const NEW_FRAME_WAIT_MS = 20_000;
+const HYDRATION_WAIT_MS = 20_000;
 /** Set while the islands of a new frame hydrate; `locale` is what was asked for meanwhile. */
 let newFrame: { locale?: LocalePreference } | null = null;
 
 /**
  * A soft navigation that brings a whole new frame (the sign-in page leads to `/`) is a first load
  * in an old runtime: the server drew every island in English, and i18next already speaks the
- * reader's language. So it goes back to English before the page is swapped in, and the language
- * follows after hydration, as on a hard load. Where the frame on screen stays
- * (`transition:persist`), it keeps its language.
+ * reader's language. So it goes back to English, but only once the old page is gone: that one would be
+ * drawn in English and read its data again. The language follows after hydration, as on a hard load.
+ * Where the frame on screen stays (`transition:persist`), it keeps its language.
  */
 function startNewFrameInEnglish(event: Event): void {
   const incoming = (event as Event & { newDocument?: Document }).newDocument;
@@ -172,7 +178,6 @@ function startNewFrameInEnglish(event: Event): void {
   const frame: { locale?: LocalePreference } = {};
   newFrame = frame;
   latestLocaleRequest += 1; // a change that is still loading must not land in the middle
-  if (i18next.language !== 'en') void i18next.changeLanguage('en');
 
   const finish = () => {
     if (newFrame !== frame) return;
@@ -181,8 +186,12 @@ function startNewFrameInEnglish(event: Event): void {
     if (resolved !== i18next.language) void applyLocale(resolved);
   };
   document.addEventListener('astro:after-swap', () => {
+    // Astro takes the old islands down in later listeners of this event; React draws the new ones in a later task.
+    queueMicrotask(() => {
+      if (newFrame === frame && i18next.language !== 'en') void i18next.changeLanguage('en');
+    });
     scheduleAfterAstroHydration(finish);
-    setTimeout(finish, NEW_FRAME_WAIT_MS);
+    setTimeout(finish, HYDRATION_WAIT_MS);
   }, { once: true });
 }
 
