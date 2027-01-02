@@ -6,7 +6,7 @@ import { asList } from '@/lib/asList';
 import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
 import { GroupExecutionNotice } from '../filters/GroupExecutionNotice';
 import { useScriptRunGroupPreview } from '@/hooks/useScriptRunGroupPreview';
-import { MAX_SCRIPT_RUN_GROUPS, MAX_SCRIPT_RUN_TARGETS } from '@/lib/scriptExecute';
+import { goneGroupIds, MAX_SCRIPT_RUN_GROUPS, MAX_SCRIPT_RUN_TARGETS } from '@/lib/scriptExecute';
 import { useJwtClaims } from '@/lib/authScope';
 import { AllOrgsBadge } from '../devices/AllOrgsBadge';
 import { useOrgScope } from '../../hooks/useOrgScope';
@@ -63,8 +63,12 @@ export type GroupSelectionSummary = {
   /** Names of the members read so far, in every state. */
   deviceLabels: ReadonlyMap<string, string>;
   groupNames: ReadonlyMap<string, string>;
-  /** `groupNames` holds the whole list: a chosen group that is not in it is gone. */
-  listRead: boolean;
+  /** The selected groups that are gone: the list, once it is read, does not hold them, or the server refuses them. */
+  goneIds: readonly string[];
+  /** The `reading` of which everything has answered: list, count and members. Null while one of them is read. */
+  settledReading: number | null;
+  /** The list or the count could not be read the last time: what is shown can be old. */
+  readFailed: boolean;
 };
 
 type GroupTargetPickerProps = {
@@ -78,6 +82,8 @@ type GroupTargetPickerProps = {
    * picker a new `key`, and clear `selectedIds`, when the organization changes.
    */
   orgId?: string;
+  /** Another number reads all of it again. The list stays on screen meanwhile, and when that read fails. */
+  reading?: number;
 };
 
 type ListState = 'loading' | 'ready' | 'error';
@@ -102,10 +108,14 @@ export default function GroupTargetPicker({
   onSelectedIdsChange,
   onSummaryChange,
   orgId,
+  reading = 0,
 }: GroupTargetPickerProps) {
   const { t } = useTranslation('scripts');
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [listState, setListState] = useState<ListState>('loading');
+  /** The last `reading` of which the list has answered. */
+  const [listAnswer, setListAnswer] = useState<{ reading: number; failed: boolean } | null>(null);
+  const listReading = useRef(reading);
   // The list leaves out the partner's own groups only because the header shows one organization.
   const [hiddenByHeader, setHiddenByHeader] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -114,7 +124,9 @@ export default function GroupTargetPicker({
   const [search, setSearch] = useState('');
   // groupId -> members, or 'error' when that group's member list failed.
   const [members, setMembers] = useState<Record<string, MemberRow[] | 'error'>>({});
+  // The members of every selected group, asked for once in each `reading`.
   const requested = useRef(new Set<string>());
+  const membersReading = useRef(reading);
   // A partner user with access to every organization may run a script on the
   // partner's own groups across organizations; nobody else may (the server
   // refuses), so only they are offered them. Only in the all-organizations
@@ -126,7 +138,9 @@ export default function GroupTargetPicker({
 
   useEffect(() => {
     let cancelled = false;
-    setListState('loading');
+    const again = listReading.current !== reading;
+    listReading.current = reading;
+    if (!again) setListState('loading');
     const mayRunOnPartnerGroups = !orgId && partnerScope && canManagePartnerWide;
     const offerPartnerGroups = mayRunOnPartnerGroups && getAmbientOrgId() === null;
     setHiddenByHeader(mayRunOnPartnerGroups && !offerPartnerGroups);
@@ -143,22 +157,37 @@ export default function GroupTargetPicker({
         if (cancelled) return;
         setGroups(asList(data, 'groups').map(toGroupRow).filter((row): row is GroupRow => row !== null));
         setListState('ready');
+        setListAnswer({ reading, failed: false });
       })
       .catch(() => {
-        if (!cancelled) setListState('error');
+        if (cancelled) return;
+        setListState((now) => (again && now === 'ready' ? now : 'error'));
+        setListAnswer({ reading, failed: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [orgId, partnerScope, canManagePartnerWide, reloadKey]);
+  }, [orgId, partnerScope, canManagePartnerWide, reloadKey, reading]);
+
+  // How many devices a run takes, which groups it skips and the limit: the
+  // server's answer, the same one the Device groups page shows.
+  const { status: previewStatus, preview, error: previewError, retry: retryPreview } = useScriptRunGroupPreview(selectedIds, { orgId });
 
   // Membership of every selected group, read once per group. This is what the
   // Groups page shows (dynamic groups: the last materialised evaluation). It
   // gives what the preview does not: names, systems and who is offline.
   useEffect(() => {
+    if (membersReading.current !== reading) {
+      membersReading.current = reading;
+      // A new set: an answer to the reading before is dropped.
+      requested.current = new Set();
+      setMembers({});
+      retryPreview();
+    }
+    const asked = requested.current;
     for (const id of selectedIds) {
-      if (requested.current.has(id)) continue;
-      requested.current.add(id);
+      if (asked.has(id)) continue;
+      asked.add(id);
       fetchWithAuth(`/device-groups/${encodeURIComponent(id)}/devices`)
         .then(async (response) => {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -166,17 +195,13 @@ export default function GroupTargetPicker({
           const rows = asList(data, 'devices').filter(
             (row): row is MemberRow => !!row && typeof (row as MemberRow).deviceId === 'string',
           );
-          setMembers((prev) => ({ ...prev, [id]: rows }));
+          if (asked === requested.current) setMembers((prev) => ({ ...prev, [id]: rows }));
         })
         .catch(() => {
-          setMembers((prev) => ({ ...prev, [id]: 'error' }));
+          if (asked === requested.current) setMembers((prev) => ({ ...prev, [id]: 'error' }));
         });
     }
-  }, [selectedIds, membersReloadKey]);
-
-  // How many devices a run takes, which groups it skips and the limit: the
-  // server's answer, the same one the Device groups page shows.
-  const { status: previewStatus, preview, retry: retryPreview } = useScriptRunGroupPreview(selectedIds, { orgId });
+  }, [selectedIds, membersReloadKey, reading, retryPreview]);
 
   const retryCount = useCallback(() => {
     if (previewStatus === 'error') retryPreview();
@@ -243,6 +268,12 @@ export default function GroupTargetPicker({
     return { state: 'known', compatible: compatible.length, offline: compatible.filter((row) => row.status !== 'online').length };
   }, [members, preview, scriptOsTypes]);
 
+  const goneIds = useMemo(() => {
+    const refused = goneGroupIds(previewError);
+    return selectedIds.filter((id) => (listState === 'ready' && !groupNames.has(id)) || refused.includes(id));
+  }, [groupNames, listState, previewError, selectedIds]);
+  const settled = listAnswer?.reading === reading && previewStatus !== 'loading' && selectedIds.every((id) => members[id] !== undefined);
+
   const summary = useMemo<GroupSelectionSummary>(() => ({
     status: previewStatus,
     allSkipped: preview !== null && preview.groups.length > 0 && preview.groups.every((group) => group.refused),
@@ -254,8 +285,10 @@ export default function GroupTargetPicker({
     groups: chosenGroups,
     deviceLabels,
     groupNames,
-    listRead: listState === 'ready',
-  }), [chosenGroups, details, deviceLabels, groupNames, listState, preview, previewStatus]);
+    goneIds,
+    settledReading: settled ? reading : null,
+    readFailed: listAnswer?.failed === true || previewStatus === 'error',
+  }), [chosenGroups, details, deviceLabels, goneIds, groupNames, listAnswer, preview, previewStatus, reading, settled]);
 
   const onSummaryRef = useRef(onSummaryChange);
   onSummaryRef.current = onSummaryChange;

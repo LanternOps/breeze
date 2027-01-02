@@ -125,60 +125,190 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     );
   });
 
-  /** The picker is mounted again and reads its list again: these are the groups that it finds then. */
-  async function readAgain(found: typeof groups) {
+  /** From now on the server knows these groups only. A group that is gone: 404 from the preview and from its members. */
+  function nowThere(found: typeof groups, change: (url: string) => Response | Promise<Response> | undefined = () => undefined) {
     const base = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url === '/device-groups' ? respond({ data: found }) : base(url, init)));
-    fireEvent.click(screen.getByTestId('run-target-mode-devices'));
-    fireEvent.click(screen.getByTestId('run-target-mode-groups'));
-    if (found.length > 0) await screen.findByTestId(`group-checkbox-${found[0]!.id}`);
-    else await screen.findByText('No device groups found.');
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const other = change(url);
+      if (other) return other;
+      if (url === '/device-groups') return respond({ data: found });
+      if (url === '/scripts/group-target/preview') {
+        const { target } = JSON.parse(String(init!.body)) as { target: { groupIds: string[] } };
+        const groupIds = target.groupIds.filter((id) => !found.some((group) => group.id === id));
+        if (groupIds.length > 0) return respond({ error: 'gone', code: 'GROUP_NOT_FOUND', groupIds }, 404);
+      }
+      return base(url, init);
+    });
   }
-  const GONE = '1 selected group no longer exists or is not accessible. Reload the list and try again.';
-
-  it.each([
-    ['another one is left', groups.slice(0, 1)],
-    ['no other one is left', []],
-  ])('a chosen group that was deleted meanwhile is refused before the question, when %s', async (_what, found) => {
-    const onExecute = renderModal();
+  const goneText = (name: string) => `This group no longer exists, or you have no access to it: ${name}. It was taken out of your selection.`;
+  const executeButton = () => screen.getByRole('button', { name: /^(Confirm )?Execute$/ });
+  const ticked = (id: string) => (screen.getByTestId(`group-checkbox-${id}`) as HTMLInputElement).checked;
+  async function chosen(...ids: string[]) {
     await chooseGroups();
-    fireEvent.click(screen.getByTestId('group-checkbox-g-2'));
-    await readAgain(found);
-    // The picker tells the dialog what it read right after it has drawn it.
+    for (const id of ids) fireEvent.click(screen.getByTestId(`group-checkbox-${id}`));
+    await screen.findByTestId('group-summary');
+  }
+
+  it('the question counts and names what is there when it opens, not what was there when the window opened', async () => {
+    renderModal();
+    await chosen('g-1');
+    installFetch({ 'g-1': [member('d-1'), member('d-2'), member('d-3', 'offline')] });
+    nowThere([{ ...groups[0]!, name: 'Reception' }]);
+    fireEvent.click(executeButton());
+    const question = await screen.findByTestId('group-confirm-text');
+    expect(question).toHaveTextContent('3 unique devices');
+    expect(screen.getByTestId('group-confirm-names')).toHaveTextContent('Reception');
+    expect(question).not.toHaveTextContent('could not be read again');
+  });
+
+  it('while the groups are read again the button waits: it keeps the focus and takes no second press', async () => {
+    const onExecute = renderModal();
+    await chosen('g-1');
+    let answer: (response: Response) => void = () => {};
+    nowThere(groups, (url) => (url === '/device-groups' ? new Promise((resolve) => { answer = resolve; }) : undefined));
+    const button = executeButton();
+    button.focus();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    const asked = fetchMock.mock.calls.length;
+    fireEvent.click(button);
     await act(async () => {});
-    fireEvent.click(screen.getByText('Execute'));
-    expect(screen.getByTestId('script-execute-error').textContent).toBe(GONE);
+    expect(fetchMock.mock.calls.slice(asked).filter(([url]) => url === '/device-groups')).toEqual([]);
     expect(screen.queryByTestId('group-confirm-text')).toBeNull();
+    // The list stays on screen.
+    expect(ticked('g-1')).toBe(true);
+    await act(async () => answer(respond({ data: groups })));
+    await screen.findByTestId('group-confirm-text');
+    expect(button).toHaveFocus();
+    expect(button).not.toHaveAttribute('aria-busy');
     expect(onExecute).not.toHaveBeenCalled();
   });
 
-  it('what was said about a group that is gone goes when other groups are chosen', async () => {
+  it('after a long read the question takes no press at once: one made out of impatience must not answer it', async () => {
+    const onExecute = renderModal();
+    await chosen('g-1');
+    vi.useFakeTimers();
+    try {
+      nowThere(groups, (url) => (url === '/device-groups' ? new Promise((resolve) => { setTimeout(() => resolve(respond({ data: groups })), 2000); }) : undefined));
+      fireEvent.click(executeButton());
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(screen.getByTestId('group-confirm-text')).toBeInTheDocument();
+      fireEvent.click(executeButton());
+      expect(onExecute).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
+      expect(onExecute).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['another choice', () => fireEvent.click(screen.getByTestId('group-checkbox-g-2'))],
+    ['the other way to choose', () => fireEvent.click(screen.getByTestId('run-target-mode-devices'))],
+  ])('an answer that arrives after %s opens no question', async (_what, change) => {
     renderModal();
-    await chooseGroups();
-    fireEvent.click(screen.getByTestId('group-checkbox-g-2'));
-    await readAgain(groups.slice(0, 1));
-    await act(async () => {});
-    fireEvent.click(screen.getByText('Execute'));
-    expect(screen.getByTestId('script-execute-error').textContent).toBe(GONE);
-    fireEvent.click(screen.getByText('Clear (1)'));
+    await chosen('g-1');
+    let answer: (response: Response) => void = () => {};
+    nowThere(groups, (url) => (url === '/device-groups' ? new Promise((resolve) => { answer = resolve; }) : undefined));
+    fireEvent.click(executeButton());
+    change();
+    await act(async () => answer(respond({ data: groups })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByTestId('group-confirm-text')).toBeNull();
+    expect(executeButton()).not.toHaveAttribute('aria-busy');
+  });
+
+  it.each([
+    ['the list', '/device-groups'],
+    ['the count', '/scripts/group-target/preview'],
+  ])('when %s cannot be read again the question says so, and the run can still be sent', async (_what, failing) => {
+    const onExecute = renderModal();
+    await chosen('g-1');
+    nowThere(groups, (url) => (url === failing ? respond({ error: 'boom' }, 500) : undefined));
+    fireEvent.click(executeButton());
+    const question = await screen.findByTestId('group-confirm-text');
+    expect(question).toHaveTextContent('The selected groups could not be read again and may have changed. The server decides which devices the script runs on.');
+    expect(screen.getByTestId('group-confirm-names')).toHaveTextContent('Front desk');
+    // What was read before stays to choose from.
+    expect(ticked('g-1')).toBe(true);
+    fireEvent.click(screen.getByText('Confirm Execute'));
+    await waitFor(() => expect(onExecute).toHaveBeenCalledWith('sc-1', { type: 'groups', groupIds: ['g-1'] }, expect.anything(), 'system'));
+  });
+
+  it('a group that is gone is taken out and named before the question; the others go on', async () => {
+    const onExecute = renderModal();
+    await chosen('g-1', 'g-2');
+    nowThere(groups.slice(0, 1));
+    const button = executeButton();
+    button.focus();
+    fireEvent.click(button);
+    expect((await screen.findByTestId('script-execute-error')).textContent).toBe(goneText('Servers'));
+    expect(screen.queryByTestId('group-confirm-text')).toBeNull();
+    expect(screen.queryByTestId('group-checkbox-g-2')).toBeNull();
+    expect(ticked('g-1')).toBe(true);
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(await screen.findByTestId('group-confirm-text')).toHaveTextContent('on 1 device group');
+    expect(screen.queryByTestId('script-execute-error')).toBeNull();
+    fireEvent.click(screen.getByText('Confirm Execute'));
+    await waitFor(() => expect(onExecute).toHaveBeenCalledWith('sc-1', { type: 'groups', groupIds: ['g-1'] }, expect.anything(), 'system'));
+  });
+
+  it('the only group is gone: nothing is left to run on, and choosing another clears the text', async () => {
+    renderModal();
+    await chosen('g-2');
+    nowThere(groups.slice(0, 1));
+    fireEvent.click(executeButton());
+    expect((await screen.findByTestId('script-execute-error')).textContent).toBe(goneText('Servers'));
+    expect(executeButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('group-checkbox-g-1'));
     expect(screen.queryByTestId('script-execute-error')).toBeNull();
   });
 
-  it('a group that goes from the list while the question is open is refused at the answer, and nothing is sent', async () => {
-    let answer: (response: Response) => void = () => {};
+  it('a group that the server refuses at the run is taken out and named, and it leaves the list', async () => {
+    const onExecute = vi.fn().mockRejectedValueOnce(new ActionError('x', 404, 'GROUP_NOT_FOUND', { groupIds: ['g-2'] }));
+    renderModal(onExecute);
+    await chosen('g-1', 'g-2');
+    fireEvent.click(executeButton());
+    const confirm = await screen.findByText('Confirm Execute');
+    nowThere(groups.slice(0, 1));
+    fireEvent.click(confirm);
+    expect((await screen.findByTestId('script-execute-error')).textContent).toBe(goneText('Servers'));
+    await waitFor(() => expect(screen.queryByTestId('group-checkbox-g-2')).toBeNull());
+    expect(ticked('g-1')).toBe(true);
+    expect(screen.getByTestId('script-execute-error')).toBeInTheDocument();
+  });
+
+  it('a refusal that names no group says so without a button that is not there', async () => {
+    renderModal(vi.fn().mockRejectedValueOnce(new ActionError('x', 404, 'GROUP_NOT_FOUND', {})));
+    await chosen('g-1');
+    fireEvent.click(executeButton());
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    expect((await screen.findByTestId('script-execute-error')).textContent)
+      .toBe('1 selected group no longer exists or is not accessible. Check the selected groups and try again.');
+    expect(ticked('g-1')).toBe(true);
+  });
+
+  it('a group that goes from the list while the question is open is taken out at the answer, and nothing is sent', async () => {
     const onExecute = renderModal();
-    await chooseGroups();
-    fireEvent.click(screen.getByTestId('group-checkbox-g-2'));
+    await chosen('g-1', 'g-2');
     const base = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((url: string, init?: RequestInit) => (url === '/device-groups' ? new Promise((resolve) => { answer = resolve; }) : base(url, init)));
+    // The window mounts its list again and cannot read it.
+    nowThere(groups, (url) => (url === '/device-groups' ? respond({}, 500) : undefined));
     fireEvent.click(screen.getByTestId('run-target-mode-devices'));
     fireEvent.click(screen.getByTestId('run-target-mode-groups'));
-    // The list is not read yet, so nobody knows that the group is gone.
-    fireEvent.click(screen.getByText('Execute'));
-    expect(await screen.findByTestId('group-confirm-text')).toBeTruthy();
-    await act(async () => answer(respond({ data: groups.slice(0, 1) })));
+    await screen.findByTestId('group-list-error');
+    fireEvent.click(executeButton());
+    await screen.findByTestId('group-confirm-text');
+    fetchMock.mockImplementation(base);
+    nowThere(groups.slice(0, 1));
+    fireEvent.click(screen.getByTestId('group-list-retry'));
+    await screen.findByTestId('group-checkbox-g-1');
+    await act(async () => {});
     fireEvent.click(screen.getByText('Confirm Execute'));
-    expect(screen.getByTestId('script-execute-error').textContent).toBe(GONE);
+    expect(screen.getByTestId('script-execute-error').textContent).toBe(goneText('Servers'));
     expect(screen.queryByTestId('group-confirm-text')).toBeNull();
     expect(onExecute).not.toHaveBeenCalled();
   });
@@ -316,15 +446,13 @@ describe('ScriptExecutionModal device-group targets (#8599)', () => {
     expect(alert.textContent).toContain('Front desk (612)');
   });
 
-  it('renders GROUP_NOT_FOUND and NO_TARGETS rejections', async () => {
-    const onExecute = vi.fn().mockRejectedValueOnce(new ActionError('x', 404, 'GROUP_NOT_FOUND', { groupIds: ['g-1'] }));
-    renderModal(onExecute);
+  it('renders a NO_TARGETS rejection', async () => {
+    renderModal(vi.fn().mockRejectedValueOnce(new ActionError('x', 400, 'NO_TARGETS', { warnings: ['Group g-9 was left out.'] })));
     fireEvent.click(await chooseGroups());
     await waitFor(() => expect(screen.getByTestId('group-summary')).toBeTruthy());
     fireEvent.click(screen.getByText('Execute'));
     fireEvent.click(await screen.findByText('Confirm Execute'));
-    const alert = await screen.findByTestId('script-execute-error');
-    expect(alert.textContent).toMatch(/no longer exist|not accessible|aren't accessible/i);
+    expect(await screen.findByTestId('script-execute-error')).toHaveTextContent('Group g-9 was left out.');
   });
 
   it('shows server warnings from a successful group run (e.g. a refused group)', async () => {

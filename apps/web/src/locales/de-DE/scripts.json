@@ -921,12 +921,15 @@
       "confirmMembers_one": "Derzeit gehört {{count}} eindeutiges Gerät zu diesen Gruppen; die Mitgliedschaft wird beim Bestätigen erneut gelesen.",
       "confirmMembers_other": "Derzeit gehören {{count}} eindeutige Geräte zu diesen Gruppen; die Mitgliedschaft wird beim Bestätigen erneut gelesen.",
       "confirmMembersUnknown": "Die Anzahl der Geräte ist noch nicht bekannt; die Mitgliedschaft wird beim Bestätigen gelesen.",
+      "notReadAgain": "Die ausgewählten Gruppen konnten nicht erneut gelesen werden und haben sich vielleicht geändert. Der Server entscheidet, auf welchen Geräten das Skript läuft.",
       "errors": {
         "selectGroup": "Bitte wählen Sie mindestens eine Gerätegruppe aus",
         "tooManyTargets": "Diese Gruppen ergeben {{count}} Geräte und überschreiten das Limit von {{max}} pro Lauf. Entfernen Sie eine Gruppe oder teilen Sie den Lauf auf.",
         "perGroup": "Geräte pro Gruppe: {{groups}}.",
-        "groupNotFound_one": "{{count}} ausgewählte Gruppe existiert nicht mehr oder ist nicht zugänglich. Laden Sie die Liste neu und versuchen Sie es erneut.",
-        "groupNotFound_other": "{{count}} ausgewählte Gruppen existieren nicht mehr oder sind nicht zugänglich. Laden Sie die Liste neu und versuchen Sie es erneut.",
+        "groupNotFound_one": "{{count}} ausgewählte Gruppe existiert nicht mehr oder ist nicht zugänglich. Prüfen Sie die ausgewählten Gruppen und versuchen Sie es erneut.",
+        "groupNotFound_other": "{{count}} ausgewählte Gruppen existieren nicht mehr oder sind nicht zugänglich. Prüfen Sie die ausgewählten Gruppen und versuchen Sie es erneut.",
+        "takenOut_one": "Diese Gruppe gibt es nicht mehr, oder Sie haben keinen Zugriff darauf: {{groups}}. Sie wurde aus Ihrer Auswahl entfernt.",
+        "takenOut_other": "Diese Gruppen gibt es nicht mehr, oder Sie haben keinen Zugriff darauf: {{groups}}. Sie wurden aus Ihrer Auswahl entfernt.",
         "noTargets": "Die ausgewählten Gruppen enthalten keine Geräte, auf die dieser Lauf zielen kann; es wurde nichts ausgeführt.",
         "partnerGroupNeedsAllOrgs": "Um ein Skript auf einer partnerweiten Gerätegruppe auszuführen, benötigen Sie Zugriff auf alle Organisationen des Partners.",
         "partnerGroupNotForThisRun": "Partnerweite Gerätegruppen können für diesen Lauf nicht verwendet werden."

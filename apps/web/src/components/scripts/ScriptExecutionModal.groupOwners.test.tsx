@@ -184,6 +184,15 @@ describe('the groups of a run say whose they are', () => {
       .toHaveTextContent('Devices per group: Kiosks · Acme (3), Kiosks · Contoso (400), Front desk (300).');
   });
 
+  it('of two groups with the same name the one that is gone is named with its organization', async () => {
+    await open();
+    for (const id of ['k-acme', 'k-contoso']) fireEvent.click(screen.getByTestId(`group-checkbox-${id}`));
+    await screen.findByTestId('group-summary');
+    groups = TWO_KIOSKS.slice(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    expect(await screen.findByTestId('script-execute-error')).toHaveTextContent('access to it: Kiosks · Contoso. It was taken out');
+  });
+
   it('names five of them all at once, and from six on the others after one press that leaves the question open', async () => {
     groups = Array.from({ length: 7 }, (_, i) => group(`g-${i + 1}`, `Group ${i + 1}`, i % 2 ? 'org-b' : 'org-a'));
     await open();
@@ -215,14 +224,15 @@ describe('the groups of a run say whose they are', () => {
     expect(screen.getByTestId('group-confirm-text').closest('[role="status"]')).toHaveAttribute('aria-atomic', 'false');
   });
 
-  it('a chosen group keeps its name while the list is read again', async () => {
+  it('a chosen group keeps its name when the list cannot be read again', async () => {
     await open();
     fireEvent.click(screen.getByTestId('group-checkbox-k-contoso'));
     await screen.findByTestId('group-summary');
     fireEvent.click(screen.getByTestId('run-target-mode-devices'));
     const before = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((url, init) => (String(url).startsWith('/device-groups?') || url === '/device-groups' ? new Promise(() => {}) : before(url, init)));
+    fetchMock.mockImplementation((url, init) => (String(url).startsWith('/device-groups?') || url === '/device-groups' ? Promise.resolve(new Response('{}', { status: 500 })) : before(url, init)));
     fireEvent.click(screen.getByTestId('run-target-mode-groups'));
+    await screen.findByTestId('group-list-error');
     expect(screen.queryByTestId('group-checkbox-k-contoso')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
     await screen.findByTestId('group-confirm-text');

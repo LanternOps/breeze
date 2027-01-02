@@ -11,6 +11,7 @@ import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useFeaturesStore } from '@/stores/featuresStore';
 import { useOrgStore } from '@/stores/orgStore';
+import { showToast } from '../shared/Toast';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptFormSchema';
@@ -118,6 +119,7 @@ beforeEach(() => {
     requestId: 'r', status: 'queued', targets: [{ requestedDeviceId: 'd-1', admission: 'admitted', executionId: 'e-1' }], warnings: ['note'],
   });
   onClose.mockReset();
+  vi.mocked(showToast).mockReset();
   navigateMock.mockReset().mockResolvedValue('soft');
   owners = { 'd-1': 'org-b', 'd-2': 'org-b', 'd-3': 'org-c' };
   groupCount = 3;
@@ -341,19 +343,48 @@ describe('Schedule… for groups', () => {
     await expectNoHandOff();
   });
 
-  it('ticked groups that the list no longer holds are not left out of the choice', async () => {
+  it('a group that is gone is taken out and named, and nothing is handed over; the next press takes the others', async () => {
     render(modal());
     await chooseGroups('g-1', 'g-2');
-    // The picker is mounted again and reads its list again: g-2 is gone from it.
-    groups = groups.slice(0, 1);
+    // The owners differ, so Schedule… is off: two groups of one organization.
+    groups = groups.map((group) => ({ ...(group as object), ...((group as { id: string }).id === 'g-2' ? { orgId: 'org-b' } : {}) }));
     fireEvent.click(screen.getByTestId('run-target-mode-devices'));
     await chooseGroups();
-    await screen.findByTestId('group-checkbox-g-1');
-    // The picker tells the dialog what it read right after it has drawn it.
-    await settle();
+    await waitFor(() => expect(scheduleButton().disabled).toBe(false));
+    groups = groups.slice(0, 1);
+    scheduleButton().focus();
     fireEvent.click(scheduleButton());
-    expect(notices()).toContain('1 selected group no longer exists');
+    await waitFor(() => expect(notices()).toBe('This group no longer exists, or you have no access to it: Lab. It was taken out of your selection.'));
+    expect(scheduleButton()).toHaveFocus();
     await expectNoHandOff();
+    await press();
+    expect(stored().target).toEqual({ type: 'groups', items: [{ id: 'g-1', name: 'Reception' }] });
+  });
+
+  it('the groups are read again on the press, and the button waits for it', async () => {
+    render(modal());
+    await chooseGroups('g-1');
+    await screen.findByTestId('group-summary');
+    groups = [{ ...(groups[0] as object), name: 'Front office' }];
+    fireEvent.click(scheduleButton());
+    expect(scheduleButton()).toHaveAttribute('aria-busy', 'true');
+    expect(runButton()).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledTimes(1));
+    expect(stored().target).toEqual({ type: 'groups', items: [{ id: 'g-1', name: 'Front office' }] });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('groups that cannot be read again are handed over as they were, and it is said', async () => {
+    render(modal());
+    await chooseGroups('g-1');
+    await screen.findByTestId('group-summary');
+    override = (url) => (url.startsWith('/device-groups?') || url === '/device-groups' ? respond({}, 500) : undefined);
+    await press();
+    expect(stored().target).toEqual({ type: 'groups', items: [{ id: 'g-1', name: 'Reception' }] });
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: 'The selected groups could not be read again and may have changed. The server decides which devices the script runs on.',
+    });
   });
 
   it('groups that the server skips: the press says that no device is reached', async () => {
@@ -362,7 +393,7 @@ describe('Schedule… for groups', () => {
     await chooseGroups('g-1');
     await waitFor(() => expect(runButton().getAttribute('aria-disabled')).toBe('true'));
     fireEvent.click(scheduleButton());
-    expect(notices()).toBe('The selected groups have no devices you can run a script on.');
+    await waitFor(() => expect(notices()).toBe('The selected groups have no devices you can run a script on.'));
     await expectNoHandOff();
   });
 
@@ -384,7 +415,7 @@ describe('Schedule… for groups', () => {
     await chooseGroups('g-1');
     await screen.findByTestId('group-no-devices');
     fireEvent.click(scheduleButton());
-    expect(notices()).toBe('The selected groups have no devices you can run a script on.');
+    await waitFor(() => expect(notices()).toBe('The selected groups have no devices you can run a script on.'));
     await expectNoHandOff();
   });
 });

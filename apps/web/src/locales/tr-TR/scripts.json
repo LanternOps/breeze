@@ -921,12 +921,15 @@
       "confirmMembers_one": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
       "confirmMembers_other": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
       "confirmMembersUnknown": "Cihaz sayısı henüz bilinmiyor; üyelik onayladığınızda okunur.",
+      "notReadAgain": "Seçilen gruplar yeniden okunamadı ve değişmiş olabilir. Betiğin hangi cihazlarda çalışacağına sunucu karar verir.",
       "errors": {
         "selectGroup": "Lütfen en az bir cihaz grubu seçin",
         "tooManyTargets": "Bu gruplar {{count}} cihaza karşılık geliyor; bu, çalıştırma başına {{max}} sınırını aşıyor. Bir grubun seçimini kaldırın veya çalıştırmayı bölün.",
         "perGroup": "Grup başına cihazlar: {{groups}}.",
-        "groupNotFound_one": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Listeyi yeniden yükleyip tekrar deneyin.",
-        "groupNotFound_other": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Listeyi yeniden yükleyip tekrar deneyin.",
+        "groupNotFound_one": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Seçilen grupları kontrol edip tekrar deneyin.",
+        "groupNotFound_other": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Seçilen grupları kontrol edip tekrar deneyin.",
+        "takenOut_one": "Bu grup artık yok veya ona erişiminiz yok: {{groups}}. Seçiminizden çıkarıldı.",
+        "takenOut_other": "Bu gruplar artık yok veya onlara erişiminiz yok: {{groups}}. Seçiminizden çıkarıldılar.",
         "noTargets": "Seçilen gruplar bu çalıştırmanın hedefleyebileceği hiçbir cihaz içermiyor; hiçbir şey çalıştırılmadı.",
         "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
         "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."

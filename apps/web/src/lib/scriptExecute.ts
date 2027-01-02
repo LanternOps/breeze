@@ -119,6 +119,13 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
+/** The groups that the server refused because they are gone, or not the caller's. Empty for any other failure. */
+export function goneGroupIds(err: unknown): string[] {
+  if (!(err instanceof ActionError) || err.code !== 'GROUP_NOT_FOUND') return [];
+  const ids = asRecord(err.body).groupIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
 /**
  * Turn a failed execute call into a sentence an operator can act on. The group
  * target codes carry structured detail (`count`, `perGroupCounts`, `groupIds`,
@@ -166,8 +173,7 @@ export function describeScriptExecuteError(
   }
 
   if (err.code === 'GROUP_NOT_FOUND') {
-    const ids = Array.isArray(body.groupIds) ? body.groupIds.filter((id): id is string => typeof id === 'string') : [];
-    return t('scripts:scriptExecutionModal.groups.errors.groupNotFound', { count: ids.length || 1 });
+    return t('scripts:scriptExecutionModal.groups.errors.groupNotFound', { count: goneGroupIds(err).length || 1 });
   }
 
   // runAction swaps in the errors-namespace copy for this code, which says only
