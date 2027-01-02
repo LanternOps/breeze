@@ -19,25 +19,14 @@ const SEARCH = 'the only text field is a search field';
 
 /** Paths under `components/`. */
 const NO_HOOK: Record<string, string> = {
-  // In work: devices, discovery, patches, security and remote tools are repaired in a change of their own.
+  // In work, in a change of their own.
   'devices/AddDeviceModal.tsx': IN_WORK,
-  'devices/AddNetworkAssetModal.tsx': IN_WORK,
-  'devices/AssignParkedDeviceDialog.tsx': IN_WORK,
   'devices/DeviceCompare.tsx': IN_WORK,
-  'devices/DeviceGroupFormDialog.tsx': IN_WORK,
   'devices/DeviceVulnerabilitiesTab.tsx': IN_WORK,
-  'devices/ForceRebootDialog.tsx': IN_WORK,
   'devices/LinkGroupAddMemberDialog.tsx': IN_WORK,
-  'devices/MaintenanceModeDialog.tsx': IN_WORK,
   'devices/ManualAssetModal.tsx': IN_WORK,
   'devices/MoveDeviceOrgDialog.tsx': IN_WORK,
-  'devices/ReliabilityBaselineDialog.tsx': IN_WORK,
   'devices/ScriptPickerModal.tsx': IN_WORK,
-  'devices/deployKeys/DeployKeyIssueDialog.tsx': IN_WORK,
-  'devices/networkIsolation/IsolationActionDialog.tsx': IN_WORK,
-  'devices/startChat/StartChatDialog.tsx': IN_WORK,
-  'discovery/AcknowledgeChangesDialog.tsx': IN_WORK,
-  'discovery/NetworkChangeDetailModal.tsx': IN_WORK,
   'pam/PamRespondModal.tsx': IN_WORK,
   'pam/PamRevokeModal.tsx': IN_WORK,
   'pam/PamRuleModal.tsx': IN_WORK,
@@ -46,9 +35,6 @@ const NO_HOOK: Record<string, string> = {
   'patches/PatchApprovalModal.tsx': IN_WORK,
   'remote/EventViewer.tsx': IN_WORK,
   'remote/NewFolderDialog.tsx': IN_WORK,
-  'remote/RegistryEditor.tsx': IN_WORK,
-  'security/RecoveryKeysPanel.tsx': IN_WORK,
-  'security/sweeps/SweepDialog.tsx': IN_WORK,
   'vulnerabilities/VulnBulkActionModal.tsx': IN_WORK,
 
   // Nothing that a person would have to write again.
@@ -64,6 +50,8 @@ const NO_HOOK: Record<string, string> = {
   'settings/ProfilePage.tsx': 'a code or a password, and a short name for a passkey; the page holds its own form',
   'settings/MFASettings.tsx': 'the window shows recovery codes once and keeps its own rule; the fields stand on the page',
   'settings/MergeOrgModal.tsx': 'the name of the organization, typed to confirm',
+  'devices/AssignParkedDeviceDialog.tsx': 'choices, a name typed to confirm and a code of six digits',
+  'devices/ForceRebootDialog.tsx': 'the name of the computer, typed to confirm, and a code of six digits',
   'dr/DRExecuteDialog.tsx': 'the name of the plan, typed to confirm',
   'sensitiveData/RemediationModal.tsx': 'an approval token, pasted in',
   'settings/ArchiveOrgModal.tsx': 'one number of days',
@@ -80,11 +68,9 @@ const NO_HOOK: Record<string, string> = {
   'configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx': 'to do: the library id and name typed by hand',
   'configurationPolicies/page/CopyPolicyDialog.tsx': 'to do: the name of the copy',
   'deliverables/OccurrenceDrawer.tsx': 'to do: the note and the reason',
-  'dr/DRPlanEditor.tsx': 'to do: the whole recovery plan',
   'fleet/FindingDrawer.tsx': 'to do: the note of a dismissed finding',
   'fleet/FixPickerModal.tsx': 'to do: the name of the service',
   'flows/FlowRunDialog.tsx': 'to do: the inputs of the run',
-  'incidents/IncidentTextDialogs.tsx': 'to do: a press beside keeps the text, Escape and Cancel do not ask',
   'logs/SaveLogSearchDialog.tsx': 'to do: the name of the search; a press beside keeps it, Escape and Cancel do not ask',
   'monitoring/DeployMonitorDialog.tsx': 'to do: the name of the new policy',
   'reports/series/CombineDialog.tsx': 'to do: the name of the combined report',

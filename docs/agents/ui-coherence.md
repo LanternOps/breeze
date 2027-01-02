@@ -243,6 +243,8 @@ that belongs to this object missing from its record?
   - A window that goes to another page after a save calls `release()` first.
   - A window inside a page that already holds the same text passes
     `holdsPage: false`.
+  - `apps/web/src/components/shared/windowsAskBeforeTheyClose.test.ts` holds
+    this rule. A window that needs no question stands there with the reason.
 - When the server has answered a change, the window closes, then the message
   appears, then the list is read. The row shows what was saved at once. Where
   the answer does not hold all of it, the row opens again only after the read
