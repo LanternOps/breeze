@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamRulesTab from './PamRulesTab';
 import { fetchWithAuth } from '../../stores/auth';
@@ -114,5 +115,20 @@ describe('PamRulesTab — permission gating (pam:manage_policy)', () => {
     render(<PamRulesTab />);
     expect(await screen.findByRole('switch')).not.toHaveAttribute('title');
     expect(screen.queryByText(WHY)).toBeNull();
+  });
+
+  it('still says that the verdict could not be read again when the permission is taken away meanwhile', async () => {
+    state.permissions = [{ resource: 'pam', action: 'manage_policy' }];
+    installFetchRoutes([]);
+    const user = userEvent.setup();
+    const { rerender } = render(<PamRulesTab />);
+    await user.selectOptions(await screen.findByTestId('pam-default-unmatched-verdict'), 'auto_deny');
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ error: 'x' }, false, 503));
+    await user.click(screen.getByTestId('pam-default-verdict-save'));
+    expect(await screen.findByTestId('pam-default-verdict-unsure')).toBeInTheDocument();
+    state.permissions = [];
+    rerender(<PamRulesTab liveTick={0} />);
+    expect(screen.getByTestId('pam-default-unmatched-verdict')).toBeDisabled();
+    expect(screen.getByTestId('pam-default-verdict-unsure')).toBeInTheDocument();
   });
 });

@@ -426,7 +426,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
               )}
             </>
           )}
-          {verdictUnknown && (
+          {verdictUnsure && (
             <ReadFailed
               message={t('pamPamRulesTab.errors.loadDefaultVerdict')}
               onRetry={retryVerdict}
