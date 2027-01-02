@@ -483,7 +483,7 @@ export default function LogSearch() {
           <p className="mb-3 text-sm text-muted-foreground">{t('longTail.logs.LogSearch.usingSavedFilters')}</p>
         )}
         <fieldset disabled={filtersUnknown} className="min-w-0">
-        <div className="grid gap-3 lg:grid-cols-7">
+        <div className="grid gap-3 lg:grid-cols-5">
           <div className="lg:col-span-2">
             <label htmlFor="log-search-query" className="mb-1 block text-xs font-medium text-muted-foreground">{t('common:actions.search')}</label>
             <input
@@ -510,7 +510,7 @@ export default function LogSearch() {
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label htmlFor="log-search-range" className="mb-1 block text-xs font-medium text-muted-foreground">{t('longTail.logs.LogSearch.timeRange')}</label>
             <select
               id="log-search-range"
@@ -524,7 +524,7 @@ export default function LogSearch() {
             </select>
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label htmlFor="log-search-start" className="mb-1 block text-xs font-medium text-muted-foreground">{t('longTail.logs.LogSearch.start')}</label>
             <input
               id="log-search-start"
@@ -535,7 +535,7 @@ export default function LogSearch() {
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label htmlFor="log-search-end" className="mb-1 block text-xs font-medium text-muted-foreground">{t('longTail.logs.LogSearch.end')}</label>
             <input
               id="log-search-end"
