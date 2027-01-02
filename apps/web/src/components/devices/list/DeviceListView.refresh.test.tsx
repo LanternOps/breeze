@@ -11,7 +11,13 @@ vi.mock('../../../stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
-import { fetchWithAuth } from '../../../stores/auth';
+vi.mock('../../shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../shared/Toast')>()),
+  showToast: vi.fn(),
+}));
+
+import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
+import { showToast } from '../../shared/Toast';
 import type { DeviceAction } from './deviceActions';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
 import { json, serveDeviceList, summary, uuid, type ServedPage } from './deviceListTestKit';
@@ -113,5 +119,33 @@ describe('DeviceListView: read again after a change', () => {
     await screen.findByTestId(`${LIST}-stale`);
     expect(screen.getAllByTestId(`${LIST}-stale`)).toHaveLength(1);
     expect(box(1)).toBeInTheDocument();
+  });
+
+  it('a refresh after a read that failed reads the list', async () => {
+    answer = () => json({ error: 'no' }, 500);
+    const view = render(<DeviceListView {...PROPS} refreshKey={0} />);
+    await screen.findByRole('button', { name: /retry|try again/i });
+    const asked = server.queries.length;
+    answer = () => ({ rows: [1, 2, 3].map((n) => summary(n)), total: 3 });
+    view.rerender(<DeviceListView {...PROPS} refreshKey={1} />);
+    await waitFor(() => expect(box(1)).toBeInTheDocument());
+    expect(server.queries.length).toBe(asked + 1);
+  });
+
+  it('a ticked device that the action no longer fits is named, not passed over in silence', async () => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: [{ resource: '*', action: '*' }] } } as never);
+    const wake = vi.fn(async () => {});
+    const props: DeviceListViewProps = { ...PROPS, pageActions: undefined, handlers: { wake } };
+    answer = () => ({ rows: [summary(1, { status: 'offline' }), summary(2, { status: 'offline' })], total: 2 });
+    const view = render(<DeviceListView {...props} refreshKey={0} />);
+    await waitFor(() => expect(box(1)).toBeInTheDocument());
+    fireEvent.click(box(1));
+    fireEvent.click(box(2));
+    answer = () => ({ rows: [summary(1, { status: 'online' }), summary(2)], total: 2 });
+    view.rerender(<DeviceListView {...props} refreshKey={1} />);
+    await readAgain(2);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-wake`));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Wake does not apply to any selected row.' })));
+    expect(wake).not.toHaveBeenCalled();
   });
 });

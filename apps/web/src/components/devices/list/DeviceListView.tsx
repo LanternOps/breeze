@@ -62,6 +62,7 @@ import type { SettledRows } from '../../shared/list/useListSelection';
 import { useListSetChange } from '../../shared/list/useListSetChange';
 import { completeConditionsOnly } from '../../shared/filter/completeConditionsOnly';
 import type { FilterSupports } from '../../shared/filter/types';
+import { loadErrorFromThrown } from '../../shared/states/loadError';
 import { showToast } from '../../shared/Toast';
 import {
   combinePresetFilter,
@@ -72,6 +73,7 @@ import {
 } from '../../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../../lib/deviceList/types';
 import { withoutIncompleteConditions } from '../../../lib/filterConditionCompleteness';
+import { wasReplaced } from '../../../hooks/requestLimit';
 import { formatNumber } from '../../../lib/i18n/format';
 import { usePermissions } from '../../../lib/permissions';
 import { ENABLE_NETWORK_DEVICES_IN_LIST } from '../../../lib/featureFlags';
@@ -598,11 +600,19 @@ export function DeviceListView(props: DeviceListViewProps) {
   const acted = useRef<{ ids: readonly string[]; bulk: boolean; query?: DeviceListQuery } | null>(null);
   /** The page as last read, by which a read of the same page knows which rows are gone. */
   const lastRead = useRef<{ key: string; total: number | null; rowIds: string[] } | null>(null);
+  // A read that failed with nothing to show in its place. A quiet re-read only follows a page that
+  // is there, so the next refresh builds the list again, which reads it.
+  const nothingRead = useRef(false);
+  const [rebuilt, setRebuilt] = useState(0);
   const firstToken = useRef(refreshToken);
   // Before paint: no frame shows the rows ticked beside the result of their action.
   useIsomorphicLayoutEffect(() => {
     if (firstToken.current === refreshToken) return;
     firstToken.current = refreshToken;
+    if (nothingRead.current) {
+      nothingRead.current = false;
+      setRebuilt((n) => n + 1);
+    }
     // The list is read again after an action on the ticked rows: they are done with.
     const done = acted.current;
     if (!done?.bulk) return;
@@ -729,14 +739,22 @@ export function DeviceListView(props: DeviceListViewProps) {
         // with another query, which ends this one.
         if (waitsForFacts(query)) return untilAborted(signal);
         onRequest(query);
-        const page = await loadDevicePage(query, signal);
+        const { includeTotal: _includeTotal, ...asked } = query;
+        const readKey = JSON.stringify([listKey, asked]);
+        const page = await loadDevicePage(query, signal).catch((err: unknown) => {
+          // After a refusal the list reads by itself at the next refresh.
+          if (!(signal && wasReplaced(signal)) && lastRead.current?.key !== readKey && loadErrorFromThrown(err)?.retryable) {
+            lastRead.current = null;
+            nothingRead.current = true;
+          }
+          throw err;
+        });
         // A superseded read is not on screen.
         const current = !signal?.aborted;
         if (current) reviewRef.current.onRows(query, page.rows);
         if (current) setLoadedRows(page.rows);
         if (current) {
-          const { includeTotal: _includeTotal, ...asked } = query;
-          const readKey = JSON.stringify([listKey, asked]);
+          nothingRead.current = false;
           const rowIds = page.rows.map((row) => row.rowId);
           const before = lastRead.current?.key === readKey ? lastRead.current : null;
           lastRead.current = { key: readKey, total: page.total ?? before?.total ?? null, rowIds };
@@ -994,7 +1012,11 @@ export function DeviceListView(props: DeviceListViewProps) {
         showToast({ type: 'error', message: t('common:list.actionFailed') });
         return;
       }
-      if (rows.length === 0) return;
+      if (rows.length === 0) {
+        // The menu counted the rows as they were when ticked; they were read again since.
+        showToast({ type: 'warning', message: t('common:list.bulk.noneEligible', { action: byId.get(id)?.label ?? '' }) });
+        return;
+      }
       await handler(rows);
     };
     const wrapped: Partial<Record<DeviceActionId, (targets: ActionTargets<DeviceListQuery>) => Promise<void>>> = {};
@@ -1377,6 +1399,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     {review.dialog}
     {review.bar}
     <ObjectList<DeviceRow, DeviceListQuery>
+      key={rebuilt}
       refreshToken={refreshToken}
       settledRows={settledRows}
       listId={listId}
