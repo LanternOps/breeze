@@ -518,14 +518,14 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       sendChecks.delete(key);
       if (generation !== owner) throw err;
       if (!answer || !isThere(answer)) {
-        const error = i18n.t(answer ? 'tickets:ticketComposer.notInConversation' : 'tickets:ticketComposer.sendNotKnown');
+        const error = answer ? i18n.t('tickets:ticketComposer.notInConversation') : i18n.t('tickets:ticketComposer.sendNotKnown');
         update({ ...pending, status: 'error', error, ...(answer ? {} : { notKnown: true }) });
         showToast(answer
           ? { type: 'error', message: text(i18n.t('tickets:ticketComposer.failedSend', { error })) }
           : { type: 'warning', message: text(error) });
         throw err;
       }
-      showToast({ type: 'success', message: text(i18n.t(isPublic ? 'tickets:ticketComposer.replyWasSent' : 'tickets:ticketComposer.noteWasAdded')) });
+      showToast({ type: 'success', message: text(isPublic ? i18n.t('tickets:ticketComposer.replyWasSent') : i18n.t('tickets:ticketComposer.noteWasAdded')) });
     }
     if (generation !== owner) return;
     // Answered with the news in sight: from here on only what comes later is news.

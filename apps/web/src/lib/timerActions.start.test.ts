@@ -102,7 +102,7 @@ describe('starting a timer', () => {
     read = lost;
     const done = startTimerAction({ ticketId: 'tk-1' });
     await vi.waitFor(() => expect(toasts()).toHaveLength(1));
-    toasts()[0]!.clock!.finish();
+    (toasts()[0]!.clock as unknown as { finish(): void }).finish();
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(() => expect(toasts()).toHaveLength(2));
     read = async () => running('tk-1');
