@@ -896,3 +896,9 @@ describe('AddPackageModal', () => {
     });
   });
 });
+
+it('lets the choices of the source wrap in a narrow window', () => {
+  render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
+  const choices = screen.getByRole('radio', { name: /upload file/i }).closest('[role="radiogroup"]');
+  expect(choices).toHaveClass('flex-wrap', 'max-w-full');
+});
