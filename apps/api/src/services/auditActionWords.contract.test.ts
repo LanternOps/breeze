@@ -2,17 +2,20 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { beforeAll, describe, expect, it } from 'vitest';
-import enAdmin from '@/locales/en/admin.json';
-import { auditActionByRule, type AuditActionWords } from './auditActionRule';
+import enAdmin from '../../../web/src/locales/en/admin.json';
+import { auditActionByRule, type AuditActionWords } from '../../../web/src/lib/auditActionRule';
 
 /**
  * Every action that the API writes into the audit log has words in the
  * language files. A part without a name there stays English in every language
- * (`auditActionRule.ts`), and nobody sees it in an English browser.
+ * (`apps/web/src/lib/auditActionRule.ts`), and nobody sees it in an English browser.
  *
  * When this fails for a new action, add what the message names, in all eight
  * languages of `admin.json`: a part to `audit.actionWords.parts` (singular), or
  * the whole action to `audit.actions` when it is one word or reads badly.
+ *
+ * It stands here and not in `apps/web`, because the web tests do not run for a
+ * change of the API alone.
  *
  * It reads the actions that stand in the source as text, also in constants
  * named `…AUDIT…` or `…_ACTION(S)`. It does not see one that is put together

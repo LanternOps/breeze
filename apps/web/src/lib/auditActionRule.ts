@@ -1,4 +1,4 @@
-import enAdmin from '@/locales/en/admin.json';
+import enAdmin from '../locales/en/admin.json';
 
 /**
  * The one rule for an audit action that has no text of its own: what it is
