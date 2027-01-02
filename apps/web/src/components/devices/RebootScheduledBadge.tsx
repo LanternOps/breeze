@@ -3,7 +3,7 @@ import { RotateCcw } from "lucide-react";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { STATUS_PILL } from "../billing/shared/statusPillRoles";
 import type { Device } from "./deviceTypes";
-import { useDeviceTimezone } from "./deviceTimezone";
+import { isOtherZone, useDeviceTimezone } from "./deviceTimezone";
 
 /**
  * Console visibility for a scheduled end-user restart (#3207 W5).
@@ -83,6 +83,9 @@ export default function RebootScheduledBadge({
           time: formatDateTime(rebootDeadline, { timeZone: timezone }),
         })
       : null,
+    isOtherZone(timezone)
+      ? t("deviceLogsTab.timeZoneOfDevice", { zone: timezone })
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -110,6 +113,8 @@ export default function RebootScheduledBadge({
         {isRestarting
           ? t("deviceDetails.restartInProgress")
           : t("deviceDetails.restartScheduled")}
+        {/* A `title` alone is for the mouse only. */}
+        <span className="sr-only"> {tooltip}</span>
       </span>
       {showDeferrals && (
         <span
