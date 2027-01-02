@@ -19,10 +19,10 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (selector?: (s: { user: { id: string; name: string; permissions: unknown[] } }) => unknown) => {
-      const s = { user: { id: 'user-1', name: 'Test Agent', permissions: [{ resource: 'organizations', action: 'write' }] } };
+      const s = { user: { id: 'user-1', name: 'Test Agent', permissions: [{ resource: 'organizations', action: 'write' }, { resource: 'tickets', action: 'read' }] } };
       return selector ? selector(s) : s;
     },
-    { subscribe: vi.fn(), getState: () => ({ user: { id: 'user-1', name: 'Test Agent', permissions: [{ resource: 'organizations', action: 'write' }] } }) },
+    { subscribe: vi.fn(), getState: () => ({ user: { id: 'user-1', name: 'Test Agent', permissions: [{ resource: 'organizations', action: 'write' }, { resource: 'tickets', action: 'read' }] } }) },
   ),
 }));
 vi.mock('../../lib/authScope', () => ({
