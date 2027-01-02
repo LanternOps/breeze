@@ -16,7 +16,7 @@ vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
 vi.mock('./SnapshotBrowser', () => ({ default: () => <input aria-label="snapshot search" /> }));
 vi.mock('../../stores/auth', async () => {
   const { create } = await import('zustand');
-  return { registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), useAuthStore: create(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } })) };
+  return { registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn(), fetchAndApplyPreferences: () => new Promise(() => {}), useAuthStore: create(() => ({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } })) };
 });
 
 vi.mock('../shared/Toast', async (original) => ({ ...await original<object>(), showToast: vi.fn() }));
