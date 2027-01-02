@@ -833,15 +833,18 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     markSaving(ticketId, true);
     const text = messageText();
     const outcome = watchOutcome();
+    const onScreen = () => currentTicketIdRef.current === ticketId && formOpenWhenLeavingRef.current;
+    // The form is gone, and the note with it: the message has it.
+    const noteToCopy = { copyValue: note, copyLabel: t('common:actions.copy'), copiedLabel: t('common:states.copied'), duration: 0 };
     // Another person was faster: the server kept their note and said nothing about this one.
     const noteNotSaved = (conflict: ResolveConflict) => {
       // No patch with "resolved": the host would take it for this person's work and go on to the next ticket.
       afterMutation();
-      if (currentTicketIdRef.current === ticketId && formOpenWhenLeavingRef.current) { setResolveConflict(conflict); return; }
+      if (onScreen()) { setResolveConflict(conflict); return; }
       showToast({
         type: 'warning',
         message: text(conflict.name ? t('ticketWorkbench.resolve.alreadyBy', { name: conflict.name }) : t('ticketWorkbench.resolve.already')),
-        copyValue: note, copyLabel: t('common:actions.copy'), copiedLabel: t('common:states.copied'), duration: 0,
+        ...noteToCopy,
       });
     };
     const resolvedToast = () => ((typeof resolveToast === 'function' ? resolveToast(ticketId) : resolveToast) ? t('ticketWorkbench.toast.ticketResolved') : '');
@@ -863,9 +866,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         const result = await checkResolved(note);
         if (typeof result === 'object') return noteNotSaved(result);
         if (result !== 'resolved') {
-          showToast(result === 'not_resolved'
-            ? { type: 'error', message: text(t('ticketWorkbench.resolve.notResolved')) }
-            : { type: 'warning', message: text(t('ticketWorkbench.resolve.notKnown')) });
+          showToast({
+            ...(result === 'not_resolved'
+              ? { type: 'error' as const, message: text(t('ticketWorkbench.resolve.notResolved')) }
+              : { type: 'warning' as const, message: text(t('ticketWorkbench.resolve.notKnown')) }),
+            ...(onScreen() ? {} : noteToCopy),
+          });
           return;
         }
         const said = resolvedToast();

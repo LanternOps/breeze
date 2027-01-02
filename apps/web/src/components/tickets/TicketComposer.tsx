@@ -218,6 +218,9 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
     if (hasText) session.beginWriting(draftKey);
     else session.endWriting(draftKey);
   }, [draftKey, hasText]);
+  useEffect(() => {
+    if (draftKey && !hidden) return useTicketSessionStore.getState().showReplyBox(draftKey);
+  }, [draftKey, hidden]);
   const looksForOthers = hasText && mode === 'reply' && !disabled;
   useEffect(() => {
     if (!draftKey || !looksForOthers) return;

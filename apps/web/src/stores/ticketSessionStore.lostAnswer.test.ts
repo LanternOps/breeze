@@ -3,6 +3,10 @@ import { fetchWithAuth, useAuthStore } from './auth';
 import { resetTicketSessionStoreForTests, useTicketSessionStore } from './ticketSessionStore';
 import { clearTicketComposerDrafts } from '../lib/ticketComposerDrafts';
 import { showToast } from '../components/shared/Toast';
+import { secondLook } from '../lib/outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 // #14905: a reply whose answer was lost. The conversation says whether it was sent.
 
@@ -36,7 +40,7 @@ const toasts = () => vi.mocked(showToast).mock.calls.map(([t]) => `${t.type}: ${
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: NOW });
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   vi.clearAllMocks();
   sessionStorage.clear();
   clearTicketComposerDrafts();
@@ -82,7 +86,8 @@ describe('send() without an answer', () => {
     await expect(state().send('t1', 'On my way', true)).rejects.toMatchObject({ status: 0 });
     expect(toasts()).toEqual(['error: Not sent: The message is not in the conversation.']);
     expect(state().pendingSends.t1).toMatchObject([{ status: 'error', content: 'On my way', error: 'The message is not in the conversation.' }]);
-    expect(reads()).toBe(1);
+    // Looked for twice: the server can still be at work at the first look.
+    expect(reads()).toBe(2);
   });
 
   it('a reply without the files that went with it is another one', async () => {
@@ -130,7 +135,7 @@ describe('send() without an answer', () => {
     read = conversation();
     state().checkSendAgain('t1', state().pendingSends.t1![0]!.key);
     expect(await done).toBe('not sent');
-    expect(reads()).toBe(3);
+    expect(reads()).toBe(4); // and the second look
   });
 
   it('a person who may not read the ticket any more decides: it stays not known', async () => {

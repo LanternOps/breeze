@@ -10,7 +10,7 @@ import { ActionError, handleActionError } from '../../lib/runAction';
 import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/watchOutcome';
-import { readForCheck } from '../../lib/outcomeCheck';
+import { readForCheck, type ServerRead } from '../../lib/outcomeCheck';
 import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
@@ -303,14 +303,17 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     const text = messageText();
     const outcome = watchOutcome(text);
     const pressedAt = Date.now();
+    stopCheck();
     const before = new Set(parts.map((p) => p.id));
     /** What was sent, as the ticket has it now. */
     const isSaved = (row: PartRow) => {
       const cents = (amount: unknown) => Math.round(Number(amount) * 100);
       if (row.description.trim() !== body.description) return false;
-      return locked || (cents(row.quantity) === cents(qty) && cents(row.unitPrice) === cents(price) && row.isBillable === billable
+      return locked || ((row.catalogItemId ?? null) === catalogItemId && cents(row.quantity) === cents(qty) && cents(row.unitPrice) === cents(price) && row.isBillable === billable
         && (row.costBasis === null ? body.costBasis === null : body.costBasis !== null && cents(row.costBasis) === cents(body.costBasis)));
     };
+    const isThere = ({ data, since }: ServerRead<PartRow[]>) => data.some((row) => isSaved(row) && (editingId ? row.id === editingId
+      : !before.has(row.id) && (!row.createdAt || since(row.createdAt, pressedAt))));
     // The card is reused for the next ticket: its form is not this one's to clear.
     const sameTicket = () => latestTicketId.current === ticketId;
     try {
@@ -349,15 +352,14 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
           const read = await readForCheck<PartRow[]>(`/tickets/${ticketId}/parts`);
           if (!Array.isArray(read.data)) throw new Error('Answered without a list');
           return read;
-        });
+        }, isThere);
         if (answer === 'stopped') return;
-        if (answer === null || answer === 'gone') { outcome.saidNotKnown(); return; }
-        const { data, since } = answer.value;
+        if (answer === 'gone') { outcome.saidNotKnown(); return; }
+        if (!answer) { lostAnswer.leaveOpen(); return; }
+        const { data } = answer.value;
         loadSeq.current += 1; // a read from before says less
         showParts(data);
-        const saved = data.some((row) => isSaved(row) && (editingId ? row.id === editingId
-          : !before.has(row.id) && (!row.createdAt || since(row.createdAt, pressedAt))));
-        if (!saved) { showToast({ type: 'error', message: text(t('ticketTimeBilling.toast.notSaved')) }); return; }
+        if (!isThere(answer.value)) { showToast({ type: 'error', message: text(t('ticketTimeBilling.toast.notSaved')) }); return; }
         showToast({ type: 'success', message: text(editingId ? t('ticketPartsCard.toast.updated') : t('ticketPartsCard.toast.added')) });
         resetForm();
         broadcastBillingChanged();

@@ -166,19 +166,20 @@ const UNTIL_ANSWERED_MS = 2 ** 31 - 1;
  * Which timer runs, after a start whose answer was lost. Undefined: this person
  * may not read it. While no read works, one message says so and offers Retry.
  */
-async function runningAfterLostAnswer(text: (message: string) => string): Promise<RunningTimer | null | undefined> {
+async function runningAfterLostAnswer(text: (message: string) => string, isStarted: (timer: RunningTimer | null) => boolean): Promise<RunningTimer | null | undefined> {
   let shown: UndoClock | undefined;
   const check = readUntilAnswered(readRunningTimer, (state) => {
     if (state !== 'unread' || shown) return;
     shown = startUndoClock(UNTIL_ANSWERED_MS);
+    // Retry and closing it both end the message; the next failed read brings it again.
+    shown.onEnd(() => { shown = undefined; });
     showToast({
       type: 'warning',
       message: text(i18n.t('tickets:timerActions.startNotKnown')),
       clock: shown,
-      // The message goes with the press; the next failed read brings it again.
-      action: { label: i18n.t('common:actions.retry'), onClick: () => { shown?.cancel(); shown = undefined; check.retry(); } },
+      action: { label: i18n.t('common:actions.retry'), onClick: () => { shown?.cancel(); check.retry(); } },
     });
-  });
+  }, isStarted);
   const answer = await check.answer;
   shown?.cancel();
   return answer?.value;
@@ -212,9 +213,10 @@ export async function startTimerAction(
   } catch (err) {
     if (!outcome.isNotKnown()) throw err;
     const text = toastText ?? ((message: string) => message);
-    const running = await runningAfterLostAnswer(text);
+    const isStarted = (timer: RunningTimer | null | undefined) => !!timer && timer.id !== before && timer.ticketId === (input.ticketId ?? null);
+    const running = await runningAfterLostAnswer(text, isStarted);
     if (running !== undefined) noteRunningTimer(running);
-    if (!running || running.id === before || running.ticketId !== (input.ticketId ?? null)) {
+    if (!isStarted(running)) {
       showToast(running === undefined
         ? { type: 'warning', message: text(i18n.t('tickets:timerActions.startNotKnown')) }
         : { type: 'error', message: text(i18n.t('tickets:ticketTimeBilling.toast.startTimerFailed')) });

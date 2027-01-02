@@ -9,7 +9,7 @@ import { handleActionError } from '../../lib/runAction';
 import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { broadcastBillingChanged, withApprovalHold } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/watchOutcome';
-import { readForCheck } from '../../lib/outcomeCheck';
+import { readForCheck, type ServerRead } from '../../lib/outcomeCheck';
 import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { formatDate, formatTime } from '../../lib/dateTimeFormat';
@@ -49,7 +49,7 @@ interface Props {
 /** The most entries of a ticket that one read answers with, newest start first. */
 const READ_LIMIT = 200;
 
-interface EntryRow { userId: string; startedAt: string; endedAt: string | null; description: string | null; billingStatus?: string }
+interface EntryRow { userId: string; startedAt: string; endedAt: string | null; description: string | null; billingStatus?: string; createdAt?: string }
 type Saved = { startedAt?: string; approvalHold?: unknown };
 
 /** How often an open form looks whether midnight has passed. */
@@ -228,6 +228,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     sending.current = true;
     setBusy(true);
     const text = messageText();
+    const pressedAt = Date.now();
+    lostAnswer.stop();
     const outcome = watchOutcome(text);
     const savedText = (entry: Saved | undefined) =>
       withApprovalHold(savedMessage?.({ startedAt: entry?.startedAt ?? start.toISOString() }) ?? t('ticketTimeBilling.toast.logged'), entry);
@@ -250,10 +252,12 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
       broadcastBillingChanged();
     };
     /** The entry of this person with the times that were sent. Undefined: the list does not say. */
-    const findEntry = (rows: EntryRow[]): EntryRow | null | undefined => {
+    const findEntry = ({ data: rows, since }: ServerRead<EntryRow[]>): EntryRow | null | undefined => {
       const at = (time: string | null) => (time ? Date.parse(time) : NaN);
       const found = rows.find((row) => row.userId === userId && at(row.startedAt) === start.getTime()
-        && at(row.endedAt) === end.getTime() && (row.description ?? '').trim() === description.trim());
+        && at(row.endedAt) === end.getTime() && (row.description ?? '').trim() === description.trim()
+        // Two entries of an earlier day can have the same times.
+        && (!row.createdAt || since(row.createdAt, pressedAt)));
       if (found) return found;
       return rows.length >= READ_LIMIT && at(rows[rows.length - 1]!.startedAt) >= start.getTime() ? undefined : null;
     };
@@ -285,18 +289,19 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
         onNotKnown?.({ startedAt: start.toISOString() });
         broadcastBillingChanged();
         const answer = await lostAnswer.check(async () => {
-          const { data } = await readForCheck<EntryRow[]>(`/tickets/${ticketId}/time-entries?limit=${READ_LIMIT}`);
-          if (!Array.isArray(data)) throw new Error('Answered without a list');
-          return data;
-        });
+          const entries = await readForCheck<EntryRow[]>(`/tickets/${ticketId}/time-entries?limit=${READ_LIMIT}`);
+          if (!Array.isArray(entries.data)) throw new Error('Answered without a list');
+          return entries;
+        }, (entries) => !!findEntry(entries));
         const entry = answer && typeof answer === 'object' ? findEntry(answer.value) : undefined;
         if (entry) {
           const found: Saved = { startedAt: start.toISOString(), approvalHold: entry.billingStatus === 'awaiting_approval' };
           showToast({ type: 'success', message: text(savedText(found)) });
           await finish(found);
         } else if (entry === null) showToast({ type: 'error', message: text(t('ticketTimeBilling.toast.notSaved')) });
-        // The form is gone, or the entries do not say: the person looks.
-        else outcome.saidNotKnown();
+        // The entries do not say: the person looks. The notice says it already, unless the form is gone.
+        else if (answer === 'gone') outcome.saidNotKnown();
+        else lostAnswer.leaveOpen();
         return;
       }
       handleActionError(err, t('ticketTimeBilling.toast.logFailedSentence'));

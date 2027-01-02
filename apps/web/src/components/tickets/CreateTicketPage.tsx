@@ -9,7 +9,7 @@ import { ListFetchError } from '../../lib/fetchAllSites';
 import { runAction, ActionError } from '../../lib/runAction';
 import { watchOutcome } from '../../lib/watchOutcome';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
-import { readForCheck } from '../../lib/outcomeCheck';
+import { readForCheck, type ServerRead } from '../../lib/outcomeCheck';
 import { useOutcomeCheck } from '../../hooks/useOutcomeCheck';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
@@ -372,11 +372,15 @@ export default function CreateTicketPage() {
       if (!(err instanceof ActionError)) throw err;
       if (!outcome.isNotKnown()) return;
       // No answer came: the list says whether the ticket was made.
-      const answer = await checkOutcome(() => readForCheck<Array<CreatedTicket & { subject: string; orgId: string; createdAt: string }>>(
-        `/tickets?orgId=${encodeURIComponent(orgId)}&sort=newest&limit=100`));
-      if (answer === 'gone' || answer === 'stopped') return;
-      const since = answer?.value.data.filter((row) => row.orgId === orgId && answer.value.since(row.createdAt, pressedAt));
       const asked = subject.trim().slice(0, SUBJECT_MAX);
+      type Listed = CreatedTicket & { subject: string; orgId: string; createdAt: string };
+      const sincePress = (list: ServerRead<Listed[]>) => list.data.filter((row) => row.orgId === orgId && list.since(row.createdAt, pressedAt));
+      const answer = await checkOutcome(
+        () => readForCheck<Listed[]>(`/tickets?orgId=${encodeURIComponent(orgId)}&sort=newest&limit=100`),
+        (list) => sincePress(list).some((row) => !asked || row.subject.trim() === asked),
+      );
+      if (answer === 'gone' || answer === 'stopped') return;
+      const since = answer ? sincePress(answer.value) : undefined;
       const made = asked ? since?.find((row) => row.subject.trim() === asked) : undefined;
       if (made) {
         showToast({ type: 'success', message: t('createTicketPage.createdToast', { number: made.internalNumber ?? '' }) });

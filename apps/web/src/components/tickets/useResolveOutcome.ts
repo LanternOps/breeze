@@ -15,7 +15,8 @@ const NAME_WAIT_MS = 3_000;
 
 function resolverOf(ticket: TicketDetail): string | null {
   const change = ticket.comments
-    ?.filter((comment) => comment.commentType === 'status_change' && ENDED.has(comment.newValue ?? ''))
+    ?.filter((comment) => comment.commentType === 'status_change' && ENDED.has(comment.newValue ?? '')
+      && !ENDED.has(comment.oldValue ?? '')) // a resolved status that got another name
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
     .at(-1);
   return change?.authorName?.trim() || null;
@@ -43,7 +44,8 @@ export function useResolveOutcome(ticketId: string) {
 
   /** `resolved`: with this note. `not_known`: this person may not read the ticket. */
   const check = useCallback(async (note: string): Promise<'resolved' | 'not_resolved' | 'not_known' | ResolveConflict> => {
-    const mine = readUntilAnswered(() => readTicket(ticketId), (state) => setStates((all) => ({ ...all, [ticketId]: state })));
+    const mine = readUntilAnswered(() => readTicket(ticketId), (state) => setStates((all) => ({ ...all, [ticketId]: state })),
+      (ticket) => ENDED.has(ticket.status));
     checks.current.set(ticketId, mine);
     const answer = await mine.answer;
     checks.current.delete(ticketId);

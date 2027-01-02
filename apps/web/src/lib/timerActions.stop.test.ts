@@ -9,6 +9,10 @@ const navigateTo = vi.fn();
 vi.mock('./navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 
 import { startTimerAction, stopTimerAction } from './timerActions';
+import { secondLook } from './outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 const stopped = (startedAt: string, endedAt: string) =>
   fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: { id: 'te-9', startedAt, endedAt } }) } as Response);

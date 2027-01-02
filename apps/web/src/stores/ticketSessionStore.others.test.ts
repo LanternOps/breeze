@@ -105,6 +105,7 @@ describe('send() after a while', () => {
   });
 
   it('somebody answered meanwhile: this press does not send, the next one does', async () => {
+    const gone = state().showReplyBox('t1');
     later();
     answer([comment()]);
     await expect(state().send('t1', 'Hello', true)).rejects.toBeTruthy();
@@ -117,6 +118,14 @@ describe('send() after a while', () => {
     expect(posts()).toBe(1);
     // Answered knowingly: the line goes, and only what comes after this is news.
     expect(state().othersNews.t1).toBeUndefined();
+    gone();
+  });
+
+  it('held while its reply box is not on screen: one message says so', async () => {
+    later();
+    answer([comment()]);
+    await expect(state().send('t1', 'Hello', true, words => `T-1: ${words}`)).rejects.toBeTruthy();
+    expect(vi.mocked(showToast).mock.calls).toEqual([[{ type: 'warning', message: 'T-1: The reply was not sent yet. Press Send again to send it.' }]]);
   });
 
   it('news that stood there already does not hold the press', async () => {

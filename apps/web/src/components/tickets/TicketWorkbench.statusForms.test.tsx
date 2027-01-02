@@ -29,6 +29,10 @@ import { resetTicketSessionStoreForTests } from '../../stores/ticketSessionStore
 import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 import { makeTicketDetail } from './ticketRecordTestHelpers';
 import type { TicketDetail } from './ticketConfig';
+import { secondLook } from '../../lib/outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 const lost = (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));
@@ -202,6 +206,27 @@ describe('resolving without an answer', () => {
     await after(theirs);
     expect(await screen.findByTestId('ticket-resolve-conflict')).toHaveTextContent(ALREADY);
     expect(messages()).toEqual([]);
+  });
+
+  it('the name is of the person who resolved it, not of one who renamed the status afterwards', async () => {
+    await after(() => {
+      const detail = theirs();
+      const first = detail.comments!.find((c) => c.commentType === 'status_change')!;
+      detail.comments = [first, { ...first, id: 'c-10', userId: 'u-1', authorName: 'Me', oldValue: 'resolved', newValue: 'resolved', createdAt: new Date(Date.parse(first.createdAt) + 60_000).toISOString() }];
+      return detail;
+    });
+    expect(await screen.findByTestId('ticket-resolve-conflict')).toHaveTextContent(ALREADY);
+  });
+
+  it('not resolved, with another ticket on screen: the message has the note to copy', async () => {
+    let fail!: () => void;
+    post = () => new Promise((_r, reject) => { fail = () => reject(new TypeError('Failed to fetch')); });
+    const view = await resolve();
+    view.rerender(<TicketWorkbench ticketId="tk-2" />);
+    await screen.findByText('N-tk-2');
+    read = async () => json({ data: ticket('tk-1') });
+    await act(async () => fail());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/N-tk-1.*not resolved/), copyValue: 'My note', duration: 0 })));
   });
 
   it('the ticket is not resolved: said, and the form stays', async () => {

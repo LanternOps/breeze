@@ -7,6 +7,10 @@ const showToast = vi.fn();
 vi.mock('../components/shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
 import { startTimerAction, TIMER_CHANGED_EVENT } from './timerActions';
+import { secondLook } from './outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 // "Start timer" whose answer is lost: the timer that runs says what happened.
 
@@ -92,6 +96,18 @@ describe('starting a timer', () => {
     await done;
     expect(gone).toHaveBeenCalled();
     expect(toasts().at(-1)).toEqual({ type: 'success', message: 'Timer started' });
+  });
+
+  it('the message was closed: the next failed read says it again', async () => {
+    read = lost;
+    const done = startTimerAction({ ticketId: 'tk-1' });
+    await vi.waitFor(() => expect(toasts()).toHaveLength(1));
+    toasts()[0]!.clock!.finish();
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(toasts()).toHaveLength(2));
+    read = async () => running('tk-1');
+    window.dispatchEvent(new Event('online'));
+    await done;
   });
 
   it('a person who may not read the timer hears that it is not known, and decides', async () => {

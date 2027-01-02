@@ -1,4 +1,5 @@
 import { fetchWithAuth } from '../stores/auth';
+import { registerLogoutHook } from '../stores/logoutHooks';
 
 /**
  * After a write whose answer was lost: the page reads what would show the
@@ -22,17 +23,33 @@ export interface OutcomeCheck<T> {
   stop(): void;
 }
 
-export function readUntilAnswered<T>(read: () => Promise<T>, onState: (state: CheckState) => void): OutcomeCheck<T> {
+/** The server can still be at work when the connection breaks: what is not there at once is looked for again after this time. */
+export const secondLook = { afterMs: 3_000 };
+
+/**
+ * `isThere`: whether the read shows the work. If not, it is read a second time
+ * before the answer says so. At sign-out the check ends and `answer` stays
+ * open: nothing of it is for the next person.
+ */
+export function readUntilAnswered<T>(read: () => Promise<T>, onState: (state: CheckState) => void, isThere: (value: T) => boolean = () => true): OutcomeCheck<T> {
   let reading = false;
+  let looked = false;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
   let over = false;
   let settle!: (answer: { value: T } | null) => void;
   const answer = new Promise<{ value: T } | null>((resolve) => { settle = resolve; });
-  const end = (value: { value: T } | null) => {
-    if (over) return;
+  const leave = () => {
     over = true;
+    clearTimeout(waiting);
+    signedOut();
     window.removeEventListener('online', retry);
     window.removeEventListener('focus', onReturn);
     document.removeEventListener('visibilitychange', onReturn);
+  };
+  const signedOut = registerLogoutHook(leave);
+  const end = (value: { value: T } | null) => {
+    if (over) return;
+    leave();
     settle(value);
   };
   const run = async (state: CheckState) => {
@@ -40,7 +57,12 @@ export function readUntilAnswered<T>(read: () => Promise<T>, onState: (state: Ch
     reading = true;
     onState(state);
     try {
-      end({ value: await read() });
+      const value = await read();
+      if (over) return;
+      if (isThere(value) || looked) { end({ value }); return; }
+      looked = true;
+      // `reading` stays: a return to the window meanwhile starts no other read.
+      waiting = setTimeout(() => { reading = false; void run(state); }, secondLook.afterMs);
     } catch (err) {
       reading = false;
       if (over) return;

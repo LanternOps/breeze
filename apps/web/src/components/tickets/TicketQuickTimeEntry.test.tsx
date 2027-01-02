@@ -15,6 +15,10 @@ import { UnsavedFormsContext } from '../settings/unsavedForms';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 import { localDayOf, timesheetDayOf } from '../time/timeEntryDay';
 import { BILLING_CHANGED_EVENT } from '../../lib/timerActions';
+import { secondLook } from '../../lib/outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 const P = 'ticket-billing-quick-add';
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
@@ -366,7 +370,7 @@ describe('Log time: saving', () => {
 
   describe('no answer', () => {
     const LIST = '/tickets/tk-1/time-entries?limit=200';
-    const row = (over = {}) => ({ id: 'te-5', userId: 'u-1', startedAt: sent().startedAt, endedAt: sent().endedAt, description: 'patched', billingStatus: 'not_billed', ...over });
+    const row = (over = {}) => ({ id: 'te-5', userId: 'u-1', startedAt: sent().startedAt, endedAt: sent().endedAt, description: 'patched', billingStatus: 'not_billed', createdAt: new Date().toISOString(), ...over });
     let read: () => Promise<Response>;
     const reads = () => fetchWithAuth.mock.calls.filter(([u]) => u === LIST).length;
     const reread = vi.fn();
@@ -407,6 +411,7 @@ describe('Log time: saving', () => {
     it.each([
       ['nothing', () => []],
       ['the entry of another person', () => [row({ userId: 'u-2' })]],
+      ['an earlier entry of this person with the same times', () => [row({ createdAt: '2026-01-01T10:00:00.000Z' })]],
       ['another entry of this person', () => [row({ startedAt: '2026-01-01T10:00:00.000Z' })]],
     ])('the ticket has %s: it was not saved, said once, and the form stays', async (_name, rows) => {
       read = async () => json({ data: rows() });
@@ -425,7 +430,9 @@ describe('Log time: saving', () => {
     it('a list that does not reach back to the day says nothing about the entry', async () => {
       read = async () => json({ data: Array.from({ length: 200 }, (_, n) => row({ id: `x-${n}`, startedAt: new Date(Date.now() + 60_000).toISOString() })) });
       log(hosts());
-      await waitFor(() => expect(showToast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringContaining('not known whether this was saved') }]]));
+      await waitFor(() => expect(screen.getByTestId(`${P}-submit`)).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(screen.getByTestId(`${P}-not-known`)).toHaveTextContent('not known whether this was saved');
+      expect(showToast).not.toHaveBeenCalled();
     });
 
     it('while the entries cannot be read Save waits with the reason; online reads again', async () => {
@@ -446,6 +453,17 @@ describe('Log time: saving', () => {
       await act(async () => { window.dispatchEvent(new Event('online')); });
       await waitFor(() => expect(host.onLogged).toHaveBeenCalled());
       expect(reads()).toBe(2);
+    });
+
+    it('a person who may not read the entries is told once, in the form, and can save again', async () => {
+      read = async () => json({ error: 'Forbidden' }, 403);
+      log(hosts());
+      await waitFor(() => expect(reads()).toBe(1));
+      await waitFor(() => expect(screen.getByTestId(`${P}-submit`)).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(screen.getByTestId(`${P}-not-known`)).toHaveTextContent('not known whether this was saved');
+      expect(screen.queryByTestId(`${P}-check-again`)).toBeNull();
+      expect(showToast).not.toHaveBeenCalled();
+      expect(value('minutes')).toBe('30');
     });
 
     it('a form that is closed meanwhile says that it is not known', async () => {

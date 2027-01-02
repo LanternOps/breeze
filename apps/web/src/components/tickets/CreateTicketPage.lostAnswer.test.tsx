@@ -18,6 +18,10 @@ vi.mock('../../lib/authScope', () => ({
 }));
 import CreateTicketPage from './CreateTicketPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { secondLook } from '../../lib/outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 const lost = (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));

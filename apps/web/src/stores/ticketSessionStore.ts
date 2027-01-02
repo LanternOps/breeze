@@ -11,7 +11,7 @@ import { navigateTo } from '../lib/navigation';
 import { runAction } from '../lib/runAction';
 import { watchOutcome } from '../lib/watchOutcome';
 import { requireApiAnswer } from '../lib/unknownOutcome';
-import { readForCheck, readUntilAnswered, type CheckState, type OutcomeCheck } from '../lib/outcomeCheck';
+import { readForCheck, readUntilAnswered, type CheckState, type OutcomeCheck, type ServerRead } from '../lib/outcomeCheck';
 import { showToast } from '../components/shared/Toast';
 import { baseOf, newsSince, sameNews, type OthersNews, type WritingBase } from './ticketOthers';
 import { fetchWithAuth, useAuthStore } from './auth';
@@ -103,6 +103,8 @@ type Session = {
   dismissSend(ticketId: string, key: string): void;
   /** Retry of the check that follows a lost answer. */
   checkSendAgain(ticketId: string, key: string): void;
+  /** The reply box of this ticket is on screen until the returned function is called. */
+  showReplyBox(ticketId: string): () => void;
   /** There is text for this ticket, or none any more. What others do in between is news. */
   beginWriting(ticketId: string): void;
   endWriting(ticketId: string): void;
@@ -182,6 +184,8 @@ const files = new Map<string, File>();
 const sendChecks = new Map<string, OutcomeCheck<unknown>>();
 /** Per ticket with text: how it was when the person began to write, and how it was read last. */
 const writing = new Map<string, { base: WritingBase; last?: TicketDetail }>();
+/** The reply boxes on screen. */
+const replyBoxes = new Set<{ ticketId: string }>();
 /** When a ticket was last read, by this store or by the page that shows it. */
 const readAt = new Map<string, number>();
 /** A reply goes out without another look when the ticket was read this recently. */
@@ -419,6 +423,12 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     set({ pendingSends: { ...get().pendingSends, [ticketId]: sends.filter(s => s.key !== key || s.status !== 'error') } });
   },
 
+  showReplyBox(ticketId) {
+    const box = { ticketId };
+    replyBoxes.add(box);
+    return () => { replyBoxes.delete(box); };
+  },
+
   beginWriting(ticketId) {
     if (writing.has(ticketId)) return;
     const shown = shownTicket(ticketId);
@@ -470,6 +480,10 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
     };
     if (isPublic && !opts?.withoutFiles && await othersCameFirst(ticketId)) {
       update({ ...pending, status: 'error', held: true });
+      // The line under the box says it; somebody who has gone on hears it in a message.
+      if (generation === owner && ![...replyBoxes].some(box => box.ticketId === ticketId)) {
+        showToast({ type: 'warning', message: (toastText ?? (words => words))(i18n.t('tickets:ticketComposer.others.held')) });
+      }
       throw new Error('Held: another person answered meanwhile');
     }
     if (generation !== owner) throw new Error('Signed out');
@@ -491,18 +505,19 @@ export const useTicketSessionStore = create<Session>((set, get) => ({
       }
       if (generation !== owner) throw err;
       // No answer came: a second reply would reach the customer twice. The conversation says what happened.
+      const isThere = ({ data, since }: ServerRead<TicketDetail>) => !!data.comments?.some(comment =>
+        !before.has(comment.id) && since(comment.createdAt, pressedAt)
+        && isSameMessage(comment, payload, useAuthStore.getState().user?.id));
       const check = readUntilAnswered(
         () => readForCheck<TicketDetail>(`/tickets/${ticketId}`),
         state => update({ ...pending, check: state }),
+        isThere,
       );
       sendChecks.set(key, check);
       const answer = (await check.answer)?.value;
       sendChecks.delete(key);
       if (generation !== owner) throw err;
-      const wasSent = answer && answer.data.comments?.some(comment =>
-        !before.has(comment.id) && answer.since(comment.createdAt, pressedAt)
-        && isSameMessage(comment, payload, useAuthStore.getState().user?.id));
-      if (!wasSent) {
+      if (!answer || !isThere(answer)) {
         const error = i18n.t(answer ? 'tickets:ticketComposer.notInConversation' : 'tickets:ticketComposer.sendNotKnown');
         update({ ...pending, status: 'error', error, ...(answer ? {} : { notKnown: true }) });
         showToast(answer

@@ -18,6 +18,10 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 
 import TicketPartsCard from './TicketPartsCard';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
+import { secondLook } from '../../lib/outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 const parts = [{ id: 'p-1', ticketId: 'tk-1', description: 'SSD 1TB', partNumber: null, vendor: null, quantity: '2.00', unitPrice: '99.00', costBasis: '60.00', isBillable: true, billingStatus: 'not_billed', notes: null, currencyCode: 'EUR' }];
 const jsonRes = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => ({ data }) }) as Response;
@@ -175,6 +179,20 @@ describe('TicketPartsCard', () => {
       fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '120' } });
       fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type })));
+      expect(showToast).toHaveBeenCalledTimes(1);
+    });
+
+    it('a change of the catalog link alone that was not saved is not called saved', async () => {
+      const linked = { ...parts[0], catalogItemId: 'cat-1' };
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method) throw new TypeError('Failed to fetch');
+        return url === '/tickets/tk-1/parts' ? jsonRes([linked]) : jsonRes({});
+      });
+      render(<TicketPartsCard ticketId="tk-1" />);
+      fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
+      fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
+      fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
       expect(showToast).toHaveBeenCalledTimes(1);
     });
 

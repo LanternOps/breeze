@@ -11,6 +11,10 @@ import TicketComposer from './TicketComposer';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { resetTicketSessionStoreForTests, useTicketSessionStore } from '@/stores/ticketSessionStore';
 import { clearTicketComposerDrafts, getTicketComposerDraft, setTicketComposerDraft } from '@/lib/ticketComposerDrafts';
+import { secondLook } from '../../lib/outcomeCheck';
+
+// The second look comes at once here; its wait has its own test (lib/outcomeCheck.test.ts).
+secondLook.afterMs = 0;
 
 const composer = (id: string) => (
   <TicketComposer draftKey={id} requesterName="Pat" onSend={(c, p) => useTicketSessionStore.getState().send(id, c, p)} />

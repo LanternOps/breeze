@@ -7,26 +7,29 @@ import { readUntilAnswered, type CheckState, type OutcomeCheck } from '../lib/ou
  */
 export type CheckAnswer<T> = { value: T } | null | 'gone' | 'stopped';
 
+/** `open`: the check is over and nobody knows; the notice stays until the next press, and the button works. */
+export type NoticeState = CheckState | 'open';
+
 /**
  * `readUntilAnswered` for a component: `state` is null while nothing is being
  * checked. `OutcomeNotice` shows it. The check ends with the component.
  */
 export function useOutcomeCheck() {
-  const [state, setState] = useState<CheckState | null>(null);
+  const [state, setState] = useState<NoticeState | null>(null);
   const current = useRef<OutcomeCheck<unknown> | null>(null);
   const ended = useRef(new WeakMap<OutcomeCheck<unknown>, 'gone' | 'stopped'>());
   const stop = useCallback((how: 'gone' | 'stopped' = 'stopped') => {
     const check = current.current;
-    if (!check) return;
+    if (!check) { if (how === 'stopped') setState(null); return; }
     current.current = null;
     ended.current.set(check, how);
     check.stop();
     setState(null);
   }, []);
   useEffect(() => () => stop('gone'), [stop]);
-  const check = useCallback(async <T>(read: () => Promise<T>): Promise<CheckAnswer<T>> => {
+  const check = useCallback(async <T>(read: () => Promise<T>, isThere?: (value: T) => boolean): Promise<CheckAnswer<T>> => {
     stop();
-    const mine = readUntilAnswered(read, setState);
+    const mine = readUntilAnswered(read, setState, isThere);
     current.current = mine;
     const answer = await mine.answer;
     const how = ended.current.get(mine);
@@ -36,5 +39,6 @@ export function useOutcomeCheck() {
     return answer;
   }, [stop]);
   const retry = useCallback(() => current.current?.retry(), []);
-  return { state, check, retry, stop };
+  const leaveOpen = useCallback(() => setState('open'), []);
+  return { state, check, retry, stop, leaveOpen };
 }
