@@ -52,9 +52,10 @@ export const ROUTE_SCOPES: Array<{ pattern: RegExp; kind: RouteScopeKind }> = [
   // --- exceptions that must precede broader prefixes ---
   // Execution history is device/org state living under the global /scripts prefix.
   { pattern: /^\/scripts\/[^/]+\/executions(\/.*)?$/, kind: 'org-or-all' },
-  // The organizations LIST is the org picker itself (works fleet-wide). The singular /settings/organization is a
-  // 301 stub to the LIST, so it takes the LIST's kind (it never renders its own
-  // shell — the classification only has to be self-consistent).
+  // The organizations LIST is the org picker itself (works fleet-wide). The
+  // singular /settings/organization is a 301 stub to the LIST, so it takes the
+  // LIST's kind (it never renders its own shell — the classification only has
+  // to be self-consistent).
   // The organization RECORD pins its org from the URL (spec D2). It neither
   // requires nor follows the OrgSwitcher; the page owns its own scoping.
   { pattern: /^\/organizations\/[^/]+(\/.*)?$/, kind: 'org-record' },

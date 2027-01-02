@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
+
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 import OrgServiceTab from './OrgServiceTab';
 import type { OrgFetch } from './orgRecordFetch';
 import type { Deliverable } from '@/lib/api/serviceDeliverables';
@@ -317,15 +321,17 @@ describe('a long upcoming list', () => {
     expect(shown()).toHaveLength(10);
     expect(shown().at(-1)).toBe('Report 10');
     const more = screen.getByRole('button', { name: 'Show all (12)' });
-    expect(more).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(more);
     expect(shown()).toHaveLength(12);
     expect(screen.getByRole('button', { name: 'Report 11' })).toHaveFocus();
     const less = screen.getByRole('button', { name: 'Show less' });
-    expect(less).toHaveAttribute('aria-expanded', 'true');
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
     await userEvent.click(less);
     expect(shown()).toHaveLength(10);
-    expect(screen.getByRole('button', { name: 'Show all (12)' })).toHaveFocus();
+    // The rows above it are gone, and the button with them from where it was.
+    expect(less).toHaveFocus();
+    expect(less).toHaveTextContent('Show all (12)');
+    expect(scrollWithinNearest).toHaveBeenCalledExactlyOnceWith(less);
   });
 
   it('keeps the choice over another tab, beside the open tab in the address', async () => {

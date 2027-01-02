@@ -11,6 +11,7 @@ import { ActionError } from '@/lib/runAction';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useHashParam } from '@/lib/useHashParam';
 
 const UPCOMING_WINDOW_DAYS = 90;
@@ -137,12 +138,15 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
   const [upcomingParam, setUpcomingParam] = useHashParam('upcoming');
   const showAll = upcomingParam === 'all';
   const upcomingRef = useRef<HTMLUListElement>(null);
-  const expanded = useRef(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const toggled = useRef(false);
   useEffect(() => {
-    if (!showAll || !expanded.current) return;
-    expanded.current = false;
+    if (!toggled.current) return;
+    toggled.current = false;
     // The button went below the rows it brought: the keyboard goes on with the first of them.
-    upcomingRef.current?.children[UPCOMING_FIRST]?.querySelector('button')?.focus();
+    if (showAll) upcomingRef.current?.children[UPCOMING_FIRST]?.querySelector('button')?.focus();
+    // Or up with the rows it took away, out of sight.
+    else if (toggleRef.current) scrollWithinNearest(toggleRef.current);
   }, [showAll]);
 
   const { can } = usePermissions();
@@ -242,9 +246,9 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
             <div className="border-t px-4 py-2">
               <button
                 type="button"
-                aria-expanded={showAll}
+                ref={toggleRef}
                 onClick={() => {
-                  expanded.current = !showAll;
+                  toggled.current = true;
                   setUpcomingParam(showAll ? '' : 'all');
                 }}
                 className="min-h-9 text-sm font-medium text-primary hover:underline sm:min-h-6"

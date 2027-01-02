@@ -68,10 +68,10 @@ export default function EndpointMessagesPage() {
 
   // Below `lg` the message stands under the whole list. A press leads to it, and
   // goes on leading there until its answer is drawn.
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const shownRef = useRef<HTMLElement>(null);
   const [pressed, setPressed] = useState<{ id: string } | null>(null);
-  const rowOf = (id: string | null) => document.querySelector<HTMLElement>(`[data-testid="endpoint-message-row-${id}"]`);
+  const selectedRow = () => listRef.current?.querySelector<HTMLElement>('[aria-current="true"]') ?? null;
 
   const loadFirstPage = useCallback(async () => {
     try {
@@ -139,15 +139,27 @@ export default function EndpointMessagesPage() {
 
   useEffect(() => {
     const shown = shownRef.current;
-    if (!pressed || !shown) return;
+    if (!pressed || !shown) return undefined;
+    // Back or Forward chose another one meanwhile.
+    if (pressed.id !== selectedId) { setPressed(null); return undefined; }
     const active = document.activeElement;
     // Some browsers do not focus a button that is tapped.
-    const stillThere = active === rowOf(pressed.id) || active === document.body;
+    const stillThere = active === selectedRow() || active === document.body;
     if (stillThere) scrollWithinNearest(shown, { block: 'start' });
-    if (detailState === 'loading') return;
+    if (detailState === 'loading') {
+      // Whoever scrolls while it is read is not brought back by the answer.
+      const stay = () => setPressed(null);
+      window.addEventListener('wheel', stay, { passive: true });
+      window.addEventListener('touchmove', stay, { passive: true });
+      return () => {
+        window.removeEventListener('wheel', stay);
+        window.removeEventListener('touchmove', stay);
+      };
+    }
     if (stillThere) shown.focus({ preventScroll: true });
     setPressed(null);
-  }, [pressed, detailState]);
+    return undefined;
+  }, [pressed, detailState, selectedId]);
 
   const select = (id: string) => {
     window.location.hash = id;
@@ -159,11 +171,13 @@ export default function EndpointMessagesPage() {
 
   const backToList = () => {
     setPressed(null);
-    // A message opened from its address can be on a page of the list that is not loaded.
-    const row = rowOf(selectedId) ?? listRef.current?.querySelector<HTMLElement>('button');
-    if (!row) return;
-    row.focus({ preventScroll: true });
-    scrollWithinNearest(row);
+    // A message opened from its address can be missing in the list, or the list itself.
+    const row = selectedRow();
+    const target = row ?? listRef.current;
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (row) scrollWithinNearest(row);
+    else scrollWithinNearest(target, { block: 'start' });
   };
 
   const handleRetract = async () => {
@@ -236,7 +250,7 @@ export default function EndpointMessagesPage() {
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <div className="space-y-2">
+        <div ref={listRef} tabIndex={-1} className="scroll-mt-4 space-y-2 focus:outline-hidden" data-testid="endpoint-message-list">
           {listState === 'loading' && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.loading')}</p>}
           {listState === 'error' && (
             <LoadErrorState
@@ -247,7 +261,7 @@ export default function EndpointMessagesPage() {
             />
           )}
           {listState === 'ready' && items.length === 0 && <p className="text-sm text-muted-foreground">{t('endpointMessages.history.empty')}</p>}
-          <ul ref={listRef} className="space-y-2">
+          <ul className="space-y-2">
             {items.map((m) => (
               <li key={m.id}>
                 <button

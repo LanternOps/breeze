@@ -372,6 +372,7 @@ export default function AgreementRequestsTable({
         onClose={requestClose}
         title={t('agreements.requests.void.title')}
         labelledBy="agreement-request-void-title"
+        describedBy="agreement-request-void-about"
         maxWidth="md"
         className="p-6"
       >
@@ -379,21 +380,24 @@ export default function AgreementRequestsTable({
           <h3 id="agreement-request-void-title" className="text-base font-semibold text-foreground">
             {t('agreements.requests.void.title')}
           </h3>
-          {voiding && (
-            <div className="mt-2" data-testid="agreement-request-void-name">
-              <p className="text-sm font-medium">{templateLabel(voiding)}</p>
-              {requestContext(voiding)}
-            </div>
-          )}
-          <p className="mt-2 text-sm text-muted-foreground">{t('agreements.requests.void.description')}</p>
-          {voiding && voiding.recipients.length > 0 && (
-            <ul className="mt-1 list-disc pl-5 text-sm">
-              {voiding.recipients.slice(0, MAX_VOID_RECIPIENTS).map((email) => <li key={email} className="break-all">{email}</li>)}
-              {voiding.recipients.length > MAX_VOID_RECIPIENTS && (
-                <li>{t('agreements.requests.recipientsMore', { count: voiding.recipients.length - MAX_VOID_RECIPIENTS })}</li>
-              )}
-            </ul>
-          )}
+          {/* The focus starts in the field below: this is read out with the name of the window. */}
+          <div id="agreement-request-void-about">
+            {voiding && (
+              <div className="mt-2" data-testid="agreement-request-void-name">
+                <p className="text-sm font-medium">{templateLabel(voiding)}</p>
+                {requestContext(voiding)}
+              </div>
+            )}
+            <p className="mt-2 text-sm text-muted-foreground">{t('agreements.requests.void.description')}</p>
+            {voiding && voiding.recipients.length > 0 && (
+              <ul className="mt-1 list-disc pl-5 text-sm">
+                {voiding.recipients.slice(0, MAX_VOID_RECIPIENTS).map((email) => <li key={email} className="break-all">{email}</li>)}
+                {voiding.recipients.length > MAX_VOID_RECIPIENTS && (
+                  <li>{t('agreements.requests.recipientsMore', { count: voiding.recipients.length - MAX_VOID_RECIPIENTS })}</li>
+                )}
+              </ul>
+            )}
+          </div>
           <label className="mt-4 block">
             <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.requests.void.reasonLabel')}</span>
             <textarea

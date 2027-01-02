@@ -438,6 +438,8 @@ describe('AgreementRequestsTable', () => {
       const question = await screen.findByTestId('agreement-request-void-dialog');
       expect(within(question).queryAllByRole('listitem').map((li) => li.textContent)).toEqual(named);
       expect(within(question).queryAllByRole('list')).toHaveLength(named.length > 0 ? 1 : 0);
+      // The focus starts in the field for the reason, past them.
+      for (const name of named) expect(screen.getByRole('dialog')).toHaveAccessibleDescription(expect.stringContaining(name));
     });
 
     it('keeps each address of a row on one line of its own, whole as its title while it is cut', async () => {

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
 import { i18n } from '@/lib/i18n';
 import userEvent from '@testing-library/user-event';
@@ -453,6 +453,42 @@ describe('EndpointMessagesPage below lg, where the message stands under the list
     await answer('m2', json(detail({ id: 'm2', title: 'Second' })));
     expect(screen.getByTestId('endpoint-message-row-m1')).toHaveFocus();
     expect(scrollWithinNearest).not.toHaveBeenCalled();
+  });
+
+  it.each(['wheel', 'touchMove'] as const)('a late answer leaves a person alone who scrolled away (%s)', async (scrolled) => {
+    render(<EndpointMessagesPage />);
+    await press('m1');
+    scrollWithinNearest.mockClear();
+    fireEvent[scrolled](screen.getByTestId('endpoint-message-row-m1'));
+    await answer('m1', json(detail()));
+    expect(screen.getByTestId('endpoint-message-detail')).toBeInTheDocument();
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
+    expect(message()).not.toHaveFocus();
+  });
+
+  it('Back to another address before the answer leads nowhere', async () => {
+    render(<EndpointMessagesPage />);
+    await press('m1');
+    scrollWithinNearest.mockClear();
+    act(() => {
+      window.history.replaceState(null, '', '/endpoint-messages');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.queryByTestId('endpoint-message-back')).toBeNull();
+    expect(scrollWithinNearest).not.toHaveBeenCalled();
+    expect(message()).not.toHaveFocus();
+  });
+
+  it('"Back to the list" also leads to a list without that message', async () => {
+    window.history.replaceState(null, '', '/endpoint-messages#m9');
+    render(<EndpointMessagesPage />);
+    await screen.findByTestId('endpoint-message-row-m1');
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+    const list = screen.getByTestId('endpoint-message-list');
+    expect(list).toHaveFocus();
+    expect(scrollWithinNearest).toHaveBeenLastCalledWith(list, { block: 'start' });
+    // jsdom has no layout: without this track the longest title makes the list wider than the window.
+    expect(list.parentElement).toHaveClass('grid-cols-[minmax(0,1fr)]');
   });
 
   it.each([['could not be read', 500, 'Could not load this message.'], ['is not there any more', 404, 'This message was not found.']])('also for a message that %s', async (_what, status, name) => {
