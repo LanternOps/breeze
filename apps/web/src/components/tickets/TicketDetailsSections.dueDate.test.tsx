@@ -55,10 +55,20 @@ describe('due date', () => {
     expect(onFieldSave).toHaveBeenCalledTimes(1);
   });
 
+  /** Saves that the test answers itself, in any order. */
+  const heldSaves = () => {
+    const answers: Array<() => Promise<void>> = [];
+    onFieldSave.mockImplementation(() => new Promise<void>((resolve) => {
+      answers.push(async () => { await act(async () => { resolve(); }); });
+    }));
+    return answers;
+  };
+  const retry = () => screen.queryByTestId('ticket-workbench-due-retry');
+  const sentDays = () => onFieldSave.mock.calls.map(([patch]) => patch.dueDate?.slice(0, 10) ?? null);
+
   it('sends the former date when it is picked again while the first save is under way', async () => {
     const user = userEvent.setup();
-    let taken!: () => void;
-    onFieldSave.mockReturnValueOnce(new Promise<void>((resolve) => { taken = resolve; }));
+    const answers = heldSaves();
     const view = render(ui('2026-01-02T00:00:00.000Z'));
     field().focus();
     typeYear(['2027-06-15']);
@@ -66,24 +76,86 @@ describe('due date', () => {
     expect(field()).toHaveValue('2027-06-15');
     typeYear(['2026-01-02']);
     await user.tab();
-    expect(onFieldSave.mock.calls).toEqual([[{ dueDate: '2027-06-15T00:00:00.000Z' }], [{ dueDate: '2026-01-02T00:00:00.000Z' }]]);
     view.rerender(ui('2027-06-15T00:00:00.000Z'));
-    await act(async () => { taken(); });
-    view.rerender(ui('2026-01-02T00:00:00.000Z'));
+    await answers[0]!();
+    expect(sentDays()).toEqual(['2027-06-15', '2026-01-02']);
     expect(field()).toHaveValue('2026-01-02');
+    view.rerender(ui('2026-01-02T00:00:00.000Z'));
+    await answers[1]!();
+    expect(field()).toHaveValue('2026-01-02');
+    expect(retry()).toBeNull();
   });
 
-  it('goes back to the stored date when the save is refused, and takes the same date again', async () => {
+  it('a slow answer to an older day never replaces a newer one, which goes out after it', async () => {
     const user = userEvent.setup();
-    let answered!: () => void;
-    onFieldSave.mockReturnValueOnce(new Promise<void>((resolve) => { answered = resolve; }));
+    const answers = heldSaves();
+    const view = render(ui('2026-01-02T00:00:00.000Z'));
+    field().focus();
+    for (const day of ['2027-06-15', '2027-06-16', '2027-06-17']) {
+      typeYear([day]);
+      await user.keyboard('{Enter}');
+    }
+    // One at a time: the server cannot take them in another order.
+    expect(sentDays()).toEqual(['2027-06-15']);
+    view.rerender(ui('2027-06-15T00:00:00.000Z'));
+    await answers[0]!();
+    expect(field()).toHaveValue('2027-06-17');
+    expect(sentDays()).toEqual(['2027-06-15', '2027-06-17']);
+    view.rerender(ui('2027-06-17T00:00:00.000Z'));
+    await answers[1]!();
+    expect(field()).toHaveValue('2027-06-17');
+    expect(sentDays()).toHaveLength(2);
+    expect(retry()).toBeNull();
+    expect(error()).toBeEmptyDOMElement();
+  });
+
+  it('keeps the picked date as unsaved when the save is refused or gets no answer, and Retry sends it again', async () => {
+    const user = userEvent.setup();
+    const answers = heldSaves();
+    const view = render(ui('2026-01-02T00:00:00.000Z'));
+    field().focus();
+    typeYear(['2027-06-15']);
+    await user.keyboard('{Enter}');
+    expect(retry()).toBeNull();
+    await answers[0]!();
+    expect(field()).toHaveValue('2027-06-15');
+    expect(error()).toHaveTextContent('This date is not saved yet.');
+    expect(field()).toHaveAccessibleDescription('This date is not saved yet.');
+    expect(retry()).toHaveAccessibleDescription('This date is not saved yet.');
+    // Passing through the field sends nothing by itself.
+    await user.tab();
+    expect(retry()).toHaveFocus();
+    expect(onFieldSave).toHaveBeenCalledTimes(1);
+
+    await user.click(retry()!);
+    expect(sentDays()).toEqual(['2027-06-15', '2027-06-15']);
+    expect(retry()).toBeNull();
+    expect(field()).toHaveFocus();
+    view.rerender(ui('2027-06-15T00:00:00.000Z'));
+    await answers[1]!();
+    expect(field()).toHaveValue('2027-06-15');
+    expect(error()).toBeEmptyDOMElement();
+    // Saved is saved: a later change of the ticket shows.
+    view.rerender(ui('2027-07-01T00:00:00.000Z'));
+    expect(field()).toHaveValue('2027-07-01');
+    expect(retry()).toBeNull();
+  });
+
+  it('takes the refused date again with Enter, and Escape takes the saved one back', async () => {
+    const user = userEvent.setup();
+    const answers = heldSaves();
     render(ui('2026-01-02T00:00:00.000Z'));
     field().focus();
     typeYear(['2027-06-15']);
     await user.keyboard('{Enter}');
-    await act(async () => { answered(); });
+    await answers[0]!();
+    await user.keyboard('{Enter}');
+    expect(onFieldSave).toHaveBeenCalledTimes(2);
+    await answers[1]!();
+    await user.keyboard('{Escape}');
     expect(field()).toHaveValue('2026-01-02');
-    typeYear(['2027-06-15']);
+    expect(field()).toHaveFocus();
+    expect(retry()).toBeNull();
     await user.tab();
     expect(onFieldSave).toHaveBeenCalledTimes(2);
   });
@@ -153,7 +225,7 @@ describe('due date', () => {
       return event.defaultPrevented;
     };
 
-    it('asks while a picked date is not saved, and not before or after', async () => {
+    it('asks until a picked date is saved, also while its save is under way, and not before or after', async () => {
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       const user = userEvent.setup();
       const view = render(ui('2026-01-02T00:00:00.000Z'));
@@ -167,10 +239,20 @@ describe('due date', () => {
 
       await user.keyboard('{Enter}');
       expect(onFieldSave).toHaveBeenCalledTimes(1);
-      expect(asksOnReload()).toBe(false);
+      expect(asksOnReload()).toBe(true);
       view.rerender(ui('2027-06-15T00:00:00.000Z'));
       expect(asksOnReload()).toBe(false);
       confirm.mockRestore();
+    });
+
+    it('asks for a date whose save failed', async () => {
+      const user = userEvent.setup();
+      render(ui('2026-01-02T00:00:00.000Z'));
+      field().focus();
+      typeYear(['2027-06-15']);
+      await act(async () => { await user.keyboard('{Enter}'); });
+      expect(retry()).toBeInTheDocument();
+      expect(asksOnReload()).toBe(true);
     });
 
     it('asks for a date that was refused, and not once Escape took it back', async () => {

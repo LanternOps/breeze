@@ -689,6 +689,7 @@
     "source": "Quelle",
     "dueDate": "Fälligkeitsdatum",
     "dueDateRefused": "Geben Sie ein vollständiges Datum mit einem Jahr von 2000 bis 9999 ein.",
+    "dueDateNotSaved": "Dieses Datum ist noch nicht gespeichert.",
     "waitingOn": "Warten weiter",
     "resolution": "Auflösung",
     "linkedAlerts": "Verknüpfte Warnungen",

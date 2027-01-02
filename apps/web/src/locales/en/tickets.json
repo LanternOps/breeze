@@ -689,6 +689,7 @@
     "source": "Source",
     "dueDate": "Due date",
     "dueDateRefused": "Enter a full date with a year from 2000 to 9999.",
+    "dueDateNotSaved": "This date is not saved yet.",
     "waitingOn": "Waiting on",
     "resolution": "Resolution",
     "linkedAlerts": "Linked alerts",

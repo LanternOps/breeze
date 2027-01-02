@@ -689,6 +689,7 @@
     "source": "Fuente",
     "dueDate": "Fecha de vencimiento",
     "dueDateRefused": "Ingresa una fecha completa con un año entre 2000 y 9999.",
+    "dueDateNotSaved": "Esta fecha aún no se ha guardado.",
     "waitingOn": "esperando",
     "resolution": "Resolución",
     "linkedAlerts": "Alertas vinculadas",

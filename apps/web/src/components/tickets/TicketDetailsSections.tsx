@@ -63,12 +63,16 @@ interface Props {
 
 const FIELD = 'rounded-md border bg-background px-2 py-1 text-xs';
 
+/** A day that was sent: its save is under way, or it ended without it (refused, or no answer came). */
+interface SentDay { day: string; waiting: boolean }
+
 /**
  * While a year is typed, each of its digits makes a whole date (0002-06-15), so
  * nothing is saved until the field is left or Enter is pressed. Escape takes the
  * saved date back. Read from the field and not from state: only the field knows
  * that a date is half typed (`badInput`), which its value shows as no date.
- * A date that is not saved yet is unsaved work: reload, Back and closing ask.
+ * A date that is not saved yet is unsaved work: reload, Back and closing ask, also
+ * while its save is under way. One that could not be saved stays, with Retry.
  */
 function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: boolean; onSave: (day: string | null) => void | Promise<void> }) {
   const { t } = useTranslation('tickets');
@@ -76,16 +80,39 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
   /** null: nothing typed since the last save. */
   const [typed, setTyped] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
-  /** The day whose save is under way: shown, and what the next one is compared with. */
-  const [sending, setSending] = useState<{ day: string } | null>(null);
-  const current = sending?.day ?? saved;
+  const [sent, setSent] = useState<SentDay | null>(null);
+  // The save went through: from here on the ticket says which day it is.
+  if (sent && !sent.waiting && sent.day === saved) setSent(null);
+  const failed = sent !== null && !sent.waiting && sent.day !== saved;
+  const current = sent?.day ?? saved;
   const input = useRef<HTMLInputElement>(null);
   useUnsavedGuard(() => {
     const field = input.current;
-    return !!field && !field.disabled && (field.validity.badInput || field.value !== current);
+    return !!field && !field.disabled && (field.validity.badInput || field.value !== saved);
   }, t('settings:partnerSettingsPage.unsavedConfirm'));
 
-  const save = (field: HTMLInputElement) => {
+  const latestSave = useRef(onSave);
+  latestSave.current = onSave;
+  /** The newest day to send, null while no save is under way. */
+  const wanted = useRef<string | null>(null);
+  // One save at a time: the next day goes out after the answer to the one before, so a
+  // slow answer to an older day is never the last word, neither here nor on the server.
+  const sendWanted = () => {
+    const day = wanted.current ?? '';
+    void Promise.resolve(latestSave.current(day || null)).finally(() => {
+      if (wanted.current !== day) { sendWanted(); return; }
+      wanted.current = null;
+      setSent({ day, waiting: false });
+    });
+  };
+  const send = (day: string) => {
+    const underWay = wanted.current !== null;
+    wanted.current = day;
+    setSent({ day, waiting: true });
+    if (!underWay) sendWanted();
+  };
+
+  const save = (field: HTMLInputElement, again = false) => {
     const day = field.value;
     const year = Number(day.split('-')[0]);
     if (field.validity.badInput || (day !== '' && day !== current && (year < 2000 || year > 9999))) {
@@ -94,10 +121,8 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
     }
     setTyped(null);
     setRefused(false);
-    if (day === current) return;
-    const sent = { day };
-    setSending(sent);
-    void Promise.resolve(onSave(day || null)).finally(() => setSending((s) => (s === sent ? null : s)));
+    // The day that failed goes out again when it is picked again or with Enter, not by passing through the field.
+    if (day !== current || (failed && (again || typed !== null))) send(day);
   };
 
   return (
@@ -108,29 +133,42 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
         data-testid="ticket-workbench-due"
         aria-label={t('ticketWorkbench.dueDate')}
         aria-invalid={refused || undefined}
-        aria-describedby={refused ? errorId : undefined}
+        aria-describedby={refused || failed ? errorId : undefined}
         // Without it the year takes six digits.
         max="9999-12-31"
         value={typed ?? current}
         onChange={(e) => { setTyped(e.target.value); setRefused(false); }}
         onBlur={(e) => save(e.currentTarget)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') save(e.currentTarget);
+          if (e.key === 'Enter') save(e.currentTarget, true);
           if (e.key !== 'Escape') return;
           const field = e.currentTarget;
-          if (typed === null && !refused && !field.validity.badInput) return;
+          if (typed === null && !refused && !failed && !field.validity.badInput) return;
           // This Escape is used up: the page would leave the field, and the next one the ticket.
           e.preventDefault();
           // By hand: to React a half-typed date and no date are the same value.
-          field.value = current;
+          field.value = failed ? saved : current;
+          if (failed) setSent(null);
           setTyped(null);
           setRefused(false);
         }}
         disabled={disabled}
         className={FIELD}
       />
+      {failed && !disabled && (
+        <button
+          type="button"
+          // It goes with its press: the focus stays at the date.
+          onClick={() => { input.current?.focus(); setTyped(null); setRefused(false); send(sent.day); }}
+          aria-describedby={errorId}
+          className="ml-2 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted pointer-coarse:min-h-11"
+          data-testid="ticket-workbench-due-retry"
+        >
+          {t('common:actions.retry')}
+        </button>
+      )}
       <p id={errorId} role="alert" className="text-xs text-destructive-ink" data-testid="ticket-workbench-due-error">
-        {refused && t('ticketWorkbench.dueDateRefused')}
+        {refused ? t('ticketWorkbench.dueDateRefused') : failed && t('ticketWorkbench.dueDateNotSaved')}
       </p>
     </>
   );

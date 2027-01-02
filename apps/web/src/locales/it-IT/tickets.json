@@ -689,6 +689,7 @@
     "source": "Origine",
     "dueDate": "Data di scadenza",
     "dueDateRefused": "Inserisci una data completa con un anno compreso tra 2000 e 9999.",
+    "dueDateNotSaved": "Questa data non è ancora salvata.",
     "waitingOn": "In attesa di",
     "resolution": "Risoluzione",
     "linkedAlerts": "Avvisi collegati",
