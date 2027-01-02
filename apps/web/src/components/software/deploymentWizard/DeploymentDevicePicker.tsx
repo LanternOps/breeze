@@ -45,6 +45,32 @@ export function ticksNotAdded(ticked: ListToolbarSelection | null, chosen: Reado
   return ticked.rowIds.filter((rowId) => !chosen.has(rowId.slice(rowId.indexOf(":") + 1))).length;
 }
 
+export const TICKS_NOT_ADDED_ID = "deployment-ticks-not-added";
+
+/** Why Next did not go on. It stands in the bar of Next, which is described by it. */
+export function TicksNotAdded({ ticked, count }: { ticked: ListToolbarSelection | null; count: number }) {
+  const { t } = useTranslation(["policies", "common"]);
+  return (
+    <p
+      id={TICKS_NOT_ADDED_ID}
+      role="alert"
+      data-testid="deployment-ticks-not-added"
+      className="w-full rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      {/* Too many: "Add to deployment" is off, so the advice is its reason, not to press it. */}
+      {count > LIMITS.maxTargets
+        ? t("common:list.bulk.overCap", {
+            action: t("software.deploymentWizard.addToDeployment"),
+            max: formatNumber(LIMITS.maxTargets),
+            eligible: formatNumber(count),
+          })
+        : ticked?.mode === "matching"
+          ? t("software.deploymentWizard.allMatchingNotAdded")
+          : t("software.deploymentWizard.ticksNotAdded", { count })}
+    </p>
+  );
+}
+
 /**
  * The shared device list as the wizard's picker. The list drops its ticks when
  * its filter changes, so ticked devices are added to the deployment and stay in
