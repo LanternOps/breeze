@@ -75,6 +75,22 @@ describe('what a move takes from the ticket', () => {
     expect(screen.getByTestId('ticket-workbench-move-org-select')).toHaveAccessibleDescription(/Drafts discarded: 2/);
   });
 
+  it('announces what comes later: the region stands there while it is empty', async () => {
+    fetchWithAuth.mockResolvedValue(res({ data: [] }));
+    const ticket = { ...makeTicketDetail(), deviceId: null, requesterContactId: null } as never;
+    const dialog = (draftCount: number) => (
+      <TicketMoveOrgDialog open onClose={onClose} ticket={ticket} orgs={orgs as never} draftCount={draftCount} onMoved={onMoved} />
+    );
+    const view = render(dialog(0));
+    await waitFor(() => expect(screen.queryByTestId('ticket-move-loses')).toBeNull());
+    const region = screen.getByTestId('ticket-move-loses-status');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    view.rerender(dialog(2));
+    await waitFor(() => expect(region).toHaveTextContent('Drafts discarded: 2'));
+    expect(screen.getByTestId('ticket-move-loses-status')).toBe(region);
+  });
+
   it('says nothing when there is nothing to lose', async () => {
     fetchWithAuth.mockResolvedValue(res({ data: [] }));
     show(0);
