@@ -1,2 +1,2 @@
 ## State
-Working: no point done yet. Branch `fix/keys-pam-and-dns` is made from `origin/fix/shared-parts-joined-24`, no code changed so far. At the moment: reading the code for S1, S20, S23, S24, S25. Nothing holds the work up.
+Working: S1, S20, S23, S24, S25 are written, tested and pushed (base: `origin/fix/shared-parts-joined-38`, by fast-forward). At the moment: the tests that read the source, type check, `pnpm pre-pr`, one review. Nothing holds the work up.
