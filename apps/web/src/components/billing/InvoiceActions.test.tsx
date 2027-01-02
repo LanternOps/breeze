@@ -293,6 +293,23 @@ describe('InvoiceActions — issue flows', () => {
       expect(screen.getByTestId('invoice-send-message')).toHaveValue('Hello');
     });
 
+    it('Retry waits for its answer and takes no second press', async () => {
+      render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue-send'));
+      const retry = within(await screen.findByTestId('invoice-send-appendix-unread')).getByRole('button', { name: 'Retry' });
+      let release!: (answer: Response) => void;
+      partner = () => new Promise((resolve) => { release = resolve; });
+      const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/orgs/partners/me').length;
+      const before = reads();
+      fireEvent.click(retry);
+      expect(retry).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(retry);
+      expect(reads()).toBe(before + 1);
+      // Refused again: it can be pressed again.
+      await act(async () => release(json(null, false, 500)));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).not.toHaveAttribute('aria-disabled'));
+    });
+
     it('a choice already made survives Retry', async () => {
       render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
       fireEvent.click(screen.getByTestId('invoice-issue-send'));

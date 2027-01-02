@@ -63,7 +63,8 @@ export function BlockCard({
   catalog: CatalogItem[];
   /** The items offered before a search. Only `ready` makes an empty list an answer. */
   catalogStatus: 'loading' | 'ready' | 'error';
-  onRetryCatalog: () => void;
+  /** Returns the read, so that Retry waits for it. */
+  onRetryCatalog: () => Promise<void>;
   isPending: (key: string) => boolean;
   canWrite: boolean;
   /** `catalog:write`: the AI lookup and "Save to catalog" ask for it, not for the quote's permission. */

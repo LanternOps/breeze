@@ -431,8 +431,16 @@ describe('QuoteEditor', () => {
     fail(new Error('offline'));
     const error = await screen.findByTestId('quote-catalog-error-b-1');
     expect(screen.queryByTestId('quote-catalog-empty-b-1')).toBeNull();
-    vi.mocked(listCatalog).mockResolvedValueOnce(json({ data: [] }));
-    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    let answer: (r: Response) => void = () => {};
+    vi.mocked(listCatalog).mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const retry = within(error).getByRole('button', { name: 'Retry' });
+    fireEvent.click(retry);
+    // It waits for the answer and takes no second press.
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    const reads = vi.mocked(listCatalog).mock.calls.length;
+    fireEvent.click(retry);
+    expect(listCatalog).toHaveBeenCalledTimes(reads);
+    answer(json({ data: [] }));
     expect(await screen.findByTestId('quote-catalog-empty-b-1')).toBeInTheDocument();
     expect(screen.queryByTestId('quote-catalog-error-b-1')).toBeNull();
   });
