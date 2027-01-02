@@ -3049,8 +3049,8 @@
         },
         "targetDevices": {
           "none": "Nenhum dispositivo de destino nesta sugestão",
-          "one": "dispositivo {{id}}",
-          "many": "{{count}} dispositivos: {{ids}}"
+          "one": "Um dispositivo",
+          "many": "{{count}} dispositivos"
         },
         "errors": {
           "loadFailed": "Falha ao carregar correções sugeridas",
@@ -3192,6 +3192,18 @@
           "saved": "Salvo como passos revisados",
           "failed": "Não foi possível salvar os passos revisados",
           "stepsLabel": "Passos (um por linha)"
+        },
+        "builtinActions": {
+          "reboot": "Reiniciar o dispositivo",
+          "restart_service": "Reiniciar um serviço",
+          "kill_process": "Encerrar um processo",
+          "disk_cleanup": "Limpeza de disco"
+        },
+        "sources": {
+          "alert": "Este alerta",
+          "anomaly": "Esta anomalia",
+          "correlation": "Este grupo de alertas",
+          "rca": "Esta análise de causa raiz"
         }
       }
     },

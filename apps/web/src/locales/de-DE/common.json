@@ -3049,8 +3049,8 @@
         },
         "targetDevices": {
           "none": "In diesem Vorschlag ist kein Zielgerät enthalten",
-          "one": "Gerät {{id}}",
-          "many": "{{count}} Geräte: {{ids}}"
+          "one": "Ein Gerät",
+          "many": "{{count}} Geräte"
         },
         "errors": {
           "loadFailed": "Die vorgeschlagenen Korrekturen konnten nicht geladen werden",
@@ -3192,6 +3192,18 @@
           "saved": "Als geprüfte Schritte gespeichert",
           "failed": "Geprüfte Schritte konnten nicht gespeichert werden",
           "stepsLabel": "Schritte (einer pro Zeile)"
+        },
+        "builtinActions": {
+          "reboot": "Gerät neu starten",
+          "restart_service": "Dienst neu starten",
+          "kill_process": "Prozess beenden",
+          "disk_cleanup": "Datenträgerbereinigung"
+        },
+        "sources": {
+          "alert": "Diese Warnung",
+          "anomaly": "Diese Anomalie",
+          "correlation": "Diese Gruppe von Warnungen",
+          "rca": "Diese Ursachenanalyse"
         }
       }
     },
