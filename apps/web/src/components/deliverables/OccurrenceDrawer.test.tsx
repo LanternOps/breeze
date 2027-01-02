@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import OccurrenceDrawer from './OccurrenceDrawer';
 import type { Deliverable, Occurrence } from '../../lib/api/serviceDeliverables';
@@ -847,7 +847,20 @@ describe('OccurrenceDrawer: where the keyboard goes on', () => {
     await screen.findByTestId('occurrence-row-oc-2');
   };
   const scrolled = () => vi.mocked(scrollWithinNearest).mock.calls.map(([el]) => el);
-  beforeEach(() => vi.mocked(scrollWithinNearest).mockClear());
+  const standsAt = (bottom: number) => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ bottom } as DOMRect);
+  beforeEach(() => {
+    vi.mocked(scrollWithinNearest).mockClear();
+    standsAt(window.innerHeight + 1);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('moves nothing when the form is in view', async () => {
+    standsAt(window.innerHeight);
+    await open([second]);
+    fireEvent.click(screen.getByTestId('occurrence-deliver-oc-2'));
+    expect(screen.getByLabelText('Delivery note')).toHaveFocus();
+    expect(scrolled()).toEqual([]);
+  });
 
   it.each([['deliver', 'Delivery note'], ['waive', 'Reason'], ['reschedule', 'New due date']])('%s puts the focus in its field and brings the form into view', async (kind, label) => {
     await open([occurrence, second]);

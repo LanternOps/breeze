@@ -148,6 +148,20 @@ describe('the dashboard asks for alerts and tickets only with the right to read 
       expect(asked()).toEqual(['/tickets/stats']);
     });
 
+    it('goes also when an earlier read of the account had failed', async () => {
+      signIn('devices:read', 'alerts:read');
+      readAccount.mockImplementationOnce(async () => {});
+      readAccount.mockImplementationOnce(async () => { useAuthStore.getState().updateUser({ permissions: grant('devices:read') } as never); });
+      refuse('/alerts', '/tickets/stats');
+      render(<DashboardPage />);
+      await settle();
+      expect(readAccount).toHaveBeenCalledTimes(2);
+      fetchMock.mockClear();
+      await act(async () => screen.getByRole('button', { name: 'Refresh dashboard' }).click());
+      await settle();
+      expect(asked()).toEqual([]);
+    });
+
     it('reads it once for a page, also when the refusal has another cause and comes again', async () => {
       signIn('devices:read', 'alerts:read', 'tickets:read');
       refuse('/alerts', '/tickets/stats');

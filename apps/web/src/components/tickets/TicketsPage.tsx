@@ -634,6 +634,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   useEffect(() => {
     if (!lookupReady || !focusAbsent || focusKey === null) return;
     const key = focusKey;
+    if (ticketsRead === 'refused') {
+      setAbsentLookup({ key, status: 'refused' });
+      return;
+    }
     let cancelled = false;
     setAbsentLookup({ key, status: 'pending' });
     void (async () => {
@@ -675,7 +679,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       }
     })();
     return () => { cancelled = true; };
-  }, [lookupReady, focusAbsent, focusKey, siteFilter, lookupAttempt]);
+  }, [lookupReady, focusAbsent, focusKey, siteFilter, lookupAttempt, ticketsRead]);
   const lookupEnded = focusAbsent && !focusTicketId && absentLookup?.key === focusKey ? absentLookup.status : null;
   // The states of a link by id (`TicketWorkbench`), and no more than those say:
   // a number that is not found can also be one the person may not open.

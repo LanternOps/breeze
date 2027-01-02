@@ -171,7 +171,8 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
     // Not when the person went elsewhere during the wait. The drawer itself takes a focus that was lost.
     if (!part || (next.late && !focusLost() && !document.activeElement?.matches('[role="dialog"]') && !part.contains(document.activeElement))) return;
     part.querySelector<HTMLElement>('textarea, input, button')?.focus({ preventScroll: true });
-    scrollWithinNearest(part);
+    // One that is in view stays where the pointer is.
+    if (part.getBoundingClientRect().bottom > window.innerHeight) scrollWithinNearest(part);
   }, [action, busy]);
 
   const openAction = (id: string, kind: ActionKind, current?: Occurrence) => {

@@ -375,6 +375,18 @@ describe('TicketsPage', () => {
       expect(asked()).toEqual([]);
     });
 
+    it('a link to one ticket by its number looks for nothing either', async () => {
+      window.location.hash = '#T-1001';
+      mockListApi([healthy]);
+      authState.permissions = [DEVICES];
+      accountHolds(DEVICES);
+      render(<TicketsPage />);
+      await waitFor(() => expect(readAccount).toHaveBeenCalled());
+      await act(async () => {});
+      expect(asked()).toEqual([]);
+      expect(document.body).toHaveTextContent('Access denied');
+    });
+
     it('the mail queue has a right of its own: who holds it is still asked for', async () => {
       mockListApi([healthy]);
       authState.permissions = [{ resource: 'tickets', action: 'email_review' }];

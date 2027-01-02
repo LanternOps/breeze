@@ -39,7 +39,11 @@ export function useReadRights(resources: readonly PermissionResource[]) {
   useEffect(() => {
     if (!refused.current || readAgain.current) return;
     readAgain.current = true;
-    void fetchAndApplyPreferences();
+    const before = useAuthStore.getState().user?.permissions;
+    void fetchAndApplyPreferences().then(() => {
+      // Read at last, where an earlier read had failed: what it says counts.
+      if (useAuthStore.getState().user?.permissions !== before) setAccount('known');
+    });
   });
 
   const enabled = (resource: PermissionResource) => hasPermission(permissions, resource, 'read') || account === 'unknown';

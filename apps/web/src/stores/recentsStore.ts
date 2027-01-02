@@ -262,3 +262,7 @@ export function selectRecentEntries(
     .filter((e) => (seen.has(e.href) ? false : (seen.add(e.href), true)))
     .slice(0, limit);
 }
+
+// The reader's language arrives after the page did, and the lists keep their
+// entries until the store changes: a new list has them named again.
+i18n.on('languageChanged', () => useRecentsStore.setState(({ pages }) => (pages.length > 0 ? { pages: [...pages] } : {})));
