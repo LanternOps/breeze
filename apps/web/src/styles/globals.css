@@ -33150,6 +33150,8 @@
 }
 
 @utility chart-tooltip {
+  /* recharts puts the class of `wrapperClassName` on the box itself. */
+  &.recharts-default-tooltip,
   & .recharts-default-tooltip {
     background-color: hsl(var(--card)) !important;
     border: 1px solid hsl(var(--border)) !important;
