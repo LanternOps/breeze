@@ -3842,5 +3842,11 @@
     "get_operator_task": "Yapay Zekâ Görevini Al",
     "create_operator_task": "Yapay Zekâ Görevi Oluştur",
     "operator_recipe": "Yapay Zekâ Görevi"
+  },
+  "lostAnswer": {
+    "reading": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor. Öğrenmek için liste okunuyor.",
+    "unread": "Yanıt gelmediği için bunun kaydedilip kaydedilmediği bilinmiyor ve liste okunamadı. Bağlantı geri geldiğinde yeniden okunacak.",
+    "absent": "Yanıt gelmedi ve yeni kayıt listede yok. Girdikleriniz hâlâ burada: yeniden kaydedin veya Yeniden dene ile listeye bir kez daha bakın.",
+    "found": "Yanıt gelmedi ama \"{{name}}\" listede: kaydedildi."
   }
 }

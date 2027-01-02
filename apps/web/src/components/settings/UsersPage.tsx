@@ -10,6 +10,8 @@ import { useCanMoveToOrg } from './moveToOrg';
 import OrgAccessFields, { type OrgAccessLevel } from './OrgAccessFields';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { useJwtClaims } from '../../lib/authScope';
@@ -104,35 +106,40 @@ export default function UsersPage() {
 
   // An older answer never replaces a newer one.
   const readRef = useRef(0);
-  /** `background`: what is on screen stays, with the dialog that asked for it. */
-  const fetchUsers = useCallback(async (background = false) => {
+  /**
+   * `background`: what is on screen stays, with the dialog that asked for it.
+   * `quiet`: the dialog says itself that the read failed. Answers the rows, or
+   * null when there are none to go by.
+   */
+  const fetchUsers = useCallback(async (background = false, quiet = false): Promise<User[] | null> => {
     const read = ++readRef.current;
     try {
       if (!background) setLoading(true);
       setError(undefined);
       setForbidden(false);
       const response = await fetchWithAuth('/users');
-      if (read !== readRef.current) return;
+      if (read !== readRef.current) return null;
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
-          return;
+          return null;
         }
         if (response.status === 403) {
           setForbidden(true);
-          return;
+          return null;
         }
         throw new Error(t('usersPage.errors.fetchUsers'));
       }
       const data = await response.json();
-      if (read !== readRef.current) return;
-      const rows = (data.data ?? []).map((u: Record<string, unknown>) =>
+      if (read !== readRef.current) return null;
+      const rows: User[] = (data.data ?? []).map((u: Record<string, unknown>) =>
         toUserRow(u, at => (at ? formatDate(at) : t('usersPage.never')))
       );
       setUsers(rows);
+      return rows;
     } catch (err) {
-      if (read !== readRef.current) return;
-      setError(err instanceof Error ? err.message : t('usersPage.errors.generic'));
+      if (read === readRef.current && !quiet) setError(err instanceof Error ? err.message : t('usersPage.errors.generic'));
+      return null;
     } finally {
       if (read === readRef.current) setLoading(false);
     }
@@ -250,7 +257,9 @@ export default function UsersPage() {
     }
   };
 
+  const lostInvite = useLostAnswer();
   const handleCloseModal = () => {
+    lostInvite.clear();
     setModalMode('closed');
     setSelectedUser(null);
   };
@@ -267,7 +276,25 @@ export default function UsersPage() {
     onClose: handleCloseModal,
   });
 
+  /** After an invitation without an answer: the list shows whether the person was added. */
+  const lookForInvited = async (email: string) => {
+    const rows = await fetchUsers(true, true);
+    if (!rows) throw new Error('the users could not be read');
+    const person = rows.find(user => user.email.toLowerCase() === email.toLowerCase());
+    if (!person) return null;
+    return () => {
+      handleCloseModal();
+      const [type, message] = person.inviteMail === 'sent' ? ['success', t('usersPage.lostInvite.foundSent', { email })] as const
+        : person.inviteMail === 'pending' ? ['success', t('usersPage.lostInvite.foundPending', { email })] as const
+        : person.inviteMail === 'not_sent' ? ['warning', t('usersPage.lostInvite.foundNotSent', { email })] as const
+        : ['warning', t('usersPage.lostInvite.foundUnknown', { email })] as const;
+      showToast({ type, message });
+    };
+  };
+
   const handleInviteSubmit = async (values: InviteFormValues) => {
+    if (lostInvite.waiting) return;
+    lostInvite.clear();
     setSubmitting(true);
     try {
       const payload: Record<string, unknown> = {
@@ -297,6 +324,8 @@ export default function UsersPage() {
             body: JSON.stringify(payload)
           }),
         errorFallback: t('usersPage.errors.sendInvite'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: data => requireApiAnswer(data) as InviteDelivery,
         onUnauthorized: handleSessionExpired,
       });
 
@@ -304,7 +333,8 @@ export default function UsersPage() {
       showInviteDelivery(t, 'invite', values.email, body);
       void fetchUsers(true);
     } catch (err) {
-      handleActionError(err, t('usersPage.errors.sendInvite'));
+      if (isLostAnswer(err)) lostInvite.begin(() => lookForInvited(values.email));
+      else handleActionError(err, t('usersPage.errors.sendInvite'));
     } finally {
       setSubmitting(false);
     }
@@ -532,6 +562,22 @@ export default function UsersPage() {
           onSubmit={handleInviteSubmit}
           onCancel={handleCloseModal}
           loading={submitting}
+          errorMessage={lostInvite.state === 'reading' ? t('usersPage.lostInvite.reading')
+            : lostInvite.state === 'unread' ? t('usersPage.lostInvite.unread')
+            : lostInvite.state === 'absent' ? t('usersPage.lostInvite.absent')
+            : undefined}
+          errorAction={
+            <button
+              type="button"
+              // Not `disabled`, which would drop focus.
+              aria-disabled={lostInvite.state === 'reading' || undefined}
+              onClick={lostInvite.lookAgain}
+              data-testid="invite-look-again"
+              className="ml-1 font-medium underline hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            >
+              {t('common:actions.retry')}
+            </button>
+          }
           title={t('usersPage.invite.title')}
           description={t('usersPage.invite.description')}
         />

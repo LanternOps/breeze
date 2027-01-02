@@ -8659,6 +8659,15 @@
       "title": "¿Restablecer MFA?",
       "message": "Esto elimina el segundo factor de {{name}} ({{email}}). Iniciará sesión solo con su contraseña, se le pedirá configurar MFA de nuevo y se cerrarán las sesiones activas.",
       "confirm": "Restablecer MFA"
+    },
+    "lostInvite": {
+      "reading": "No llegó respuesta, por lo que no se sabe si se envió la invitación. Se está leyendo la lista para averiguarlo.",
+      "unread": "No llegó respuesta, por lo que no se sabe si se envió la invitación, y no se pudo leer la lista. Se leerá de nuevo cuando vuelva la conexión.",
+      "absent": "No llegó respuesta y esta persona no está en la lista. Lo que ingresó sigue aquí: envíe la invitación de nuevo o revise la lista otra vez con Reintentar.",
+      "foundSent": "No llegó respuesta, pero {{email}} está en la lista y el correo de invitación se envió.",
+      "foundPending": "No llegó respuesta, pero {{email}} está en la lista y el correo de invitación está en camino.",
+      "foundNotSent": "No llegó respuesta. {{email}} está en la lista, pero el correo de invitación no se envió. Reenvíe la invitación desde la lista.",
+      "foundUnknown": "No llegó respuesta. {{email}} está en la lista, pero no se sabe si se envió un correo de invitación."
     }
   },
   "moveUserToOrg": {

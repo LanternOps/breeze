@@ -8715,6 +8715,15 @@
       "title": "Reimpostare MFA?",
       "message": "Questo rimuove il secondo fattore per {{name}} ({{email}}). Accederà solo con la password, gli verrà richiesto di configurare di nuovo l'MFA e tutte le sessioni attive verranno disconnesse.",
       "confirm": "Reimposta MFA"
+    },
+    "lostInvite": {
+      "reading": "Non è arrivata alcuna risposta, quindi non è noto se l'invito sia stato inviato. L'elenco viene letto per verificarlo.",
+      "unread": "Non è arrivata alcuna risposta, quindi non è noto se l'invito sia stato inviato, e non è stato possibile leggere l'elenco. Verrà riletto quando la connessione sarà ripristinata.",
+      "absent": "Non è arrivata alcuna risposta e questa persona non è nell'elenco. I dati inseriti sono ancora qui: invia di nuovo l'invito, oppure controlla ancora l'elenco con Riprova.",
+      "foundSent": "Non è arrivata alcuna risposta, ma {{email}} è nell'elenco e l'email di invito è stata inviata.",
+      "foundPending": "Non è arrivata alcuna risposta, ma {{email}} è nell'elenco e l'email di invito è in arrivo.",
+      "foundNotSent": "Non è arrivata alcuna risposta. {{email}} è nell'elenco, ma l'email di invito non è stata inviata. Reinvia l'invito dall'elenco.",
+      "foundUnknown": "Non è arrivata alcuna risposta. {{email}} è nell'elenco, ma non è noto se sia stata inviata un'email di invito."
     }
   },
   "moveUserToOrg": {

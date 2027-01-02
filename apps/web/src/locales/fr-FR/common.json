@@ -3842,5 +3842,11 @@
     "get_operator_task": "Obtenir une tâche IA",
     "create_operator_task": "Créer une tâche IA",
     "operator_recipe": "Tâche IA"
+  },
+  "lostAnswer": {
+    "reading": "Aucune réponse n'est revenue : on ne sait donc pas si l'enregistrement a eu lieu. La liste est en cours de lecture pour le vérifier.",
+    "unread": "Aucune réponse n'est revenue : on ne sait donc pas si l'enregistrement a eu lieu, et la liste n'a pas pu être lue. Elle sera relue dès le retour de la connexion.",
+    "absent": "Aucune réponse n'est revenue, et le nouvel élément n'est pas dans la liste. Votre saisie est toujours là : enregistrez-la de nouveau, ou consultez encore la liste avec « Réessayer ».",
+    "found": "Aucune réponse n'est revenue, mais « {{name}} » est dans la liste : l'enregistrement a eu lieu."
   }
 }

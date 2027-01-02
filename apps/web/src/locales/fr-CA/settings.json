@@ -8715,6 +8715,15 @@
       "title": "Réinitialiser MFA ?",
       "message": "Cela supprime le deuxième facteur de {{name}} ({{email}}). Cette personne se connectera avec son seul mot de passe, sera invitée à reconfigurer MFA, et ses sessions actives seront déconnectées.",
       "confirm": "Réinitialiser MFA"
+    },
+    "lostInvite": {
+      "reading": "Aucune réponse n’est revenue : on ne sait donc pas si l’invitation a été envoyée. La liste est en cours de lecture pour le vérifier.",
+      "unread": "Aucune réponse n’est revenue : on ne sait donc pas si l’invitation a été envoyée, et la liste n’a pas pu être lue. Elle sera relue dès le retour de la connexion.",
+      "absent": "Aucune réponse n’est revenue, et cette personne n’est pas dans la liste. Votre saisie est toujours là : envoyez de nouveau l’invitation, ou consultez encore la liste avec « Réessayer ».",
+      "foundSent": "Aucune réponse n’est revenue, mais {{email}} est dans la liste et le courriel d’invitation a été envoyé.",
+      "foundPending": "Aucune réponse n’est revenue, mais {{email}} est dans la liste et le courriel d’invitation est en route.",
+      "foundNotSent": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais le courriel d’invitation n’a pas été envoyé. Renvoyez l’invitation depuis la liste.",
+      "foundUnknown": "Aucune réponse n’est revenue. {{email}} est dans la liste, mais on ne sait pas si un courriel d’invitation a été envoyé."
     }
   },
   "moveUserToOrg": {

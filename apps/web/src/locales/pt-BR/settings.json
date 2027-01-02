@@ -8725,6 +8725,15 @@
       "title": "Redefinir MFA?",
       "message": "Isso remove o segundo fator de {{name}} ({{email}}). O login passará a exigir apenas a senha, será solicitada a configuração da MFA novamente e as sessões ativas serão encerradas.",
       "confirm": "Redefinir MFA"
+    },
+    "lostInvite": {
+      "reading": "Nenhuma resposta chegou, por isso não se sabe se o convite foi enviado. A lista está sendo lida para verificar.",
+      "unread": "Nenhuma resposta chegou, por isso não se sabe se o convite foi enviado, e não foi possível ler a lista. Ela será lida novamente quando a conexão voltar.",
+      "absent": "Nenhuma resposta chegou e esta pessoa não está na lista. O que você digitou continua aqui: envie o convite novamente ou consulte a lista mais uma vez com Tentar novamente.",
+      "foundSent": "Nenhuma resposta chegou, mas {{email}} está na lista e o e-mail de convite foi enviado.",
+      "foundPending": "Nenhuma resposta chegou, mas {{email}} está na lista e o e-mail de convite está a caminho.",
+      "foundNotSent": "Nenhuma resposta chegou. {{email}} está na lista, mas o e-mail de convite não foi enviado. Reenvie o convite pela lista.",
+      "foundUnknown": "Nenhuma resposta chegou. {{email}} está na lista, mas não se sabe se um e-mail de convite foi enviado."
     }
   },
   "moveUserToOrg": {

@@ -8720,6 +8720,15 @@
       "title": "Reset MFA?",
       "message": "This removes the second factor for {{name}} ({{email}}). They'll sign in with just their password, be prompted to set up MFA again, and any active sessions are signed out.",
       "confirm": "Reset MFA"
+    },
+    "lostInvite": {
+      "reading": "No answer came back, so it is not known whether the invitation was sent. The list is being read to find out.",
+      "unread": "No answer came back, so it is not known whether the invitation was sent, and the list could not be read. It is read again when the connection is back.",
+      "absent": "No answer came back, and this person is not in the list. What you entered is still here: send the invitation again, or look in the list once more with Retry.",
+      "foundSent": "No answer came back, but {{email}} is in the list, and the invitation email was sent.",
+      "foundPending": "No answer came back, but {{email}} is in the list, and the invitation email is on its way.",
+      "foundNotSent": "No answer came back. {{email}} is in the list, but the invitation email was not sent. Resend the invitation from the list.",
+      "foundUnknown": "No answer came back. {{email}} is in the list, but it is not known whether an invitation email was sent."
     }
   },
   "moveUserToOrg": {
