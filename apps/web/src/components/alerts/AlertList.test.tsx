@@ -214,6 +214,17 @@ describe('AlertList device cell (#14760)', () => {
   });
 });
 
+it('gives room from the title to the votes, more where the organization has a column too', () => {
+  const judged = [{ ...baseAlert, aiVerdict: baseVerdict }];
+  const title = () => screen.getByRole('link', { name: 'CPU high' }).closest('td');
+  const view = render(<AlertList alerts={[baseAlert]} />);
+  expect(title()).toHaveClass('max-w-[280px]');
+  view.rerender(<AlertList alerts={judged} />);
+  expect(title()).toHaveClass('max-w-[240px]');
+  view.rerender(<AlertList alerts={judged} showOrgColumn />);
+  expect(title()).toHaveClass('max-w-[200px]');
+});
+
 it('puts the AI verdict before the status, so that its votes are not under the fixed actions', () => {
   render(<AlertList alerts={[{ ...baseAlert, aiVerdict: baseVerdict }]} />);
   const names = screen.getAllByRole('columnheader').map((header) => header.textContent);

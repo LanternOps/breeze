@@ -1007,7 +1007,7 @@ describe('PatchList — the bar for a person who may not decide', () => {
       expect(button).toHaveFocus();
       expect(button).toHaveAttribute('aria-disabled', 'true');
       expect(button).toHaveAccessibleDescription(reason);
-      expect(button).toHaveClass('aria-disabled:cursor-not-allowed', 'aria-disabled:opacity-50');
+      expect(button).toHaveClass('aria-disabled:cursor-not-allowed', 'aria-disabled:opacity-50', 'aria-disabled:active:transform-none');
       fireEvent.click(button);
     }
     expect(onBulkApprove).not.toHaveBeenCalled();

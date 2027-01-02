@@ -3048,7 +3048,7 @@
           "builtin": "action intégrée {{action}}"
         },
         "targetDevices": {
-          "none": "Aucun dispositif ciblé dans cette suggestion",
+          "none": "Aucun appareil ciblé dans cette suggestion",
           "one": "Un appareil",
           "many": "{{count}} appareils"
         },

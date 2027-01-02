@@ -694,7 +694,7 @@ export default function MonitorsTab({
     </FeatureTabShell>
     {/* For reading it stands outside the locked form, where Retry and "more" would do nothing. Both reads ask for alerts:read. */}
     {readOnly && conversion && can("alerts", "read") && (
-      <div data-testid="monitors-tab-conversion-reading" className="mt-6 space-y-6">{conversion}</div>
+      <div data-testid="monitors-tab-conversion-reading" className="mt-6 space-y-6 empty:hidden">{conversion}</div>
     )}
     </>
   );

@@ -69,7 +69,7 @@ const PREVIEW_SOURCES = new Set(['alert', 'anomaly', 'correlation', 'rca']);
 function previewNames(
   { suggestion, device, sourceTitle }: Pick<SuggestionRowProps, 'suggestion' | 'device' | 'sourceTitle'>,
   t: (key: string, options?: Record<string, unknown>) => string,
-  can: (resource: string, action: string) => boolean,
+  can: ReturnType<typeof usePermissions>['can'],
 ) {
   const label = targetLabel(suggestion, t);
   const { targetType, builtinAction, scriptId, sourceType } = suggestion;

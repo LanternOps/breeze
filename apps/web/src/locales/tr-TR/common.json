@@ -3039,9 +3039,9 @@
         },
         "targetIdentifiers": {
           "script": "komut dosyası {{id}}\nKomut dosyası kimliği olmayan ",
-          "scriptMissing": "komut dosyası",
+          "scriptMissing": "komut dosyası kimliği olmayan komut dosyası",
           "template": "şablonu {{id}}\nŞablon kimliği olmayan ",
-          "templateMissing": "şablonu",
+          "templateMissing": "şablon kimliği olmayan şablon",
           "playbook": "başucu kitabı {{id}}",
           "playbookMissing": "Başucu kitabı kimliği olmayan başucu kitabı",
           "diagnostic": "teşhis eylemi",

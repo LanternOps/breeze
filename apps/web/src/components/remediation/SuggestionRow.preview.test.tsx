@@ -93,7 +93,11 @@ describe('SuggestionRow — the execution preview names what it is about', () =>
     expect(screen.queryByRole('link')).toBeNull();
   });
 
-  it('still says that the script is missing, and shows an unknown action as it came', () => {
+  it('shows an action that has no name yet as it came', () => {
+    expect(preview({ builtinAction: 'new_action' })('Will run')).toHaveTextContent(/^Built-in action: new_action$/);
+  });
+
+  it('still says that the script is missing', () => {
     expect(preview({ targetType: 'script', builtinAction: null })('Will run')).toHaveTextContent('Script: script without a script ID');
   });
 });

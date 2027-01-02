@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
+import { loadErrorFromThrown } from '../../shared/states/loadError';
 import {
   conversionFriendly,
   conversionPaths, convertBody, fetchPolicyPreview, readConvertResult, readRetireResult, retireBody,
@@ -31,6 +32,8 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [preview, setPreview] = useState<PolicyConversionPreview | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'idle' });
+  // The server lets only some readers of a policy read this; the others are not told of it, nor is anyone before it is known.
+  const [mayRead, setMayRead] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const activePreview = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<PreviewProgress | null>(null);
@@ -49,10 +52,13 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly
       });
       if (!controller.signal.aborted) {
         setPreview(next);
+        setMayRead(true);
         setLoad({ status: 'ready' });
       }
     } catch (err) {
       if (!controller.signal.aborted) {
+        const kind = loadErrorFromThrown(err)?.kind;
+        setMayRead(kind !== 'forbidden' && kind !== 'notFound');
         setLoad({ status: 'error', error: err instanceof Error ? err.message : stableT('monitoring:conversion.errors.preview') });
       }
     }
@@ -118,6 +124,7 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly
   };
 
   if (!hasLegacyRows) return null;
+  if (readOnly && !mayRead) return null;
   if (load.status === 'ready' && preview && !preview.blockedBy && preview.items.length === 0) return null;
 
   const deltas = preview?.equivalence.deltas ?? [];
