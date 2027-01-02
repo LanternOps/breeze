@@ -9,6 +9,9 @@ const PARTNER_ID = '33333333-3333-3333-3333-333333333333';
 const PARTNER_ID_2 = '44444444-4444-4444-4444-444444444444';
 const PATCH_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('../services/patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('../services', () => ({}));
 
 vi.mock('../services/auditEvents', () => ({
@@ -124,7 +127,8 @@ vi.mock('../middleware/auth', () => ({
       orgId: null,
       partnerId: PARTNER_ID,
       accessibleOrgIds: [],
-      canAccessOrg: () => false
+      canAccessOrg: () => false,
+      orgCondition: () => undefined
     });
     return next();
   }),
@@ -176,7 +180,8 @@ describe('updateRings routes', () => {
         orgId: null,
         partnerId: PARTNER_ID,
         accessibleOrgIds: [],
-        canAccessOrg: () => false
+        canAccessOrg: () => false,
+        orgCondition: () => undefined
       });
       return next();
     });
@@ -1158,7 +1163,8 @@ describe('updateRings routes', () => {
           orgId: null,
           partnerId: null,
           accessibleOrgIds: null,
-          canAccessOrg: () => true
+          canAccessOrg: () => true,
+          orgCondition: () => undefined
         });
         return next();
       });

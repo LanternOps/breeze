@@ -69,7 +69,7 @@ export default function PartnerRegisterPage(_props: PartnerRegisterPageProps = {
       if (cancelled) return;
       if (outcome === 'restored') {
         setAlreadySignedIn(true);
-        void navigateTo(handoff.explicit ? billingPlansUrl : '/dashboard', { replace: true });
+        void navigateTo(handoff.explicit ? billingPlansUrl : '/', { replace: true });
         return;
       }
       // Only a definitive refusal clears the persisted flag. 'throttled'

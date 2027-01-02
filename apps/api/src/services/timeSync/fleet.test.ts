@@ -6,9 +6,16 @@ const m = vi.hoisted(() => ({
   select: vi.fn(),
   view: vi.fn(),
   queue: [] as unknown[][],
+  batches: [] as string[][],
 }));
 vi.mock('../../db', () => ({ db: { select: m.select } }));
-vi.mock('./view', () => ({ getDeviceTimeStatusView: m.view }));
+vi.mock('./view', () => ({
+  getDeviceTimeStatusViews: async (ids: string[]) => {
+    m.batches.push(ids);
+    const views = await Promise.all(ids.map((id) => m.view(id)));
+    return new Map(ids.flatMap((id, i) => (views[i] ? [[id, views[i]]] : [])));
+  },
+}));
 import {
   fleetScope,
   fleetTimeFiltersSchema,
@@ -62,6 +69,7 @@ const view = (id: string) => ({
 });
 beforeEach(() => {
   m.queue = [];
+  m.batches = [];
   m.select.mockReset();
   m.view.mockReset().mockImplementation(async (id: string) => view(id));
   m.select.mockImplementation(() => {
@@ -337,5 +345,13 @@ it('hydrates only the requested page when no policy filter is set', async () => 
   const result = await listFleetTimeStatus({ page: 3, limit: 10 }, auth());
   expect(result.total).toBe(ids.length);
   expect(result.data.map((row) => row.deviceId)).toEqual(ids.slice(20, 30));
-  expect(m.view).toHaveBeenCalledTimes(10);
+  expect(m.batches).toEqual([ids.slice(20, 30)]);
+});
+it('leaves out a device that is gone before its view is read', async () => {
+  m.queue.push([{ total: 2 }], [header(site), header(device)]);
+  m.view.mockImplementation(async (id: string) =>
+    id === site ? null : { ...view(id), domain: null },
+  );
+  const result = await listFleetTimeStatus({}, auth());
+  expect(result.data.map((row) => row.deviceId)).toEqual([device]);
 });
