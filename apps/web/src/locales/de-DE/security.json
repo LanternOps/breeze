@@ -1732,7 +1732,7 @@
       "devices": "Geräte",
       "devicesHelp": "Wählen Sie die zu scannenden Geräte aus.",
       "devicesChosen": "Gewählte Geräte: {{chosen}} von höchstens {{max}}",
-      "devicesTooMany": "Gewählte Geräte: {{chosen}}. Ein Scan nimmt höchstens {{max}}: Entfernen Sie {{over}} und scannen Sie diese in einem weiteren Scan."
+      "devicesTooMany": "Gewählte Geräte: {{chosen}}. Ein Scan nimmt höchstens {{max}}. Entfernen Sie {{over}}; ein weiterer Scan kann den Rest übernehmen."
     },
     "actions": {
       "creating": "Erstellen...",
@@ -2303,6 +2303,16 @@
       "lastSynced": "Zuletzt synchronisiert: {{time}}",
       "never": "Nie synchronisiert",
       "reason": "Grund: {{reason}}"
+    }
+  },
+  "dnsSecurityListFilter": {
+    "byName": "Nach Name suchen",
+    "byNameOrOrganization": "Nach Name oder Organisation suchen",
+    "failedOnly": "Nur mit fehlgeschlagener Synchronisierung",
+    "shown": "{{shown}} von {{total}} angezeigt",
+    "objects": {
+      "integrations": "Integrationen",
+      "policies": "Richtlinien"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {

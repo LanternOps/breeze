@@ -1732,7 +1732,7 @@
       "devices": "Cihazlar",
       "devicesHelp": "Taranacak cihazları seçin.",
       "devicesChosen": "Seçilen cihazlar: {{chosen}} (en fazla {{max}})",
-      "devicesTooMany": "Seçilen cihazlar: {{chosen}}. Bir tarama en fazla {{max}} cihaz alır: {{over}} cihazı çıkarın ve başka bir taramada tarayın."
+      "devicesTooMany": "Seçilen cihazlar: {{chosen}}. Bir tarama en fazla {{max}} cihaz alır. {{over}} cihazı çıkarın; kalanı başka bir tarama alabilir."
     },
     "actions": {
       "creating": "Oluşturuluyor...",
@@ -2303,6 +2303,16 @@
       "lastSynced": "Son eşitleme: {{time}}",
       "never": "Hiç eşitlenmedi",
       "reason": "Neden: {{reason}}"
+    }
+  },
+  "dnsSecurityListFilter": {
+    "byName": "Ada göre ara",
+    "byNameOrOrganization": "Ada veya organizasyona göre ara",
+    "failedOnly": "Yalnızca eşitlemesi başarısız olanlar",
+    "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
+    "objects": {
+      "integrations": "entegrasyonlar",
+      "policies": "politikalar"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {

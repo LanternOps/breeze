@@ -9,6 +9,7 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import AddDnsIntegrationModal from './AddDnsIntegrationModal';
 import DnsCoverage from './DnsCoverage';
+import { DnsListFilter, useDnsListFilter } from './DnsListFilter';
 import EditDnsRetentionModal from './EditDnsRetentionModal';
 import { usePermissions } from '@/lib/permissions';
 import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
@@ -86,6 +87,9 @@ type FetchOutcome = 'ok' | 'failed' | 'stale' | 'aborted' | 'unauthorized';
 
 const NO_ROWS: Integration[] = [];
 
+/** A name in full, over as many lines as it needs. */
+const READ_WHOLE = '[&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:[word-break:normal]';
+
 const ROW_BUTTON = 'inline-flex h-7 w-7 items-center justify-center rounded aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export default function DnsSecurityIntegrationsTab() {
@@ -97,7 +101,8 @@ export default function DnsSecurityIntegrationsTab() {
   const mayChange = mayWrite && !siteLimited;
   const showOrg = useShowRowOrganization();
   // `#integrations&integration=<id>`: the row that a policy links to.
-  const pointedAt = useHashParams(DNS_TABS)[0]?.integration?.[0];
+  const address = useHashParams(DNS_TABS);
+  const pointedAt = address[0]?.integration?.[0];
   const pointedRow = useRef<HTMLTableRowElement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Integration | null>(null);
   // The rows with the selection of organization they were read for: under another one they are nobody's.
@@ -105,6 +110,7 @@ export default function DnsSecurityIntegrationsTab() {
   const [read, setRead] = useState<{ scope: string; rows: Integration[] } | null>(null);
   const rowsAreHere = read?.scope === scopeKey;
   const integrations = rowsAreHere ? read.rows : NO_ROWS;
+  const filter = useDnsListFilter(address, integrations, (row) => row.lastSyncStatus === 'error');
   const [requesting, setLoading] = useState(true);
   // With its selection as well: a late end of the former one's read shows nothing under this one.
   const [failed, setFailed] = useState<{ scope: string; error: LoadError } | null>(null);
@@ -361,7 +367,9 @@ export default function DnsSecurityIntegrationsTab() {
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
+        <>
+        <DnsListFilter filter={filter} list="integrations" />
+        {filter.found.length > 0 && <div className="overflow-x-auto rounded-md border">
           <table className="w-full text-sm">
             <thead className="border-b bg-muted/40 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
@@ -374,7 +382,7 @@ export default function DnsSecurityIntegrationsTab() {
               </tr>
             </thead>
             <tbody>
-              {integrations.map((it) => {
+              {filter.found.map((it) => {
                 // Not `disabled`, which would drop the focus of the button that was pressed.
                 const off = busyIds.has(it.id) || isDeleting(it);
                 const named = (action: string) => {
@@ -390,7 +398,8 @@ export default function DnsSecurityIntegrationsTab() {
                   className="border-b last:border-b-0 aria-[current=true]:bg-primary/5"
                 >
                   <td className="px-4 py-2 font-medium">{it.name}</td>
-                  {showOrg && <td className="px-4 py-2"><RowOrganization orgId={it.orgId} /></td>}
+                  {/* A long name on one line pushed "Last sync" under the fixed actions. */}
+                  {showOrg && <td className={`px-4 py-2 ${READ_WHOLE}`}><RowOrganization orgId={it.orgId} /></td>}
                   <td className="px-4 py-2">{providerLabel(it.provider, t)}</td>
                   <td className="min-w-48 px-4 py-2">
                     {/* 'partial': the last run hit the provider's request budget and the
@@ -480,7 +489,8 @@ export default function DnsSecurityIntegrationsTab() {
               })}
             </tbody>
           </table>
-        </div>
+        </div>}
+        </>
       )}
       </StateRegion>
 

@@ -1732,7 +1732,7 @@
       "devices": "Appareils",
       "devicesHelp": "Choisissez les appareils à analyser.",
       "devicesChosen": "Appareils choisis : {{chosen}} sur {{max}} au maximum",
-      "devicesTooMany": "Appareils choisis : {{chosen}}. Une analyse en accepte {{max}} au maximum : retirez-en {{over}} et analysez-les dans une autre analyse."
+      "devicesTooMany": "Appareils choisis : {{chosen}}. Une analyse en accepte {{max}} au maximum. Retirez-en {{over}} ; une autre analyse peut prendre le reste."
     },
     "actions": {
       "creating": "Création…",
@@ -2303,6 +2303,16 @@
       "lastSynced": "Dernière synchronisation : {{time}}",
       "never": "Jamais synchronisée",
       "reason": "Raison : {{reason}}"
+    }
+  },
+  "dnsSecurityListFilter": {
+    "byName": "Rechercher par nom",
+    "byNameOrOrganization": "Rechercher par nom ou organisation",
+    "failedOnly": "Seulement si la synchronisation a échoué",
+    "shown": "{{shown}} sur {{total}} affichées",
+    "objects": {
+      "integrations": "intégrations",
+      "policies": "politiques"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {

@@ -1732,7 +1732,7 @@
       "devices": "Dispositivi",
       "devicesHelp": "Scegli i dispositivi da analizzare.",
       "devicesChosen": "Dispositivi scelti: {{chosen}} su un massimo di {{max}}",
-      "devicesTooMany": "Dispositivi scelti: {{chosen}}. Una scansione ne accetta al massimo {{max}}: togline {{over}} e analizzali in un'altra."
+      "devicesTooMany": "Dispositivi scelti: {{chosen}}. Una scansione ne accetta al massimo {{max}}. Togline {{over}}; un'altra scansione può includere il resto."
     },
     "actions": {
       "creating": "Creazione...",
@@ -2303,6 +2303,16 @@
       "lastSynced": "Ultima sincronizzazione: {{time}}",
       "never": "Mai sincronizzato",
       "reason": "Motivo: {{reason}}"
+    }
+  },
+  "dnsSecurityListFilter": {
+    "byName": "Cerca per nome",
+    "byNameOrOrganization": "Cerca per nome o organizzazione",
+    "failedOnly": "Solo con sincronizzazione non riuscita",
+    "shown": "{{shown}} di {{total}} mostrati",
+    "objects": {
+      "integrations": "integrazioni",
+      "policies": "criteri"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {

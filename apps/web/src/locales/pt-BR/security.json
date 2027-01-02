@@ -1732,7 +1732,7 @@
       "devices": "Dispositivos",
       "devicesHelp": "Escolha os dispositivos a serem verificados.",
       "devicesChosen": "Dispositivos escolhidos: {{chosen}} de no máximo {{max}}",
-      "devicesTooMany": "Dispositivos escolhidos: {{chosen}}. Uma verificação aceita no máximo {{max}}: remova {{over}} e verifique-os em outra."
+      "devicesTooMany": "Dispositivos escolhidos: {{chosen}}. Uma verificação aceita no máximo {{max}}. Remova {{over}}; outra verificação pode incluir o restante."
     },
     "actions": {
       "creating": "Criando...",
@@ -2303,6 +2303,16 @@
       "lastSynced": "Última sincronização: {{time}}",
       "never": "Nunca sincronizada",
       "reason": "Motivo: {{reason}}"
+    }
+  },
+  "dnsSecurityListFilter": {
+    "byName": "Buscar por nome",
+    "byNameOrOrganization": "Buscar por nome ou organização",
+    "failedOnly": "Somente com falha na sincronização",
+    "shown": "Exibindo {{shown}} de {{total}}",
+    "objects": {
+      "integrations": "integrações",
+      "policies": "políticas"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {

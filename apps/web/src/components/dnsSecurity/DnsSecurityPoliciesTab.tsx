@@ -19,6 +19,7 @@ import { RowOrganization, useShowRowOrganization } from '../security/RowOrganiza
 import { useUnsavedForm } from '../settings/unsavedForms';
 import { readListBody, rowsIn } from '../security/readListBody';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
+import { DnsListFilter, useDnsListFilter } from './DnsListFilter';
 import { DNS_TABS, domainsProblem, parseDomains } from './dnsView';
 
 type PolicyType = 'blocklist' | 'allowlist';
@@ -48,6 +49,8 @@ interface Policy {
   /** Why the latest sync failed, in words the server cleared for the tenant. */
   syncError?: string | null;
 }
+
+const NO_ROWS: Policy[] = [];
 
 /** Whether the policy, as it is now, reached the DNS provider. */
 function PolicySyncState({ policy }: { policy: Policy }) {
@@ -104,7 +107,8 @@ export default function DnsSecurityPoliciesTab() {
   const mayChange = usePermissions().can('organizations', 'write') && !siteLimited;
   const showOrg = useShowRowOrganization();
   // The open policy is in the address: `#policies&policy=<id>`.
-  const [params, setParams] = useHashParams(DNS_TABS);
+  const address = useHashParams(DNS_TABS);
+  const [params, setParams] = address;
   const expandedId = params?.policy?.[0] ?? null;
   // What was typed stays with its policy, also while another one is open.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -125,6 +129,7 @@ export default function DnsSecurityPoliciesTab() {
     async (url, signal) => rowsIn((await readListBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data),
     { keepOnFailure: (rows) => rows.length > 0 },
   );
+  const filter = useDnsListFilter(address, read.data ?? NO_ROWS, (policy) => policy.syncStatus === 'error');
 
   /**
    * Apply add/remove changes to a policy's domain list. Both inputs are
@@ -212,7 +217,8 @@ export default function DnsSecurityPoliciesTab() {
         </div>
       ) : (
         <div className="space-y-3">
-          {policies.map((policy) => {
+          <DnsListFilter filter={filter} list="policies" />
+          {filter.found.map((policy) => {
             const isExpanded = expandedId === policy.id;
             return (
               <div key={policy.id} className="rounded-md border bg-card">
