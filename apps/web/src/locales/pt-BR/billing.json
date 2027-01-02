@@ -2538,6 +2538,31 @@
     "setRateFor": "Definir valor para {{description}} (abre em uma nova aba)",
     "whoCan": "Um administrador pode definir todos estes valores. Um técnico cuja função permita gerenciar o faturamento dos lançamentos de tempo pode definir os dos próprios lançamentos até que sejam aprovados."
   },
+  "workOnDraft": {
+    "title": "Este trabalho já está em um rascunho",
+    "one": "Este trabalho já está em um rascunho de {{date}}. Deseja abri-lo?",
+    "several_one": "Este trabalho já está em {{count}} rascunho. Deseja abri-lo?",
+    "several_other": "Este trabalho já está em {{count}} rascunhos. Deseja abrir um deles?",
+    "hiddenOnly_one": "Este trabalho já está em {{count}} rascunho que você não pode abrir.",
+    "hiddenOnly_other": "Este trabalho já está em {{count}} rascunhos que você não pode abrir.",
+    "hiddenToo_one": "Mais {{count}} rascunho contém este trabalho e você não pode abri-lo.",
+    "hiddenToo_other": "Mais {{count}} rascunhos contêm este trabalho e você não pode abri-los.",
+    "partTitle": "Parte deste trabalho já está em um rascunho",
+    "partOne": "{{shared}} de {{total}} itens já estão em um rascunho de {{date}}; os demais não estão em nenhum. Deseja abri-lo?",
+    "partSeveral_one": "{{shared}} de {{total}} itens já estão em {{count}} rascunho; os demais não estão em nenhum. Deseja abri-lo?",
+    "partSeveral_other": "{{shared}} de {{total}} itens já estão em {{count}} rascunhos; os demais não estão em nenhum. Deseja abrir um deles?",
+    "partHiddenOnly_one": "{{shared}} de {{total}} itens já estão em {{count}} rascunho que você não pode abrir. Os demais não estão em nenhum.",
+    "partHiddenOnly_other": "{{shared}} de {{total}} itens já estão em {{count}} rascunhos que você não pode abrir. Os demais não estão em nenhum.",
+    "issuedOnce": "Só um rascunho com o mesmo trabalho pode ser emitido.",
+    "makeAnother": "Criar outro",
+    "open": "Abrir o rascunho",
+    "listLabel": "Rascunhos com este trabalho",
+    "notMade": "Nenhuma fatura foi criada: este trabalho já está em um rascunho."
+  },
+  "ticketInvoices": {
+    "heading": "Faturas com trabalho deste chamado:",
+    "failed": "Não foi possível carregar as faturas deste chamado."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} lançamento de tempo não está no rascunho",

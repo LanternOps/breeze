@@ -2538,6 +2538,31 @@
     "setRateFor": "Definir tarifa para {{description}} (se abre en una pestaña nueva)",
     "whoCan": "Un administrador puede definir todas estas tarifas. Un técnico cuyo rol permita administrar la facturación de los registros de tiempo puede definir las de sus propios registros hasta que se aprueben."
   },
+  "workOnDraft": {
+    "title": "Este trabajo ya está en un borrador",
+    "one": "Este trabajo ya está en un borrador del {{date}}. ¿Quieres abrirlo?",
+    "several_one": "Este trabajo ya está en {{count}} borrador. ¿Quieres abrirlo?",
+    "several_other": "Este trabajo ya está en {{count}} borradores. ¿Quieres abrir uno?",
+    "hiddenOnly_one": "Este trabajo ya está en {{count}} borrador que no puedes abrir.",
+    "hiddenOnly_other": "Este trabajo ya está en {{count}} borradores que no puedes abrir.",
+    "hiddenToo_one": "{{count}} borrador más contiene este trabajo y no puedes abrirlo.",
+    "hiddenToo_other": "{{count}} borradores más contienen este trabajo y no puedes abrirlos.",
+    "partTitle": "Parte de este trabajo ya está en un borrador",
+    "partOne": "{{shared}} de {{total}} elementos ya están en un borrador del {{date}}; los demás no están en ninguno. ¿Quieres abrirlo?",
+    "partSeveral_one": "{{shared}} de {{total}} elementos ya están en {{count}} borrador; los demás no están en ninguno. ¿Quieres abrirlo?",
+    "partSeveral_other": "{{shared}} de {{total}} elementos ya están en {{count}} borradores; los demás no están en ninguno. ¿Quieres abrir uno?",
+    "partHiddenOnly_one": "{{shared}} de {{total}} elementos ya están en {{count}} borrador que no puedes abrir. Los demás no están en ninguno.",
+    "partHiddenOnly_other": "{{shared}} de {{total}} elementos ya están en {{count}} borradores que no puedes abrir. Los demás no están en ninguno.",
+    "issuedOnce": "Solo se puede emitir un borrador con el mismo trabajo.",
+    "makeAnother": "Crear otro",
+    "open": "Abrir el borrador",
+    "listLabel": "Borradores con este trabajo",
+    "notMade": "No se creó ninguna factura: este trabajo ya está en un borrador."
+  },
+  "ticketInvoices": {
+    "heading": "Facturas con trabajo de este ticket:",
+    "failed": "No se pudieron cargar las facturas de este ticket."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} registro de tiempo no está en el borrador",

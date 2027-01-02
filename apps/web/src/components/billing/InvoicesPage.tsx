@@ -34,6 +34,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { type CursorRequest, type PagedQuery, useCursorPages } from './shared/useCursorPages';
 import { AskedRecords } from './shared/AskedRecords';
 import { MissingRateList } from './shared/MissingRateList';
+import { WorkOnDraftQuestion } from './shared/WorkOnDraftQuestion';
 import { useBillingListFilter } from './shared/useBillingListFilter';
 import { useAskedRows } from './shared/useAskedRows';
 import { SEARCH_MAX_LENGTH } from './shared/usePagedBillingList';
@@ -41,6 +42,7 @@ import { showsStatusAlone, statusAlone, statusChips } from './shared/statusFilte
 import { INVOICE_COLUMNS, INVOICE_SORTS, invoiceColumns } from './invoiceColumns';
 import { type InvoiceFilterParams, invoiceFilterFields, invoiceFilterParams, invoiceName, invoiceStateLabel, invoiceStatusLabel, invoiceFilterSupports, invoiceLegacyKeys } from './invoiceListFilter';
 import { appendBillingListParams } from '../../lib/api/billingList';
+import { NO_DRAFTS_SEEN, WORK_ON_DRAFT, workOnDraftsOf, type WorkOnDrafts } from '../../lib/api/invoices';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState } from '../shared/states';
@@ -67,6 +69,8 @@ interface HeldForHourBlock { count: number; hours: number }
 interface AssembleResult {
   data: { id?: string; invoice?: { id?: string }; blockedByCurrency?: BlockedCurrencyGroup[]; missingRate?: MissingRateEntry[]; heldForHourBlock?: HeldForHourBlock };
 }
+/** What an assembly was asked with: "make another one" repeats exactly that. */
+interface AssembleRequest { orgId: string; body: { siteId?: string; from: string; to: string; currencyCode?: string } }
 /** A draft that exists, and the work that is not on it. */
 interface LeftOut { draftId?: string; missingRate: MissingRateEntry[]; notes: string[] }
 /** Why nothing could be assembled. `of` is the work that was asked for, so that it is not shown for other work. */
@@ -214,6 +218,11 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // becomes an "assemble in <code>" shortcut, or ALL_MISSING_RATE). Cleared on every submit.
   const [refused, setRefused] = useState<Refused | null>(null);
   const [leftOut, setLeftOut] = useState<LeftOut | null>(null);
+  // The work is on a draft already, and nothing was made yet.
+  const [onDraft, setOnDraft] = useState<{ drafts: WorkOnDrafts; request: AssembleRequest } | null>(null);
+  // Counts the openings of the dialog: a question is for the one it was pressed in.
+  const assembleTurn = useRef(0);
+  const closeAssemble = useCallback(() => { assembleTurn.current += 1; setAssembleOpen(false); }, []);
   const assembleWork = [assembleOrgId, assembleSiteId, assembleFrom, assembleTo].join('|');
   const shownRefusal = mode === 'assemble' && refused?.of === assembleWork ? refused : null;
 
@@ -277,6 +286,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     setAssembleTo(localDateInputValue(today));
     setAssembleCurrency('');
     setRefused(null);
+    setOnDraft(null);
+    assembleTurn.current += 1;
     setAssembleOpen(true);
     if (contextOrgId) void loadAssembleSites(contextOrgId);
   }, [loadAssembleSites, lockedOrgId]);
@@ -288,19 +299,24 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // `currencyOverride` lets the blocked-group shortcut re-submit in the same
   // tick it sets the select — the state write alone would not be visible to
   // this closure yet.
-  const submitDialog = useCallback(async (currencyOverride?: string) => {
+  // `again` is the answer "make another one": the same request, with the drafts that were shown.
+  const submitDialog = useCallback(async (currencyOverride?: string, again?: { drafts: WorkOnDrafts; request: AssembleRequest }) => {
     if (assembling || !assembleOrgId) return;
-    if (mode === 'assemble' && (!assembleFrom || !assembleTo)) return;
-    const currencyCode = (currencyOverride ?? assembleCurrency) || undefined;
+    if (mode === 'assemble' && !again && (!assembleFrom || !assembleTo)) return;
+    const turn = assembleTurn.current;
+    const request: AssembleRequest = again?.request ?? {
+      orgId: assembleOrgId,
+      body: { siteId: assembleSiteId || undefined, from: assembleFrom, to: assembleTo, currencyCode: (currencyOverride ?? assembleCurrency) || undefined },
+    };
     setAssembling(true);
     setRefused(null);
     try {
       const result = await runAction<AssembleResult>({
         request: () =>
           mode === 'assemble'
-            ? fetchWithAuth(`/orgs/${assembleOrgId}/invoices/assemble`, {
+            ? fetchWithAuth(`/orgs/${request.orgId}/invoices/assemble`, {
                 method: 'POST',
-                body: JSON.stringify({ siteId: assembleSiteId || undefined, from: assembleFrom, to: assembleTo, currencyCode }),
+                body: JSON.stringify({ ...request.body, draftsSeen: again?.drafts.seen ?? NO_DRAFTS_SEEN }),
               })
             : fetchWithAuth('/invoices', {
                 method: 'POST',
@@ -310,9 +326,13 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           ? t('invoicesPage.dialog.assembleError')
           : t('invoicesPage.dialog.createError'),
         successMessage: mode === 'assemble' ? t('invoicesPage.dialog.assembleSuccess') : t('invoicesPage.dialog.createSuccess'),
+        // Asked about below; a person who has closed the dialog meanwhile gets a message instead.
+        suppressErrorToast: (_status, code) => code === WORK_ON_DRAFT && turn === assembleTurn.current,
+        friendly: (code) => (code === WORK_ON_DRAFT ? t('workOnDraft.notMade') : undefined),
         onUnauthorized: UNAUTHORIZED,
       });
-      setAssembleOpen(false);
+      setOnDraft(null);
+      closeAssemble();
       // assemble nests under data.invoice.id; blank create returns the row at data.id.
       const newId = result?.data?.invoice?.id ?? result?.data?.id;
       // Work that is not on this draft: say so, since the draft itself gives no hint.
@@ -334,6 +354,13 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       if (newId) void navigateTo(`/billing/invoices/${newId}`);
       else refresh();
     } catch (err) {
+      const drafts = workOnDraftsOf(err);
+      if (drafts) {
+        // Nothing was made. Not asked of a person who has closed the dialog meanwhile.
+        if (turn === assembleTurn.current) setOnDraft({ drafts, request });
+        return;
+      }
+      setOnDraft(null);
       if (err instanceof ActionError && (err.code === 'ALL_BLOCKED_BY_CURRENCY' || err.code === 'ALL_MISSING_RATE')) {
         // runAction already toasted the server's explanation; keep the dialog
         // open and surface the per-currency shortcuts and the entries without a rate.
@@ -353,7 +380,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     } finally {
       setAssembling(false);
     }
-  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleWork, assembleCurrency, refresh, t]);
+  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleWork, assembleCurrency, closeAssemble, refresh, t]);
 
   const runBulkInvoices = useCallback(
     async (path: string, verb: string, ids: string[], extraBody?: Record<string, unknown>, onDone?: (data: BulkAnswer) => string[]): Promise<boolean> => {
@@ -724,7 +751,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       {/* New-invoice dialog (assemble | blank) */}
       <Dialog
         open={assembleOpen}
-        onClose={() => setAssembleOpen(false)}
+        onClose={closeAssemble}
         title={t('invoicesPage.dialog.title')}
         labelledBy="invoices-assemble-title"
         maxWidth="lg"
@@ -864,7 +891,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setAssembleOpen(false)}
+              onClick={closeAssemble}
               className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
             >
               {t('common:actions.cancel')}
@@ -883,6 +910,13 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           </div>
         </div>
       </Dialog>
+
+      <WorkOnDraftQuestion
+        onDrafts={onDraft?.drafts ?? null}
+        busy={assembling}
+        onClose={() => setOnDraft(null)}
+        onMakeAnother={() => { if (onDraft) void submitDialog(undefined, onDraft); }}
+      />
 
       {/* The draft exists, but hours without a rate are not on it */}
       <Dialog

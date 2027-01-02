@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -10,6 +10,9 @@ import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { formatMoney } from '../billing/shared/format';
 import { MissingRateList } from '../billing/shared/MissingRateList';
+import { WorkOnDraftQuestion } from '../billing/shared/WorkOnDraftQuestion';
+import TicketInvoiceLinks from './TicketInvoiceLinks';
+import { NO_DRAFTS_SEEN, WORK_ON_DRAFT, workOnDraftsOf, type WorkOnDrafts } from '../../lib/api/invoices';
 import type { BillingReadState } from './TicketTimeBilling';
 import type { AssembleInvoiceResponse, BlockedCurrencyGroup, MissingRateEntry } from './ticketWorkbenchTypes';
 
@@ -17,11 +20,12 @@ const TITLE_ID = 'ticket-invoice-blocked-title';
 
 /**
  * "Create invoice" for the Time & billing section. Assembles a draft invoice
- * from this ticket's billable work, then jumps to it. When rows are left out
- * (another currency, no rate) the recovery controls open in a dialog instead
- * of stacking above the conversation (#3776).
+ * from this ticket's billable work, then jumps to it. Work that is on a draft
+ * already is asked about first, and the ticket names its invoices above the
+ * button. When rows are left out (another currency, no rate) they are named in a dialog instead of
+ * stacking above the conversation (#3776).
  *
- * The server assembles and prices the invoice; nothing from the page is sent.
+ * The server assembles and prices the invoice; no price from the page is sent.
  * It waits for the ticket's totals and stays off when they could not be read
  * (#14905). A user who may not read time entries can still invoice: creating
  * needs only the right to write invoices.
@@ -47,11 +51,16 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
   // out. We stay on the ticket so the left-out rows are visible; this links to it.
   const [partialInvoiceId, setPartialInvoiceId] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  // The work is on a draft already, and nothing was made yet.
+  const [onDraft, setOnDraft] = useState<{ drafts: WorkOnDrafts; currencyCode?: string } | null>(null);
+  const [invoicesMade, setInvoicesMade] = useState(0);
+  const shown = useRef(true);
+  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
 
-  // `currencyCode` is the explicit old-currency path (#3776): the endpoint is
-  // body-less, so the override travels as a query param.
-  const createInvoice = useCallback(async (currencyCode?: string) => {
-    if (creatingInvoice || unavailable) return;
+  // `currencyCode` is the explicit old-currency path (#3776) and travels as a
+  // query param. `draftsSeen` goes in a body, which an older API does not read.
+  const createInvoice = useCallback(async (currencyCode?: string, draftsSeen: string = NO_DRAFTS_SEEN) => {
+    if (creatingInvoice || (unavailable && draftsSeen === NO_DRAFTS_SEEN)) return;
     setCreatingInvoice(true);
     const text = messageText();
     setInvoiceBlocked([]);
@@ -63,11 +72,16 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       : `/tickets/${ticketId}/invoice`;
     try {
       const result = await runAction<AssembleInvoiceResponse>({
-        request: () => fetchWithAuth(path, { method: 'POST' }),
+        request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ draftsSeen }) }),
         errorFallback: t('ticketWorkbench.invoice.createFailed'),
         successMessage: t('ticketWorkbench.invoice.created'),
+        // Asked about below; once the ticket has left the screen a message has to say it.
+        suppressErrorToast: (_status, code) => code === WORK_ON_DRAFT && shown.current,
+        friendly: (code) => (code === WORK_ON_DRAFT ? t('billing:workOnDraft.notMade') : undefined),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
+      setOnDraft(null);
+      setInvoicesMade((n) => n + 1);
       const newId = result?.data?.invoice?.id;
       const blocked = result?.data?.blockedByCurrency ?? [];
       const missing = result?.data?.missingRate ?? [];
@@ -88,6 +102,12 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       setInvoiceMissingRate(missing);
       setPartialInvoiceId(newId ?? null);
     } catch (err) {
+      const drafts = workOnDraftsOf(err);
+      setOnDraft(drafts && { drafts, currencyCode });
+      if (drafts) {
+        setInvoicesMade((n) => n + 1); // the list on screen may not know them yet
+        return;
+      }
       if (!(err instanceof ActionError)) throw err;
       // Already toasted by runAction; offer the per-currency shortcuts and
       // list the rate-less entries. ALL_BLOCKED_BY_CURRENCY details also carry
@@ -113,6 +133,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
 
   return (
     <>
+      <TicketInvoiceLinks ticketId={ticketId} readAgain={invoicesMade} />
       <button
         type="button"
         onClick={() => void createInvoice()}
@@ -170,6 +191,12 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
           </div>
         </div>
       </Dialog>
+      <WorkOnDraftQuestion
+        onDrafts={onDraft?.drafts ?? null}
+        busy={creatingInvoice}
+        onClose={() => setOnDraft(null)}
+        onMakeAnother={() => { if (onDraft) void createInvoice(onDraft.currencyCode, onDraft.drafts.seen); }}
+      />
     </>
   );
 }

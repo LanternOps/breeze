@@ -52,6 +52,12 @@ Tracked time and parts keep the currency they were priced in when they were logg
 
 Time entries without an hourly rate are never billed at zero. They stay off the draft, and Breeze lists them with a link to set the rate. Afterwards, delete the draft and assemble again, or issue it and assemble the rest as a second invoice.
 
+### Work that is on a draft already
+
+Work can be on more than one draft until one of them is issued. When you assemble work that is on a draft already, Breeze asks first: **Open the draft** takes you to it, and **Make another one** creates a second draft. Of the drafts with the same work only one can be issued. When only part of the work is on a draft, the question says how many items that are; the others are not billed by issuing that draft. If somebody else creates a draft while the question is open, Breeze asks again.
+
+A ticket names the drafts and invoices that hold its work, above **Create invoice**, for everybody who may read invoices and create one.
+
 Once an invoice is issued, the time entries and parts it billed are locked: their hours, rates, quantities, and prices can no longer be edited (descriptions and notes still can). Void and reissue the invoice if an amount needs to change.
 
 ### Adding Line Items

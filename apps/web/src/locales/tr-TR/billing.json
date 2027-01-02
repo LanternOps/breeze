@@ -2538,6 +2538,31 @@
     "setRateFor": "{{description}} için ücret belirle (yeni sekmede açılır)",
     "whoCan": "Bu ücretlerin hepsini bir yönetici belirleyebilir. Rolü zaman kayıtlarının faturalamasını yönetmeye izin veren bir teknisyen, onaylanana kadar kendi kayıtlarının ücretini belirleyebilir."
   },
+  "workOnDraft": {
+    "title": "Bu iş zaten bir taslakta",
+    "one": "Bu iş zaten {{date}} tarihli bir taslakta. Açmak ister misiniz?",
+    "several_one": "Bu iş zaten {{count}} taslakta. Açmak ister misiniz?",
+    "several_other": "Bu iş zaten {{count}} taslakta. Birini açmak ister misiniz?",
+    "hiddenOnly_one": "Bu iş zaten açamayacağınız {{count}} taslakta.",
+    "hiddenOnly_other": "Bu iş zaten açamayacağınız {{count}} taslakta.",
+    "hiddenToo_one": "Bu işi içeren {{count}} taslak daha var, ancak onu açamazsınız.",
+    "hiddenToo_other": "Bu işi içeren {{count}} taslak daha var, ancak onları açamazsınız.",
+    "partTitle": "Bu işin bir kısmı zaten bir taslakta",
+    "partOne": "{{total}} kalemden {{shared}} tanesi zaten {{date}} tarihli bir taslakta, diğerleri hiçbir taslakta değil. Açmak ister misiniz?",
+    "partSeveral_one": "{{total}} kalemden {{shared}} tanesi zaten {{count}} taslakta, diğerleri hiçbir taslakta değil. Açmak ister misiniz?",
+    "partSeveral_other": "{{total}} kalemden {{shared}} tanesi zaten {{count}} taslakta, diğerleri hiçbir taslakta değil. Birini açmak ister misiniz?",
+    "partHiddenOnly_one": "{{total}} kalemden {{shared}} tanesi zaten açamayacağınız {{count}} taslakta. Diğerleri hiçbir taslakta değil.",
+    "partHiddenOnly_other": "{{total}} kalemden {{shared}} tanesi zaten açamayacağınız {{count}} taslakta. Diğerleri hiçbir taslakta değil.",
+    "issuedOnce": "Aynı işi içeren yalnızca bir taslak faturaya dönüştürülebilir.",
+    "makeAnother": "Bir tane daha oluştur",
+    "open": "Taslağı aç",
+    "listLabel": "Bu işi içeren taslaklar",
+    "notMade": "Fatura oluşturulmadı: bu iş zaten bir taslakta."
+  },
+  "ticketInvoices": {
+    "heading": "Bu biletin işini içeren faturalar:",
+    "failed": "Bu biletin faturaları yüklenemedi."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} zaman kaydı taslakta yok",

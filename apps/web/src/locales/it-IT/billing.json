@@ -2538,6 +2538,31 @@
     "setRateFor": "Imposta tariffa per {{description}} (si apre in una nuova scheda)",
     "whoCan": "Un amministratore può impostare tutte queste tariffe. Un tecnico il cui ruolo consente di gestire la fatturazione delle registrazioni di tempo può impostare quelle delle proprie registrazioni finché non vengono approvate."
   },
+  "workOnDraft": {
+    "title": "Questo lavoro è già in una bozza",
+    "one": "Questo lavoro è già in una bozza del {{date}}. Vuoi aprirla?",
+    "several_one": "Questo lavoro è già in {{count}} bozza. Vuoi aprirla?",
+    "several_other": "Questo lavoro è già in {{count}} bozze. Vuoi aprirne una?",
+    "hiddenOnly_one": "Questo lavoro è già in {{count}} bozza che non puoi aprire.",
+    "hiddenOnly_other": "Questo lavoro è già in {{count}} bozze che non puoi aprire.",
+    "hiddenToo_one": "Un'altra bozza ({{count}}) contiene questo lavoro e non puoi aprirla.",
+    "hiddenToo_other": "Altre {{count}} bozze contengono questo lavoro e non puoi aprirle.",
+    "partTitle": "Una parte di questo lavoro è già in una bozza",
+    "partOne": "{{shared}} elementi su {{total}} sono già in una bozza del {{date}}, gli altri in nessuna. Vuoi aprirla?",
+    "partSeveral_one": "{{shared}} elementi su {{total}} sono già in {{count}} bozza, gli altri in nessuna. Vuoi aprirla?",
+    "partSeveral_other": "{{shared}} elementi su {{total}} sono già in {{count}} bozze, gli altri in nessuna. Vuoi aprirne una?",
+    "partHiddenOnly_one": "{{shared}} elementi su {{total}} sono già in {{count}} bozza che non puoi aprire. Gli altri non sono in nessuna.",
+    "partHiddenOnly_other": "{{shared}} elementi su {{total}} sono già in {{count}} bozze che non puoi aprire. Gli altri non sono in nessuna.",
+    "issuedOnce": "Si può emettere una sola bozza con lo stesso lavoro.",
+    "makeAnother": "Creane un'altra",
+    "open": "Apri la bozza",
+    "listLabel": "Bozze con questo lavoro",
+    "notMade": "Non è stata creata alcuna fattura: questo lavoro è già in una bozza."
+  },
+  "ticketInvoices": {
+    "heading": "Fatture con lavoro di questo ticket:",
+    "failed": "Impossibile caricare le fatture di questo ticket."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} registrazione di tempo non è nella bozza",

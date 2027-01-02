@@ -2538,6 +2538,31 @@
     "setRateFor": "Set rate for {{description}} (opens in a new tab)",
     "whoCan": "An administrator can set all of these rates. A technician whose role may manage billing for time entries can set the rates of their own entries until those are approved."
   },
+  "workOnDraft": {
+    "title": "This work is on a draft already",
+    "one": "This work is on a draft of {{date}} already. Open it?",
+    "several_one": "This work is on {{count}} draft already. Open it?",
+    "several_other": "This work is on {{count}} drafts already. Open one of them?",
+    "hiddenOnly_one": "This work is on {{count}} draft already, which you may not open.",
+    "hiddenOnly_other": "This work is on {{count}} drafts already, which you may not open.",
+    "hiddenToo_one": "{{count}} more draft holds this work, which you may not open.",
+    "hiddenToo_other": "{{count}} more drafts hold this work, which you may not open.",
+    "partTitle": "Part of this work is on a draft already",
+    "partOne": "{{shared}} of {{total}} items are on a draft of {{date}} already, the others are on none. Open it?",
+    "partSeveral_one": "{{shared}} of {{total}} items are on {{count}} draft already, the others are on none. Open it?",
+    "partSeveral_other": "{{shared}} of {{total}} items are on {{count}} drafts already, the others are on none. Open one of them?",
+    "partHiddenOnly_one": "{{shared}} of {{total}} items are on {{count}} draft already, which you may not open. The others are on none.",
+    "partHiddenOnly_other": "{{shared}} of {{total}} items are on {{count}} drafts already, which you may not open. The others are on none.",
+    "issuedOnce": "Only one draft with the same work can be issued.",
+    "makeAnother": "Make another one",
+    "open": "Open the draft",
+    "listLabel": "Drafts with this work",
+    "notMade": "No invoice was created: this work is on a draft already."
+  },
+  "ticketInvoices": {
+    "heading": "Invoices with work of this ticket:",
+    "failed": "The invoices of this ticket could not be loaded."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} time entry is not on the draft",

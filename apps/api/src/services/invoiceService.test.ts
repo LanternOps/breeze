@@ -126,6 +126,14 @@ vi.mock('./invoiceAssembly', async (importOriginal) => ({
   gatherOrgAiUsageCharges: vi.fn(),
   gatherTicketBillables: vi.fn(),
 }));
+// The question about other drafts: proven on PostgreSQL in
+// invoiceTakesTheRightWork.integration.test.ts.
+vi.mock('./invoiceAssemblyReview', async (importOriginal) => {
+  return {
+    ...(await importOriginal<typeof import('./invoiceAssemblyReview')>()),
+    lockInvoiceAssembly: vi.fn(async () => undefined),
+  };
+});
 
 // issueInvoice enqueues an async PDF render; stub it so the unit path never
 // opens a BullMQ socket.

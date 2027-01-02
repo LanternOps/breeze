@@ -2538,6 +2538,31 @@
     "setRateFor": "Définir le taux pour {{description}} (s’ouvre dans un nouvel onglet)",
     "whoCan": "Un administrateur peut définir tous ces taux. Un technicien dont le rôle permet de gérer la facturation des saisies de temps peut définir ceux de ses propres saisies tant qu'elles ne sont pas approuvées."
   },
+  "workOnDraft": {
+    "title": "Ce travail figure déjà dans un brouillon",
+    "one": "Ce travail figure déjà dans un brouillon du {{date}}. Voulez-vous l'ouvrir ?",
+    "several_one": "Ce travail figure déjà dans {{count}} brouillon. Voulez-vous l'ouvrir ?",
+    "several_other": "Ce travail figure déjà dans {{count}} brouillons. Voulez-vous en ouvrir un ?",
+    "hiddenOnly_one": "Ce travail figure déjà dans {{count}} brouillon que vous ne pouvez pas ouvrir.",
+    "hiddenOnly_other": "Ce travail figure déjà dans {{count}} brouillons que vous ne pouvez pas ouvrir.",
+    "hiddenToo_one": "{{count}} autre brouillon contient ce travail ; vous ne pouvez pas l'ouvrir.",
+    "hiddenToo_other": "{{count}} autres brouillons contiennent ce travail ; vous ne pouvez pas les ouvrir.",
+    "partTitle": "Une partie de ce travail figure déjà dans un brouillon",
+    "partOne": "{{shared}} éléments sur {{total}} figurent déjà dans un brouillon du {{date}}, les autres dans aucun. Voulez-vous l'ouvrir ?",
+    "partSeveral_one": "{{shared}} éléments sur {{total}} figurent déjà dans {{count}} brouillon, les autres dans aucun. Voulez-vous l'ouvrir ?",
+    "partSeveral_other": "{{shared}} éléments sur {{total}} figurent déjà dans {{count}} brouillons, les autres dans aucun. Voulez-vous en ouvrir un ?",
+    "partHiddenOnly_one": "{{shared}} éléments sur {{total}} figurent déjà dans {{count}} brouillon que vous ne pouvez pas ouvrir. Les autres ne figurent dans aucun.",
+    "partHiddenOnly_other": "{{shared}} éléments sur {{total}} figurent déjà dans {{count}} brouillons que vous ne pouvez pas ouvrir. Les autres ne figurent dans aucun.",
+    "issuedOnce": "Un seul brouillon contenant le même travail peut être émis.",
+    "makeAnother": "En créer un autre",
+    "open": "Ouvrir le brouillon",
+    "listLabel": "Brouillons contenant ce travail",
+    "notMade": "Aucune facture n'a été créée : ce travail figure déjà dans un brouillon."
+  },
+  "ticketInvoices": {
+    "heading": "Factures contenant du travail de ce billet :",
+    "failed": "Les factures de ce billet n'ont pas pu être chargées."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} saisie de temps n'est pas dans le brouillon",

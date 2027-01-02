@@ -258,6 +258,52 @@ describe('InvoicesPage — work that the draft left out', () => {
   });
 });
 
+describe('InvoicesPage — work that is on a draft already', () => {
+  const draft = (id: string) => ({ id, createdAt: '2026-06-03T12:00:00Z', currencyCode: 'JPY', total: '1200.00' });
+  const ask = (ids: string[], seen: string) => json({ error: 'x', code: 'WORK_ON_DRAFT', details: { onDrafts: { drafts: ids.map(draft), hidden: 0, shared: 1, of: 1, seen } } }, false, 409);
+  const sent = () => assembleCalls().map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+  it('asks, and "Make another one" repeats the same request with the drafts that were shown', async () => {
+    assembleAnswer = async () => ask(['inv-d1'], 'a'.repeat(64));
+    await openAndAssemble();
+    const dialog = await screen.findByTestId('work-on-draft');
+    expect(dialog).toHaveTextContent(/This work is on a draft of .*2026.* already\. Open it\?/);
+    expect(dialog).toHaveTextContent('¥1,200');
+    expect(within(dialog).getByTestId('work-on-draft-open')).toHaveAttribute('href', '/billing/invoices/inv-d1');
+    expect(showToast).not.toHaveBeenCalled();
+    assembleAnswer = async () => json({ data: { ...DRAFT, missingRate: [] } });
+    fireEvent.click(screen.getByTestId('work-on-draft-make-another'));
+    fireEvent.click(screen.getByTestId('work-on-draft-make-another'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-9'));
+    const [first, second] = sent();
+    expect(assembleCalls()).toHaveLength(2);
+    expect(first.draftsSeen).toBe('none');
+    expect(second).toEqual({ ...first, draftsSeen: 'a'.repeat(64) });
+  });
+
+  it('Cancel goes back to the form, and a new press asks anew', async () => {
+    assembleAnswer = async () => ask(['inv-d1'], 'a'.repeat(64));
+    await openAndAssemble();
+    await screen.findByTestId('work-on-draft');
+    fireEvent.click(screen.getAllByText('Cancel').at(-1)!);
+    expect(screen.queryByTestId('work-on-draft')).toBeNull();
+    fireEvent.click(screen.getByTestId('invoices-assemble-submit'));
+    await screen.findByTestId('work-on-draft');
+    expect(sent().map((b) => b.draftsSeen)).toEqual(['none', 'none']);
+  });
+
+  it('says it in words, without a question, when the dialog was closed before the answer', async () => {
+    let answer!: (r: Response) => void;
+    assembleAnswer = () => new Promise((resolve) => { answer = resolve; });
+    await openAndAssemble();
+    await waitFor(() => expect(assembleCalls()).toHaveLength(1));
+    fireEvent.click(screen.getByText('Cancel'));
+    await act(async () => { answer(ask(['inv-d1'], 'a'.repeat(64))); });
+    expect(screen.queryByTestId('work-on-draft')).toBeNull();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'No invoice was created: this work is on a draft already.' }));
+  });
+});
+
 describe('InvoicesPage — the site of a new invoice', () => {
   it('is named as the site on the invoice, with "No site" as the empty choice', async () => {
     render(<InvoicesPage />);

@@ -2538,6 +2538,31 @@
     "setRateFor": "Satz für {{description}} festlegen (öffnet in einem neuen Tab)",
     "whoCan": "Ein Administrator kann alle diese Sätze festlegen. Techniker, deren Rolle die Abrechnung von Zeiteinträgen verwalten darf, können die Sätze ihrer eigenen Einträge festlegen, solange diese nicht genehmigt sind."
   },
+  "workOnDraft": {
+    "title": "Diese Arbeit steht bereits in einem Entwurf",
+    "one": "Diese Arbeit steht bereits in einem Entwurf vom {{date}}. Möchten Sie ihn öffnen?",
+    "several_one": "Diese Arbeit steht bereits in {{count}} Entwurf. Möchten Sie ihn öffnen?",
+    "several_other": "Diese Arbeit steht bereits in {{count}} Entwürfen. Möchten Sie einen davon öffnen?",
+    "hiddenOnly_one": "Diese Arbeit steht bereits in {{count}} Entwurf, den Sie nicht öffnen dürfen.",
+    "hiddenOnly_other": "Diese Arbeit steht bereits in {{count}} Entwürfen, die Sie nicht öffnen dürfen.",
+    "hiddenToo_one": "{{count}} weiterer Entwurf enthält diese Arbeit; Sie dürfen ihn nicht öffnen.",
+    "hiddenToo_other": "{{count}} weitere Entwürfe enthalten diese Arbeit; Sie dürfen sie nicht öffnen.",
+    "partTitle": "Ein Teil dieser Arbeit steht bereits in einem Entwurf",
+    "partOne": "{{shared}} von {{total}} Positionen stehen bereits in einem Entwurf vom {{date}}, die übrigen in keinem. Möchten Sie ihn öffnen?",
+    "partSeveral_one": "{{shared}} von {{total}} Positionen stehen bereits in {{count}} Entwurf, die übrigen in keinem. Möchten Sie ihn öffnen?",
+    "partSeveral_other": "{{shared}} von {{total}} Positionen stehen bereits in {{count}} Entwürfen, die übrigen in keinem. Möchten Sie einen davon öffnen?",
+    "partHiddenOnly_one": "{{shared}} von {{total}} Positionen stehen bereits in {{count}} Entwurf, den Sie nicht öffnen dürfen. Die übrigen stehen in keinem.",
+    "partHiddenOnly_other": "{{shared}} von {{total}} Positionen stehen bereits in {{count}} Entwürfen, die Sie nicht öffnen dürfen. Die übrigen stehen in keinem.",
+    "issuedOnce": "Nur ein Entwurf mit derselben Arbeit kann als Rechnung ausgestellt werden.",
+    "makeAnother": "Weiteren erstellen",
+    "open": "Entwurf öffnen",
+    "listLabel": "Entwürfe mit dieser Arbeit",
+    "notMade": "Es wurde keine Rechnung erstellt: Diese Arbeit steht bereits in einem Entwurf."
+  },
+  "ticketInvoices": {
+    "heading": "Rechnungen mit Arbeit aus diesem Ticket:",
+    "failed": "Die Rechnungen dieses Tickets konnten nicht geladen werden."
+  },
   "invoicesPage": {
     "leftOut": {
       "title_one": "{{count}} Zeiteintrag steht nicht im Entwurf",
