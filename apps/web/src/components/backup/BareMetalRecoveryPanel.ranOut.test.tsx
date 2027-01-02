@@ -323,4 +323,23 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
     await wait(11_000);
     expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
   });
+
+  it.each([
+    ['ahead', -10],
+    ['behind', 10],
+  ])('counts the 15 minutes of a new code from its arrival when the clock of the browser is %s (SB11)', async (_, minutes) => {
+    const made = Date.now() + minutes * 60_000;
+    makes({ createdAt: new Date(made).toISOString(), codeExpiresAt: new Date(made + 15 * 60_000).toISOString() });
+    await show();
+    await create();
+    await wait(14 * 60_000);
+    expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
+    await wait(90_000);
+    codeIsGone();
+  });
+
+  it('tells a screen reader that the code ran out (SB11)', async () => {
+    await show(recovery());
+    expect(within(screen.getByTestId('bare-metal-recovery-ran-out')).getByRole('status')).toHaveTextContent(/ran out|expired/i);
+  });
 });

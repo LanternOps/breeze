@@ -136,7 +136,7 @@ export function UnusedRecoveryCode<R extends RecoveryCodeFacts>({ recovery, devi
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0 space-y-2">
-        <p>{t('bareMetalRecovery.unused.ranOut', { time })}</p>
+        <p role="status">{t('bareMetalRecovery.unused.ranOut', { time })}</p>
         {mayEnd ? (
           <button
             type="button"
