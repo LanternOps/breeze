@@ -47,6 +47,19 @@ describe('AlertVerdictBadge', () => {
     expect(screen.getByTestId('alert-verdict-badge').getAttribute('title')).toBe(baseVerdict.rationale);
   });
 
+  it('in a list shows the confidence as a number, and says the word in the title and to a screen reader', () => {
+    render(<AlertVerdictBadge compact verdict={baseVerdict} onFeedback={vi.fn()} />);
+    expect(screen.getByText('87%')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('87% confidence')).toHaveClass('sr-only');
+    expect(screen.getByTestId('alert-verdict-badge')).toHaveAttribute('title', `87% confidence\n${baseVerdict.rationale}`);
+  });
+
+  it('outside a list shows the word once', () => {
+    render(<AlertVerdictBadge verdict={baseVerdict} onFeedback={vi.fn()} />);
+    expect(screen.getByText('87% confidence')).not.toHaveClass('sr-only');
+    expect(screen.queryByText('87%')).toBeNull();
+  });
+
   const pressed = () => ['up', 'down'].filter((v) => screen.getByTestId(`alert-verdict-feedback-${v}`).getAttribute('aria-pressed') === 'true');
 
   it('does not show the vote on one verdict at the verdict that takes its place', async () => {

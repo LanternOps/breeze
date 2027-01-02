@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatPercent } from '@/lib/i18n/format';
 import type { AlertAiVerdictSummaryDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
@@ -66,6 +67,7 @@ type AlertVerdictBadgeProps = {
   verdict: AlertAiVerdictSummaryDto;
   /** Left out for a person who may not vote: the verdict then has no buttons. */
   onFeedback?: (feedback: 'up' | 'down') => Promise<void>;
+  /** In a list: the confidence is a number, its word only in the title and for a screen reader. */
   compact?: boolean;
 };
 
@@ -102,6 +104,9 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
     ? t('alertVerdict.feedbackBy', { name: verdict.feedbackByName })
     : null;
 
+  const pct = Math.round(verdict.confidence * 100);
+  const confidence = t('alertVerdict.confidence', { pct });
+
   const handleFeedback = async (value: 'up' | 'down') => {
     if (locked || !onFeedback) return;
     const { id } = verdict;
@@ -132,7 +137,7 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
   return (
     <span
       data-testid="alert-verdict-badge"
-      title={feedbackByLabel ? `${verdict.rationale}\n${feedbackByLabel}` : verdict.rationale}
+      title={[compact && confidence, verdict.rationale, feedbackByLabel].filter(Boolean).join('\n')}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full border font-medium',
         'max-w-full text-xs',
@@ -142,9 +147,12 @@ export default function AlertVerdictBadge({ verdict, onFeedback, compact = false
       )}
     >
       <span>{t(/* i18n-dynamic */ `alertVerdict.label.${verdict.classification}`)}</span>
-      <span>
-        {t('alertVerdict.confidence', { pct: Math.round(verdict.confidence * 100) })}
-      </span>
+      {compact ? (
+        <span className="relative whitespace-nowrap">
+          <span aria-hidden="true">{formatPercent(pct / 100)}</span>
+          <span className="sr-only">{confidence}</span>
+        </span>
+      ) : <span>{confidence}</span>}
       {feedbackByLabel && (
         <span data-testid="alert-verdict-feedback-by" className="min-w-0 max-w-[8rem] truncate">
           {feedbackByLabel}
