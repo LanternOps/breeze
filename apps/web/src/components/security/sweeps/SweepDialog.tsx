@@ -635,6 +635,7 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
             >
               <p>{error}</p>
               {runningGroupId && (
+                // bare-hash-anchor-exempt: its own click asks first, and writes the hash after the answer
                 <a
                   data-testid="sweep-dialog-already-running-link"
                   href={sweepGroupHref(runningGroupId)}
