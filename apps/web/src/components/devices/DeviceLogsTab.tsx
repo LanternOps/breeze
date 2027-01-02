@@ -242,6 +242,8 @@ export default function DeviceLogsTab({
   // A page that cannot be read leaves the rows of the last one. A refusal leaves nothing.
   const kept = error?.retryable && rowsOf?.list === list ? rowsOf : null;
   const shownPage = kept?.page ?? page;
+  // After a change of a filter `total` is still that of the list before.
+  const counted = rowsOf?.list === list;
   // The address names the page that failed already: to go there is to read it again.
   const goTo = (next: number) => (next === page ? void fetchLogs(true) : setPage(next));
 
@@ -446,7 +448,7 @@ export default function DeviceLogsTab({
             <button
               type="button"
               aria-label={t("common:actions.nextPage")}
-              {...pagerButton(shownPage >= totalPages || (kept !== null && loading), () => goTo(shownPage + 1))}
+              {...pagerButton(!counted || shownPage >= totalPages || (kept !== null && loading), () => goTo(shownPage + 1))}
               className={`rounded-md border p-1.5 text-muted-foreground hover:text-foreground ${PAGER_BUTTON_OFF}`}
             >
               <ChevronRight className="h-4 w-4" />

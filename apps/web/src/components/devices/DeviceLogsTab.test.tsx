@@ -93,6 +93,30 @@ describe('DeviceLogsTab', () => {
     },
   );
 
+  it('Next waits after a change of a filter until the answer that counts the new list', async () => {
+    const user = userEvent.setup();
+    let answer!: (response: Response) => void;
+    fetchWithAuthMock.mockImplementation(async (url) => (String(url).includes('level=error')
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : makeResponse({ data: [], pagination: { total: 160 } })));
+    render(<DeviceLogsTab deviceId="device-1" />);
+    await user.selectOptions(screen.getByTestId('device-logs-level-select'), 'error');
+    await waitFor(() => expect(answer).toBeDefined());
+    const next = screen.getByRole('button', { name: 'Next page' });
+    await user.click(next);
+    expect(next).toHaveFocus();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    expect(fetchWithAuthMock.mock.calls.some(([url]) => /page=2/.test(String(url)))).toBe(false);
+
+    answer(makeResponse({ data: [], pagination: { total: 160 } }));
+    await waitFor(() => expect(next).not.toHaveAttribute('aria-disabled'));
+    // Within one list it does not wait for the page before.
+    fetchWithAuthMock.mockImplementation(() => new Promise<Response>(() => {}));
+    await user.click(next);
+    await user.click(next);
+    expect(fetchWithAuthMock.mock.calls.some(([url]) => /page=3/.test(String(url)))).toBe(true);
+  });
+
   it('Next on the last page keeps the focus, looks switched off and does nothing', async () => {
     window.location.hash = '#eventlog';
     fetchWithAuthMock.mockImplementation(async () => makeResponse({ data: [], pagination: { total: 60 } }));
