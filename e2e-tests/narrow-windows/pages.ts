@@ -18,6 +18,7 @@ export type PageUnderTest = {
 
 /** The words of `shows` that come from the page's language or its way to write a number, and not from an answer alone. */
 const GERMAN: Record<string, string> = {
+  'Manage services': 'Dienste verwalten',
   'revealed the key': 'hat den Schlüssel angezeigt',
   'Key baseline recorded': 'Referenzschlüssel gespeichert',
   '2 legacy rules could not be converted': '2 alte Regeln konnten nicht',
@@ -99,7 +100,7 @@ const IN_ENGLISH: PageUnderTest[] = [
   ...pages(['was refused', 'Cove'], '/backup'),
   ...pages(['harbour-05', 'harbour-06', 'harbour-08'], '/security/scans'),
   ...pages([`Delete ${COMPOUND}`], '/approvals'),
-  ...pages(['harbour-setup.exe', 'manage_services'], '/pam#requests'),
+  ...pages(['harbour-setup.exe', 'Manage services'], '/pam#requests'),
   // No answer fills this one.
   ...pages(['Custom Fields'], '/settings'),
   ...pages([description], '/settings/roles'),
