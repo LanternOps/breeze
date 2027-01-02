@@ -174,6 +174,8 @@ interface Props {
   onToggleInternal?: () => void;
 }
 
+/** The two ways a pricing section (QuoteBlockCard) opens its catalog field: the button below its lines, and the tab in the open form. */
+const OPENS_CATALOG = '[data-testid^="quote-block-add-catalog-"], [data-testid^="quote-line-mode-"][data-testid$="-catalog"]';
 
 export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, onRemovalsWaitingChange, showInternal: showInternalProp, onToggleInternal }: Props) {
   const { t } = useTranslation('billing');
@@ -347,6 +349,11 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // Distinguishes "catalog genuinely empty" from "catalog failed to load" so the
   // picker's empty state never tells a tech to re-create items they already have.
   const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  // Nothing is read until a section opens its catalog field.
+  const [catalogOpenedIn, setCatalogOpenedIn] = useState<string | null>(null);
+  const catalogReads = useRef(0);
+  /** The section whose catalog field had the keyboard when its read ended. */
+  const leftCatalogField = useRef<string | null>(null);
   const [ecActive, setEcActive] = useState(false);
   const [pax8Active, setPax8Active] = useState(false);
   // Drafts re-seed from the server during render and keep text typed while a
@@ -730,19 +737,39 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       : depositPercentDraft.trim() !== '');
 
   const loadCatalog = useCallback(async () => {
+    const mine = (catalogReads.current += 1);
+    const noteField = () => {
+      const field = document.activeElement?.closest<HTMLElement>('[data-testid^="quote-catalog-picker-"]');
+      leftCatalogField.current = field?.closest<HTMLElement>('[data-outline-block-id]')?.dataset.outlineBlockId ?? null;
+    };
     try {
       const res = await listCatalog({ isActive: true, isBundle: false, limit: 200 });
       if (res.status === 401) return UNAUTHORIZED();
       const body = res.ok ? ((await res.json()) as { data?: CatalogItem[] } | null) : null;
       if (!Array.isArray(body?.data)) throw new Error('catalog read failed');
+      if (mine !== catalogReads.current) return;
+      noteField();
       setCatalog(body.data.filter((i) => !i.isBundle));
       setCatalogStatus('ready');
     } catch {
+      if (mine !== catalogReads.current) return;
+      noteField();
       setCatalogStatus('error'); // don't block the editor, but remember it failed
     }
   }, []);
-
-  useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+  const openCatalog = useCallback((blockId: string) => {
+    setCatalogOpenedIn(blockId);
+    if (catalogReads.current === 0) void loadCatalog();
+  }, [loadCatalog]);
+  /** After a new item. A list that nobody has opened yet will have it anyway. */
+  const refreshCatalog = useCallback(() => { if (catalogReads.current > 0) void loadCatalog(); }, [loadCatalog]);
+  // "No items" and "could not be read" take the place of the field: the keyboard goes with it.
+  useEffect(() => {
+    const blockId = leftCatalogField.current;
+    leftCatalogField.current = null;
+    if (!blockId || (document.activeElement && document.activeElement !== document.body)) return;
+    document.querySelector<HTMLElement>(`[data-testid="quote-catalog-error-${blockId}"] button, [data-testid="quote-catalog-empty-${blockId}"] a`)?.focus();
+  }, [catalogStatus, catalog]);
 
   // Partner default markup % (billing settings) — lets "Auto-fill from web"
   // pre-price a manual line, and the distributor lookups their results, at
@@ -1745,9 +1772,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         });
       }
       await doAddCatalog(blockId, item);
-      void loadCatalog();
+      refreshCatalog();
     }, t('quotes.editor.errors.addPax8Product')),
-  [doAddCatalog, resolveCatalogBySku, loadCatalog, runScoped, t, quote.currencyCode]);
+  [doAddCatalog, resolveCatalogBySku, refreshCatalog, runScoped, t, quote.currencyCode]);
 
   const importAndAddDistributor = useCallback((blockId: string, product: EcProduct, sellPrice: number) =>
     runScoped(pendingKey.addLine(blockId), async () => {
@@ -1781,9 +1808,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
         });
       }
       await doAddCatalog(blockId, item);
-      void loadCatalog(); // surface a newly-imported item in the catalog picker too
+      refreshCatalog(); // surface a newly-imported item in the catalog picker too
     }, t('quotes.editor.errors.addDistributorItem')),
-  [doAddCatalog, resolveCatalogBySku, loadCatalog, runScoped, t, quote.currencyCode]);
+  [doAddCatalog, resolveCatalogBySku, refreshCatalog, runScoped, t, quote.currencyCode]);
 
   const addManual = useCallback((
     blockId: string,
@@ -1883,13 +1910,13 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             successMessage: t('quotes.editor.success.savedToCatalog'),
             onUnauthorized: UNAUTHORIZED,
           });
-          void loadCatalog();
+          refreshCatalog();
         }
       } finally {
         await finishLineCreate();
       }
     }, t('quotes.editor.errors.addLine'));
-  }, [quote.id, quote.currencyCode, finishLineCreate, loadCatalog, runScoped, t]);
+  }, [quote.id, quote.currencyCode, finishLineCreate, refreshCatalog, runScoped, t]);
 
   // Deferred-flush executor for a line delete (see startLineDelete). No
   // success toast — the undo toast at delete time already told the user.
@@ -2912,6 +2939,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     ref={(el) => setBlockContainerRef(block.id, el)}
                     tabIndex={-1}
                     data-outline-block-id={block.id}
+                    onClick={(e) => { if ((e.target as Element).closest(OPENS_CATALOG)) openCatalog(block.id); }}
                     data-testid={`quote-block-container-${block.id}`}
                     className={`group/block relative rounded-md focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${dragBlockId === block.id ? 'opacity-40' : ''}`}
                   >
@@ -3046,6 +3074,16 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 onToggleLineSelected={toggleLineSelected}
                 onSetBlockSelection={setBlockSelection}
               />
+                    {/* Mounted before it has words, so that they are announced. */}
+                    {canWrite && block.blockType === 'line_items' && (
+                      <p
+                        role="status"
+                        className={catalogOpenedIn === block.id && catalogStatus === 'loading' ? 'px-4 pt-1 text-xs text-muted-foreground' : 'sr-only'}
+                        data-testid={`quote-catalog-reading-${block.id}`}
+                      >
+                        {catalogOpenedIn === block.id && catalogStatus === 'loading' ? t('common:states.loading') : null}
+                      </p>
+                    )}
                   </div>
                 </Fragment>
               ))}

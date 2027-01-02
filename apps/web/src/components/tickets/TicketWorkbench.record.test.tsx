@@ -813,6 +813,74 @@ describe('canned responses that cannot be loaded', () => {
   });
 });
 
+describe('the organizations', () => {
+  const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations')).length;
+  const names = () => within(screen.getByTestId('ticket-workbench-move-org-select')).getAllByRole('option').map((o) => o.textContent);
+  const open = async () => {
+    fireEvent.click(await screen.findByTestId('ticket-workbench-more'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org'));
+    return screen.findByTestId('ticket-workbench-move-org-select');
+  };
+  let organizations: () => Response | Promise<Response>;
+  beforeEach(() => {
+    organizations = () => json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-3', name: 'Initech' }] });
+    api((url, init) => {
+      if (reads(url, init)) return json({ data: makeTicket() });
+      return url.startsWith('/orgs/organizations') ? organizations() : undefined;
+    });
+  });
+
+  it('are read when the window to move opens, not before; the choice says so and offers nothing older meanwhile', async () => {
+    let arrive: (r: Response) => void = () => {};
+    organizations = () => new Promise<Response>((resolve) => { arrive = resolve; });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench-more');
+    await act(async () => {});
+    expect(asked()).toBe(0);
+    const select = await open();
+    expect(names()).toEqual(['Select organization…', 'Loading…']);
+    expect(asked()).toBe(1);
+    select.focus();
+    await act(async () => { arrive(json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-3', name: 'Initech' }] })); });
+    expect(names()).toEqual(['Select organization…', 'Initech']);
+    expect(select).toHaveFocus();
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org-cancel'));
+    await open();
+    expect(asked()).toBe(2);
+  });
+
+  it('a read that fails keeps the list of the page', async () => {
+    organizations = () => json({}, 500);
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await open();
+    await act(async () => {});
+    expect(names()).toEqual(['Select organization…', 'Globex']);
+  });
+
+  it('without a list on the page the choice says that it is being read, and nothing can be moved', async () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false });
+    let arrive: (r: Response) => void = () => {};
+    organizations = () => new Promise<Response>((resolve) => { arrive = resolve; });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const select = await open();
+    await act(async () => {});
+    expect(names()).toEqual(['Select organization…', 'Loading…']);
+    fireEvent.change(select, { target: { value: '' } });
+    expect(screen.getByTestId('ticket-workbench-move-org-confirm')).toBeDisabled();
+    await act(async () => { arrive(json({ data: [{ id: 'org-3', name: 'Initech' }] })); });
+    expect(names()).toEqual(['Select organization…', 'Initech']);
+  });
+
+  it('a ticket whose organization the page does not know reads them for its currency, once', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-9', name: 'Other' }] as Organization[] });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench-more');
+    await waitFor(() => expect(asked()).toBe(1));
+    await act(async () => {});
+    expect(asked()).toBe(1);
+  });
+});
+
 describe('moving the ticket to another organization', () => {
   const orgs = json({ data: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-2', name: 'Globex' }] });
   const LINKED = makeTicket({ deviceId: 'd-1', deviceHostname: 'PRN-01', requesterContactId: 'c-1' });

@@ -21,6 +21,7 @@ import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useReadOnReturn } from './useReadOnReturn';
 import { useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { RecordHeader, RecordState } from '../shared/record';
@@ -210,7 +211,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // GET /orgs/organizations returns the full org row for partner/system scope,
   // which carries currency_code (wave 1); the parts card needs it for catalog
   // prefill (#3775). Org-scoped callers get a name-only projection → undefined.
-  const [orgs, setOrgs] = useState<OrgOption[]>([]);
+  // The organization switcher reads the same list for every page: that answer is
+  // used here, and the workbench reads its own only where that one is not enough.
+  const switcherOrgs = useOrgStore((s) => s.organizations);
+  const switcherAnswered = useOrgStore((s) => s.organizationsLoaded || s.organizationsFailure === 'failed');
+  const [readOrgs, setReadOrgs] = useState<OrgOption[] | null>(null);
+  const [readingOrgs, setReadingOrgs] = useState(false);
   // Ticket configuration (custom statuses + priority labels). null = not loaded
   // or fetch failed; every render falls back to the static core config.
   const [config, setConfig] = useState<TicketConfig | null>(null);
@@ -567,18 +573,27 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     return () => { cancelled = true; };
   }, [assigneesProvided]);
 
-  // Fetch org list for the move-org picker. Fails gracefully — if unavailable
-  // the picker just won't show any options (degrade to empty select).
+  // The organizations are read each time the move window opens, and for the
+  // currency of a ticket whose organization the switcher's list does not have.
+  // Fails gracefully: what is there already stays.
+  const ticketOrg = ticket && (switcherOrgs.find((o) => o.id === ticket.orgId) ?? readOrgs?.find((o) => o.id === ticket.orgId));
+  const readOrgsFor = moveOpen ? 'move' : ticket && switcherAnswered && !ticketOrg ? 'currency' : null;
   useEffect(() => {
-    let cancelled = false;
+    if (!readOrgsFor) return;
+    let current = true;
+    setReadingOrgs(true);
     void fetchAllOrganizationsFrom<OrgOption>('/orgs/organizations')
-      .then((rows) => {
-        if (cancelled) return;
-        setOrgs(rows.filter((o) => o.id && o.name));
-      })
-      .catch(() => { /* degrade gracefully */ });
-    return () => { cancelled = true; };
-  }, []);
+      .then((rows) => { if (current) setReadOrgs(rows.filter((o) => o.id && o.name)); })
+      .catch(() => { /* degrade gracefully */ })
+      .finally(() => { if (current) setReadingOrgs(false); });
+    return () => { current = false; };
+  }, [readOrgsFor]);
+  // While it is read nothing older is offered: a chosen organization could be gone from the new list.
+  // The line has no id, as the one above it, so nothing can be moved to it.
+  const orgsToMoveTo = useMemo<OrgOption[]>(
+    () => (readingOrgs ? [{ id: '', name: t('common:states.loading') }] : readOrgs ?? switcherOrgs),
+    [readOrgs, switcherOrgs, readingOrgs, t],
+  );
 
   // Fetch ticket config once (module-cached across islands). Failure leaves
   // config null, which keeps the six-core-status fallback select fully working.
@@ -1149,7 +1164,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             canWriteOrg={canWriteOrg}
             mergedInto={mergedInto}
             categories={categories}
-            currencyCode={orgs.find((o) => o.id === ticket.orgId)?.currencyCode}
+            currencyCode={ticketOrg?.currencyCode}
             callerRevision={callerRevision}
             // Deep-linkable on the standalone page only: in the queue host the
             // page owns the hash (focused ticket, sort, type).
@@ -1177,7 +1192,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         open={moveOpen}
         onClose={() => setMoveOrgOpen(false)}
         ticket={ticket}
-        orgs={orgs}
+        orgs={orgsToMoveTo}
         draftCount={draftsToMove}
         onMoved={() => afterMutation()}
       />

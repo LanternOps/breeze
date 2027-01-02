@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { i18n, loadLocale } from '../../../lib/i18n';
 import QuoteEditor from './QuoteEditor';
+import { runLogoutHooks } from '../../../stores/logoutHooks';
 import { enrichCatalogItemRequest, polishTextRequest } from '../../../lib/api/catalog';
 import { addManualLine } from '../../../lib/api/quotes';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -53,6 +54,7 @@ function mount(lines: unknown[] = []) {
 describe('QuoteEditor device-set lines', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    runLogoutHooks(); // drops a read that a case left without an answer
     vi.mocked(addManualLine).mockResolvedValue(ok({}));
     vi.mocked(fetchWithAuth).mockImplementation(async (path) => {
       if (String(path).includes('device-set-estimate')) return ok([{ lineId: 'l1', counted: 15, billed: 15 }]);
