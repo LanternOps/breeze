@@ -65,9 +65,10 @@ describe('RemoteToolSettings (#3389)', () => {
     respondWith(DIRECTORY);
     render(<RemoteToolSettings preferences={{}} />);
     const select = await screen.findByLabelText('Preferred remote tool');
-    expect(select).toHaveAttribute('title', 'Use organization default (MeshCentral)');
+    expect(select.parentElement).toHaveAttribute('title', 'Use organization default (MeshCentral)');
+    expect(select).not.toHaveAttribute('title');
     await userEvent.selectOptions(select, 'rust');
-    expect(select).toHaveAttribute('title', 'RustDesk');
+    expect(select.parentElement).toHaveAttribute('title', 'RustDesk');
   });
 
   it('is translated: a German page shows no English text', async () => {

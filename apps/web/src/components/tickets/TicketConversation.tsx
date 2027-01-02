@@ -56,7 +56,7 @@ export default function TicketConversation({ ticket, merged, canWrite, currentUs
         </div>
       )}
       {startedBy ? (
-        <p className="text-xs text-muted-foreground" data-testid="ticket-started-by">
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="ticket-started-by">
           {startedBy.name.trim()
             ? t('ticketFeed.startedRequest', { name: startedBy.name })
             : t('ticketFeed.startedRequestUnnamed')}

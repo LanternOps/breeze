@@ -84,7 +84,14 @@ for (const size of WINDOWS) {
     for (const target of PAGES) {
       test(target.path, async ({ page }) => {
         const stage = await open(page, target);
-        const found = await measure(page);
+        let found!: Awaited<ReturnType<typeof measure>>;
+        // A part that asks late is measured too, and its address is in the list of `unanswered`.
+        await expect.poll(async () => {
+          const asked = stage.asked();
+          found = await measure(page);
+          const state = await asking(page, stage, target);
+          return state === 'ready' && stage.asked() !== asked ? 'asked for more' : state;
+        }, { message: `${target.path} is still ready after it was measured`, intervals: [50, 100, 200] }).toBe('ready');
         expect(new URL(page.url()).pathname, `${target.path} is still the page that was measured`).toBe(destination(target));
         expect.soft(stage.errors, 'the page threw nothing').toEqual([]);
         // An empty answer leaves a part of the page out, and nobody would know that it was not measured.
