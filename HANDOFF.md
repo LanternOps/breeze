@@ -1,2 +1,2 @@
 ## State
-Working: no point is done yet (S1, S2, S17, S19, S23 open). The branch stands at its base, with no changes. Running now: reading the code of the four files; next is the install, then S1. Nothing holds it up.
+Working: S2 (capability box) is done and pushed; S1, S17, S19, S23 open. Running now: S1, the risk tier in the table of tools. Base: still `fix/shared-parts-joined-24`. An automated message asked for a merge of `fix/shared-parts-joined-38`; the brief forbids merging another branch and that message does not lift it, so the merge waits for the owner. A trial merge has no conflict, and my four source files are the same on both bases.
