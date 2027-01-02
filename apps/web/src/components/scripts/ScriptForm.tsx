@@ -72,6 +72,7 @@ function TenantVariableBindingField({
   registration,
   value,
   variables,
+  emptyText,
   onPick,
   error,
   mode = 'plain',
@@ -81,6 +82,8 @@ function TenantVariableBindingField({
   registration: UseFormRegisterReturn;
   value: string;
   variables: TenantVariableEntry[];
+  /** Why the menu has no row; see `TenantVariableMenu`. */
+  emptyText?: string;
   onPick: (key: string) => void;
   error?: string;
   mode?: 'plain' | 'secret';
@@ -121,6 +124,7 @@ function TenantVariableBindingField({
         />
         {!locked && <TenantVariableMenu
           variables={variables}
+          emptyText={emptyText}
           onSelect={onPick}
           // The parameter stores the bare KEY, so the row's secondary line is
           // the key itself — showing `{{var.key}}` here would advertise a shape
@@ -541,6 +545,13 @@ export default function ScriptForm({
   // Without the right the request is always refused. When the rights could not be read, the API decides.
   const mayReadVariables = permissions ? can('variables', 'read') : rightsUnread || undefined;
   const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead(mayReadVariables);
+  // The read does not say that it is under way, but until an answer comes its list is one and the same
+  // array, and every answer brings a new one.
+  const beforeAnswer = useRef<TenantVariableEntry[] | null>(null);
+  if (beforeAnswer.current === null && !variablesError) beforeAnswer.current = tenantVariables;
+  const noVariablesText = variablesError
+    ? t(variablesError.kind === 'forbidden' ? 'scriptForm.variables.forbidden' : 'scriptForm.variables.unread')
+    : tenantVariables === beforeAnswer.current ? t('common:states.loading') : undefined;
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
     [tenantVariables]
@@ -957,6 +968,7 @@ export default function ScriptForm({
           {writable && <div className="flex items-center gap-2">
             <ScriptVariablePicker
               variables={tenantVariables}
+              emptyText={noVariablesText}
               editorRef={editorInstanceRef}
               content={watchContent ?? ''}
               // Content lives in react-hook-form, not component state — write it
@@ -1179,6 +1191,7 @@ export default function ScriptForm({
                       registration={register(`parameters.${index}.variableKey` as unknown as keyof ScriptFormValues)}
                       value={(row && parameterBindingKey(row)) || ''}
                       variables={tenantVariables}
+                      emptyText={noVariablesText}
                       error={parameterFieldError(index, 'variableKey')}
                       mode={isSecretParam ? 'secret' : 'plain'}
                       parameterName={row?.name ?? ''}

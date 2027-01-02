@@ -1382,6 +1382,43 @@ describe('ScriptForm asks for the variables only with the right to read them', (
     expect(screen.queryByTestId('script-variable-warning')).toBeNull();
   });
 
+  const openMenu = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Variables' }));
+    return screen.getByRole('menu', { name: 'Insert a variable' });
+  };
+
+  it('the menu of variables says that it loads, until an answer says that there are none', async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation((url: string) => (String(url).startsWith('/tenant-variables')
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }))));
+    signIn([grant('scripts', 'write'), grant('variables', 'read')]);
+    render(<ScriptForm defaultValues={stored} />);
+    await waitFor(() => expect(asked()).toBe(1));
+    const menu = openMenu();
+    expect(menu).toHaveAccessibleDescription('Loading…');
+    await act(async () => answer(new Response(JSON.stringify({ data: [] }), { status: 200 })));
+    expect(menu).toHaveAccessibleDescription('No variables yet.');
+  });
+
+  it('the menu of variables says that it loads while the rights are not known', async () => {
+    signIn(undefined);
+    render(<ScriptForm defaultValues={stored} />);
+    expect(openMenu()).toHaveAccessibleDescription('Loading…');
+    expect(asked()).toBe(0);
+  });
+
+  it('the menu of variables says why there is none when they could not be read', async () => {
+    signIn([grant('scripts', 'write')]);
+    render(<ScriptForm defaultValues={stored} />);
+    await screen.findByTestId('script-variables-unread');
+    expect(openMenu()).toHaveAccessibleDescription(FORBIDDEN);
+    // The right arrives: it is read now, and nobody knows yet.
+    fetchWithAuthMock.mockImplementation(() => new Promise(() => {}));
+    await act(async () => signIn([grant('scripts', 'write'), grant('variables', 'read')]));
+    expect(screen.getByRole('menu')).toHaveAccessibleDescription('Loading…');
+  });
+
   it('while the rights are not known it waits; when they do not come, the server decides', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     signIn(undefined);
