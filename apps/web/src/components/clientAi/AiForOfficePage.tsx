@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePageHistory } from "@/lib/usePageHistory";
-import { Loader2 } from "lucide-react";
+import { BarChart3, Building2, FileText, Loader2, MessagesSquare } from "lucide-react";
 import { useHashState } from "@/lib/useHashState";
 import { usePermissions } from "@/lib/permissions";
 import MaturityBadge from "@/components/shared/MaturityBadge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { OverflowTabs, overflowPanelId, overflowTabId } from "@/components/shared/OverflowTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
 import OrgsTab from "./OrgsTab";
 import PolicyEditor from "./PolicyEditor";
@@ -28,6 +29,13 @@ import "@/lib/i18n";
 
 const SIMPLE_TABS = ["orgs", "sessions", "usage", "templates"] as const;
 type SimpleTab = (typeof SIMPLE_TABS)[number];
+const TAB_TEST_ID = "ai-office-tab-";
+const TAB_ICONS: Record<SimpleTab, ReactNode> = {
+  orgs: <Building2 className="h-4 w-4" aria-hidden="true" />,
+  sessions: <MessagesSquare className="h-4 w-4" aria-hidden="true" />,
+  usage: <BarChart3 className="h-4 w-4" aria-hidden="true" />,
+  templates: <FileText className="h-4 w-4" aria-hidden="true" />,
+};
 
 /** `session`: the open session, as the address spells it. The sessions tab reads it from there itself. */
 export type TabState = { tab: SimpleTab; session?: string } | { tab: "policy"; orgId: string };
@@ -99,6 +107,8 @@ export default function AiForOfficePage() {
   const templatesDenied =
     state.tab === "templates" && permissions !== undefined && !canReadTemplates;
   const view: TabState = templatesDenied ? { tab: "orgs" } : state;
+  // The policy of an organization belongs to the list that it was opened from.
+  const openTab: SimpleTab = view.tab === "policy" ? "orgs" : view.tab;
 
   useEffect(() => {
     if (!templatesDenied) return;
@@ -130,29 +140,18 @@ export default function AiForOfficePage() {
         description={t("aiForOfficePage.description")}
       />
 
-      <div className="border-b">
-        <nav className="-mb-px flex gap-4">
-          {visibleTabs.map((tab) => {
-            const active =
-              view.tab === tab || (tab === "orgs" && view.tab === "policy");
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => switchTab(tab)}
-                className={`border-b-2 px-1 pb-2 text-sm font-medium transition-colors ${
-                  active
-                    ? "border-primary text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
-                }`}
-                data-testid={`ai-office-tab-${tab}`}
-              >
-                {t(/* i18n-dynamic */ `aiForOfficePage.tabs.${tab}`)}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+      <OverflowTabs
+        tabs={visibleTabs.map((tab) => ({
+          id: tab,
+          label: t(/* i18n-dynamic */ `aiForOfficePage.tabs.${tab}`),
+          icon: TAB_ICONS[tab],
+        }))}
+        activeTab={openTab}
+        onTabChange={(tab) => switchTab(tab as SimpleTab)}
+        testIdPrefix={TAB_TEST_ID}
+        mobileMode="scroll"
+        ariaLabel={t("aiForOfficePage.title")}
+      />
 
       <ConfirmDialog
         open={pendingLeave !== null}
@@ -169,26 +168,28 @@ export default function AiForOfficePage() {
         confirmTestId="ai-office-policy-discard-confirm"
       />
 
-      {waiting && (
-        <div
-          className="flex items-center justify-center py-12"
-          data-testid="ai-office-tab-loading"
-        >
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
-      )}
-      {addressRead && view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
-      {addressRead && view.tab === "policy" && (
-        <PolicyEditor
-          key={view.orgId}
-          orgId={view.orgId}
-          onBack={() => switchTab("orgs")}
-          onDirtyChange={onPolicyDirtyChange}
-        />
-      )}
-      {addressRead && view.tab === "sessions" && <SessionsTab />}
-      {addressRead && view.tab === "usage" && <UsageTab />}
-      {addressRead && view.tab === "templates" && canReadTemplates && <TemplatesTab />}
+      <div role="tabpanel" id={overflowPanelId(openTab, TAB_TEST_ID)} aria-labelledby={overflowTabId(openTab, TAB_TEST_ID)}>
+        {waiting && (
+          <div
+            className="flex items-center justify-center py-12"
+            data-testid="ai-office-tab-loading"
+          >
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        {addressRead && view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
+        {addressRead && view.tab === "policy" && (
+          <PolicyEditor
+            key={view.orgId}
+            orgId={view.orgId}
+            onBack={() => switchTab("orgs")}
+            onDirtyChange={onPolicyDirtyChange}
+          />
+        )}
+        {addressRead && view.tab === "sessions" && <SessionsTab />}
+        {addressRead && view.tab === "usage" && <UsageTab />}
+        {addressRead && view.tab === "templates" && canReadTemplates && <TemplatesTab />}
+      </div>
     </div>
   );
 }
