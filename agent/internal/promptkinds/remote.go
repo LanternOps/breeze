@@ -236,9 +236,12 @@ func RemoteConsent(req ipc.ConsentRequest, cfg ipc.DesktopPrompt, hooks ConsentH
 		if hooks.Decided != nil {
 			hooks.Decided(actionID, from)
 		}
-		// The kind's transition table moves it to approved / denied; it
-		// lingers there, then closes resolved.
-		return prompthost.ActionOutcome{Accepted: true}, nil
+		// The kind's transition table moves it to approved / denied, which the
+		// notification list keeps. The card closes at once: it has no text for
+		// an answered question, and left on screen it would still count down
+		// with Allow and Deny on it (#13771).
+		resolved := ipc.PromptCloseResolved
+		return prompthost.ActionOutcome{Accepted: true, Close: &resolved}, nil
 	}
 	return prompthost.Prompt{
 		ID:       promptID,

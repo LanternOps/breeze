@@ -167,7 +167,11 @@ func (c *consentCalls) hooks() ConsentHooks {
 func TestConsentDecisionsThroughTheHost(t *testing.T) {
 	for _, action := range []string{"allow", "deny"} {
 		t.Run(action, func(t *testing.T) {
-			h, dir := consentHost(t, "remote.consent@1")
+			dir := &oneRenderer{r: prompthost.RendererSession{Key: "native-1", Role: ipc.HelperRoleUser, Owner: testOwner, Protocol: 1, KindAds: []string{"remote.consent@1"}}}
+			list := &entries{m: map[string]prompthost.ListEntry{}}
+			h := prompthost.New(prompthost.Deps{Broker: dir, Inbox: list})
+			Register(h)
+			h.SetEnabledKinds([]string{"remote.consent"})
 			calls := &consentCalls{}
 			p := RemoteConsent(consentReq("block", 30_000), consentCfg("block", 30_000), calls.hooks())
 			p.Owners = []prompthost.Owner{testOwner}
@@ -185,6 +189,30 @@ func TestConsentDecisionsThroughTheHost(t *testing.T) {
 			}
 			if h.IsOpen(p.ID) {
 				t.Fatal("a decided consent is not open")
+			}
+			// #13771: the card is taken down with the answer, not after a
+			// linger in which it still counts down with both buttons on it.
+			dir.mu.Lock()
+			last := dir.sent[len(dir.sent)-1]
+			dir.mu.Unlock()
+			if c, ok := last.payload.(ipc.PromptClose); !ok || c.Reason != ipc.PromptCloseResolved || c.PromptID != p.ID {
+				t.Fatalf("last message to the renderer = %s %+v, want prompt_close resolved", last.typ, last.payload)
+			}
+			// The notification list keeps the answer.
+			want := map[string]ipc.PromptState{"allow": ipc.PromptStateApproved, "deny": ipc.PromptStateDenied}[action]
+			list.mu.Lock()
+			defer list.mu.Unlock()
+			if len(list.m) != 1 {
+				t.Fatalf("list entries = %+v", list.m)
+			}
+			for _, e := range list.m {
+				if e.Show.State != want || len(e.Show.Actions) != 0 || e.Show.Timing.Expiry != nil {
+					t.Fatalf("list entry = %+v, want %s without buttons or countdown", e.Show, want)
+				}
+			}
+			// A second click changes nothing.
+			if res := act(t, h, "native-1", s, action); res.Result != ipc.PromptActionRejectedStale || len(calls.decided) != 1 {
+				t.Fatalf("second click = %+v, decided = %v", res, calls.decided)
 			}
 		})
 	}
