@@ -63,7 +63,7 @@ async function countRuleGroups(which: SQL, known: RuleGroupCounts): Promise<void
     if (g.orgId === null || !isFilterConditionGroup(g.rule)) continue;
     let rule: SQL;
     try {
-      rule = buildGroupSQL(g.rule);
+      rule = buildGroupSQL(g.rule, { machineSoftwareOnly: true });
     } catch {
       continue; // A rule that does not compile, e.g. an unknown field.
     }

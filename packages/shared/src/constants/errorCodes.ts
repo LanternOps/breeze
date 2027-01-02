@@ -37,6 +37,10 @@ export const ERROR_CODES = {
   RACE_LOST: 'RACE_LOST',
   RE_ENROLLMENT_REQUIRED: 'RE_ENROLLMENT_REQUIRED',
   SOFTWARE_INVENTORY_LOCK_TIMEOUT: 'SOFTWARE_INVENTORY_LOCK_TIMEOUT',
+  // The program is installed for one user of the device only (#15396). 409.
+  SOFTWARE_PER_USER_INSTALL: 'SOFTWARE_PER_USER_INSTALL',
+  // The program is a Microsoft Store app, which Breeze only observes (#15369). 409.
+  SOFTWARE_STORE_APP: 'SOFTWARE_STORE_APP',
   // Software removal from the inventory (#8959).
   // The Breeze agent or Breeze Assist cannot be removed from a device. 400.
   SOFTWARE_REMOVAL_PROTECTED_TITLE: 'SOFTWARE_REMOVAL_PROTECTED_TITLE',

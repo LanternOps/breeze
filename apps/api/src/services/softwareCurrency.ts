@@ -2,6 +2,7 @@ import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { softwareCatalog, softwareInventory, softwareVersions } from '../db/schema';
 import type { ResolvedAutomationReferences } from './automationReferenceAuthorization';
+import { machineWideSoftware } from './softwareInventoryScope';
 
 export interface LatestVersionInfo {
   version: typeof softwareVersions.$inferSelect;
@@ -86,6 +87,7 @@ export async function isDeviceSoftwareCurrent(
     .where(
       and(
         eq(softwareInventory.deviceId, deviceId),
+        machineWideSoftware(),
         or(
           eq(softwareInventory.catalogId, catalogId),
           sql`lower(${softwareInventory.name}) = lower(${catalogName})`,

@@ -210,7 +210,8 @@ describe('groups routes', () => {
         orgId: ORG_ID,
         allowedSiteIds: [SITE_ID],
         previewLimit: 10,
-        excludeDecommissioned: true
+        excludeDecommissioned: true,
+        machineSoftwareOnly: true
       });
     });
 

@@ -131,7 +131,7 @@ function compileMembers(orgId: string, groupId: string, judged: ReadonlyMap<stri
 
   const render = (node: RuleNode): SQL => {
     if (node.kind === 'group') return sql`(${sql.join(node.nodes.map(render), node.operator === 'AND' ? sql` AND ` : sql` OR `)})`;
-    if (node.kind === 'condition') return sql`(${buildConditionSQL(node.condition)})`;
+    if (node.kind === 'condition') return sql`(${buildConditionSQL(node.condition, { machineSoftwareOnly: true })})`;
     const any = sql`(${sql.join(node.groupIds.map(group), sql` OR `)})`;
     // Not a member, whether the rules say no or (over a missing value) nothing.
     return node.negated ? sql`(${any} IS NOT TRUE)` : any;

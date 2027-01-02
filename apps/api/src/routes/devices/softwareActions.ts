@@ -13,6 +13,7 @@ import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../.
 import { jsonError } from '../../lib/jsonError';
 import { z } from 'zod';
 import { providerVersionSchema } from '@breeze/shared';
+import { observedOnlyRefusal } from '../../services/softwareInventoryScope';
 
 /**
  * The update body: the shared software action payload plus, for this route only, the held
@@ -50,6 +51,8 @@ softwareActionsRoutes.post(
     if (device.status === 'decommissioned') {
       return c.json({ error: 'Cannot send commands to a decommissioned device' }, 400);
     }
+    const refusal = await observedOnlyRefusal(deviceId, data.name);
+    if (refusal) return jsonError(c, 409, refusal.code, refusal.message);
     // Version pinning is only honored by the agent's Windows update path
     // (winget --version). updateSoftwareMacOS/updateSoftwareLinux ignore the
     // version and always upgrade to the latest, so accepting a pin here would
@@ -163,6 +166,8 @@ softwareActionsRoutes.post(
     if (device.status === 'decommissioned') {
       return c.json({ error: 'Cannot send commands to a decommissioned device' }, 400);
     }
+    const refusal = await observedOnlyRefusal(deviceId, data.name, data.version);
+    if (refusal) return jsonError(c, 409, refusal.code, refusal.message);
 
     const payload: Record<string, unknown> = { name: data.name, source: 'device_software_tab' };
     if (data.version) payload.version = data.version;

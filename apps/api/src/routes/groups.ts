@@ -1460,7 +1460,8 @@ groupRoutes.post(
         allowedSiteIds: group.siteId ? [group.siteId] : null,
         previewLimit: limit,
         // Same population membership evaluation uses (#9933).
-        excludeDecommissioned: true
+        excludeDecommissioned: true,
+        machineSoftwareOnly: true
       });
     } catch (error) {
       // The fourth preview endpoint, and the one most likely to time out: a
