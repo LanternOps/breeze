@@ -5,6 +5,7 @@ import type { WispThreadLink } from '@breeze/shared';
 import { isPinnedLink, listWispNeighbours } from '@/lib/wispLinksApi';
 import { showToast } from '@/components/shared/Toast';
 import { linkKey } from './wispEntitySources';
+import { wispLinkStatusLabel } from './wispLinkStatus';
 
 type PillProps = {
   link: WispThreadLink;
@@ -65,7 +66,7 @@ function Pill({ link, onPin, onDismiss, onRemove, onPinNeighbour, linkedKeys, th
         {link.source === 'wisp_pin' && <Sparkles className="h-3 w-3 shrink-0 text-primary" aria-label={t('wisp.links.addedByWisp')} data-testid="wisp-link-added-by-wisp" />}
         <a data-testid={`wisp-link-target-${link.ref.kind}-${link.ref.id}`} href={link.href} className="min-w-0 truncate font-medium hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{link.label}</a>
         {link.source === 'concern' && <span className="shrink-0 text-muted-foreground">{t('wisp.links.groupConcerns')}</span>}
-        {link.status && <span className="shrink-0 text-[11px] text-muted-foreground">{link.status}</span>}
+        {link.status && <span className="shrink-0 text-[11px] text-muted-foreground">{wispLinkStatusLabel(t, link.ref.kind, link.status)}</span>}
         {link.id !== null && isPinnedLink(link) && onRemove && <button type="button" data-testid={`wisp-link-remove-${key}`} aria-label={t('wisp.links.remove', { label: link.label })} disabled={busy} onClick={onRemove} className={actionClass}><X className="h-3 w-3" aria-hidden="true" /></button>}
         {link.source === 'auto' && <>
           {onPin && <button type="button" data-testid={`wisp-link-pin-${key}`} aria-label={t('wisp.links.pin')} disabled={busy} onClick={onPin} className={actionClass}><Pin className="h-3 w-3" aria-hidden="true" /></button>}

@@ -51,7 +51,7 @@ describe('WispLinksPanel (W08 Task 9)', () => {
     const chips = screen.getAllByTestId(/^wisp-link-chip-/);
     expect(chips).toHaveLength(2);
     expect(screen.getByRole('link', { name: /#101 Printer jam/ })).toHaveAttribute('href', '/tickets/t-1');
-    expect(chips[0]).toHaveTextContent('open');
+    expect(chips[0]).toHaveTextContent('Open');
     expect(screen.getAllByTestId('wisp-link-added-by-wisp')).toHaveLength(1);
     expect(screen.getByTestId('wisp-links-count')).toHaveTextContent('2 of 50 linked');
   });

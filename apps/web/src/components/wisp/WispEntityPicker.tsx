@@ -9,6 +9,7 @@ import { hasPermission } from '@/lib/permissions';
 import { addWispLink } from '@/lib/wispLinksApi';
 import { fetchWithAuth, useAuthStore, type Permission } from '@/stores/auth';
 import { filterRows, linkKey, WISP_ENTITY_SOURCES, type PickerRow } from './wispEntitySources';
+import { wispLinkStatusLabel } from './wispLinkStatus';
 
 export type WispEntityPickerProps = {
   open: boolean;
@@ -182,7 +183,7 @@ export default function WispEntityPicker({ open, threadId, linkedKeys, onClose, 
                     >
                       <span className="min-w-0 truncate">{row.label}</span>
                       <span className="shrink-0 text-xs text-muted-foreground">
-                        {linked ? t('wisp.picker.alreadyLinked') : row.status}
+                        {linked ? t('wisp.picker.alreadyLinked') : wispLinkStatusLabel(t, row.kind, row.status)}
                       </span>
                     </button>
                   </li>
