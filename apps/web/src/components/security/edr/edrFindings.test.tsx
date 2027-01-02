@@ -94,6 +94,17 @@ const follow = async (hash: string) => {
   await settle();
 };
 
+describe('how bad a finding is', () => {
+  it.each([['SentinelOne', '', 't1', 'Threat 1', 'Active'], ['Huntress', '#huntress', 'h1', 'Foothold 1', 'Open']])(
+    '%s: stands by its name, with the words of what it is', async (_name, hash, row, name, status) => {
+      await open(hash);
+      const cell = table().getByTestId(new RegExp(`-row-${row}$`)).querySelector(`[data-testid$="-open-${row}"]`)!.closest('td')!;
+      expect(cell.textContent).toBe(`${name}Severity: HighStatus: ${status}`);
+      expect(table().queryByRole('columnheader', { name: 'Severity' })).toBeNull();
+      expect(table().queryByRole('columnheader', { name: 'Status' })).toBeNull();
+    });
+});
+
 describe('a finding that became an incident earlier', () => {
   it.each([
     ['SentinelOne', '', 's1', 't', 's1_threat', 'vendor-1', 'sentinelone-threat'],

@@ -94,7 +94,8 @@ function columnsOf(t: T, severalOrgs: boolean): ListColumn<AdminDeletionRequest>
     },
     {
       id: 'organization', label: t('admin.accountDeletionRequestsList.table.organization'), available: () => severalOrgs,
-      cell: (request) => (request.orgId ? <OrgNameLink orgId={request.orgId} /> : <MissingValue reason="notApplicable" />),
+      // As in contractColumns: a long name takes no place from the other columns.
+      cell: (request) => (request.orgId ? <div className="sm:max-w-48 2xl:max-w-sm"><OrgNameLink orgId={request.orgId} /></div> : <MissingValue reason="notApplicable" />),
     },
     { id: 'requested', label: t('admin.accountDeletionRequestsList.table.requested'), cell: (request) => time(request.requestedAt) },
     { id: 'processBy', label: t('admin.accountDeletionRequestsList.table.processBy'), cell: (request) => time(request.processBy) },
