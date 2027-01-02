@@ -16,6 +16,8 @@ vi.mock('../../../db/schema', () => ({
     realTimeProtection: 'securityStatus.realTimeProtection',
     definitionsDate: 'securityStatus.definitionsDate',
     threatCount: 'securityStatus.threatCount',
+    realTimeProtectionOffSince: 'securityStatus.realTimeProtectionOffSince',
+    updatedAt: 'securityStatus.updatedAt',
   },
 }));
 
@@ -78,6 +80,42 @@ describe('antivirusHandler', () => {
 
     expect(result.passed).toBe(false);
     expect(result.description).toMatch(/no data/i);
+  });
+
+  // #14505
+  describe.each(['not_protected', 'realtime_disabled'] as const)('%s for a number of minutes', (check) => {
+    const at = (time: string) => new Date(`2026-09-13T${time}:00.000Z`);
+    const evaluate = (row: Record<string, unknown>, durationMinutes?: number) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(at('23:00'));
+      setRows([makeStatus({ realTimeProtection: false, ...row })]);
+      return antivirusHandler.evaluate({ type: 'antivirus', check, durationMinutes }, DEVICE_ID);
+    };
+
+    it('waits until the reports said "off" for that long', async () => {
+      const early = await evaluate({ offSince: at('10:00'), updatedAt: at('10:29') }, 30);
+      expect(early).toMatchObject({ passed: false, description: expect.stringContaining('not yet for 30min') });
+      const due = await evaluate({ offSince: at('10:00'), updatedAt: at('10:30') }, 30);
+      expect(due).toMatchObject({ passed: true, description: expect.stringMatching(/for 30min$/) });
+    });
+
+    it('does not count the time after the last report', async () => {
+      expect((await evaluate({ offSince: at('10:00'), updatedAt: at('10:00') }, 30)).passed).toBe(false);
+    });
+
+    it('does not pass while the start is not known', async () => {
+      expect((await evaluate({ offSince: null, updatedAt: at('10:30') }, 30)).passed).toBe(false);
+    });
+
+    it('passes with the first report when no time is asked for', async () => {
+      expect((await evaluate({ offSince: at('10:00'), updatedAt: at('10:00') })).passed).toBe(true);
+    });
+
+    it('does not pass when protection is on or not known', async () => {
+      const times = { offSince: null, updatedAt: at('10:30') };
+      expect((await evaluate({ realTimeProtection: true, ...times }, 30)).passed).toBe(false);
+      expect((await evaluate({ realTimeProtection: null, ...times }, 30)).passed).toBe(false);
+    });
   });
 
   it('definitions_stale: passes when definitionsDate is older than staleAfterDays', async () => {

@@ -156,6 +156,7 @@ const leafConditionSchemas = {
       check: z.enum(['not_protected', 'definitions_stale', 'realtime_disabled', 'threats_present']),
       staleAfterDays: z.number().int().min(1).max(365).optional(), // 'definitions_stale' only
       minThreatCount: z.number().int().min(1).max(1000).optional(), // 'threats_present' only
+      durationMinutes: z.number().int().min(1).max(1440).optional(), // 'not_protected' and 'realtime_disabled' only
     })
     .strict()
     .refine((v) => v.check !== 'definitions_stale' || v.staleAfterDays != null, {

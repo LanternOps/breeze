@@ -122,6 +122,7 @@ export interface AntivirusCondition {
   check: 'not_protected' | 'definitions_stale' | 'realtime_disabled' | 'threats_present';
   staleAfterDays?: number;
   minThreatCount?: number;
+  durationMinutes?: number;
 }
 
 // Installed-software presence condition. `presence: 'installed'` BREACHES when

@@ -32,7 +32,7 @@ export interface KindField {
    * reads the sibling via `useWatch` and skips rendering when it doesn't
    * match.
    */
-  showWhen?: { key: string; equals: string };
+  showWhen?: { key: string; equals: string | readonly string[] };
 }
 
 /**
@@ -166,6 +166,7 @@ export const MONITOR_KIND_FIELDS: Record<MonitorKind, readonly KindField[]> = {
       optional: true,
       showWhen: { key: 'check', equals: 'threats_present' },
     },
+    { ...DURATION_MINUTES(), showWhen: { key: 'check', equals: ['not_protected', 'realtime_disabled'] } },
   ],
   software_presence: [
     { key: 'name', labelKey: 'monitoring:fields.softwareName', kind: 'text' },
