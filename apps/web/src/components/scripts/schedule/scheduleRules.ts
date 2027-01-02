@@ -20,8 +20,8 @@ export type ScheduleBlock =
   /** Another identity than the script's own is chosen, and the person may no longer choose one. */
   | 'identity';
 
-/** `orgId` and `siteId` are absent for a device that no page showed. */
-export type ScheduleDevice = { id: string; name: string; orgId?: string; siteId?: string | null };
+/** `orgId`, `siteId` and `os` are absent for a device that no page showed. */
+export type ScheduleDevice = { id: string; name: string; orgId?: string; siteId?: string | null; os?: string };
 
 export type ScheduleTarget =
   | { type: 'devices'; devices: ScheduleDevice[] }
@@ -89,6 +89,29 @@ export function scheduleBlock(
   // Such an identity goes into the flow (`prefillFor`), and enabling it asks for the right to choose one.
   if (runAs && runAs !== script.runAs && !rights.mayChooseIdentity) return 'identity';
   return null;
+}
+
+const SYSTEMS = ['windows', 'macos', 'linux'];
+
+export interface SystemCheck {
+  /** The chosen devices that cannot run the script: a schedule is marked as failed for them each time. */
+  unsupported: ScheduleDevice[];
+  /** How many of the chosen devices have a system that is not known here, and may be another one. */
+  unknown: number;
+  /** There can be such devices, and none can be named. */
+  unnamed: boolean;
+}
+
+/** `devices` is absent for a device group; `systems` are then those of the devices in it now. */
+export function systemCheck(
+  supported: readonly string[],
+  devices: readonly ScheduleDevice[] | undefined,
+  systems: readonly string[] = [],
+): SystemCheck {
+  if (!devices) return { unsupported: [], unknown: 0, unnamed: systems.some((os) => !supported.includes(os)) };
+  const unsupported = devices.filter(({ os }) => os && !supported.includes(os));
+  const unknown = SYSTEMS.every((os) => supported.includes(os)) ? 0 : devices.filter(({ os }) => !os).length;
+  return { unsupported, unknown, unnamed: unsupported.length === 0 && unknown > 0 };
 }
 
 /** The one site of all devices, when each of them has it. */
