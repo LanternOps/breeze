@@ -277,7 +277,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
       // Any other ActionError was already toasted by runAction.
       if (err instanceof ActionError && err.status === 409) {
         void load();
-      } else {
+      } else if (cancelledRow.current?.id === commandId) {
         cancelledRow.current = null;
       }
     } finally {

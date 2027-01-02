@@ -88,4 +88,16 @@ describe('the focus after Cancel', () => {
     await waitFor(() => expect(buttons()).toHaveLength(2));
     expect(buttons()[1]).toHaveFocus();
   });
+
+  it('a refusal of one row does not take the focus of another that was cancelled after it', async () => {
+    const ends: Array<(response: Response) => void> = [];
+    cancel = () => new Promise((resolve) => { ends.push(resolve); });
+    await show('1', '2', '3');
+    press(buttons()[0]!);
+    press(buttons()[1]!);
+    await act(async () => ends[0]!(answer({ error: 'no' }, 500)));
+    await act(async () => ends[1]!(answer({ success: true })));
+    await waitFor(() => expect(buttons()).toHaveLength(2));
+    expect(buttons()[1]).toHaveFocus();
+  });
 });
