@@ -25,7 +25,7 @@ import TicketsPage from './TicketsPage';
 
 const ticket = (n: number, over: object = {}) => ({
   id: `tk-${n}`, internalNumber: `T-${n}`, subject: `Ticket ${n}`, status: 'new', priority: 'normal', ticketType: 'incident', source: 'portal',
-  orgId: 'org-1', orgName: 'Org One', deviceId: null, deviceHostname: null, assignedTo: null, assigneeName: null, categoryId: null,
+  orgId: 'org-1', orgName: 'Org One', deviceId: null, deviceHostname: null, assignedTo: null as string | null, assigneeName: null as string | null, categoryId: null,
   dueDate: null, tags: [], slaBreachedAt: null, firstResponseAt: null, createdAt: '2026-06-01T10:00:00.000Z', updatedAt: '2026-06-01T10:00:00.000Z',
   description: null, submittedBy: null, submitterName: 'Pat', submitterEmail: 'pat@example.com', requesterContactId: null,
   pendingReason: null, resolutionNote: null, resolvedAt: null, alertLinks: [], comments: [], ...over,
