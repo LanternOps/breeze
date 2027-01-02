@@ -79,6 +79,30 @@ describe('CreatedContactsPanel (#8313 W6)', () => {
     expect(onOpenMappings).toHaveBeenCalledTimes(1);
   });
 
+  const many = (n: number) => Array.from({ length: n }, (_, i) => contact(`c-${i}`));
+  const question = async (page: unknown[], next: string | null) => {
+    fetchMock.mockResolvedValue(json(200, { data: page, next }));
+    render(<CreatedContactsPanel source={sourceDetail()} nameOfOrg={() => 'Acme'} runActive={false} />);
+    fireEvent.click(await screen.findByTestId('ticket-import-contacts-remove'));
+    return screen.findByRole('dialog');
+  };
+
+  // The server removes up to 500 with each press, listed here or not.
+  it('the question does not pass the listed contacts off as all that are removed', async () => {
+    const asked = await question([...many(3), contact('kept', ['edited'])], 'kept');
+    expect(asked).toHaveTextContent('Remove up to 500 contacts this import created that are still as imported, also ones not listed here yet? Their tickets keep the requester\'s name and email. Any beyond 500 stay for the next click.');
+    expect(asked).not.toHaveTextContent('Remove the 3 contacts');
+  });
+
+  it('the question says what is removed now and what stays when all are listed and they are more than 500', async () => {
+    const asked = await question(many(620), null);
+    expect(asked).toHaveTextContent('Remove 500 of the 620 contacts this import created that are still as imported? Their tickets keep the requester\'s name and email. Left for the next click: 120.');
+  });
+
+  it('the question names the number when one press removes them all', async () => {
+    expect(await question(many(500), null)).toHaveTextContent('Remove the 500 contacts this import created that are still as imported? Their tickets keep');
+  });
+
   it('cannot remove while a run is active, and says so', async () => {
     fetchMock.mockResolvedValue(json(200, { data: [contact('c-1')], next: null }));
     render(<CreatedContactsPanel source={sourceDetail()} nameOfOrg={() => 'Acme'} runActive />);

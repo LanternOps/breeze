@@ -479,7 +479,8 @@
     "runActive": "Während eines Laufs können keine Kontakte entfernt werden.",
     "removeMessage_one": "Den {{count}} von diesem Import angelegten, unveränderten Kontakt entfernen? Seine Tickets behalten Name und E-Mail des Anfragenden.",
     "removeMessage_other": "Die {{count}} von diesem Import angelegten, unveränderten Kontakte entfernen? Ihre Tickets behalten Name und E-Mail des Anfragenden.",
-    "removeMessageMore": "Weitere sind noch nicht aufgelistet; jeder Klick entfernt bis zu 500."
+    "removeMessageUpTo": "Bis zu {{max}} von diesem Import angelegte, unveränderte Kontakte entfernen, auch solche, die hier noch nicht aufgelistet sind? Ihre Tickets behalten Name und E-Mail des Anfragenden. Was über {{max}} hinausgeht, bleibt für den nächsten Klick.",
+    "removeMessageFirst": "{{max}} der {{total}} von diesem Import angelegten, unveränderten Kontakte entfernen? Ihre Tickets behalten Name und E-Mail des Anfragenden. Für den nächsten Klick bleiben: {{rest}}."
   },
   "errors": {
     "TICKET_IMPORT_RUN_ACTIVE": "Ein Lauf dieser Quelle ist im Gange. Warten Sie oder brechen Sie ihn ab.",

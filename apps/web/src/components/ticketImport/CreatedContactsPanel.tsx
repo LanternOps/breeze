@@ -30,6 +30,8 @@ type Props = {
 };
 
 const PAGE = 100;
+/** One removal takes at most this many contacts, listed here or not. */
+const REMOVE_MAX = 500;
 
 export default function CreatedContactsPanel({ source, nameOfOrg, runActive, onOpenMappings }: Props) {
   const { t } = useTranslation('ticketImport');
@@ -95,9 +97,13 @@ export default function CreatedContactsPanel({ source, nameOfOrg, runActive, onO
   const removable = contacts.filter((c) => c.keptBecause.length === 0).length;
   const createStillOn = source.options.createRequesterContacts === true;
   const recreateHint = t('contacts.recreateHint', { option: t('mappings.createContacts') });
+  const max = formatNumber(REMOVE_MAX);
+  // Until all are listed nobody knows how many there are: the number of the listed ones is not what is removed.
   const removeMessage = next
-    ? `${t('contacts.removeMessage', { count: removable })} ${t('contacts.removeMessageMore')}`
-    : t('contacts.removeMessage', { count: removable });
+    ? t('contacts.removeMessageUpTo', { max })
+    : removable > REMOVE_MAX
+      ? t('contacts.removeMessageFirst', { max, total: formatNumber(removable), rest: formatNumber(removable - REMOVE_MAX) })
+      : t('contacts.removeMessage', { count: removable });
 
   return (
     <Panel
