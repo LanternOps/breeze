@@ -520,19 +520,24 @@ describe('FindingsFeed when a request ends late or fails', () => {
     expect(screen.getByTestId(`finding-row-${FINDING_A}`)).toBeTruthy();
   });
 
-  it('the list hears of a dismissal whose drawer went with Back before the answer', async () => {
+  it('the drawer waits for the answer to a dismissal, also at Back, and the list hears of it', async () => {
     const answer = deferred<FleetFinding>();
     patchFindingMock.mockImplementationOnce(() => answer.promise);
     render(<FindingsFeed />);
     await openAndDismiss();
-    // The drawer itself stays while the request runs. A step within the page is not asked about.
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     fireEvent.click(screen.getByTestId('finding-drawer-close'));
     expect(screen.getByTestId('finding-drawer')).toBeTruthy();
     act(() => { window.location.hash = ''; });
-    await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
+    await settle();
+    expect(screen.getByTestId('finding-drawer')).toBeTruthy();
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
     listFindingsMock.mockResolvedValue({ findings: [], total: 0 });
     await act(async () => { answer.resolve(finding({ status: 'dismissed' })); });
     await waitFor(() => expect(screen.queryByTestId(`finding-row-${FINDING_A}`)).toBeNull());
+    // Nothing is left to lose.
+    act(() => { window.location.hash = ''; });
+    await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
   });
 
   it.each(['refresh', 'load more'])('a %s from before a dismissal never brings the finding back', async (which) => {

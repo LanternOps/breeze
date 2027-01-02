@@ -42,6 +42,8 @@ export interface SendMessageDialogProps {
    * the API then answers 409 `confirmation_required` with the resolved count.
    */
   devices?: MessageTargetDevice[];
+  /** False where the dialog stays over another tab of its page: Back then does not ask about its text. */
+  closesOnHash?: false;
 }
 
 type Step = 'compose' | 'confirm' | 'result';
@@ -81,7 +83,7 @@ function newMessageId(): string {
   return randomUuid();
 }
 
-export default function SendMessageDialog({ open, onClose, targets, devices }: SendMessageDialogProps) {
+export default function SendMessageDialog({ open, onClose, targets, devices, closesOnHash }: SendMessageDialogProps) {
   const { t } = useTranslation('devices');
   const errorText = useMessageErrorText();
   const { can } = usePermissions();
@@ -167,6 +169,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
     ),
     busy: submitting,
     onClose,
+    closesOnHash,
   });
 
   const send = async (confirmedCount?: number) => {

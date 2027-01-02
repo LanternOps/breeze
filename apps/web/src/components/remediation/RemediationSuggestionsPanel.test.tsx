@@ -1035,3 +1035,14 @@ it('a late answer does not replace the newer groups of proven fixes', async () =
   expect(screen.getByText('Newer fix')).toBeInTheDocument();
   expect(screen.queryByText('Older fix')).toBeNull();
 });
+
+it('says nothing, neither a failure nor "none yet", once the session has ended', async () => {
+  fetchWithAuthMock.mockImplementation(async (url) => String(url).includes('/remediation')
+    ? makeJsonResponse({ error: 'Unauthorized' }, false, 401)
+    : makeJsonResponse(remediationFlags(true)));
+  render(<RemediationSuggestionsPanel sourceType="alert" sourceId="alert-1" />);
+  await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('/remediation'))).toBe(true));
+  await waitFor(() => expect(screen.queryByText(/loading/i)).toBeNull());
+  expect(screen.queryByTestId('suggestions-error')).toBeNull();
+  expect(screen.queryByTestId('suggestions-empty')).toBeNull();
+});

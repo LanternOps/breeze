@@ -25,7 +25,7 @@ const change = (n: number, over: object = {}) => ({
 let rows: Array<ReturnType<typeof change>>;
 let refuse: number | null;
 /** What a read of the changes ends with instead of its rows. */
-let readEnds: (() => Response) | null;
+let readEnds: (() => Response | Promise<Response>) | null;
 beforeEach(async () => {
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/discovery#changes');
@@ -160,6 +160,15 @@ describe('the details of a change', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Device linked.' }));
     await waitFor(() => expect(within(screen.getByTestId('responsive-table-desktop')).getByText('reception-pc')).toBeInTheDocument());
     expect(dialog.getByPlaceholderText('Optional acknowledgement notes')).toHaveValue('asked reception');
+  });
+
+  it('shows the linked device while the list is still being read again', async () => {
+    const dialog = await open('Link');
+    fireEvent.click(await dialog.findByRole('radio'));
+    readEnds = () => new Promise<never>(() => {});
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Link Device' })); });
+    const named = await within(screen.getByRole('dialog')).findByRole('link', { name: /reception-pc/ });
+    expect(named).toHaveAttribute('href', `/devices/${DEVICE}`);
   });
 
   it('keep the note when the list that is read again no longer holds the change', async () => {

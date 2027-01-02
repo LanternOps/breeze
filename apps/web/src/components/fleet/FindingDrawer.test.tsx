@@ -188,6 +188,23 @@ describe('FindingDrawer lifecycle', () => {
     await waitFor(() => expect(screen.queryByTestId('finding-ack')).toBeNull());
   });
 
+  it('a run that opens over it does not ask about the note, another finding does', async () => {
+    window.history.replaceState(null, '', `#${FINDING_ID}`);
+    render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('finding-dismiss'));
+    fireEvent.change(screen.getByTestId('finding-dismiss-notes'), { target: { value: 'Known' } });
+    const show = async (hash: string) => {
+      act(() => { window.location.hash = hash; });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    };
+    await show(`#${FINDING_ID}&run=${RUN_ID}`);
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(screen.getByTestId('finding-dismiss-notes')).toHaveValue('Known');
+    await show('#bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    window.history.replaceState(null, '', window.location.pathname);
+  });
+
   it('requires notes before a dismiss can be confirmed', async () => {
     render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('finding-dismiss')).toBeTruthy());

@@ -615,6 +615,7 @@ export function useDeviceRecordActions({
       />
       <MaintenanceModeDialog
         open={maintenanceDialogOpen}
+        closesOnHash={false}
         devices={[{ id: device.id, hostname: named(device) }]}
         onClose={() => setMaintenanceDialogOpen(false)}
         onCompleted={() => {
@@ -650,6 +651,7 @@ export function useDeviceRecordActions({
       {messageOpen && (
         <SendMessageDialog
           open
+          closesOnHash={false}
           onClose={() => setMessageOpen(false)}
           targets={{ deviceIds: [device.id] }}
           devices={[{ id: device.id, hostname: named(device), osType: device.os, agentVersion: device.agentVersion }]}

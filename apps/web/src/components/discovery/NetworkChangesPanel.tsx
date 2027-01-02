@@ -92,7 +92,10 @@ export default function NetworkChangesPanel({
 
   // As it was opened, for when a read no longer holds it: the note typed in its dialog is still being written.
   const [opened, setOpened] = useState<{ change: NetworkChangeEvent; atLink: boolean; scope: string } | null>(null);
-  const openedChange = opened?.scope === scope ? changes.find(({ id }) => id === opened.change.id) ?? opened.change : null;
+  const openedRow = opened?.scope === scope ? changes.find(({ id }) => id === opened.change.id) ?? opened.change : null;
+  // A link just made counts before the list is read again.
+  const linkedDeviceId = openedRow?.linkedDeviceId ?? opened?.change.linkedDeviceId ?? null;
+  const openedChange = useMemo(() => openedRow && { ...openedRow, linkedDeviceId }, [openedRow, linkedDeviceId]);
 
   /** `inDialog`: the dialog shows the failure itself, so no toast says it too. */
   const acknowledge = async (id: string, notes?: string, inDialog = false) => {

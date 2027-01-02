@@ -678,6 +678,8 @@ export default function AddPackageModal({
     dirty: open && changed,
     busy: saving,
     onClose: handleClose,
+    // Stays over every tab of the library.
+    closesOnHash: false,
   });
   const labelCls = "text-xs font-semibold uppercase text-muted-foreground";
   const inputCls =

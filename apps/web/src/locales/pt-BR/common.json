@@ -823,6 +823,7 @@
       "switching": "Alternando…",
       "organizations": "Organizações",
       "noneAvailable": "Nenhuma organização disponível",
+      "notLoaded": "Não foi possível carregar as organizações.",
       "status": {
         "active": "Ativa",
         "trial": "Avaliação",

@@ -418,6 +418,7 @@ describe("LinkSubscriptionPicker, when a read fails", () => {
   it.each([
     ["is not JSON", () => Promise.resolve(notJson())],
     ["is a refusal", () => Promise.resolve(new Response("{}", { status: 500 }))],
+    ["holds no list", () => Promise.resolve(new Response("{}", { status: 200 }))],
     ["never comes", () => Promise.reject(new TypeError("Failed to fetch"))],
   ])("says so and reads the contracts again when the answer %s", async (_what, answer) => {
     listContracts.mockImplementationOnce(answer);

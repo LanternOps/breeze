@@ -42,7 +42,8 @@ const browserNavigation = () => (window as { navigation?: BrowserNavigation }).n
 
 const currentEntry = (): HistoryEntry => ({
   href: document.URL,
-  state: history.state,
+  // jsdom has `undefined` here after a plain change of the hash, a browser null.
+  state: history.state ?? null,
   key: browserNavigation()?.currentEntry?.key ?? null,
 });
 const samePage = (a: string, b: string) => a.split('#')[0] === b.split('#')[0];
@@ -145,6 +146,8 @@ const overHash: HashWork[] = [];
 const hashOf = (url: string) => url.split('#')[1] ?? '';
 /** The hash whose change was answered, or that code of the page wrote: it passes once. */
 let passing: string | null = null;
+/** `passing` was answered by the person. False: a window is closing for it, and asks as long as it is there. */
+let answered = false;
 /** The answered step is on its way: `leaving` is good for it alone. */
 let stepping = false;
 /** The address of a step that was taken back at its `popstate`; its `hashchange` is still to come. */
@@ -175,6 +178,7 @@ function takeBack(from: string, to: string, entry?: HistoryEntry): boolean {
   if (!losing.some((work) => work.busy())) {
     top.ask(() => {
       passing = next;
+      answered = true;
       // Without a hash on the address that it came to, the router loads the page again: answered as well.
       setLeaving(true);
       stepping = true;
@@ -204,7 +208,9 @@ function onHashChange(event: HashChangeEvent): boolean {
 /** Code of the page changes the hash itself after it asked: the browser reports it later, and it is not asked about. */
 export function passHashChange(hash: string): void {
   // With nothing to ask nobody hears the change, and the hash would pass at a later one.
-  if (overHash.length > 0) passing = hash.replace(/^#/, '');
+  if (overHash.length === 0) return;
+  passing = hash.replace(/^#/, '');
+  answered = true;
 }
 
 /**
@@ -213,9 +219,12 @@ export function passHashChange(hash: string): void {
  * the question of the window is the only one, and the hash may come.
  */
 export function closesForHash(): boolean {
-  if (passing !== null) return true;
-  if (page && samePage(page.href, location.href) && page.href !== location.href) passHashChange(location.hash);
-  else if (written !== null) passHashChange(written);
+  if (passing !== null && answered) return true;
+  const wrote = page && samePage(page.href, location.href) && page.href !== location.href ? hashOf(location.href) : written;
+  if (wrote !== null && overHash.length > 0) {
+    passing = wrote;
+    answered = false;
+  }
   return false;
 }
 
@@ -257,7 +266,8 @@ function onPopState(): boolean {
       takenBack = to.href;
       return true;
     }
-    if (page && to.state === null && page.href !== to.href) written = hashOf(to.href);
+    // Only while somebody hears the `hashchange` that ends it: kept, it would speak for a window of later.
+    if (overHash.length > 0 && page && to.state === null && page.href !== to.href) written = hashOf(to.href);
     page = to;
     return false;
   }

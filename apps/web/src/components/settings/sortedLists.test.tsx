@@ -214,7 +214,7 @@ describe('a table of AI usage that the server cut', () => {
   });
 
   it('of quality says that it is not whole, and offers no order of a part', async () => {
-    answers = [['/quality', quality(200)]];
+    answers = [['/quality', quality(201)]];
     render(table);
     expect((await screen.findByTestId('ai-quality-truncated')).textContent).toBe('Only the 200 rows with the highest cost are listed. Choose a shorter range or one organization to see the others.');
     expect(screen.queryByTestId('ai-quality-sort-name')).toBeNull();

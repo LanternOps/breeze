@@ -226,7 +226,7 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
           }}
         />
       )}
-      {flow && runOpen && <FlowRunDialog open flow={flow} onClose={() => setRunOpen(false)} />}
+      {flow && runOpen && <FlowRunDialog open flow={flow} closesOnHash={false} onClose={() => setRunOpen(false)} />}
       {flow && (
         <>
           <FlowDisableDialog

@@ -23,7 +23,7 @@ const answer: ScriptExecuteResult = {
     { requestedDeviceId: 'd-1', admission: 'admitted', executionId: 'e-1' },
     { requestedDeviceId: 'd-2', admission: 'suppressed', reasonCode: 'maintenance_suppressed' },
     { requestedDeviceId: 'd-3', admission: 'admitted', executionId: 'e-3' },
-    { requestedDeviceId: 'd-4', admission: 'denied', reasonCode: 'os_incompatible' },
+    { requestedDeviceId: 'd-4', admission: 'denied', reasonCode: 'maintenance_suppressed' },
   ],
 };
 
@@ -71,8 +71,8 @@ describe('the answer to a script run', () => {
     expect(onExecute.mock.calls[1]![1]).toEqual(['d-2', 'd-4']);
   });
 
-  it('leaves out of the second run the devices that the choice can no longer offer', async () => {
-    const gone = { ...answer, targets: [...answer.targets.slice(0, 3), { requestedDeviceId: 'd-4', admission: 'denied', reasonCode: 'device_decommissioned' }] };
+  it.each(['device_decommissioned', 'os_incompatible'])('leaves out of the second run a device that the choice cannot offer (%s)', async (reasonCode) => {
+    const gone = { ...answer, targets: [...answer.targets.slice(0, 3), { requestedDeviceId: 'd-4', admission: 'denied', reasonCode }] };
     const onExecute = await run(vi.fn().mockResolvedValue(gone));
     expect(screen.getByRole('heading', { name: '2 devices refused' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run on the refused device again' }));
@@ -97,9 +97,17 @@ describe('the answer to a script run', () => {
     expect(screen.getByText('ws-04 (Globex)')).toBeInTheDocument();
   });
 
+  it('takes the customer from the device when its site could not be read', async () => {
+    useOrgStore.setState({ organizations });
+    const owned = (n: number, orgId: string) => ({ ...device(n), orgId });
+    await run(undefined, [owned(1, 'o-1'), owned(2, 'o-1'), owned(3, 'o-1'), owned(4, 'o-2')], []);
+    expect(screen.getByText('ws-02 (Acme)')).toBeInTheDocument();
+    expect(screen.getByText('ws-04 (Globex)')).toBeInTheDocument();
+  });
+
   it('leaves the customer out when the run has one', async () => {
     useOrgStore.setState({ organizations });
     await run(undefined, undefined, sites);
-    expect(screen.queryByText(/Acme/)).toBeNull();
+    expect(within(screen.getByTestId('script-run-refused')).queryByText(/Acme/)).toBeNull();
   });
 });

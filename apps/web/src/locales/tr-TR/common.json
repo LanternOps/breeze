@@ -823,6 +823,7 @@
       "switching": "Değiştiriliyor…",
       "organizations": "Kuruluşlar",
       "noneAvailable": "Mevcut kuruluş yok",
+      "notLoaded": "Kuruluşlar yüklenemedi.",
       "status": {
         "active": "Aktif",
         "trial": "Deneme",

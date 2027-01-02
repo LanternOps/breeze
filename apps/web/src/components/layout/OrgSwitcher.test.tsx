@@ -215,6 +215,18 @@ describe('OrgSwitcher (unified control)', () => {
     },
   );
 
+  it('says that the organizations could not be loaded, and Retry asks again', async () => {
+    mockStoreState = { ...mockStoreState, organizations: [], organizationsFailure: 'failed' } as typeof mockStoreState;
+    mockStoreRef.current = mockStoreState;
+    render(<OrgSwitcher />);
+    fireEvent.click(screen.getByTestId('org-switcher-trigger'));
+    expect(await screen.findByText('The organizations could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('No organizations available')).toBeNull();
+    fetchOrganizationsMock.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(fetchOrganizationsMock).toHaveBeenCalledTimes(1);
+  });
+
   it('soft-navigates in place (no reload) when switching orgs from a non-detail page', async () => {
     const { reloadMock, hrefSetter } = stubLocation('/devices');
 

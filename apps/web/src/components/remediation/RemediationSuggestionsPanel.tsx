@@ -5,7 +5,7 @@ import { RefreshCw, Sparkles } from 'lucide-react';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { useAuthStore } from '../../stores/auth';
-import { throwIfNotOk } from '@/lib/httpError';
+import { isSessionEnded, throwIfNotOk } from '@/lib/httpError';
 import { friendlyFetchError } from '@/lib/utils';
 import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
 import { readJsonBody } from '@/lib/readJsonBody';
@@ -557,7 +557,7 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
       </div>
 
       <StateRegion label={t('longTail.remediation.RemediationSuggestionsPanel.title')}>
-      {error && (
+      {error && !isSessionEnded(failure) && (
         <div className="mt-3">
           <ReadFailed
             message={error}

@@ -88,9 +88,10 @@ export default function LinkSubscriptionPicker({
     try {
       const res = throwIfNotOk(await listContracts({ orgId: subscription.orgId }));
       const body = await readJsonBody<{ data?: ContractSummary[] }>(res);
+      if (!Array.isArray(body.data)) throw new Error("no list of contracts");
       if (read !== contractsRead.current) return;
       setContracts(
-        (body.data ?? []).filter(
+        body.data.filter(
           (c) => c.status !== "cancelled" && c.status !== "expired",
         ),
       );

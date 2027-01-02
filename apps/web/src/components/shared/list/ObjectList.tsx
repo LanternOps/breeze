@@ -698,7 +698,13 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     onSortedRowsRef.current?.(next);
   }, [everyRow, reportsRows]);
 
-  const hasRowActions = useMemo(() => rowSurfaceActions(actions, can).length > 0, [actions, can]);
+  // Without rows yet, the column stands as soon as the person may do something, so that it does not jump in.
+  const hasRowActions = useMemo(
+    () =>
+      rowSurfaceActions(actions, can).length > 0 &&
+      (pageRows.length === 0 || pageRows.some((row) => visibleRowActions(actions, row, can).length > 0)),
+    [actions, can, pageRows],
+  );
 
   // An all-matching selection asks the server how many rows each bulk action would take.
   const [preflight, setPreflight] = useState<Record<string, MatchingCount> | 'pending' | 'failed' | null>(null);

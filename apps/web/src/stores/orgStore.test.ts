@@ -57,6 +57,10 @@ describe('org store', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeResponse({}, false, 500));
     await useOrgStore.getState().fetchOrganizations();
     expect(useOrgStore.getState()).toMatchObject({ error: 'Failed to fetch organizations', organizationsFailure: 'failed' });
+    useOrgStore.setState({ organizationsFailure: null });
+    fetchWithAuthMock.mockResolvedValueOnce(makeResponse(null));
+    await useOrgStore.getState().fetchOrganizations();
+    expect(useOrgStore.getState()).toMatchObject({ error: 'Failed to fetch organizations', organizationsFailure: 'failed', organizationsLoaded: false });
     // Neither the start of another read nor one of the partners takes it away.
     fetchWithAuthMock.mockResolvedValueOnce(makeResponse({ data: [], pagination: { total: 0 } }));
     const again = useOrgStore.getState().fetchOrganizations();

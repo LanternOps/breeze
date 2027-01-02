@@ -158,6 +158,24 @@ describe('useDiscardGuard and another hash of the same page', () => {
   });
   afterEach(() => window.removeEventListener('hashchange', onHash));
 
+  it.each([
+    ['a tab was chosen before the text was typed', () => { window.location.hash = 'other'; }, () => {}],
+    ['the page wrote its address without a word', () => {}, () => { history.replaceState(null, '', '#other'); }],
+  ])('closing asks at every attempt, also after %s', async (_name, before, typed) => {
+    const onClose = vi.fn();
+    const view = render(<Window dirty={false} onClose={onClose} />);
+    act(before);
+    await settle();
+    view.rerender(<Window dirty onClose={onClose} />);
+    act(typed);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      fireEvent.click(screen.getByText('close'));
+      expect(asked()).not.toBeNull();
+      await cancel();
+    }
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('Back asks in the dialog of the window; refused, the page hears nothing and the next Back asks again', async () => {
     const onClose = vi.fn();
     render(<Window dirty onClose={onClose} />);

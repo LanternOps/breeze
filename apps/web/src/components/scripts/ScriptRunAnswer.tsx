@@ -8,8 +8,8 @@ import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgStore } from '../../stores/orgStore';
 import { admissionReasonMessage } from './admissionReason';
 
-/** The choice never offers these devices (removed, or not open to this person), so ticks on them could not be run or taken back. */
-const NOT_TO_CHOOSE = new Set(['device_decommissioned', 'not_found_or_inaccessible', 'site_access_denied', 'script_org_mismatch']);
+/** The choice never offers these devices (removed, of another system, or not open to this person), so ticks on them could not be run or taken back. */
+const NOT_TO_CHOOSE = new Set(['device_decommissioned', 'not_found_or_inaccessible', 'site_access_denied', 'script_org_mismatch', 'os_incompatible']);
 
 interface ScriptRunAnswerProps {
   targets: readonly ScriptTargetAdmission[];
@@ -42,7 +42,7 @@ export function ScriptRunAnswer({ targets, options, groupLabels, sites, orgId, o
     const nameOfOrg = new Map(organizations.map((org) => [org.id, org.name]));
     const owners = new Map<string, string>();
     for (const option of [...read.options, ...known.values()]) {
-      const owner = option.siteId ? ownerOfSite.get(option.siteId) : undefined;
+      const owner = option.orgId ?? (option.siteId ? ownerOfSite.get(option.siteId) : undefined);
       if (owner) owners.set(option.id, owner);
     }
     const inRun = new Set(targets.flatMap((target) => owners.get(target.requestedDeviceId) ?? []));

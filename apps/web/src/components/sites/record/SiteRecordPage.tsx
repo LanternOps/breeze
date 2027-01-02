@@ -141,7 +141,7 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
         }
       />
       {source.record && (
-        <SendMessageDialog open={sendMessageOpen} onClose={() => setSendMessageOpen(false)} targets={{ siteIds: [source.record.id] }} />
+        <SendMessageDialog open={sendMessageOpen} closesOnHash={false} onClose={() => setSendMessageOpen(false)} targets={{ siteIds: [source.record.id] }} />
       )}
     </>
   );

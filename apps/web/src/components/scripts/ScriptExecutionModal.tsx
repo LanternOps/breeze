@@ -46,6 +46,7 @@ export type Device = {
   status: 'online' | 'offline' | 'maintenance';
   siteId: string;
   siteName: string;
+  orgId?: string;
 };
 
 export type Site = {
@@ -278,6 +279,7 @@ export default function ScriptExecutionModal({
         status: device.status,
         siteId: device.siteId || null,
         siteName: device.siteName || null,
+        ...(device.orgId ? { orgId: device.orgId } : {}),
       }));
     const resolved = new Set(options.map((option) => option.id));
     const unresolved = [...selectedDeviceIds].some((id) => !resolved.has(id));
@@ -927,6 +929,8 @@ export default function ScriptExecutionModal({
   const runRefusedAgain = (ids: string[], event: ReactMouseEvent) => {
     guardAfterPress(event);
     setTargetMode('devices');
+    // The refused ones can be of any site.
+    setSiteFilter('all');
     handleSelectedIdsChange(ids);
     setExecutionState('idle');
     setAdmissionResult(null);

@@ -433,7 +433,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
           </>
         )}
       />
-      {org && <SendMessageDialog open={sendMessageOpen} onClose={() => setSendMessageOpen(false)} targets={{ orgId }} />}
+      {org && <SendMessageDialog open={sendMessageOpen} closesOnHash={false} onClose={() => setSendMessageOpen(false)} targets={{ orgId }} />}
       {modal?.kind === 'archive' && (
         <ArchiveOrgModal
           org={modal.org}

@@ -306,10 +306,8 @@ export const useOrgStore = create<OrgState>()(
             }
             return response.json();
           });
-          if (organizations === null) {
-            set({ isLoading: false });
-            return;
-          }
+          // An answer without a list is no list, and no "none" either.
+          if (organizations === null) throw new Error(i18n.t('common:listReadErrors.organizations'));
           set({
             organizations,
             isLoading: false,

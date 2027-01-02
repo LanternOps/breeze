@@ -520,6 +520,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const sendGuard = useDiscardGuard({
     dirty: sendOpen && (sendTo !== prefilledTo || sendCc !== '' || sendSubject !== '' || sendMessage !== '' || !includePdf),
     busy: sending,
+    // Stays over every tab of the quote.
+    closesOnHash: false,
     onClose: () => {
       setSendOpen(false);
       setSendMessage('');
@@ -921,6 +923,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const cloneGuard = useDiscardGuard({
     dirty: cloneOpen && (cloneTitle !== openedCloneTitle || cloneOrgId !== quote.orgId),
     busy: cloning,
+    closesOnHash: false,
     onClose: () => setCloneOpen(false),
   });
   const releaseClone = cloneGuard.release;

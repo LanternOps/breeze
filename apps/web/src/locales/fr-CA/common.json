@@ -823,6 +823,7 @@
       "switching": "Changement en cours…",
       "organizations": "Organisations",
       "noneAvailable": "Aucune organisation disponible",
+      "notLoaded": "Impossible de charger les organisations.",
       "status": {
         "active": "Active",
         "trial": "Procès",
