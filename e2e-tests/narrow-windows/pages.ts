@@ -92,6 +92,7 @@ const IN_ENGLISH: PageUnderTest[] = [
   ...pages(['12,496.14', EMAIL], `/billing/quotes/${ID.quote}`),
   ...pages(['12.50'], '/contracts'),
   ...pages([description], '/scripts', '/jobs', '/security', '/integrations'),
+  ...pages(['Relay of the harbour office', 'HTTP 500'], '/integrations#webhooks'),
   ...pages([WORD], '/configuration-policies'),
   ...pages([`${WORD},${COMPOUND}`], `/scripts/${ID.script}`),
   ...pages(['flow-3'], '/flows'),

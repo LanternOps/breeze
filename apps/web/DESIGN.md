@@ -485,7 +485,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Responsive:** `ResponsiveTable` swaps to stacked cards below `sm`.
 
 ### Toasts
-- A bottom-right stack, 280–400px wide, 8px radius, hairline, Float shadow, entering with the fade-up settle (400ms). Success is a card with a green check icon; warning is a card with a `warning/50` border and an amber icon; error is a **filled** destructive toast with `role="alert"`. `runAction` fires one for every mutation.
+- A bottom-right stack, 280–400px wide, 8px radius, hairline, Float shadow, entering with the fade-up settle (400ms). Success is a card with a green check icon; warning is a card with a `warning/50` border and an amber icon; error is a **filled** destructive toast with `role="alert"`. `runAction` fires one for every mutation, except where the result stands in a status region beside its button (Huntress and SentinelOne: save and sync).
 - A toast with a button stays 20 seconds and its time stands still under the focus or the mouse; all others stay five. F8 goes to the newest one with a button. A request that waits for Undo shares the toast's clock (`lib/undoClock.ts`), never a timer of its own.
 
 ### Code & Terminal Surfaces

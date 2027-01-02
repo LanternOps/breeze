@@ -24331,7 +24331,7 @@
       {
         "heading": "Deleting a Webhook",
         "anchor": "deleting-a-webhook",
-        "text": "In the dashboard, click the trash icon in the webhook's row and confirm. Through the API:\n\n```bash\nDELETE /webhooks/:id\n```\n\n  Deleting a webhook also removes all associated delivery records from the database. This action cannot be undone.\n\n---"
+        "text": "In the dashboard, open the menu in the webhook's row, choose **Delete webhook** and confirm. Through the API:\n\n```bash\nDELETE /webhooks/:id\n```\n\n  Deleting a webhook also removes all associated delivery records from the database. This action cannot be undone.\n\n---"
       },
       {
         "heading": "URL Safety Validation",
