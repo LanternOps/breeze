@@ -5,10 +5,12 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 const (
@@ -62,8 +64,32 @@ func (b *windowsWallpaperBackend) GetCurrent() (*WallpaperState, error) {
 		return nil, wallpaperCallError("read wallpaper", err)
 	}
 	return &WallpaperState{
-		WallpaperPath: syscall.UTF16ToString(buf),
+		WallpaperPath: originalWallpaperPath(syscall.UTF16ToString(buf), profileWallpaperPath),
 	}, nil
+}
+
+// profileWallpaperPath is the wallpaper the signed-in user's profile names,
+// or "" when there is none or it cannot be read. It is read from
+// HKEY_USERS\<SID> because the helper runs as SYSTEM.
+func profileWallpaperPath() string {
+	sid, ok := wallpaperRecordOwner()
+	if !ok || sid == "" {
+		return ""
+	}
+	k, err := registry.OpenKey(registry.USERS, sid+`\Control Panel\Desktop`, registry.QUERY_VALUE)
+	if err != nil {
+		slog.Warn("Cannot read the profile wallpaper", "error", err.Error())
+		return ""
+	}
+	defer func() { _ = k.Close() }()
+	path, _, err := k.GetStringValue("WallPaper")
+	if err != nil {
+		if !errors.Is(err, registry.ErrNotExist) {
+			slog.Warn("Cannot read the profile wallpaper", "error", err.Error())
+		}
+		return ""
+	}
+	return vettedProfileWallpaper(sid, path)
 }
 
 func (b *windowsWallpaperBackend) SetSolidBlack() error {

@@ -34,6 +34,31 @@ type WallpaperState struct {
 	OwnerSID string `json:"ownerSid,omitempty"`
 }
 
+// originalWallpaperPath is the path to save as the original before a
+// suppress. An empty current wallpaper may be the black an earlier suppress
+// left when its restore never ran; saving that would make every later restore
+// do nothing (#15618). A suppress changes only the running session, so the
+// profile still names the real picture. Both empty means a plain color.
+func originalWallpaperPath(current string, profile func() string) string {
+	if current != "" {
+		return current
+	}
+	return profile()
+}
+
+// vettedProfileWallpaper is path when it may be set as the wallpaper of the
+// user whose SID is sid, else "". The user can write any value into their
+// profile, such as a network path, and the SYSTEM helper applies it with its
+// own rights, so it is held to the same rule as a saved record (#15618).
+func vettedProfileWallpaper(sid, path string) string {
+	ok, why := legacyWallpaperPathAdoptable(path, wallpaperLegacyScope(sid))
+	if !ok {
+		slog.Warn("Not taking the profile wallpaper as the original", "reason", why)
+		return ""
+	}
+	return path
+}
+
 // WallpaperManager provides refcounted wallpaper suppression with crash recovery.
 type WallpaperManager struct {
 	mu           sync.Mutex
