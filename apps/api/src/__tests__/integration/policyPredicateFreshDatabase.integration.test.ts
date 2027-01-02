@@ -29,9 +29,6 @@ const EARLIER_TABLES = [
   { table: 'public.alerts', policies: 4 },
   { table: 'public.tickets', policies: 4 },
   { table: 'public.device_vulnerabilities', policies: 4 },
-];
-// The tables THIS_LIST adds to PREVIOUS_LIST.
-const ADDED_TABLES = [
   { table: 'public.device_hardware', policies: 4 },
   { table: 'public.device_network', policies: 4 },
   { table: 'public.device_group_memberships', policies: 4 },
@@ -41,9 +38,22 @@ const ADDED_TABLES = [
   { table: 'public.device_reliability', policies: 4 },
   { table: 'public.user_notifications', policies: 1 },
 ];
+// The tables THIS_LIST adds to PREVIOUS_LIST.
+const ADDED_TABLES = [
+  { table: 'public.security_posture_snapshots', policies: 4 },
+  { table: 'public.security_threats', policies: 4 },
+  { table: 'public.backup_jobs', policies: 4 },
+  { table: 'public.elevation_requests', policies: 4 },
+  { table: 'public.sensitive_data_findings', policies: 4 },
+  { table: 'public.security_agent_device_status', policies: 4 },
+  { table: 'public.automation_policy_compliance', policies: 4 },
+  { table: 'public.device_patch_compliance', policies: 4 },
+  { table: 'public.ai_agent_runs', policies: 1 },
+  { table: 'public.device_software_inventory_state', policies: 4 },
+];
 const MIGRATIONS = path.join(__dirname, '../../../migrations');
-const PREVIOUS_LIST = '2027-03-05-150500-policy-predicate-canary-tables-5.sql';
-const THIS_LIST = '2027-03-05-160500-policy-predicate-canary-tables-6.sql';
+const PREVIOUS_LIST = '2027-03-05-160500-policy-predicate-canary-tables-6.sql';
+const THIS_LIST = '2027-03-06-123000-policy-predicate-canary-security-backup.sql';
 
 let scratch: ScratchDatabase;
 
@@ -159,7 +169,7 @@ describe('a database migrated with no start-up pass', () => {
   });
 });
 
-describe('the device detail and notification tables on a fresh and on an upgraded database', () => {
+describe('the security and backup tables on a fresh and on an upgraded database', () => {
   const applyList = (file: string) => scratch.owner.unsafe(readFileSync(path.join(MIGRATIONS, file), 'utf8'));
   const converge = (form: 'per_statement' | 'per_row') =>
     scratch.owner.unsafe(`CALL public.breeze_policy_predicates_converge(public.breeze_policy_predicate_canary_tables(), '${form}')`);
@@ -176,17 +186,17 @@ describe('the device detail and notification tables on a fresh and on an upgrade
     const attributes = await listedPolicyAttributes();
     expect([...new Set(attributes.map((a) => a.table))].sort())
       .toEqual((await canary(scratch.owner)).map((t) => t.replace(/^public\./, '')).sort());
-    expect(original).toHaveLength(7 * 4 + 1);
-    expect(await forms()).toEqual({ added: 29, earlier: 33, devices: 4 });
+    expect(original).toHaveLength(9 * 4 + 1 + 1); // with elevation_requests' merged-organization policy
+    expect(await forms()).toEqual({ added: 37, earlier: 62, devices: 4 });
     if (kind === 'upgraded') {
       // The earlier list, converted by the earlier release's pass.
       await applyList(PREVIOUS_LIST);
       await converge('per_statement');
-      expect(await forms()).toEqual({ added: 29, earlier: 0, devices: 0 });
+      expect(await forms()).toEqual({ added: 37, earlier: 0, devices: 0 });
       const ledger = await ledgerCount(scratch.owner);
       // Applying the new list converts nothing and writes no ledger row.
       await applyList(THIS_LIST);
-      expect(await forms()).toEqual({ added: 29, earlier: 0, devices: 0 });
+      expect(await forms()).toEqual({ added: 37, earlier: 0, devices: 0 });
       expect(await ledgerCount(scratch.owner)).toBe(ledger);
       expect(await addedPolicies()).toEqual(original);
     }
@@ -195,7 +205,7 @@ describe('the device detail and notification tables on a fresh and on an upgrade
     expect(await addedPolicies()).not.toEqual(original);
     expect(await listedPolicyAttributes()).toEqual(attributes);
     await converge('per_row');
-    expect(await forms()).toEqual({ added: 29, earlier: 33, devices: 4 });
+    expect(await forms()).toEqual({ added: 37, earlier: 62, devices: 4 });
     expect(await addedPolicies()).toEqual(original);
   }, 120_000);
 });

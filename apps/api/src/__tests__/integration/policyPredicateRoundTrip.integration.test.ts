@@ -90,11 +90,15 @@ describe('policy predicate checks over the real catalog', () => {
         'public.device_hardware', 'public.device_network', 'public.device_group_memberships', 'public.remote_sessions',
         'public.security_status', 'public.script_executions', 'public.device_reliability',
         'public.user_notifications',
+        'public.security_posture_snapshots', 'public.security_threats', 'public.backup_jobs',
+        'public.elevation_requests', 'public.sensitive_data_findings', 'public.security_agent_device_status',
+        'public.automation_policy_compliance', 'public.device_patch_compliance', 'public.ai_agent_runs',
+        'public.device_software_inventory_state',
       ],
     });
-    expect(report.tables).toBe(21);
-    // Four policies on each table call the helper, on network_monitors and user_notifications one.
-    expect(report.policies).toBe(19 * 4 + 2);
+    expect(report.tables).toBe(31);
+    // Four policies on each table call the helper, on network_monitors, user_notifications and ai_agent_runs one.
+    expect(report.policies).toBe(28 * 4 + 3);
     expect(report.failures).toEqual([]);
     expect(report.converted).toBe(report.policies);
   });
@@ -115,6 +119,10 @@ describe('policy predicate checks over the real catalog', () => {
       'public.device_hardware', 'public.device_network', 'public.device_group_memberships', 'public.remote_sessions',
       'public.security_status', 'public.script_executions', 'public.device_reliability',
       'public.user_notifications',
+      'public.security_posture_snapshots', 'public.security_threats', 'public.backup_jobs',
+      'public.elevation_requests', 'public.sensitive_data_findings', 'public.security_agent_device_status',
+      'public.automation_policy_compliance', 'public.device_patch_compliance', 'public.ai_agent_runs',
+      'public.device_software_inventory_state',
     ]));
     const report = await roundTripEveryPolicy(owner, { tables: listed });
     expect(report.tables).toBe(listed.length);

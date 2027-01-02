@@ -374,6 +374,12 @@ describe('plan-only sweep of every command on every table with row security', ()
       'public.security_status', 'public.script_executions', 'public.device_reliability',
     ], []],
     ['user_notifications', ['public.user_notifications'], []],
+    ['the security and backup tables', [
+      'public.security_posture_snapshots', 'public.security_threats', 'public.backup_jobs',
+      'public.elevation_requests', 'public.sensitive_data_findings', 'public.security_agent_device_status',
+      'public.automation_policy_compliance', 'public.device_patch_compliance', 'public.ai_agent_runs',
+      'public.device_software_inventory_state',
+    ], []],
   ] as Array<[string, string[], string[]]>)('every command on %s plans in both forms', async (_name, tables, readers) => {
     const listed = (await owner<{ t: string }[]>`
       SELECT format('%I.%I', n.nspname, c.relname) AS t
