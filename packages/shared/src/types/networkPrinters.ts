@@ -1,6 +1,7 @@
 // Wire types for the printer supplies fleet dashboard and usage report.
 // Types may import from utils (one way); utils never import from here.
 
+import type { WebPages } from '../utils/networkPorts';
 import type { SupplyKind, SupplyLevelState } from '../utils/printerMib';
 import type { PageBreak, PrinterState } from '../utils/printerDerivations';
 
@@ -37,6 +38,8 @@ export interface PrinterFleetRow {
   pages30dPartial: boolean;
   errors: string[];
   supplies: PrinterSupplyView[];
+  /** `findWebPages` of the stored open ports. An older API sends none. */
+  webPages: WebPages;
 }
 
 export interface PrinterFleetSummary {

@@ -1,0 +1,126 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { compile } from '@tailwindcss/node';
+import { describe, expect, it } from 'vitest';
+
+/*
+ * On paper the page stands without its frame. The layout marks each part of the
+ * frame (`data-frame`), and styles/print.css says what becomes of it.
+ */
+const read = (path: string) => readFileSync(join(import.meta.dirname, path), 'utf8');
+const body = read('DashboardLayout.astro').split('\n---\n')[1]!.replaceAll(/\{\/\*[\s\S]*?\*\/\}/g, '');
+const css = read('../styles/print.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
+
+/** The declarations of every rule that names this part alone. */
+const rulesFor = (part: string) =>
+  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, selector]) => selector!.split(/,(?![^(]*\))/).some((one) => one.trim() === `[data-frame='${part}']`))
+    .map(([, , declarations]) => declarations).join('');
+
+const STAYS = ['window', 'column', 'page', 'cover'];
+
+describe('the frame of a page on paper', () => {
+  const marked = [...body.matchAll(/data-frame="([^"]+)"/g)].map(([, part]) => part!);
+
+  it('every part that the layout draws around the page has a mark', () => {
+    const open: (string | null)[] = [];
+    const bare: string[] = [];
+    for (const [tag, closes, name, selfClosed] of body.matchAll(/<(\/?)([A-Za-z]+)(?:\{[^}]*\}|"[^"]*"|[^>"{])*?(\/?)>/g)) {
+      if (name === 'Layout' || name === 'slot') continue;
+      if (closes) { open.pop(); continue; }
+      const mark = /data-frame="([^"]+)"/.exec(tag)?.[1] ?? null;
+      // A part inside the window, the column or the page needs its own mark; inside another part it goes with it.
+      if (!mark && !open.some((part) => part && !['window', 'column', 'page'].includes(part))) bare.push(name!);
+      if (!selfClosed) open.push(mark);
+    }
+    expect(open).toEqual([]);
+    expect(bare).toEqual([]);
+    expect(marked).toEqual(expect.arrayContaining(['sidebar', 'top-bar', 'notices', 'dock', 'messages', 'tour', 'skip-link', ...STAYS]));
+  });
+
+  it('the print rules name every mark, and only marks that are there', () => {
+    for (const part of marked) expect(rulesFor(part), part).not.toBe('');
+    const named = [...css.matchAll(/^\s*\[data-frame='([^']+)'\],?(?: \{)?$/gm)].map(([, part]) => part!);
+    expect(named.filter((part) => !marked.includes(part))).toEqual([]);
+  });
+
+  it('hides what is not the page, and nothing by its tag', () => {
+    for (const part of marked.filter((name) => !STAYS.includes(name))) expect(rulesFor(part), part).toContain('display: none');
+    for (const part of STAYS) expect(rulesFor(part), part).not.toContain('display: none');
+    // The head of a document is a <header> too.
+    expect(css).not.toMatch(/(^|[\s,>])(header|aside|nav|footer)\b[^{}]*\{/m);
+  });
+
+  it('is as high as its content and clips nothing', () => {
+    for (const part of ['window', 'column', 'page']) {
+      expect(rulesFor(part)).toContain('height: auto');
+      expect(rulesFor(part)).toContain('overflow: visible');
+    }
+  });
+
+  it('says all of it for paper alone', () => {
+    expect(css.trim()).toMatch(/^@media print \{[\s\S]*\}$/);
+    expect(css.match(/@media/g)).toHaveLength(1);
+  });
+});
+
+describe('the content of a page on paper', () => {
+  /** What the print rules say about one element of a page: the last rule that meets it wins here. */
+  const printed = (html: string, property: string) => {
+    document.body.innerHTML = `<main data-frame="page">${html}</main>`;
+    const target = document.querySelector('[data-target]')!;
+    return [...css.replace(/^\s*@media print \{/, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, selector]) => target.matches(selector!.trim()))
+      .map(([, , declarations]) => new RegExp(`(?:^|;|\\s)${property}: ([^;]+);`).exec(declarations!)?.[1])
+      .filter(Boolean).at(-1);
+  };
+  const row = (cell: string) => `<table><tbody><tr><td>a</td>${cell}</tr></tbody></table>`;
+
+  it('a box that scrolls shows all it holds, and a folded one stays folded', () => {
+    expect(printed(`<div class="overflow-hidden" data-target>${row('')}</div>`, 'overflow')).toBe('visible');
+    expect(printed(`<div inert aria-hidden="true"><div class="overflow-hidden" data-target>${row('')}</div></div>`, 'overflow')).toBeUndefined();
+    // A strip of tabs or filters would run over what stands beside it.
+    expect(printed('<div class="overflow-x-auto" data-target><button>a</button></div>', 'overflow')).toBeUndefined();
+  });
+
+  it.each(['sticky right-0', 'sm:sticky sm:right-0'])('the buttons of a row go (%s), a switch that says how the row stands does not', (pinned) => {
+    expect(printed(row(`<td class="${pinned}" data-target><button>Edit</button></td>`), 'display')).toBe('none');
+    expect(printed(row(`<td class="${pinned}" data-target><button role="switch" aria-checked="false"></button></td>`), 'display')).toBeUndefined();
+  });
+
+  it('the foot of a table stands once, below the last row, and not at the end of every sheet', () => {
+    const table = '<table><tbody><tr><td>a</td></tr></tbody><tfoot data-target><tr><td>Subtotal</td></tr></tfoot></table>';
+    expect(printed(table, 'display')).toBe('table-row-group');
+    expect(printed(`<div data-print-alone><div data-document-root>${table}</div></div>`, 'display')).toBe('table-row-group');
+  });
+
+  it('beside a document that is printed alone nothing is left', () => {
+    const page = (title: string, paper: string) => `<h1 ${title}>Q-1</h1><div><button>PDF</button><div data-print-alone><header ${paper}>A</header></div></div>`;
+    expect(printed(page('data-target', ''), 'display')).toBe('none');
+    expect(printed(page('', 'data-target'), 'display')).toBeUndefined();
+  });
+
+  it('a compact or dense page has the same distances, which its rules would force with !important', () => {
+    const source = read('../styles/globals.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
+    const start = source.indexOf('@media not print {\n\n');
+    let depth = 0;
+    let end = source.indexOf('{', start);
+    do { if (source[end] === '{') depth++; if (source[end] === '}') depth--; end++; } while (depth > 0);
+    expect(source.slice(start, end)).toContain("[data-density='dense'] main");
+    expect(source.slice(0, start) + source.slice(end)).not.toContain('[data-density=');
+  });
+});
+
+describe('the dark theme on paper', () => {
+  it('is left out: neither its colours nor a dark: class are printed', async () => {
+    const built = (await compile(read('../styles/globals.css'), { base: join(import.meta.dirname, '../styles'), onDependency: () => {} })).build(['dark:bg-card']);
+    const inside: string[] = [];
+    const found: string[] = [];
+    for (const line of built.split('\n')) {
+      if (/^\s*\.dark( \{|\\:bg-card)/.test(line)) found.push(inside.some((rule) => rule.includes('@media not print')) ? 'screen' : line.trim());
+      if (line.trimEnd().endsWith('{')) inside.push(line);
+      if (/^\s*\}$/.test(line)) inside.pop();
+    }
+    expect(found).toEqual(['screen', 'screen']);
+  }, 60_000);
+});

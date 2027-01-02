@@ -126,21 +126,26 @@ function TrustedArcSealers({
   canAdminMailbox: boolean;
   /** The id of the text that says why this person cannot change it. Absent = they can. */
   blockedReasonId: string | undefined;
-  onSaved: () => Promise<void>;
+  onSaved: (sealers: string[]) => Promise<void>;
   onUnauthorized: () => void;
 }) {
   const { t } = useTranslation('settings');
   const saved = connection.trustedArcSealers.join(', ');
   const [draft, setDraft] = useState(saved);
   const [saving, setSaving] = useState(false);
+  /** The text that the last save sent. */
+  const [sent, setSent] = useState<string | null>(null);
+  // Only at first: a save that empties the list must not close the part with the focus in it.
+  const [startsOpen] = useState(saved !== '');
 
   // Adopt a new server value only when `saved` actually changes. Derived during
   // render (not a mount-time effect) so a late passive effect can never overwrite
-  // an edit the user made before it flushed (#11350).
+  // an edit the user made before it flushed (#11350). Text that was typed since
+  // the save, or that is not saved at all, stays.
   const [lastSaved, setLastSaved] = useState(saved);
   if (lastSaved !== saved) {
     setLastSaved(saved);
-    setDraft(saved);
+    if (draft === lastSaved || draft === sent) setDraft(saved);
   }
 
   const sealers = parseArcSealers(draft);
@@ -158,7 +163,9 @@ function TrustedArcSealers({
   const tooMany = sealers.length > MAX_ARC_SEALERS;
 
   const save = async () => {
+    if (saving) return;
     setSaving(true);
+    setSent(draft);
     let savedOk = false;
     try {
       await runAction({
@@ -174,16 +181,17 @@ function TrustedArcSealers({
       });
       savedOk = true;
     } catch (err) {
+      setSent(null);
       if (!(err instanceof ActionError)) handleActionError(err, t('m365Mailbox.gatewaySaveFailed'));
     } finally {
       setSaving(false);
     }
     // Outside the save's error handling: a failed reload is not a failed save.
-    if (savedOk) await onSaved().catch(() => {});
+    if (savedOk) await onSaved(sealers).catch(() => {});
   };
 
   return (
-    <details className="text-xs" open={saved !== ''}>
+    <details className="text-xs" open={startsOpen}>
       <summary className="cursor-pointer">{t('m365Mailbox.gatewayTitle')}</summary>
       <div className="mt-2 flex flex-col gap-2">
         <p className="text-muted-foreground">{t('m365Mailbox.gatewayHint')}</p>
@@ -212,9 +220,11 @@ function TrustedArcSealers({
           <button
             type="button"
             data-testid="m365-arc-sealers-save"
-            disabled={saving || Boolean(invalid) || tooMany || blockedReasonId !== undefined}
+            // `save` sends nothing twice; `disabled` would drop the focus.
+            aria-disabled={saving || undefined}
+            disabled={Boolean(invalid) || tooMany || blockedReasonId !== undefined}
             aria-describedby={blockedReasonId}
-            className="text-sm text-primary hover:underline disabled:opacity-50"
+            className="text-sm text-primary hover:underline disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             onClick={() => void save()}
           >
             {t('m365Mailbox.gatewaySave')}
@@ -280,10 +290,11 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
 
   // Never rejects: a failed re-read after a change is not a failed change. An
   // ended session stays on "Loading": the redirect to the login page follows.
-  // `quiet` keeps the list on screen, and with it what is typed in a row.
+  // `quiet` keeps the list on screen, and with it what is typed in a row; `changedHere`
+  // keeps it after a failure too, because the list shows the change already.
   // An older answer never replaces a newer one.
   const readRef = useRef(0);
-  const refresh = useCallback(async (quiet = false) => {
+  const refresh = useCallback(async (quiet = false, changedHere = false) => {
     const read = ++readRef.current;
     if (!quiet) setLoading(true);
     setLoadError(null);
@@ -307,6 +318,13 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
       if (read !== readRef.current) return;
       const failure = loadErrorFromThrown(err);
       if (!failure) return;
+      if (changedHere && failure.kind !== 'forbidden' && failure.kind !== 'notFound') {
+        // Taking the list away would take the focus and typed text with it.
+        console.warn('[M365MailboxCard] the mailboxes were not read again', err);
+        // This read can have taken the place of a Retry, which had put "Loading" over the list.
+        setLoading(false);
+        return;
+      }
       setLoadError(failure);
       setLoading(false);
     }
@@ -374,6 +392,14 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
       }
     },
     [address, onUnauthorized, t],
+  );
+
+  const handleSealersSaved = useCallback(
+    (id: string, sealers: string[]) => {
+      setConnections((shown) => shown.map((c) => (c.id === id ? { ...c, trustedArcSealers: sealers } : c)));
+      return refresh(true, true);
+    },
+    [refresh],
   );
 
   const handleConnect = useCallback(
@@ -529,7 +555,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
                   connection={c}
                   canAdminMailbox={canAdminMailbox}
                   blockedReasonId={partnerWideReason}
-                  onSaved={refresh}
+                  onSaved={(sealers) => handleSealersSaved(c.id, sealers)}
                   onUnauthorized={onUnauthorized}
                 />
               ) : null}

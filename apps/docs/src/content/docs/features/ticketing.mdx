@@ -16,6 +16,8 @@ Every ticket gets a number in the form `T-YYYY-NNNN` (for example `T-2026-0042`)
 
 The Tickets page shows the ticket list over the full width. Selecting a ticket opens it in place of the list -- no page reload. At the top left of an open ticket, the button with the name of the tab you came from (for example **All open**) takes you back to the list, and the arrows at the top right go to the previous and next ticket. The conversation is on the left and the ticket's details are in a column on the right. In a narrow window they are two tabs, **Conversation** and **Details**.
 
+When you come back to the browser window, an open ticket is read again if it was last read more than half a minute ago, so you see what a colleague changed meanwhile. What you are typing stays.
+
 Across the top, view tabs slice the queue:
 
 | Tab | Shows |
@@ -60,13 +62,20 @@ An open ticket has the status, priority and assignee at the top. The details col
 
 - **Status** -- move the ticket between New, Open, Pending, On hold, Resolved, and Closed. The list offers only the statuses the ticket can go to next. Resolving always asks for a **Resolution note**, which is visible to the requester, so the customer sees what was done; click **Resolve ticket** to finish. Pending and On hold ask what you are waiting on, which you can leave empty.
 - **Priority** -- change between Low, Normal, High, and Urgent.
-- **Assignee** -- assign or unassign the ticket. Press `a` to grab the selected ticket for yourself.
+- **Assignee** -- assign or unassign the ticket. Press `a` to grab the selected ticket for yourself. If your role cannot read the list of users, **Assign to me** stands beside the assignee in place of the list.
 - **Subject and description** -- click the pencil (**Edit subject**) beside the subject to rename the ticket; the description has an **Edit** (or **Add description**) control. Changes save instantly and are recorded in the ticket's activity.
 - **Category, due date, and tags** -- under **Properties**, set the category from a dropdown (including **No category**), pick or clear a due date, and add or remove tags directly on the ticket. A due date is saved when you leave the field or press Enter; Escape takes the old one back. Every change is logged in the activity feed.
 - **Requester** -- use **Edit** beside the requester to select or change who the ticket is for, so a ticket that came in under the wrong contact (or with none) can be corrected without recreating it. See [Choosing the requester](#choosing-the-requester).
-- **Device** -- links straight to the device's page. Use **Link device** to attach one to an existing ticket, **Change device** to swap it, or **Unlink** to remove it (v0.124.0+).
+- **Device** -- links straight to the device's page. Use **Link device** to attach one to an existing ticket, **Change device** to swap it, or **Unlink** to remove it (v0.124.0+). Linking and changing need permission to view devices.
 - **Linked alerts** -- each opens the alert itself.
 - **Waiting reason and resolution note** -- shown below the ticket's header as **Waiting on** and **Resolution**.
+
+### Resolving a ticket
+
+The resolve form asks for the resolution note and tells you what is still open:
+
+- **Your timer runs on this ticket.** **Stop timer** opens the timer's window, where you save the time. Resolving does not stop the timer.
+- **Linked alerts are still open**, that is, active or acknowledged. **Show linked alerts** takes you to them in the ticket's details. Resolving a ticket does not resolve its alerts.
 
 ### Choosing the requester
 
@@ -114,7 +123,7 @@ Breeze checks the assignee and the technician who was live when the reply arrive
 
 If a ticket landed under the wrong customer, open the **More actions** menu in the ticket header and choose **Move to another org…** to reassign it to a different organization. Pick the target from the dropdown and click **Move**. The ticket — along with its time entries, parts, and linked alerts — follows to the new organization, and the move is recorded in the activity feed and the audit log.
 
-Because the attached device belongs to the original organization, moving the ticket **detaches its device** (the ticket becomes device-less; you can link a device from the new org afterward). The assignee and category carry over unchanged. The ticket's business calendar is re-resolved for the target organization, and its response and resolution deadlines that haven't been met yet are recalculated on that calendar (see [Business hours](#business-hours)).
+Because the attached device belongs to the original organization, moving the ticket **detaches its device** (the ticket becomes device-less; you can link a device from the new org afterward). The requester's contact is detached too, but the ticket keeps the name and email address. Links to related tickets are removed. Before you click **Move**, the window lists what the ticket loses: its device, its contact, its links to related tickets, and AI drafts that were not sent. It reads the drafts when it opens, and says so if it could not check for them. The assignee and category carry over unchanged. The ticket's business calendar is re-resolved for the target organization, and its response and resolution deadlines that haven't been met yet are recalculated on that calendar (see [Business hours](#business-hours)).
 
 If the two organizations bill in different currencies and the ticket still has **unbilled** time entries or parts with amounts, the move is blocked: the dialog explains how many entries and parts are priced in the old currency and in which currency the target organization bills. The clean path is to invoice that work first (or assemble a draft in the old currency from the ticket), then move. If you need to move regardless, tick the acknowledgement and click **Move anyway** -- those items keep their amounts in the old currency, they are never converted, and they can only be invoiced later on a draft in that currency. "Move anyway" additionally requires invoice edit permission, and the acknowledgement is recorded in the activity feed and the audit log.
 
@@ -138,7 +147,7 @@ After the merge:
 - The kept ticket keeps its own SLA clock, priority and assignee. Time entries and parts move with their amounts and billing state unchanged.
 - **Replies follow the merge.** Email sent to the duplicate's thread is added to the kept ticket.
 - **In the customer portal**, the duplicate shows a "This request was merged into T-…" banner. Its requester can read and reply on the kept ticket.
-- Merged tickets are hidden from the queue. Turn on **Show merged** above the list to see them; they are on the **Closed** tab.
+- Merged tickets are hidden from the queue. Turn on **Show merged** above the list to see them (on a phone, in **Filters**); they are on the **Closed** tab.
 
 A merge cannot be undone. It is refused when the tickets belong to different organizations (move one first), when either ticket has a customer approval request or a budget, when either is tied to a service deliverable or an open migration import, when one is planned work and the other a support ticket, or when the duplicate has AI actions waiting for approval. The preview names the reason before you confirm.
 
@@ -279,7 +288,7 @@ Templates are partner-wide and shared across all your customer organizations. Te
 
 ### Inserting a canned response
 
-While composing a reply or internal note, open **Canned response** in the composer toolbar. Select a template to insert its body at the cursor position — the text is inserted, not sent. You can edit the inserted text before sending as normal.
+While composing a reply or internal note, open **Canned response** in the composer toolbar. Select a template to insert its body at the cursor position — the text is inserted, not sent. You can edit the inserted text before sending as normal. If the canned responses could not be loaded, **Canned response** has a warning mark; open it and choose **Retry**.
 
 <Aside>
   Inserting a canned response **never auto-sends** the message. The template text lands at the cursor so you can review and customize it before hitting send.
@@ -305,9 +314,9 @@ The arrow keys, Home, End and Enter also work with the character-key shortcuts s
 
 ## Bulk Actions
 
-Select tickets with the checkboxes in the list and an action bar slides up from the bottom of the pane. Under **Change…**, choose the field to change, then its new value, and press **Apply**. Each press of **Apply** changes one field:
+Select tickets with the checkboxes in the list and an action bar slides up from the bottom of the pane. On a phone the bar stands at the lower edge of the screen, and **Select all**, **Clear selection** and **Delete** are in its **More bulk actions** menu. Under **Change…**, choose the field to change, then its new value, and press **Apply**. Each press of **Apply** changes one field:
 
-- **Assignee** -- hand a batch of tickets to a technician, or unassign them.
+- **Assignee** -- hand a batch of tickets to a technician, or unassign them. Without permission to view users, the list holds **Assign to me** and **Unassign**.
 - **Status** -- move a batch to New, Open, Pending, On hold, or Closed.
 - **Priority** -- on tickets that are still open and have no first response, the response and resolution targets are worked out again, unless they were set by hand.
 - **Category** -- choose one of your active categories, or **No category**. The targets follow the same rule as for the priority.
@@ -343,7 +352,7 @@ Tickets enter the queue in several ways:
 
 ### Importing tickets from another help desk
 
-Partner administrators with access to all organizations can bring the ticket history of another help desk into Breeze from **Tickets → Import tickets**. Imported tickets carry an **Imported** chip, and **Imported only** above the list shows just them. See [Importing Tickets from Another Help Desk](/features/ticket-import/).
+Partner administrators with access to all organizations and permission to view and edit organizations can bring the ticket history of another help desk into Breeze from **Tickets → Import tickets**. Imported tickets carry an **Imported** chip, and **Imported only** above the list shows just them. See [Importing Tickets from Another Help Desk](/features/ticket-import/).
 
 ## Routing rules
 
@@ -425,7 +434,7 @@ A sender is "unknown" when it isn't a portal user, a mapped customer domain, a k
 | **Route to the triage organization** | Auto-creates a ticket directly in a designated triage organization instead of quarantining it. This option requires a **Default triage organization** to already be selected above it -- it stays disabled until you pick one. |
 | **Drop silently** | No ticket, no review-queue entry, no autoresponse. Breeze still keeps an internal record of the message. Use this to keep unmapped spam out of both triage and the review queue. |
 
-Pick the **Default triage organization** from the dropdown above the Unknown senders options before you can select "Route to the triage organization."
+Pick the **Default triage organization** from the dropdown above the Unknown senders options before you can select "Route to the triage organization." A choice under Unknown senders takes effect when you select **Save**.
 
 #### Dropping mail that fails sender authentication
 
@@ -570,7 +579,7 @@ Which calendar a ticket uses is resolved when the ticket is created: the organiz
 
 ## Custom Statuses & SLA Configuration
 
-Go to **Settings → Ticketing** to configure statuses, priority labels, and SLA defaults. The page is tabbed: **Statuses**, **Priorities & SLAs**, **Categories**, **Routing**, **Templates**, **Intake Forms**, **Email**, and **Time capture**. A partner user limited to some organizations does not see the first three.
+Go to **Settings → Ticketing** to configure statuses, priority labels, and SLA defaults. The page is tabbed: **Statuses**, **Priorities & SLAs**, **Categories**, **Routing**, **Templates**, **Intake Forms**, **Email**, and **Time capture**. A partner user limited to some organizations does not see the first three. In **Intake Forms**, choosing a technician needs permission to view users. **Time capture** needs permission to view organizations.
 
 ### Custom ticket statuses
 
@@ -671,6 +680,10 @@ A draft invoice that already holds the entry keeps its old quantity when you cor
 
 Correcting a running timer's entry starts with stopping the timer. When you stop a timer that ran for more than 8 hours, the message has a link to its entry on the timesheet.
 
+### Moving time to another ticket
+
+Time logged on the wrong ticket can be moved: open **/timesheet**, click **Edit** on the entry, choose the other ticket and click **Save**. An entry without a ticket can get one the same way. The work type you see in the form is kept; with none, the chosen ticket's default applies. Billing, including **Billable** and the rate, is then worked out again for the chosen ticket, unless it was set by hand. Approved and invoiced entries cannot be moved, nor can time taken from a block of prepaid hours or time for a customer billed in another currency. Choosing a ticket needs permission to view tickets.
+
 ### Deleting a time entry
 
 Each entry in the ticket's Time & Billing rail and on the **/timesheet** row has a **Delete** action with a confirm dialog. Deleting is permanent. It is offered on any entry that has not been invoiced to users with time-entry write access; the server then decides per entry, so you can delete your own unapproved entries, while deleting someone else's entry or an approved one needs an administrator who manages all time entries. A refusal is explained in the dialog. Deleting the entry of a running timer also clears the timer in the header.
@@ -718,7 +731,7 @@ When a remote session ends, Breeze can offer it as a one-tap time entry: *"You r
 
 ### Parts
 
-The **Parts** section in the ticket's details lets you record physical or consumable items used on a job. Click **Add part**, pick an item from the catalog or type a **Description**, enter **Quantity** and **Unit price**, and an optional **Cost** for margin tracking. Parts are **Billable** unless you untick the box, for example for internal-only consumables.
+The **Parts** section in the ticket's details lets you record physical or consumable items used on a job. Click **Add part**, pick an item from the catalog or type a **Description**, enter **Quantity** and **Unit price**, and an optional **Cost** for margin tracking. Parts are **Billable** unless you untick the box, for example for internal-only consumables. A part that is on an invoice is marked **Invoiced** and cannot be deleted.
 
 ### Timesheet
 

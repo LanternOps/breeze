@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { UserCog } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -11,11 +11,13 @@ import { toUserRow } from '@/components/settings/userRow';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { EmptyState, ReadRegion, readBody, useRead } from '@/components/shared/states';
 import { showToast } from '@/components/shared/Toast';
+import { withRequestLimit } from '@/hooks/requestLimit';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { fetchAllSites } from '@/lib/fetchAllSites';
+import { fetchAllPages } from '@/lib/fetchAllPages';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
-import { handleSessionExpired, useAuthStore } from '@/stores/auth';
+import { sortByDisplayName } from '@/lib/sortByDisplayName';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
 import { orgMemberFriendly } from './orgMemberRefusals';
 import OrgMemberRoleDialog from './OrgMemberRoleDialog';
 import type { OrgFetch } from './orgRecordFetch';
@@ -65,7 +67,6 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   /** The address an invite was refused for because it is on the partner team (#12683): move that person instead. */
   const [teamEmail, setTeamEmail] = useState<string | null>(null);
   const [moving, setMoving] = useState<User | null>(null);
-  const resendingRef = useRef(false);
 
   const membersUrl = `/orgs/${orgId}/users`;
   const members = useRead(membersUrl, async (url, signal) => {
@@ -77,9 +78,13 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
     const body = await readBody<{ data?: RoleOption[] }>(await orgFetch(url, { signal }));
     return (body.data ?? []).filter((role) => role.scope === 'organization');
   });
-  const sites = useRead(inviting && canReadSites ? `/orgs/sites?organizationId=${orgId}` : null, (url) =>
-    fetchAllSites<{ id: string; name: string }>(url, { orgIdOverride: orgId }, { strictShape: true }),
-  );
+  const sites = useRead(inviting && canReadSites ? `/orgs/sites?organizationId=${orgId}` : null, async (url, signal) =>
+    sortByDisplayName(await fetchAllPages<{ id: string; name: string }>(
+      (page, limit) => withRequestLimit(signal, async (limited) =>
+        readBody(await fetchWithAuth(`${url}&page=${page}&limit=${limit}`, { signal: limited, orgIdOverride: orgId }))),
+      { aliasKeys: ['sites'], strictShape: true },
+    ) ?? []),
+  { eachRequest: true });
   const ownEmail = sameEmail(teamEmail, currentUserEmail);
   // The refusal names nobody, so the person is looked up in the team's list.
   const team = useRead(teamEmail && canMove && !ownEmail ? '/users' : null, async (url, signal) => {
@@ -206,9 +211,6 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
     );
 
   const resendInvite = async (user: User) => {
-    // A second press would revoke the link that the first one just sent.
-    if (resendingRef.current) return;
-    resendingRef.current = true;
     const fallback = t('settings:usersPage.errors.resendInvite');
     try {
       const delivery = await runAction<InviteDelivery>({
@@ -222,8 +224,6 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
     } catch (err) {
       handleActionError(err, fallback);
       if (!(err instanceof ActionError && err.status === 401)) members.reload();
-    } finally {
-      resendingRef.current = false;
     }
   };
 
@@ -270,7 +270,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
               onEdit={canWrite ? openDialog('role') : undefined}
               onRemove={canDelete ? openDialog('remove') : undefined}
               onResetMfa={canWrite ? openDialog('resetMfa') : undefined}
-              onResendInvite={canInvite ? (user) => void resendInvite(user) : undefined}
+              onResendInvite={canInvite ? resendInvite : undefined}
             />
           )
         }

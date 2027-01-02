@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEVICE_FUNCTION_KEYS } from '@breeze/shared';
+import { CHIP_TONE } from '../components/shared/chipTones';
 import {
   DEVICE_FUNCTION_KEYS as WEB_KEYS,
   getDeviceFunctionLabel,
@@ -31,5 +32,9 @@ describe('lib/deviceFunctions', () => {
   it('colours ai and manual distinctly and falls back for anything else', () => {
     expect(getDeviceFunctionSourceColor('ai')).not.toBe(getDeviceFunctionSourceColor('manual'));
     expect(getDeviceFunctionSourceColor('bogus')).toBe(getDeviceFunctionSourceColor(null));
+  });
+
+  it('takes the colours of a source from the shared chip tones', () => {
+    for (const source of ['ai', 'manual', null]) expect(Object.values(CHIP_TONE)).toContain(getDeviceFunctionSourceColor(source));
   });
 });

@@ -60,7 +60,7 @@ export default function DeliveryPreview({ orgId, severity, kind, siteId, monitor
       ? (answer.description.owner === 'partner' ? 'partnerDefault' : 'orgDefault')
       : answer.source === 'none' ? 'everythingElse' : 'monitorOverride';
   const escalation = escalationOverride ?? answer.description.escalationPolicy;
-  return <div className="space-y-1 rounded-md border bg-muted/20 p-3 text-sm" data-testid="delivery-preview-result" aria-live="polite">
+  return <div className="space-y-1 [overflow-wrap:anywhere] rounded-md border bg-muted/20 p-3 text-sm" data-testid="delivery-preview-result" aria-live="polite">
     <p>{t('editor.deliveryPreview.destination', { severity: t(/* i18n-dynamic */ `severities.${severity}`), channels })}</p>
     <p className="text-muted-foreground">{t(/* i18n-dynamic */ `editor.deliveryPreview.${sourceKey}`, { name: answer.routingRuleName ?? '' })}</p>
     {escalation && <p>{t('editor.deliveryPreview.escalation', { name: escalation.name })}</p>}

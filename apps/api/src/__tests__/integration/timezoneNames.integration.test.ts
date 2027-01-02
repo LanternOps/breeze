@@ -106,7 +106,8 @@ describe('business hours in a renamed zone', () => {
       userId: user!.id, currentPartnerId: partner!.id,
     };
     const answers: Record<string, string> = {};
-    for (const timezone of Object.entries(CURRENT_ZONE_NAMES).flat()) {
+    // Several former names can lead to one zone, and a name of a calendar is there once.
+    for (const timezone of new Set(Object.entries(CURRENT_ZONE_NAMES).flat())) {
       answers[timezone] = await withDbAccessContext(context, () => createCalendar(auth, {
         ownerScope: 'partner', name: timezone, timezone, intervals: [{ weekday: 1, startMinute: 540, endMinute: 1020 }],
       })).then((calendar) => calendar.currentRevision!.timezone, (error: Error) => `refused: ${error.message}`);

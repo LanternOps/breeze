@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import { Controller, useFormContext, useFieldArray, type FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useChannelTypeLabel } from './channelTypeLabel';
@@ -111,6 +111,10 @@ export default function ActionsEditor({
 }: ActionsEditorProps) {
   const { t } = useTranslation('scripts');
   const channelTypeLabel = useChannelTypeLabel();
+  // A form can hold two lists (a monitor: respond and escalate), so the ids are of this one only.
+  // The one list of a job keeps its ids: AutomationForm puts the focus on a field by them.
+  const ownId = useId();
+  const fieldId = (index: number, field: string) => `${name === 'actions' ? 'action' : ownId}-${index}-${field}`;
   const {
     register,
     control,
@@ -166,11 +170,11 @@ export default function ActionsEditor({
                 </div>
                 <div className="flex-1 space-y-3">
                   <div className="flex items-center gap-3">
-                    <label htmlFor={`action-${index}-type`} className="sr-only">
+                    <label htmlFor={fieldId(index, 'type')} className="sr-only">
                       {t('automationForm.fields.actionType')}
                     </label>
                     <select
-                      id={`action-${index}-type`}
+                      id={fieldId(index, 'type')}
                       className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                       {...register(`${name}.${index}.type`)}
                     >
@@ -185,7 +189,7 @@ export default function ActionsEditor({
                   {watchActions?.[index]?.type === 'run_script' && (
                     <div className="space-y-2">
                       <InlineEntityPicker
-                        id={`action-${index}-script`}
+                        id={fieldId(index, 'script')}
                         testId={`action-${index}-script`}
                         label={t('automationForm.fields.script')}
                         placeholder={t('automationForm.placeholders.selectScript')}
@@ -222,7 +226,7 @@ export default function ActionsEditor({
                         </div>
                       )}
                       <label
-                        htmlFor={`action-${index}-run-as`}
+                        htmlFor={fieldId(index, 'run-as')}
                         className="text-xs font-medium text-muted-foreground"
                       >
                         {t('automationForm.fields.runAs')}
@@ -236,20 +240,20 @@ export default function ActionsEditor({
                         onChange={(next) =>
                           setValue(`${name}.${index}.runAs`, next ?? undefined, { shouldDirty: true })
                         }
-                        id={`action-${index}-run-as`}
+                        id={fieldId(index, 'run-as')}
                         testId={`action-${index}-run-as-select`}
                       />
 
                       {!compact && (
                         <>
                           <label
-                            htmlFor={`action-${index}-when-offline`}
+                            htmlFor={fieldId(index, 'when-offline')}
                             className="text-xs font-medium text-muted-foreground"
                           >
                             {t('automationForm.fields.whenOffline')}
                           </label>
                           <select
-                            id={`action-${index}-when-offline`}
+                            id={fieldId(index, 'when-offline')}
                             data-testid={`action-${index}-when-offline-select`}
                             className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                             value={(watchActions?.[index]?.whenOffline as string | undefined) ?? 'queue'}
@@ -271,7 +275,7 @@ export default function ActionsEditor({
                   {watchActions?.[index]?.type === 'send_notification' && (
                     <div className="space-y-2">
                       <label
-                        htmlFor={`action-${index}-notification-channel`}
+                        htmlFor={fieldId(index, 'notification-channel')}
                         className="text-xs font-medium text-muted-foreground"
                       >
                         {t('automationForm.fields.notificationChannel')}
@@ -282,11 +286,11 @@ export default function ActionsEditor({
                         render={({ field: channelField }) => (
                           <select
                             {...channelField}
-                            id={`action-${index}-notification-channel`}
+                            id={fieldId(index, 'notification-channel')}
                             className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                             value={channelField.value ?? ''}
                             aria-invalid={channelRemoved(channelField.value) || undefined}
-                            aria-describedby={channelRemoved(channelField.value) ? `action-${index}-channel-removed` : undefined}
+                            aria-describedby={channelRemoved(channelField.value) ? fieldId(index, 'channel-removed') : undefined}
                           >
                             <option value="">{t('automationForm.placeholders.selectChannel')}</option>
                             <UnlistedOption
@@ -303,7 +307,7 @@ export default function ActionsEditor({
                         )}
                       />
                       {channelRemoved(watchActions?.[index]?.notificationChannelId) && (
-                        <p id={`action-${index}-channel-removed`} data-testid={`action-${index}-channel-removed`} className="text-sm text-destructive">
+                        <p id={fieldId(index, 'channel-removed')} data-testid={`action-${index}-channel-removed`} className="text-sm text-destructive">
                           {t('automationForm.channels.removedAction')}
                         </p>
                       )}
@@ -315,13 +319,13 @@ export default function ActionsEditor({
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-2">
                         <label
-                          htmlFor={`action-${index}-alert-severity`}
+                          htmlFor={fieldId(index, 'alert-severity')}
                           className="text-xs font-medium text-muted-foreground"
                         >
                           {t('automationForm.fields.severity')}
                         </label>
                         <select
-                          id={`action-${index}-alert-severity`}
+                          id={fieldId(index, 'alert-severity')}
                           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                           {...register(`${name}.${index}.alertSeverity`)}
                         >
@@ -333,11 +337,11 @@ export default function ActionsEditor({
                         </select>
                       </div>
                       <div className="space-y-2">
-                        <label htmlFor={`${name}-${index}-message`} className="text-xs font-medium text-muted-foreground">
+                        <label htmlFor={fieldId(index, 'message')} className="text-xs font-medium text-muted-foreground">
                           {t('automationForm.fields.message')}
                         </label>
                         <input
-                          id={`${name}-${index}-message`}
+                          id={fieldId(index, 'message')}
                           placeholder={t('automationForm.placeholders.alertMessage')}
                           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                           {...register(`${name}.${index}.alertMessage`)}
@@ -348,11 +352,11 @@ export default function ActionsEditor({
 
                   {watchActions?.[index]?.type === 'execute_command' && (
                     <div className="space-y-2">
-                      <label htmlFor={`${name}-${index}-command`} className="text-xs font-medium text-muted-foreground">
+                      <label htmlFor={fieldId(index, 'command')} className="text-xs font-medium text-muted-foreground">
                         {t('automationForm.fields.command')}
                       </label>
                       <input
-                        id={`${name}-${index}-command`}
+                        id={fieldId(index, 'command')}
                         placeholder="systemctl restart nginx"
                         className="h-9 w-full rounded-md border bg-background px-3 text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`${name}.${index}.command`)}
@@ -361,13 +365,13 @@ export default function ActionsEditor({
                       {!compact && (
                         <>
                           <label
-                            htmlFor={`action-${index}-when-offline`}
+                            htmlFor={fieldId(index, 'when-offline')}
                             className="text-xs font-medium text-muted-foreground"
                           >
                             {t('automationForm.fields.whenOffline')}
                           </label>
                           <select
-                            id={`action-${index}-when-offline`}
+                            id={fieldId(index, 'when-offline')}
                             data-testid={`action-${index}-when-offline-select`}
                             className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                             value={(watchActions?.[index]?.whenOffline as string | undefined) ?? 'queue'}
@@ -388,11 +392,11 @@ export default function ActionsEditor({
 
                   {watchActions?.[index]?.type === 'deploy_software' && (
                     <div className="space-y-2">
-                      <label htmlFor={`action-${index}-catalog`} className="text-xs font-medium text-muted-foreground">
+                      <label htmlFor={fieldId(index, 'catalog')} className="text-xs font-medium text-muted-foreground">
                         {t('automationForm.fields.software')}
                       </label>
                       <select
-                        id={`action-${index}-catalog`}
+                        id={fieldId(index, 'catalog')}
                         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`${name}.${index}.catalogId`)}
                         value={(watchActions?.[index]?.catalogId as string | undefined) ?? ''}

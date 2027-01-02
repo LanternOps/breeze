@@ -115,6 +115,12 @@ describe('formatCollectionSummary', () => {
     expect(summary).toContain('stale');
   });
 
+  it('speaks of a template without OIDs only where there is a template', () => {
+    const empty: Collection = { templateId: null, lastPolledAt: null, pollingInterval: null, status: 'no_template', consecutiveFailures: 0, oids: [] };
+    expect(formatCollectionSummary(empty, t)).toBe('Not applicable');
+    expect(formatCollectionSummary({ ...empty, templateId: 'tpl-1', status: 'never_polled' }, t)).toBe('No OIDs in this template');
+  });
+
   it('returns null when there is no SNMP device to summarise', () => {
     expect(formatCollectionSummary(null, t)).toBeNull();
   });
@@ -159,5 +165,7 @@ describe('resolveAssetTimezone', () => {
     const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(resolveAssetTimezone(null)).toBe(browserZone);
     expect(resolveAssetTimezone('')).toBe(browserZone);
+    // A site that never chose a zone is stored as UTC, so it does not say where the site is.
+    expect(resolveAssetTimezone('UTC')).toBe(browserZone);
   });
 });

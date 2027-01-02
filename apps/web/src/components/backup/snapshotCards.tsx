@@ -8,9 +8,12 @@ const CARDS = 12;
 
 type Titled = { id: string; label?: string | null; createdAt?: string | null };
 
+/** One way to write the time of a snapshot or of a reading on the backup pages. */
+export const SNAPSHOT_TIME = { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' } as const;
+
 /** A snapshot without a label goes by the time it was taken. */
 export function snapshotTitle(snapshot: Titled): string {
-  return snapshot.label || (snapshot.createdAt ? formatDateTime(snapshot.createdAt) : snapshot.id);
+  return snapshot.label || (snapshot.createdAt ? formatDateTime(snapshot.createdAt, SNAPSHOT_TIME) : snapshot.id);
 }
 
 /**

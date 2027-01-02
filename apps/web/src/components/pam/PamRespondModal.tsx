@@ -9,7 +9,8 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
 import { navigateTo } from '@/lib/navigation';
-import { type ElevationRequest, FLOW_ICONS, FLOW_LABELS, requestTarget } from './types';
+import { type ElevationRequest, FLOW_ICONS, FLOW_KEYS } from './types';
+import { requestTarget } from './requestTarget';
 import RemediationApprovalSummary from './RemediationApprovalSummary';
 import { DialogHeader, ErrorAlert, btnGhostClass, inputClass, requestName } from './ui';
 import { RegisterApproverDeviceLink } from '../approvals/RegisterApproverDeviceLink';
@@ -354,15 +355,15 @@ export default function PamRespondModal({
             <FlowIcon className="h-4.5 w-4.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <div className="min-w-0 text-sm">
-            <div className="truncate font-medium" title={requestTarget(request)}>
-              {requestTarget(request)}
+            <div className="wrap-anywhere font-medium">
+              {requestTarget(t, request)}
             </div>
             <div className="mt-0.5 text-xs text-muted-foreground">
               <span data-testid="pam-respond-device">
                 {deviceLabelWithHostname(request.deviceDisplayName, request.deviceHostname, request.deviceId)}
               </span>{' '}
               · {request.subjectUsername} ·{' '}
-              {FLOW_LABELS[request.flowType]}
+              {t(/* i18n-dynamic */ FLOW_KEYS[request.flowType])}
             </div>
             {request.reason && (
               <div className="mt-1 text-xs text-muted-foreground">
@@ -387,7 +388,7 @@ export default function PamRespondModal({
             type="button"
             onClick={() => setDecision('approve')}
             aria-pressed={decision === 'approve'}
-            aria-label={`${t('pamPamRespondModal.decisions.approve')}: ${requestName(request)}`}
+            aria-label={`${t('pamPamRespondModal.decisions.approve')}: ${requestName(t, request)}`}
             data-testid="pam-respond-approve-toggle"
             className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
               decision === 'approve'
@@ -402,7 +403,7 @@ export default function PamRespondModal({
             type="button"
             onClick={() => setDecision('deny')}
             aria-pressed={decision === 'deny'}
-            aria-label={`${t('pamPamRespondModal.decisions.deny')}: ${requestName(request)}`}
+            aria-label={`${t('pamPamRespondModal.decisions.deny')}: ${requestName(t, request)}`}
             data-testid="pam-respond-deny-toggle"
             className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
               decision === 'deny'

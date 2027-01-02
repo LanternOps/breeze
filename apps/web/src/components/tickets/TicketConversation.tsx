@@ -56,17 +56,17 @@ export default function TicketConversation({ ticket, merged, canWrite, currentUs
         </div>
       )}
       {startedBy ? (
-        <p className="text-xs text-muted-foreground" data-testid="ticket-started-by">
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="ticket-started-by">
           {startedBy.name.trim()
             ? t('ticketFeed.startedRequest', { name: startedBy.name })
             : t('ticketFeed.startedRequestUnnamed')}
         </p>
       ) : (
         <article className="group rounded-lg border p-3" data-testid="ticket-description-message" aria-label={t('ticketFocus.descriptionAria', { author })}>
-          <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">{author}</span>
+          <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{author}</span>
             <span>{t('ticketFeed.requester')}</span>
-            <time className="ml-auto" dateTime={ticket.createdAt} title={formatDateTime(ticket.createdAt)}>
+            <time className="ml-auto whitespace-nowrap" dateTime={ticket.createdAt} title={formatDateTime(ticket.createdAt)}>
               {formatDateTime(ticket.createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
             </time>
             {!compact && canEdit && !editing && (
@@ -105,7 +105,7 @@ export default function TicketConversation({ ticket, merged, canWrite, currentUs
                     onSaveDescription(textareaRef.current?.value ?? '');
                     setEditing(false);
                   }}
-                  className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white"
+                  className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
                   data-testid="ticket-workbench-description-save-btn"
                 >
                   {t('common:actions.save')}
@@ -113,7 +113,7 @@ export default function TicketConversation({ ticket, merged, canWrite, currentUs
               </div>
             </div>
           ) : ticket.description ? (
-            <p className="max-w-[72ch] whitespace-pre-wrap text-sm">{ticket.description}</p>
+            <p className="max-w-[72ch] whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{ticket.description}</p>
           ) : (
             <p className="text-sm italic text-muted-foreground">{t('ticketWorkbench.description.empty')}</p>
           )}

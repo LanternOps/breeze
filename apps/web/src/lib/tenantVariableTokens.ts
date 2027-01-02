@@ -70,25 +70,40 @@ async function readTenantVariableEntries(): Promise<TenantVariableEntry[]> {
   return toTenantVariableEntries(asList<TenantVariable>(await response.json()));
 }
 
-/** The variables at mount, and why they are not there when they could not be read. */
-export function useTenantVariablesRead(): { entries: TenantVariableEntry[]; error: LoadError | null; retry: () => Promise<void> } {
-  const [read, setRead] = useState<{ entries: TenantVariableEntry[]; error: LoadError | null }>({ entries: [], error: null });
-  const mounted = useRef(true);
+type VariablesRead = { entries: TenantVariableEntry[]; error: LoadError | null };
+const NOTHING_READ: VariablesRead = { entries: [], error: null };
+const MAY_NOT_READ: VariablesRead = { entries: [], error: { kind: 'forbidden', retryable: false } };
+
+/**
+ * The variables, and why they are not there when they could not be read.
+ * `allowed` is the right `variables:read`, which the route demands: without it
+ * nothing is asked and the error is the one of a refusal; undefined while it is
+ * not known, which only waits.
+ */
+export function useTenantVariablesRead(allowed: boolean | undefined): VariablesRead & { loading: boolean; retry: () => Promise<void> } {
+  const [read, setRead] = useState(NOTHING_READ);
+  // The newest request, and none after the right or the page is gone: an older answer is dropped.
+  const current = useRef<object | null>(null);
   const retry = useCallback(async () => {
-    let next: typeof read;
+    const request = {};
+    current.current = request;
+    let next: VariablesRead;
     try {
       next = { entries: await readTenantVariableEntries(), error: null };
     } catch (err) {
       next = { entries: [], error: loadErrorFromThrown(err) }; // null: the session ended
     }
-    if (mounted.current) setRead(next);
+    if (current.current === request) setRead(next);
   }, []);
   useEffect(() => {
-    mounted.current = true;
+    if (!allowed) return;
     void retry();
-    return () => { mounted.current = false; };
-  }, [retry]);
-  return { ...read, retry };
+    return () => {
+      current.current = null;
+      setRead(NOTHING_READ);
+    };
+  }, [allowed, retry]);
+  return { ...(allowed === false ? MAY_NOT_READ : read), loading: allowed !== false && read === NOTHING_READ, retry };
 }
 
 /**

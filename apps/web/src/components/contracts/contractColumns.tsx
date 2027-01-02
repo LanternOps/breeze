@@ -54,7 +54,8 @@ export function contractColumns(t: TFunction<'billing'>, orgName: (id: string) =
     },
     {
       id: 'org', label: t('common:labels.organization'), sortKey: 'org', available: () => showOrg,
-      cell: (contract) => <EntityLink kind="org" id={contract.orgId} name={orgName(contract.orgId)} tone="muted" />,
+      // A long name is cut in the table, with all of it in its tooltip; the other columns keep their place.
+      cell: (contract) => <div className="sm:max-w-48 2xl:max-w-sm"><EntityLink kind="org" id={contract.orgId} name={orgName(contract.orgId)} tone="muted" /></div>,
     },
     {
       id: 'status', label: t('common:labels.status'), sortKey: 'status', card: 'subtitle',

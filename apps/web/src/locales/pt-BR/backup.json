@@ -2170,6 +2170,7 @@
       "unlinkedToast": "Dispositivo do provedor desvinculado",
       "errorUnlink": "Não foi possível desvincular o dispositivo do provedor",
       "error": "Não foi possível carregar o status do backup externo",
+      "denied": "Você não tem permissão para visualizar o status do backup externo.",
       "alsoCheck": "Verifique também as conexões de backup de terceiros em Integrações."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",

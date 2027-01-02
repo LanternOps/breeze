@@ -27,6 +27,7 @@ import {
 import { computePolicyReach, readablePolicyIds, type ConfigPolicyReach } from '../../services/configPolicyReach';
 import { buildDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { createDevice, createOrganization, createPartner, createSite } from './db-utils';
+import { admit } from './deviceGroupAdmissionsFixtures';
 
 const SYSTEM_CTX: DbAccessContext = {
   scope: 'system',
@@ -382,5 +383,59 @@ describe('readablePolicyIds under forced RLS', () => {
     const asPartner = await withDbAccessContext(partnerCtx(partner.id, [orgA.id]), () =>
       readablePolicyIds(partnerAuth(partner.id, [orgA.id]), [partnerPolicy, orgPolicy]));
     expect(asPartner.sort()).toEqual([partnerPolicy, orgPolicy].sort());
+  });
+});
+
+describe('what executing features reach through a reviewed group, under forced RLS', () => {
+  const byHostname = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'kiosk' }] };
+
+  /** A group whose rule reads the hostname: two members per organization, one of each admitted. */
+  async function reviewed(owner: 'partner' | 'organization') {
+    const f = await twoOrgs();
+    const a1 = await seedDevice(f.orgA.id, f.siteA.id);
+    const a2 = await seedDevice(f.orgA.id, f.siteA.id);
+    const b1 = await seedDevice(f.orgB.id, f.siteB.id);
+    const groupId = await withDbAccessContext(SYSTEM_CTX, async () => {
+      const [group] = await db.insert(deviceGroups).values({
+        orgId: owner === 'organization' ? f.orgA.id : null,
+        partnerId: owner === 'partner' ? f.partner.id : null,
+        name: 'Kiosks', type: 'dynamic', filterConditions: byHostname as never, filterFieldsUsed: ['hostname'],
+      }).returning();
+      createdGroups.push(group!.id);
+      await db.insert(deviceGroupMemberships).values([
+        { groupId: group!.id, orgId: f.orgA.id, deviceId: a1, addedBy: 'dynamic_rule' as const },
+        { groupId: group!.id, orgId: f.orgA.id, deviceId: a2, addedBy: 'dynamic_rule' as const },
+        ...(owner === 'partner' ? [{ groupId: group!.id, orgId: f.orgB.id, deviceId: b1, addedBy: 'dynamic_rule' as const }] : []),
+      ]);
+      return group!.id;
+    });
+    await admit(groupId, a1, f.orgA.id);
+    if (owner === 'partner') await admit(groupId, b1, f.orgB.id);
+    const policy = await seedPolicy(owner === 'partner' ? { orgId: null, partnerId: f.partner.id } : { orgId: f.orgA.id, partnerId: null });
+    await assign(policy, 'device_group', groupId);
+    return { ...f, groupId, policy };
+  }
+
+  it('counts the admitted devices and names the group, for the partner and for the organization that owns it', async () => {
+    const { partner, orgA, groupId, policy } = await reviewed('organization');
+    const expected = {
+      direct: 2, throughChildren: 0, organizations: 1,
+      execution: { direct: 1, throughChildren: 0, groups: [{ id: groupId, name: 'Kiosks' }] },
+    };
+    expect((await reachAs(partnerCtx(partner.id, [orgA.id]), partnerAuth(partner.id, [orgA.id]), [policy])).get(policy)).toEqual(expected);
+    expect((await reachAs(orgCtx(orgA.id, partner.id), orgAuth(orgA.id, partner.id), [policy])).get(policy)).toEqual(expected);
+  });
+
+  it('a group of all organizations: admitted devices of the organizations the person may see; a person of one reads neither name nor number', async () => {
+    const { partner, orgA, orgB, groupId, policy } = await reviewed('partner');
+    const both = [orgA.id, orgB.id];
+    expect((await reachAs(partnerCtx(partner.id, both), partnerAuth(partner.id, both), [policy])).get(policy)).toEqual({
+      direct: 3, throughChildren: 0, organizations: 2,
+      execution: { direct: 2, throughChildren: 0, groups: [{ id: groupId, name: 'Kiosks' }] },
+    });
+    expect((await reachAs(partnerCtx(partner.id, [orgA.id]), partnerAuth(partner.id, [orgA.id]), [policy])).get(policy)).toMatchObject({
+      direct: 2, execution: { direct: 1 },
+    });
+    expect((await reachAs(orgCtx(orgA.id, partner.id), orgAuth(orgA.id, partner.id), [policy])).get(policy)?.execution).toBeUndefined();
   });
 });

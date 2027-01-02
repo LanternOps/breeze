@@ -245,7 +245,7 @@ For a large quote, first request `includeBlockContent: false` to inspect block t
 
 ### Assemble and issue invoices
 
-`manage_invoices` supports `create_draft`, `add_manual_line`, `add_catalog_line`, `add_bundle_line`, `add_contract_line`, `update_line`, `remove_line`, `update_header`, `refresh_time_lines` (drafts only; updates time-entry lines and keeps their amounts), `delete_draft`, `assemble_from_org`, `assemble_from_ticket`, `issue`, `void`, `record_payment`, `void_payment`, and `create_pay_link`. Build and inspect a draft before issuing it. Issue, void, and payment actions finalize financial state and require approval.
+`manage_invoices` supports `create_draft`, `add_manual_line`, `add_catalog_line`, `add_bundle_line`, `add_contract_line`, `update_line`, `remove_line`, `update_header`, `refresh_time_lines` (drafts only; updates time-entry lines and keeps their amounts), `delete_draft`, `assemble_from_org`, `assemble_from_ticket`, `issue`, `void`, `record_payment`, `void_payment`, and `create_pay_link`. Build and inspect a draft before issuing it. If time or parts changed since the draft was made, `get_invoice` names them in `sourceChanges`, and `issue` returns them as `changes` without issuing until it gets an answer in `sourceChanges`: `kept` for lines to bill as they are, `taken` for lines already updated with `update_line` or `remove_line`. Issue, void, and payment actions finalize financial state and require approval.
 
 Assembly defaults to the organization's currency. A `blockedByCurrency` response lists unbilled work in other currencies; assemble a separate draft with the appropriate `currencyCode` for each. Line `unitPrice` and payment `amount` are in the invoice currency.
 

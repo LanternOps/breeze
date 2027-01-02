@@ -19,6 +19,7 @@ import { useEntitlement } from "@/hooks/useEntitlement";
 import { useOnWindowReturn } from "@/hooks/useOnWindowReturn";
 import { moveToAssistant } from "@/stores/aiConversationHandoff";
 import { usePermissions } from "@/lib/permissions";
+import { useShortcutKeys } from "@/lib/keyboard/shortcutKeys";
 import AiChatMessages from "./AiChatMessages";
 import AiChatInput from "./AiChatInput";
 import AiModelPicker from "./AiModelPicker";
@@ -87,6 +88,7 @@ async function lookUpActiveGrant(orgId: string | null): Promise<GrantLookup> {
 
 export default function AiChatSidebar() {
   const { t } = useTranslation("ai");
+  const keys = useShortcutKeys();
   const {
     isOpen,
     toggle,
@@ -166,7 +168,7 @@ export default function AiChatSidebar() {
   // composer instead of opening the pane.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && typeof e.key === "string" && e.key.toLowerCase() === "a") {
         e.preventDefault();
         if (!canUseAi) return;
         toggle();
@@ -452,7 +454,7 @@ export default function AiChatSidebar() {
       <button
         onClick={close}
         className={HEADER_ICON_BUTTON}
-        title={t("aiChatSidebar.closeShortcut")}
+        title={t("aiChatSidebar.closeShortcut", { keys: keys("Shift+A") })}
         data-testid="ai-chat-close"
       >
         <X className="h-4 w-4" />

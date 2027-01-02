@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { Fragment, useState, useEffect, useRef, useMemo } from "react";
 import {
   Zap,
   Plus,
@@ -276,21 +276,16 @@ function loadItems(
 function automationNumber(number: number): string {
   return i18n.t("policies:configurationPolicies.featureTabs.automationTab.newAutomationName", { number });
 }
-function triggerSummary(item: AutomationItem): string {
-  if (item.triggers.length === 0) return "";
-  return item.triggers
-    .map((trigger) => {
-      if (trigger.kind === "schedule") {
-        const tz =
-          trigger.timezone && trigger.timezone !== "UTC"
-            ? ` (${trigger.timezone})`
-            : "";
-        return (trigger.cron || i18n.t("policies:configurationPolicies.featureTabs.automationTab.noSchedule")) + tz;
-      }
-      if (trigger.kind === "event") return trigger.eventType || i18n.t("policies:configurationPolicies.featureTabs.automationTab.noEvent");
-      return i18n.t("policies:configurationPolicies.featureTabs.automationTab.webhook");
-    })
-    .join(", ");
+function triggerSummary(trigger: AutomationItem["triggers"][number]): string {
+  if (trigger.kind === "schedule") {
+    const tz =
+      trigger.timezone && trigger.timezone !== "UTC"
+        ? ` (${trigger.timezone})`
+        : "";
+    return (trigger.cron || i18n.t("policies:configurationPolicies.featureTabs.automationTab.noSchedule")) + tz;
+  }
+  if (trigger.kind === "event") return trigger.eventType || i18n.t("policies:configurationPolicies.featureTabs.automationTab.noEvent");
+  return i18n.t("policies:configurationPolicies.featureTabs.automationTab.webhook");
 }
 // The saved triggers of an item, as the run history labels its runs. A trigger
 // not yet saved has no id and no runs.
@@ -516,7 +511,7 @@ export default function AutomationTab({
         </div>
       )}
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold">
             {i18n.t(
@@ -529,7 +524,7 @@ export default function AutomationTab({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {policyId &&
             !!effectiveLink &&
             historyLink(
@@ -540,7 +535,7 @@ export default function AutomationTab({
         <button
           type="button"
           onClick={addItem}
-          className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+          className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
           {i18n.t(
@@ -562,7 +557,7 @@ export default function AutomationTab({
           <button
             type="button"
             onClick={addItem}
-            className="mt-3 inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+            className="mt-3 inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus className="h-4 w-4" />
             {i18n.t(
@@ -587,7 +582,7 @@ export default function AutomationTab({
                   deleting a row also toggled it. The `e.stopPropagation()` that
                   used to hide that was load-bearing: remove it and the bug
                   reappears. Siblings mean there is nothing to stop. */}
-              <div className="flex w-full items-center justify-between pr-4">
+              <div className="flex w-full flex-wrap items-center justify-end pr-4">
                 {/* The padding lives on the BUTTON, not the wrapper. Putting it
                     on the inert wrapper shrinks the disclosure hit target to
                     the text height and leaves the surrounding padding dead —
@@ -597,14 +592,15 @@ export default function AutomationTab({
                   type="button"
                   onClick={() => setExpandedIndex(isExpanded ? null : index)}
                   aria-expanded={isExpanded}
-                  className="flex flex-1 items-center gap-3 self-stretch py-3 pl-4 text-left"
+                  // Too narrow for the name beside them, the row gives the run history and the bin a line of their own.
+                  className="flex min-w-0 flex-1 basis-60 flex-wrap items-center gap-x-3 gap-y-1 self-stretch py-3 pl-4 text-left"
                 >
                   {isExpanded ? (
-                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
                   ) : (
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                   )}
-                  <span className="text-sm font-medium">
+                  <span className="min-w-0 max-w-[calc(100%-1.75rem)] break-words text-sm font-medium">
                     {item.name ||
                       i18n.t(
                         "policies:configurationPolicies.featureTabs.automationTab.untitledAutomation",
@@ -624,8 +620,11 @@ export default function AutomationTab({
                       }`,
                     )}
                   </span>
-                  <span className="text-xs text-muted-foreground">
-                    {triggerSummary(item)}
+                  <span className="max-w-full break-words text-xs text-muted-foreground">
+                    {item.triggers.map((trigger, at) => (
+                      // A schedule reads only in one piece: "0 3 * * *".
+                      <Fragment key={at}>{at > 0 && " "}<span className="inline-block max-w-full">{triggerSummary(trigger)}{at < item.triggers.length - 1 && ","}</span></Fragment>
+                    ))}
                   </span>
                   {!item.enabled && (
                     <span className="rounded-full border border-yellow-500/40 bg-yellow-500/10 px-2 py-0.5 text-xs font-medium text-yellow-700">
@@ -658,7 +657,7 @@ export default function AutomationTab({
                       "policies:configurationPolicies.featureTabs.automationTab.untitledAutomation",
                     )
                   }`}
-                  className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
+                  className="ml-2 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -736,7 +735,7 @@ export default function AutomationTab({
                       <button
                         type="button"
                         onClick={() => addAction(index)}
-                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Plus className="h-3 w-3" />
                         {i18n.t(

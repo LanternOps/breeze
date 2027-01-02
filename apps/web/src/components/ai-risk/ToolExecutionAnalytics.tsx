@@ -13,7 +13,7 @@ import {
   Cell,
   Legend,
 } from "recharts";
-import { formatToolName } from "../../lib/utils";
+import { useToolName } from "./useToolName";
 import type { ToolExecData } from "./AiRiskDashboard";
 interface Props {
   data: ToolExecData | null;
@@ -28,8 +28,12 @@ const STATUS_COLORS: Record<string, string> = {
   approved: "#3b82f6",
   executing: "#8b5cf6",
 };
+/** On an axis a long name is cut and stays in one line (no-break spaces); the tooltip has it whole. */
+export const shortName = (name: string) =>
+  (name.length > 24 ? `${name.slice(0, 23).trimEnd()}…` : name).replace(/ /g, '\u00a0');
 export function ToolExecutionAnalytics({ data, loading }: Props) {
   const { t } = useTranslation("security");
+  const toolName = useToolName();
   if (loading || !data) {
     return (
       <div>
@@ -62,12 +66,12 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
       value: count,
     }),
   );
-  const topTools = summary.byTool.slice(0, 10);
+  const topTools = summary.byTool.slice(0, 10).map((t) => ({ ...t, name: toolName(t.toolName) }));
   const durationData = summary.byTool
     .filter((t) => t.avgDurationMs !== null)
     .slice(0, 10)
     .map((t) => ({
-      name: formatToolName(t.toolName),
+      name: toolName(t.toolName),
       avgMs: t.avgDurationMs,
     }));
   const isEmpty = summary.total === 0;
@@ -154,17 +158,19 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
                   />
                   <YAxis
                     type="category"
-                    dataKey="toolName"
-                    width={120}
+                    dataKey="name"
+                    width={140}
+                    // Each bar has its name: one that wraps would push out the next.
+                    interval={0}
+                    tickFormatter={shortName}
                     tick={{ fontSize: 10 }}
                     className="text-muted-foreground"
-                    tickFormatter={formatToolName}
                   />
                   <Tooltip wrapperClassName="chart-tooltip" />
                   <Bar
                     dataKey="count"
                     fill="#3b82f6"
-                    name="Executions"
+                    name={t("aiRiskToolExecutionAnalytics.executions")}
                     radius={[0, 4, 4, 0]}
                   />
                 </BarChart>
@@ -224,6 +230,7 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
                     <XAxis
                       dataKey="name"
                       tick={{ fontSize: 9 }}
+                      tickFormatter={shortName}
                       className="text-muted-foreground"
                       interval={0}
                       angle={-20}

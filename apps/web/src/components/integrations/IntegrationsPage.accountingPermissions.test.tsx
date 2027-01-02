@@ -14,7 +14,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Perm = { resource: string; action: string };
 const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
-vi.mock("../../lib/permissions", () => ({
+vi.mock("../../lib/permissions", async (importActual) => ({
+  ...(await importActual<typeof import("../../lib/permissions")>()),
   usePermissions: () => ({
     permissions: state.permissions,
     can: (resource: string, action: string) =>
@@ -87,6 +88,7 @@ beforeEach(() => {
 
 describe("IntegrationsPage QuickBooks accounting:read gate", () => {
   it("hides the QuickBooks sub-tab and renders AccessDenied without accounting:read", () => {
+    state.permissions = [{ resource: "billing", action: "manage" }];
     render(<IntegrationsPage />);
 
     expect(screen.queryByTestId("stub-quickbooks")).toBeNull();

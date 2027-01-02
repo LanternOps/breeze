@@ -50,9 +50,11 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { usePermissions } from '@/lib/permissions';
+import { useSiteLimit } from '@/lib/siteLimit';
 import { permissionLabel } from '../settings/permissionLabels';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { showToast } from '../shared/Toast';
 import { contactsPage, type ContactOption } from '@/lib/api/callerVerification';
 import {
@@ -96,18 +98,24 @@ const START_PERMISSIONS = [
   { resource: 'organizations', action: 'write' },
 ] as const;
 
-/** Whether the viewer may start an identity recipe: the route asks for both permissions. */
+/**
+ * Whether the role of the viewer may start an identity recipe, from the preview to the start.
+ * A person who is limited to some sites is refused with every permission (`SITE_RESTRICTED`):
+ * the form says so in place of its fields, and the library card in place of its button.
+ */
 export function useMayStartIdentityRecipe(): boolean {
   const { can } = usePermissions();
-  return can('ai_agents', 'write') && can('organizations', 'write');
+  return START_PERMISSIONS.every(({ resource, action }) => can(resource, action));
 }
 
-/** One line in place of the start: which permission is missing. Nothing while the permissions are not known. */
+/** One line in place of the start: which permission is missing, or the limit to some sites. Nothing while neither is known. */
 export function RecipeStartNotAllowed(): JSX.Element | null {
   const { t } = useTranslation('aiOperator');
   const { permissions, can } = usePermissions();
+  const siteLimited = useSiteLimit() === 'limited';
   const missing = START_PERMISSIONS.filter(({ resource, action }) => !can(resource, action));
-  if (permissions === undefined || missing.length === 0) return null;
+  if (permissions === undefined) return null;
+  if (missing.length === 0) return siteLimited ? <SiteLimitNotice about="identityRecipes" /> : null;
   return (
     <p data-testid="start-recipe-not-allowed">
       {t('startRecipe.notAllowed')} {t('startRecipe.missingPermissions', { permissions: missing.map(permissionLabel).join(', ') })}
@@ -1093,13 +1101,15 @@ function OnboardingStartRecipeForm(props: StartRecipeFormProps) {
 
 export default function StartRecipeForm(props: StartRecipeFormProps) {
   const { t } = useTranslation('aiOperator');
-  const { permissions, can } = usePermissions();
-  const mayStart = START_PERMISSIONS.every(({ resource, action }) => can(resource, action));
-  // An open form keeps what was typed when the role is read again.
+  const { permissions } = usePermissions();
+  const mayStart = useMayStartIdentityRecipe();
+  const siteLimited = useSiteLimit() === 'limited';
+  // An open form keeps what was typed when the role is read again. The limit to some
+  // sites can become known only after it opened: then it goes, for nothing in it can be sent.
   const [wasOffered, setWasOffered] = useState(mayStart);
   if (mayStart && !wasOffered) setWasOffered(true);
-  if (!mayStart && !wasOffered && props.launch.kind === 'library') {
-    // Its card offers no start then, but a link opens it. Until the permissions are known, nothing is said about them.
+  if (siteLimited || (!mayStart && !wasOffered)) {
+    // Nothing offers the start then, but a link opens it. Until the permissions are known, nothing is said about them.
     return permissions === undefined ? null : (
       <div className="flex items-start justify-between gap-2 rounded-lg border bg-card p-4 text-sm shadow-xs">
         <RecipeStartNotAllowed />

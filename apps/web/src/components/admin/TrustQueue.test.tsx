@@ -127,6 +127,14 @@ describe('TrustQueue', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith('/admin/trust/queue?limit=50&card=1');
   });
 
+  it('leaves the line of the ASN out when there is no number', async () => {
+    fetchWithAuth.mockResolvedValue(queueResponse([{ ...row, signupIpAsn: null as never }]));
+    render(<TrustQueue />);
+    await adminRow('Acme MSP');
+    expect(inTable().getByText('datacenter')).toBeTruthy();
+    expect(screen.queryByText(/ASN/)).toBeNull();
+  });
+
   it('expands the preloaded evidence card inline', async () => {
     fetchWithAuth.mockResolvedValue(queueResponse());
     render(<TrustQueue />);
@@ -322,7 +330,7 @@ describe('TrustQueue', () => {
       expect(showToast).not.toHaveBeenCalled();
       await act(async () => refuse(jsonResponse({ error: 'forbidden' }, 403)));
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect(screen.getByRole('alert')).toHaveTextContent('Sign in as a platform admin');
+      expect(screen.getByRole('alert')).toHaveTextContent('Only platform administrators can open this page.');
       expect(showToast.mock.calls).toEqual([[{ message: 'It did not work', type: 'error' }]]);
     });
 
@@ -379,7 +387,7 @@ describe('TrustQueue', () => {
 
     render(<TrustQueue />);
 
-    expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
+    expect(await screen.findByText('Only platform administrators can open this page.')).toBeTruthy();
   });
 
   it.each([
@@ -480,6 +488,24 @@ describe('TrustQueue', () => {
     expect(cells().filter((text, i) => text !== before[i])).toEqual([expect.stringContaining('Account suspended')]);
   });
 
+  it('after Restrict the reason reads as it does once the queue was read again, and not as it was typed', async () => {
+    let stored = { ...row };
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) => {
+      if (!options) return Promise.resolve(queueResponse([stored]));
+      stored = { ...row, trustState: 'restricted', trustReason: 'admin:restrict' };
+      return Promise.resolve(jsonResponse({ success: true, trustState: 'restricted' }));
+    });
+    const { unmount } = render(<TrustQueue />);
+    await adminRow('Acme MSP');
+    await send('Restrict', 'Risk needs more review');
+    const reason = () => within(firstRow()).getAllByRole('cell').map((cell) => cell.textContent).find((text) => /administrator|admin:|Risk/.test(text ?? ''));
+    await waitFor(() => expect(reason()).toBe('Restricted by a platform administrator'));
+    unmount();
+    render(<TrustQueue />);
+    await adminRow('Acme MSP');
+    expect(reason()).toBe('Restricted by a platform administrator');
+  });
+
   it('a partner who was suspended before says so too, and an account state that the page does not know is shown as it is', async () => {
     fetchWithAuth.mockResolvedValue(queueResponse([{ ...row, status: 'suspended' }, { ...row, id: 'partner-2', name: 'Beta IT', status: 'on_ice' }]));
     render(<TrustQueue />);
@@ -535,7 +561,7 @@ describe('TrustQueue', () => {
     render(<TrustQueue />);
     await adminRow('Acme MSP');
     await send(action, 'Valid reason of sufficient length', action === 'Suspend' ? 'operator@example.com' : undefined);
-    expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
+    expect(await screen.findByText(status === 401 ? 'Sign in as a platform admin' : 'Only platform administrators can open this page.')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(showToast.mock.calls).toEqual(status === 403 ? [[{ message: 'platform admin access required', type: 'error' }]] : []);
   });
@@ -688,6 +714,17 @@ describe('billing fraud flag restore (billing#51)', () => {
     await waitFor(() => expect(isThere('Acme MSP')).toBe(false));
   });
 
+  it('a partner who goes back to probation stays, and its reason says who restored it', async () => {
+    fetchWithAuth.mockImplementation((_url: string, options?: RequestInit) =>
+      Promise.resolve(options ? jsonResponse({ success: true, trustState: 'probation' }) : queueResponse([restrictedRow])));
+    render(<TrustQueue />);
+    await adminRow('Acme MSP');
+    press('Restore');
+    fireEvent.click(await screen.findByTestId('trust-queue-restore-confirm'));
+    expect(await inTable().findByText('Restored by a platform administrator after a billing fraud flag')).toBeInTheDocument();
+    expect(firstRow()).not.toHaveTextContent('auto:test_reason');
+  });
+
   it('does nothing when the confirmation is declined', async () => {
     fetchWithAuth.mockResolvedValue(queueResponse([restrictedRow]));
     render(<TrustQueue />);
@@ -778,7 +815,7 @@ describe('as a shared list', () => {
     fireEvent.click(adminRowAction(await adminRow('Acme MSP'), 'Restrict')!);
     fireEvent.change(await screen.findByTestId('trust-queue-action-reason'), { target: { value: 'needs a closer look' } });
     fireEvent.click(confirmButton());
-    await waitFor(() => expect(inTable().getByTestId('trust-queue-row-partner-1')).toHaveTextContent(/restricted.*needs a closer look/));
+    await waitFor(() => expect(inTable().getByTestId('trust-queue-row-partner-1')).toHaveTextContent(/restricted.*Restricted by a platform administrator/));
     expect(inTable().getByTestId('trust-queue-card-partner-1')).toBeInTheDocument();
     expect(inTable().getAllByTestId(/^trust-queue-row-/).map((tr) => tr.getAttribute('data-testid'))).toEqual(['trust-queue-row-partner-2', 'trust-queue-row-partner-1']);
     expect(fetchWithAuth.mock.calls.filter(([, options]) => !options)).toHaveLength(1);

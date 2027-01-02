@@ -10,17 +10,20 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { Dialog } from '../shared/Dialog';
+import type { TicketDetail } from './ticketConfig';
 import type { MoveBlockedDetails, OrgOption } from './ticketWorkbenchTypes';
 
 const TITLE_ID = 'ticket-move-org-title';
+const LOSES_ID = 'ticket-move-org-loses';
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  ticketId: string;
-  currentOrgId: string;
+  ticket: TicketDetail;
   orgs: OrgOption[];
-  /** Fired after a successful move so the host reconciles the ticket. */
+  /** AI drafts that wait on the ticket; a move deletes them. 0 while they are read, null when they could not be. */
+  draftCount?: number | null;
+  /** Fired after a move, and when it is not known whether it happened: the host reads the ticket and its list again. */
   onMoved: () => void;
 }
 
@@ -30,8 +33,9 @@ interface Props {
  * anyway" is gated on an explicit checkbox (spec §7: bill first, or
  * deliberately accept).
  */
-export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOrgId, orgs, onMoved }: Props) {
+export default function TicketMoveOrgDialog({ open, onClose, ticket, orgs, draftCount = 0, onMoved }: Props) {
   const { t } = useTranslation('tickets');
+  const { id: ticketId, orgId: currentOrgId } = ticket;
   const runAction = useTicketAction();
   const messageText = useTicketMessageText();
   const [moveOrgTargetId, setMoveOrgTargetId] = useState('');
@@ -48,6 +52,20 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
     setMoveBlocked(null);
     setAcceptCurrency(false);
   }, [open]);
+
+  // How many links to related tickets go; null while that is not known.
+  const [linkCount, setLinkCount] = useState<number | null>(null);
+  useEffect(() => {
+    setLinkCount(null);
+    if (!open) return;
+    let current = true;
+    void fetchWithAuth(`/tickets/${ticketId}/links`)
+      .then(async (res) => (res.ok ? ((await res.json()) as { data?: unknown } | null)?.data : null))
+      .then((links) => { if (current && Array.isArray(links)) setLinkCount(links.length); })
+      .catch(() => { /* not known: the dialog says "if it has any" */ });
+    return () => { current = false; };
+  }, [open, ticketId]);
+  const losesSomething = Boolean(ticket.deviceId || ticket.requesterContactId) || linkCount !== 0 || draftCount !== 0;
 
   // Returns true when done (or when no answer came: the ticket is read again) so the caller decides whether to close. A 409
   // TICKET_MOVE_CURRENCY_BLOCKED keeps it open with guidance; every other
@@ -105,6 +123,7 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
         <select
           id="move-org-select"
           data-testid="ticket-workbench-move-org-select"
+          aria-describedby={losesSomething ? LOSES_ID : undefined}
           value={moveOrgTargetId}
           onChange={(e) => { setMoveOrgTargetId(e.target.value); setMoveBlocked(null); setAcceptCurrency(false); }}
           className="w-full rounded-md border bg-background px-2 py-1.5 text-sm"
@@ -114,6 +133,31 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
             <option key={o.id} value={o.id}>{o.name}</option>
           ))}
         </select>
+        {losesSomething && (
+          <div id={LOSES_ID} className="text-sm" data-testid="ticket-move-loses">
+            <p className="font-medium">{t('ticketWorkbench.move.loses')}</p>
+            <ul className="mt-1 list-disc pl-5">
+              {ticket.deviceId && (
+                <li className="break-words" data-testid="ticket-move-loses-device">
+                  {ticket.deviceHostname
+                    ? t('ticketWorkbench.move.losesDevice', { device: ticket.deviceHostname })
+                    : t('ticketWorkbench.move.losesDeviceUnnamed')}
+                </li>
+              )}
+              {ticket.requesterContactId && <li data-testid="ticket-move-loses-contact">{t('ticketWorkbench.move.losesContact')}</li>}
+              {linkCount !== 0 && (
+                <li data-testid="ticket-move-loses-links">
+                  {linkCount === null ? t('ticketWorkbench.move.losesLinksUnknown') : t('ticketWorkbench.move.losesLinks', { count: linkCount })}
+                </li>
+              )}
+              {draftCount !== 0 && (
+                <li data-testid="ticket-move-loses-drafts">
+                  {draftCount === null ? t('ticketWorkbench.move.draftsUnknown') : t('ticketWorkbench.merge.counts.ticket_drafts', { count: draftCount })}
+                </li>
+              )}
+            </ul>
+          </div>
+        )}
         {moveBlocked && (
           <div className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm" role="status">
             <p data-testid="ticket-move-blocked-currency">
@@ -155,7 +199,7 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
               // Close only on success — the 409 guidance renders inside this form.
               void handleMoveOrg(moveOrgTargetId).then((ok) => { if (ok) onClose(); });
             }}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             {t('ticketWorkbench.move.confirm')}
           </button>

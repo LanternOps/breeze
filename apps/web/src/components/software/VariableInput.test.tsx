@@ -99,7 +99,7 @@ describe('VariableInput tenant variables', () => {
     render(<Harness tenantVariables={tenantVariables} />);
     openMenu();
     const secret = screen.getByRole('menuitem', { name: /Vendor API password/i });
-    expect(secret).toBeDisabled();
+    expect(secret).toHaveAttribute('aria-disabled', 'true');
     expect(secret).toHaveTextContent(/environment variable/i);
 
     fireEvent.click(secret);

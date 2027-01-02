@@ -308,17 +308,17 @@ function HeaderStat({
 }) {
   const unknown = value === "—";
   return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <span className="shrink-0" aria-hidden="true">
+    <div className="flex min-w-0 flex-col">
+      <div className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
+        <span className="mt-px shrink-0" aria-hidden="true">
           {icon}
         </span>
-        <span className="min-w-0 truncate">{label}</span>
+        <span className="min-w-0">{label}</span>
       </div>
       <p
         data-testid={testId}
         title={title}
-        className={`mt-1 truncate text-lg font-semibold tabular-nums ${
+        className={`mt-auto truncate pt-1 text-lg font-semibold tabular-nums ${
           unknown ? "text-muted-foreground/60" : ""
         }`}
       >
@@ -364,6 +364,9 @@ export default function DeviceDetails({
     return undefined;
   });
   const place = useRecordHash();
+  // On the first render the address is not read yet, and the record stands on its first
+  // tab, whatever the address names. Nothing is asked for that tab until then.
+  const [addressRead] = useHashState(false, () => true);
   const hashTab = tabFromHash(place.hash);
   const focusedAnomalyId = anomalyIdFromHash(place.hash);
   const highlightedExecutionId = scriptExecutionIdFromHash(place.hash);
@@ -782,6 +785,7 @@ export default function DeviceDetails({
   const switchTab = (tab: string) => place.openTab(tab, ownKeys, { clearSelection: true });
 
   useEffect(() => {
+    if (!addressRead) return;
     let cancelled = false;
     fetchWithAuth(`/devices/${device.id}/tab-counts`)
       .then(async (res) => (res.ok ? ((await res.json()) as { data?: DeviceTabCounts }).data ?? null : null))
@@ -792,12 +796,12 @@ export default function DeviceDetails({
     return () => {
       cancelled = true;
     };
-  }, [device.id, activeTab, tabCountsNonce]);
+  }, [addressRead, device.id, activeTab, tabCountsNonce]);
 
   const offline = connectionStatus(device) === "offline";
   const renderPanel = (tab: string): ReactNode => (
     <>
-      {tab === "overview" && (
+      {tab === "overview" && addressRead && (
         <div
           className={`grid gap-6 lg:items-start ${
             activityCollapsed ? "lg:grid-cols-[minmax(0,1fr)_2.75rem]" : "lg:grid-cols-[minmax(0,1fr)_20rem]"
@@ -824,14 +828,15 @@ export default function DeviceDetails({
             {device.status !== "decommissioned" && (
               <DeviceQueuedActions deviceId={device.id} />
             )}
-            {/* Six stats on one even grid (6 across at xl, 3 at sm, 2 below)
-                instead of two content-sized flex groups with a divider, which
+            {/* Six stats on one even grid (2, 3 or 6 across; from lg the activity
+                rail takes its share, so the count drops there again) instead of two content-sized flex groups with a divider, which
                 crowded CPU/RAM/Uptime together and spread the rest. Every cell
-                is min-w-0 and truncates, so an arbitrarily long username or
-                "14d 13h 24m" never pushes a neighbour out (#7153). */}
+                is min-w-0 and its value truncates, so an arbitrarily long
+                username never pushes a neighbour out (#7153). A label wraps:
+                it has no title to read the rest from. */}
             <div
               data-testid="device-health-strip"
-              className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border bg-card px-5 py-4 sm:grid-cols-3 xl:grid-cols-6"
+              className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-lg border bg-card px-5 py-4 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6"
             >
               <HeaderStat
                 icon={<Cpu className="h-3.5 w-3.5" />}
@@ -892,6 +897,8 @@ export default function DeviceDetails({
               collapsed={activityCollapsed}
               onToggleCollapse={toggleActivityCollapsed}
               onHasContentChange={handleActivityHasContent}
+              openAlerts={tabCounts?.alerts}
+              onRetry={refreshTabCounts}
             />
           </div>
         </div>

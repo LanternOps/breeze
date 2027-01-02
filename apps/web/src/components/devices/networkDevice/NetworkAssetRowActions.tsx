@@ -14,6 +14,7 @@ import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { usePermissions } from '@/lib/permissions';
 import { handleActionError } from '@/lib/runAction';
 import { NetworkAssetWebUiButton, type WebUiHandle } from './NetworkAssetWebUiButton';
+import { useMayOpenWebUi } from './webUi';
 import { buildDetailHash } from './settings/settingsHash';
 import { useNetworkAssetMutations } from './settings/useNetworkAssetMutations';
 
@@ -37,9 +38,9 @@ export function NetworkAssetRowActions({ asset, webPages, snmp, approvalStatus, 
   const { t } = useTranslation('devices');
   const { approve, dismiss, patchSnmp } = useNetworkAssetMutations();
   const { can } = usePermissions();
-  // As the routes ask: PATCH …/snmp, …/approve and …/dismiss; POST /tunnels/proxy-connect.
+  // As the routes ask: PATCH …/snmp, …/approve and …/dismiss.
   const mayChange = can('devices', 'write');
-  const mayOpenWebUi = can('devices', 'execute') && can('remote', 'access');
+  const mayOpenWebUi = useMayOpenWebUi();
   const webUiOffered = mayOpenWebUi && asset.ipAddress !== null && asset.ipAddress !== '' && webPages?.length !== 0;
   const root = useRef<HTMLDivElement>(null);
   const webUi = useRef<WebUiHandle>(null);
@@ -79,7 +80,7 @@ export function NetworkAssetRowActions({ asset, webPages, snmp, approvalStatus, 
     items.push({ id: 'details', label: t('discovery:discoveredAssetList.actions.viewDetails'), testId: testId('details'), onSelect: onViewDetails });
   }
   items.push({
-    id: 'settings', label: t('networkDeviceDetailPage.settings.openMonitoringSettings'), testId: testId('settings'),
+    id: 'settings', label: mayChange ? t('networkDeviceDetailPage.settings.openMonitoringSettings') : t('networkDeviceDetailPage.header.settings'), testId: testId('settings'),
     href: `${href}#${buildDetailHash('overview', 'monitoring')}`,
   });
   if (mayChange && snmp?.configured) {

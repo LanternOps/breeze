@@ -4,6 +4,7 @@ import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFlowsGate } from '../../stores/featuresStore';
 import { PageHeader } from '../shared/PageHeader';
+import { useEdgeStrip } from '../shared/scrollEdges';
 
 interface AutomationsTabStripProps {
   // SSR-correct current path supplied by the rendering page so the server and
@@ -74,11 +75,12 @@ const tabClass = (isActive: boolean) =>
 
 /** The title of the area and its tabs. The pages below draw no title of their own. */
 export default function AutomationsTabStrip({ currentPath = '/jobs' }: AutomationsTabStripProps) {
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
   const { enabled: flowsEnabled } = useFlowsGate();
   const path = useCurrentPath(currentPath);
   const notMoved = useNotMovedJobCount();
   const onFlows = path === '/flows' || path.startsWith('/flows/');
+  const strip = useEdgeStrip(`${i18n.language}:${flowsEnabled}:${notMoved}`, path);
 
   // Real `<a href>` navigation between two Astro pages, not client-side tab
   // switching. The row scrolls horizontally rather than clipping at narrow
@@ -86,7 +88,7 @@ export default function AutomationsTabStrip({ currentPath = '/jobs' }: Automatio
   return (
     <div className="space-y-6">
       <PageHeader title={t('nav.automations')} />
-      <nav className="flex gap-1 overflow-x-auto border-b text-sm" aria-label={t('nav.automationsSections')}>
+      <nav ref={strip.ref} className={`flex gap-1 overflow-x-auto border-b text-sm ${strip.shade}`} aria-label={t('nav.automationsSections')}>
         {flowsEnabled && (
           <a
             href="/flows"

@@ -11,6 +11,7 @@ import { scrollWithinNearest } from '../../../lib/scrollWithin';
 import { borrow } from '../../shared/states/StateRegion';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { Drawer } from '../../shared/Drawer';
+import PermissionMissing from './PermissionMissing';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
 import { useRecordForm } from './useDeliveryHash';
 
@@ -62,12 +63,16 @@ function goToRouting(): void {
   target.focus({ preventScroll: true });
 }
 
-export default function ChannelsSection({ channels, routing, siteLimited = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
+export default function ChannelsSection({ channels, routing, siteLimited = false, mayWrite = true, mayWriteUnknown = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   channels: NotificationChannel[];
   /** Every routing row and escalation policy that the person can see. Absent while one of the lists is not known, or may be incomplete. */
   routing?: { rules: readonly RoutingRule[]; policies: readonly EscalationPolicy[] };
   /** The person is limited to some sites: they see the channels, and change and test none. */
   siteLimited?: boolean;
+  /** False for a person without the right to change alerts: they read what is there, in locked forms. */
+  mayWrite?: boolean;
+  /** Nobody knows yet whether they have it: nothing is offered, and no form opens. */
+  mayWriteUnknown?: boolean;
   currentOrgId: string | null;
   isPartnerScope: boolean;
   defaultOwnerScope: 'organization' | 'partner';
@@ -80,7 +85,9 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
   // The channel whose form is open is in the address, so a link can open it.
   const form = useRecordForm('channel', id => channels.find(channel => channel.id === id));
   const editing = form.record;
-  const formOpen = !siteLimited && (creating || editing !== null);
+  const mayChange = mayWrite && !siteLimited;
+  const reading = !mayWrite && !mayWriteUnknown;
+  const formOpen = !siteLimited && !mayWriteUnknown && ((creating && mayWrite) || editing !== null);
   const [dirty, setDirty] = useState(false);
   const [askingDiscard, setAskingDiscard] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -150,6 +157,12 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
     setDeleting(null);
   });
   const { setUnsaved } = form;
+  // What can be read stays open, as it is saved.
+  useCloseWhenSiteLimited(reading, creating || dirty || askingDiscard || deleting !== null, () => {
+    setDeleting(null);
+    if (creating || form.left) { closeForm(); return; }
+    setAskingDiscard(false); setDirty(false); setUnsaved(false);
+  });
   const handleDirtyChange = useCallback((value: boolean) => {
     setDirty(value);
     setUnsaved(value && !creating);
@@ -394,7 +407,7 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
     <section className="space-y-4" data-testid="delivery-channels">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">{t('deliveryPage.sections.channels')}</h2>
-        {!siteLimited && <button type="button" onClick={handleCreate} data-testid="delivery-new-channel"
+        {mayChange && <button type="button" onClick={handleCreate} data-testid="delivery-new-channel"
           className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           <Plus className="h-4 w-4" />{t('notificationChannelsPage.newChannel')}
         </button>}
@@ -406,13 +419,14 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
       {/* The notice of the page says why a link opens no form for a person limited to some sites. */}
       {form.missing && !creating && !siteLimited && <LinkFailed testId="channel-link-failed" message={t('deliveryPage.channelLinkFailed')} />}
       <NotificationChannelList channels={channels} getsNoAlerts={getsNoAlerts} onGoToRouting={goToRouting}
-        {...(siteLimited ? {} : { onEdit: handleEdit, onDelete: handleDelete, onTest: handleTest, onCreate: handleCreate })} />
+        {...(!mayChange ? {} : { onEdit: handleEdit, onDelete: handleDelete, onTest: handleTest, onCreate: handleCreate })}
+        {...(reading && !siteLimited ? { onView: handleEdit } : {})} />
       <Drawer
         open={formOpen} onClose={requestClose} closeDisabled={submitting} width="max-w-3xl" dataTestId="channel-drawer"
-        title={creating ? t('notificationChannelsPage.createNotificationChannel') : t('notificationChannelsPage.editNotificationChannel')}
+        title={reading ? t('deliveryPage.actions.viewNamed', { name: editing?.name ?? '' }) : creating ? t('notificationChannelsPage.createNotificationChannel') : t('notificationChannelsPage.editNotificationChannel')}
       >
         <NotificationChannelForm
-          key={creating ? 'new' : editing?.id}
+          key={creating ? 'new' : `${reading ? 'view' : 'edit'}-${editing?.id}`}
           onSubmit={handleSubmit}
           onCancel={requestClose}
           onDirtyChange={handleDirtyChange}
@@ -420,7 +434,9 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
           submitLabel={creating ? t('notificationChannelsPage.createChannel') : t('common:actions.save')}
           loading={submitting}
           typeLocked={!creating}
+          readOnly={reading}
           lead={<>
+            {reading && <PermissionMissing />}
             {error && <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
             {/* Ownership scope — partner-scope creators only, create-only (#2130) */}
             {creating && isPartnerScope && (
@@ -448,7 +464,7 @@ export default function ChannelsSection({ channels, routing, siteLimited = false
         onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
       />
       <ConfirmDialog
-        open={!siteLimited && deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void handleConfirmDelete()}
+        open={mayChange && deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void handleConfirmDelete()}
         isLoading={submitting} confirmDisabled={impactResult === 'pending'}
         dialogTestId="channel-delete-dialog" confirmTestId="channel-delete-confirm"
         title={t('notificationChannelsPage.deleteNotificationChannel')} confirmLabel={t('common:actions.delete')}

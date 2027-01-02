@@ -306,7 +306,8 @@ export default function AppliesToPanel({
         </p>
       ) : (
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold">{t('configurationPolicies.appliesToPanel.scopeLegend')}</legend>
+          {/* The window has this title already; only the one that asks about activation has another. */}
+          <legend className={activation ? 'text-sm font-semibold' : 'sr-only'}>{t('configurationPolicies.appliesToPanel.scopeLegend')}</legend>
           <label className="flex items-start gap-3 rounded-md border p-3 text-sm">
             <input
               type="radio"

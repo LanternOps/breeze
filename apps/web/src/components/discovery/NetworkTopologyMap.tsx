@@ -1398,7 +1398,7 @@ export default function NetworkTopologyMap({
             <span className="text-xs text-muted-foreground">{t('networkTopologyMap.editHint')}</span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {nodes.length > 0 && (
             <button
               type="button"
@@ -1456,6 +1456,19 @@ export default function NetworkTopologyMap({
           )}
         </div>
       </div>
+
+      {/* Honesty note: we only draw connections we actually observed. Shown only
+          when nothing has been measured yet — once links exist the legend carries
+          the provenance and the note is just noise. Above the map, whose legend and
+          palette lie over what is inside it. */}
+      {links.length === 0 && nodes.length > 0 && (
+        <div
+          data-testid="topology-adjacency-note"
+          className="mt-4 rounded-md border border-info/30 bg-info/6 px-3 py-2 text-xs text-info"
+        >
+          {t('networkTopologyMap.adjacencyNote')}
+        </div>
+      )}
 
       {/* Map + floating overlays. The inspector and edit palette are positioned
           OVER the canvas (absolute) so selecting a node never reflows the page —
@@ -1733,28 +1746,13 @@ export default function NetworkTopologyMap({
         </div>
       )}
 
-      {/* Honesty note: we only draw connections we actually observed. Shown only
-          when nothing has been measured yet — once links exist the legend carries
-          the provenance and the note is just noise. */}
-      {links.length === 0 && nodes.length > 0 && (
-        <div
-          data-testid="topology-adjacency-note"
-          className="mt-4 rounded-md border border-info/30 bg-info/6 px-3 py-2 text-xs text-info"
-        >
-          {t('networkTopologyMap.adjacencyNote')}
-        </div>
-      )}
-
       <div
         ref={mountRef}
         data-testid="topology-cytoscape"
         role="img"
         aria-label={
           nodes.length > 0
-            ? t('networkTopologyMap.canvasAriaWithDevices', {
-                count: nodes.length,
-                suffix: nodes.length === 1 ? '' : 's'
-              })
+            ? t('networkTopologyMap.canvasAriaWithDevices', { count: nodes.length })
             : t('networkTopologyMap.canvasAriaEmpty')
         }
         className="relative w-full overflow-hidden rounded-md border bg-muted/30 bg-[radial-gradient(hsl(var(--border))_1px,transparent_0)] bg-size-[22px_22px]"

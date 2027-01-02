@@ -75,7 +75,7 @@
     "lastDiscovered": "Dernière découverte",
     "discovering": "Découverte des outils en cours…",
     "loadFailed": "Impossible de charger cette source d’outils.",
-    "skippedHeading": "Opérations ignorées",
+    "skippedHeading": "Outils et opérations ignorés",
     "skippedBody": "Ces opérations n’ont pas été converties en outils. Breeze ignore ce qu’il ne peut pas appeler en toute sécurité plutôt que de deviner.",
     "skippedShowing": "Affichage de {{shown}} sur {{total}}",
     "summaryAt": "Issu de la découverte du {{at}}.",
@@ -162,12 +162,17 @@
     "tierSaveFor": "Enregistrer : niveau de risque de {{name}}",
     "tierDiscard": "Abandonner",
     "tierDiscardFor": "Abandonner : niveau de risque de {{name}}",
+    "confirmTier": "Confirmer le niveau",
+    "confirmTierFor": "Confirmer le niveau : {{name}}",
     "tierFirst": "Enregistrez ou abandonnez d'abord le niveau de risque",
     "tierLeave": "Un niveau de risque choisi n'est pas enregistré. Quitter cette page et l'abandonner ?",
     "enabledFor": "Activé : {{name}}",
     "testFor": "Tester : {{name}}",
+    "testOnlyEnabled": "Seul un outil activé peut être testé",
+    "testSourceInactive": "La source n'est pas active, ses outils ne peuvent donc pas être testés",
     "tierDropped": "Votre choix n'a pas été conservé : l'outil a changé",
-    "tierDroppedStatus": "Modifié entre-temps, votre choix de niveau de risque n'a donc pas été conservé : {{names}}"
+    "tierDroppedStatus": "Modifié entre-temps, votre choix de niveau de risque n'a donc pas été conservé : {{names}}",
+    "tierChangedMeanwhile": "{{name}} a été modifié entre-temps, son niveau de risque n'a donc pas été enregistré. Vérifiez-le à nouveau."
   },
   "test": {
     "title": "Tester {{tool}}",

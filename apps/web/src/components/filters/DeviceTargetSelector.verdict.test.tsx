@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DeviceTargetSelector } from './DeviceTargetSelector';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../stores/auth')>(),
@@ -182,5 +182,19 @@ describe('DeviceTargetSelector late answer for a saved group', () => {
     await held.release();
     await flush();
     expect(held.onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('the review list of a partner-wide group', () => {
+  it.each([['partner', 1], ['organization', 0]] as const)('a %s session: %i link', async (scope, links) => {
+    useAuthStore.setState({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope, partnerId: 'p-1' }))}.y` } as never });
+    fetchMock.mockImplementation(async (url: string) => url === '/groups/execution-verdicts'
+      ? respond({ data: [{ groupId: 'g-all', execution: { source: 'admissions', memberCount: 4, admitted: 0, proposed: 4, removalProposed: 0 } }] })
+      : url.startsWith('/device-groups')
+        ? respond({ data: [{ id: 'g-all', name: 'All tagged devices', orgId: null, ownerScope: 'partner' }] })
+        : respond({ data: [], page: { nextCursor: null, returned: 0, total: 0, hasMore: false, observedAt: '' } }));
+    render(<DeviceTargetSelector value={{ type: 'groups', groupIds: ['g-all'] }} onChange={vi.fn()} executionTarget groupOwnerScope="partner" />);
+    expect(await screen.findByTestId('group-execution-notice-g-all')).toHaveTextContent('Runs on 0 devices until members are admitted.');
+    expect(screen.queryAllByTestId('group-execution-review-link')).toHaveLength(links);
   });
 });

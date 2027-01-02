@@ -31,6 +31,7 @@ import { StrandedAccountsList } from './StrandedAccountsList';
 import { OrgDomainsSummaryRow } from './OrgDomainsSummaryRow';
 import { DirectoryDeprovisioningPanel } from './DirectoryDeprovisioningPanel';
 import { ScimProvisioningPanel } from './ScimProvisioningPanel';
+import { useMayChange } from '../PermissionFieldset';
 import { useReportDirty } from '../useReportDirty';
 import {
   confirmRequiredImpact,
@@ -83,6 +84,7 @@ function errorField(body: unknown): PortalAccessPolicyField | null {
  */
 export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, onSave }: Props) {
   const { t } = useTranslation('settings');
+  const mayWrite = useMayChange('organizations', 'write');
   const [view, setView] = useState<PortalAccessPolicyView | null>(null);
   const [draft, setDraft] = useState<PortalAccessPolicyDraft>({});
   const [loading, setLoading] = useState(true);
@@ -298,6 +300,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, on
     );
   }
 
+  const canEdit = view.canEdit && mayWrite;
   const dirty = Object.keys(draft).length > 0;
   const ssoOnlyEffective = view.effective.passwordMode.value === 'sso_only' && !view.passwordModeFallback;
 
@@ -318,7 +321,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, on
         onInvalidChange={setFormInvalid}
         /* Remounts (and re-reads the tenant) when the view reports a different proof state,
            e.g. the customer admin finished a proof link while this page was open. */
-        entraSlot={<EntraTenantPanel key={String(view.entraTenantProven)} orgId={orgId} onChanged={() => void refreshView()} focusHome={titleRef} />}
+        entraSlot={<EntraTenantPanel key={String(view.entraTenantProven)} orgId={orgId} canEdit={canEdit} onChanged={() => void refreshView()} focusHome={titleRef} />}
         googleSlot={<GoogleDomainsStatus view={view} draft={draft} />}
       />
       {/* Spec §4 Domains row (portal registration W5): read-only, managed under Organization › Domains. */}
@@ -326,13 +329,13 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, on
       {/* Portal registration W8 (#11385): directory deprovisioning status, preview and held-run decisions. */}
       <DirectoryDeprovisioningPanel
         orgId={orgId}
-        canEdit={view.canEdit}
+        canEdit={canEdit}
         providers={{ microsoft: view.capabilities.entra, google: view.capabilities.google }}
       />
       {/* Portal registration W9 (#11386): Entra SCIM provisioning — Tenant URL and the org's tokens.
           Remounts when the proof state changes, so a freshly proven tenant shows the create button. */}
       {view.capabilities.entra && (
-        <ScimProvisioningPanel key={String(view.entraTenantProven)} orgId={orgId} canEdit={view.canEdit} />
+        <ScimProvisioningPanel key={String(view.entraTenantProven)} orgId={orgId} canEdit={canEdit} />
       )}
       {ssoOnlyEffective && <StrandedAccountsList orgId={orgId} reloadKey={strandedReload} providers={effectiveProviderSet(view, {})} />}
       <SsoOnlyConfirmDialog
@@ -347,7 +350,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, on
         onConfirm={({ sendInvites }) => { if (confirm) void save(confirm.impact.impactDigest, sendInvites); }}
         onCancel={() => { if (!saving) setConfirm(null); }}
       />
-      {view.canEdit && (
+      {canEdit && (
         <div className="flex justify-end">
           <button
             type="button"

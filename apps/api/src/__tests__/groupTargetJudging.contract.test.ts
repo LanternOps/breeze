@@ -79,7 +79,8 @@ describe('device group target judging', () => {
       // Whole groups, for an action on all their members; then (#14069) the reached devices'
       // standing in the groups a peripheral_control row comes through, judged whole, one scan.
       'apps/api/src/services/configPolicyPrecedence.ts': ['group', 'group+scan'],
-      'apps/api/src/services/configPolicyGroupGating.ts': ['group'],
+      // What the executing features of one policy reach through its groups.
+      'apps/api/src/services/configPolicyReach.ts': ['group'],
       // The groups an inline filter names; then a groups target, with the scan of a caller that
       // also words the verdicts (a script run's preview).
       'apps/api/src/services/deploymentTargetResolver.ts': ['group', 'group+scan'],

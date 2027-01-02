@@ -5,8 +5,9 @@ import { PORTAL_SENSITIVE_FLAG_KEYS } from '@breeze/shared';
 import OrgPortalSettingsEditor from './OrgPortalSettingsEditor';
 import { fetchWithAuth } from '../../stores/auth';
 
+const account = vi.hoisted(() => ({ user: null as { permissions: { resource: string; action: string }[] } | null }));
 vi.mock('../../stores/auth', () => ({
-  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: account.user }),
   fetchWithAuth: vi.fn()
 }));
 
@@ -728,5 +729,17 @@ describe('OrgPortalSettingsEditor: switches that need another one, and switches 
     const text = box('enableAssetCheckout').closest('label')!.textContent!;
     expect(text).toContain('read-only');
     expect(text).not.toContain('can check devices out');
+  });
+
+  it('"Enable all visibility" looks locked to a person who may only read, as Save does', async () => {
+    account.user = { permissions: [{ resource: 'organizations', action: 'read' }] };
+    try {
+      await open();
+      const button = await screen.findByTestId('org-portal-enable-all-visibility');
+      expect(button).toBeDisabled();
+      expect(button).toHaveClass('disabled:opacity-50');
+    } finally {
+      account.user = null;
+    }
   });
 });

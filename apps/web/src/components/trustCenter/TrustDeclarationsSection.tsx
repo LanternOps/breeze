@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TRUST_DECLARATION_REMINDER_DAYS, type DeclaredControlId } from '@breeze/shared';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { Dialog } from '@/components/shared/Dialog';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { formatDate } from '@/lib/dateTimeFormat';
@@ -235,7 +236,7 @@ export default function TrustDeclarationsSection({ orgId, orgFetch, state, canWr
                   </div>
                 </div>
                 {d && (
-                  <div className="space-y-1">
+                  <div className="space-y-1 break-words">
                     <p className="whitespace-pre-wrap">{d.statement}</p>
                     <p className="text-xs text-muted-foreground">
                       {expired
@@ -400,12 +401,20 @@ function DeclareDialog({ controlId, controlTitle, partnerName, active, orgId, or
     return () => { cancelled = true; };
   }, [orgFetch, orgId, initialEvidenceId, evidenceTouched]);
 
+  const openedEvidenceId = library.some((d) => d.id === initialEvidenceId) ? initialEvidenceId : '';
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: statement !== (initial?.statement ?? '') || (evidenceTouched && evidenceId !== openedEvidenceId),
+    busy,
+    onClose,
+  });
+
   const trimmed = statement.trim();
   const valid = trimmed.length >= STATEMENT_MIN && trimmed.length <= STATEMENT_MAX;
   const canSubmit = !busy && valid && confirmed && !conflict;
 
   return (
-    <Dialog open onClose={busy ? () => undefined : onClose} title={t('orgRecord.trust.declarations.dialogTitle', { control: controlTitle })} maxWidth="lg">
+    <>
+    <Dialog open onClose={requestClose} title={t('orgRecord.trust.declarations.dialogTitle', { control: controlTitle })} maxWidth="lg">
       <form
         className="space-y-4 p-6"
         data-testid="trust-declare-dialog"
@@ -465,7 +474,7 @@ function DeclareDialog({ controlId, controlTitle, partnerName, active, orgId, or
           <span>{t('orgRecord.trust.declarations.confirm', { partner: partnerName })}</span>
         </label>
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className="rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50" data-testid="trust-declare-cancel">
+          <button type="button" onClick={requestClose} disabled={busy} className="rounded-md border px-3 py-2 text-sm hover:bg-muted disabled:opacity-50" data-testid="trust-declare-cancel">
             {t('orgRecord.trust.declarations.cancel')}
           </button>
           <button
@@ -479,5 +488,7 @@ function DeclareDialog({ controlId, controlTitle, partnerName, active, orgId, or
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

@@ -61,11 +61,11 @@ export default function AlertNotificationHistory({ notifications, className, hea
           return (
             <div
               key={notification.id}
-              className="flex items-center justify-between rounded-md bg-muted/20 px-3 py-2"
+              className="flex items-center justify-between gap-3 rounded-md bg-muted/20 px-3 py-2"
             >
-              <div className="flex items-center gap-3">
-                <ChannelIcon className="h-4 w-4 text-muted-foreground" />
-                <div>
+              <div className="flex min-w-0 items-center gap-3">
+                <ChannelIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <p className="text-sm font-medium">{notification.channelName ?? '—'}</p>
                   {notification.recipient && (
                     <p className="text-xs text-muted-foreground">{notification.recipient}</p>
@@ -75,7 +75,7 @@ export default function AlertNotificationHistory({ notifications, className, hea
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <span
                   className={cn(
                     'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',

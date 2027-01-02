@@ -14,12 +14,10 @@ export const RUN_ACTION_MIGRATION_BACKLOG: ReadonlyArray<string> = [
   'apps/web/src/components/devices/AddDeviceModal.tsx',
   'apps/web/src/components/devices/ChangeSiteModal.tsx',
   // DeviceGroupsPage.tsx and its form, move and script run go through runAction — now in TARGET_GLOBS.
-  // DeviceList.tsx removed: its only fetchWithAuth call (POST /filters/preview,
-  // a read) moved to hooks/useAdvancedFilterIds.ts — no mutating calls remain.
+  // DeviceList.tsx removed: no mutating calls remain.
   // DevicePatchStatusTab.tsx migrated to runAction (patch scan/install) — now in TARGET_GLOBS.
   'apps/web/src/components/devices/DeviceSecurityTab.tsx',
   // DeviceWarrantyCard.tsx migrated to runAction (#1723) — now in TARGET_GLOBS.
-  'apps/web/src/components/alerts/AlertCorrelationView.tsx',
   // AlertRulesPage.tsx removed (#3988): the page it backed has been a 301 to
   // /configuration-policies since d8a6bc833 (2026-02-22), so the component was
   // unreachable from any route.

@@ -157,7 +157,8 @@
       "cron": "Cron programı",
       "cronValue": "Cron ifadesi: {{cron}}",
       "daily": "Her gün {{time}} saatinde",
-      "everyHours": "Her {{count}} saatte bir",
+      "everyHours_one": "Saatte bir",
+      "everyHours_other": "Her {{count}} saatte bir",
       "everyMinutes": "Her {{count}} dakikada bir",
       "interval": "Aralık programı",
       "manual": "Kılavuz",
@@ -254,7 +255,8 @@
       "scanAgent": "Tarama ajanı"
     },
     "options": {
-      "everyHours": "Her {{count}} saatte bir",
+      "everyHours_one": "Saatte bir",
+      "everyHours_other": "Her {{count}} saatte bir",
       "selectSite": "Bir site seçin...",
       "automaticAgent": "Otomatik (bu alt ağlardaki bir ajanı tercih et)",
       "agentOffline": "{{name}} (çevrimdışı)",
@@ -578,7 +580,8 @@
       "loadProfileFilters": "Profil filtreleri yüklenemedi",
       "loadMore": "Sonraki olaylar yüklenemedi"
     },
-    "eventsLoaded": "{{count}} olaylar yüklendi",
+    "eventsLoaded_one": "{{count}} olay yüklendi",
+    "eventsLoaded_other": "{{count}} olay yüklendi",
     "pagerCountsLoaded": "Sayfa numaraları ve toplamlar yalnızca yüklenen olayları sayar.",
     "fields": {
       "baseline": "Taban çizgisi",
@@ -590,7 +593,8 @@
     "oneBaseline": "Tek bir taban çizgisinin değişiklikleri",
     "beingRead": "Bu filtrenin olayları hâlâ yükleniyor",
     "messages": {
-      "acknowledgedCount": "{{count}} olay(lar) onaylandı.",
+      "acknowledgedCount_one": "{{count}} olay onaylandı.",
+      "acknowledgedCount_other": "{{count}} olay onaylandı.",
       "deviceLinked": "Cihaz bağlandı.",
       "eventAcknowledged": "Etkinlik onaylandı."
     },
@@ -644,7 +648,8 @@
     "adjacencyNote": "Bağlantı hatları yalnızca gerçek bitişikliğin ölçüldüğü yerlerde görünür (LLDP/CDP/SNMP). Henüz hiçbiri toplanmadığından varlıklar, çıkarılan bağlantılar olmadan alt ağa göre gruplandırılır.",
     "allDevices": "Tüm cihazlar ({{count}})",
     "canvasAriaEmpty": "Ağ topolojisi haritası: henüz hiçbir cihaz keşfedilmedi.",
-    "canvasAriaWithDevices": "Ağ topoloji haritası: {{count}} cihaz{{suffix}}. Klavyeli her cihazı incelemek için aşağıdaki cihaz listesini kullanın.",
+    "canvasAriaWithDevices_one": "Ağ topoloji haritası: {{count}} cihaz. Cihazı klavyeyle incelemek için aşağıdaki cihaz listesini kullanın.",
+    "canvasAriaWithDevices_other": "Ağ topoloji haritası: {{count}} cihaz. Her cihazı klavyeyle incelemek için aşağıdaki cihaz listesini kullanın.",
     "confidence": "{{confidence}} güven",
     "connectHint": "Bağlanmak için başka bir düğüme dokunun",
     "connection": "Bağlantı",

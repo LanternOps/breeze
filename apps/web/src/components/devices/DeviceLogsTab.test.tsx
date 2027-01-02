@@ -37,6 +37,12 @@ describe('DeviceLogsTab', () => {
     expect(screen.getByLabelText('End Date')).toBeInTheDocument();
   });
 
+  it.each([['Level', 'device-logs-level-select'], ['Category', 'device-logs-category-select']])('names the filter %s', async (name, testId) => {
+    render(<DeviceLogsTab deviceId="device-1" />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
+    expect(screen.getByRole('combobox', { name })).toBe(screen.getByTestId(testId));
+  });
+
   it.each([null, {}, { eventId: 1058, logName: 'System' }])(
     'expands the complete message and collapses it again with details %j',
     async (details) => {
@@ -86,6 +92,24 @@ describe('DeviceLogsTab', () => {
       expect(entry.querySelector('pre')).toBeNull();
     },
   );
+
+  it('Next on the last page keeps the focus, looks switched off and does nothing', async () => {
+    window.location.hash = '#eventlog';
+    fetchWithAuthMock.mockImplementation(async () => makeResponse({ data: [], pagination: { total: 60 } }));
+    render(<DeviceLogsTab deviceId="device-1" />);
+    const next = await screen.findByRole('button', { name: 'Next page' });
+    expect(screen.getByRole('button', { name: 'Previous page' })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(next);
+    await waitFor(() => expect(String(fetchWithAuthMock.mock.lastCall![0])).toContain('page=2'));
+    await screen.findByText(/^No device logs/);
+    expect(next).toHaveFocus();
+    expect(next).toBeEnabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    const reads = fetchWithAuthMock.mock.calls.length;
+    await userEvent.click(next);
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(reads);
+    window.location.hash = '';
+  });
 
   describe('the time fields of a device in another time zone', () => {
     // No zone of a test run: +5:45, and one whose clock changes.

@@ -7,6 +7,7 @@ import { navigateTo } from '@/lib/navigation';
 import type { AccountingPushAnswer, AccountingPushQuestion } from '@breeze/shared';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { CHIP_TONE } from '../shared/chipTones';
 import type { AccountingSyncSummary, InvoiceStatus } from './invoiceTypes';
 import AccountingPushQuestionDialog, { useAccountingQuestionText, type AccountingQuestionInvoice } from './AccountingPushQuestionDialog';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, type AccountingProviderId } from '../../lib/accountingProviders';
@@ -241,14 +242,14 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
     ? t('invoiceDetail.accountingSync.syncing')
     : t(/* i18n-dynamic */ `invoiceDetail.accountingSync.status.${syncStatus}`);
   const pillTone = watching
-    ? 'border-sky-200 bg-sky-50 text-sky-700'
+    ? CHIP_TONE.info
     : syncStatus === 'synced'
-      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      ? CHIP_TONE.success
       : syncStatus === 'error'
-        ? 'border-red-200 bg-red-50 text-red-700'
+        ? CHIP_TONE.danger
         : syncStatus === 'synced_with_tax_variance'
-          ? 'border-amber-200 bg-amber-50 text-amber-800'
-          : 'border-slate-200 bg-slate-50 text-slate-600';
+          ? CHIP_TONE.warning
+          : CHIP_TONE.neutral;
   const PillIcon = watching
     ? Loader2
     : syncStatus === 'synced'
@@ -304,7 +305,7 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
   }
 
   return (
-    <div className="rounded-lg border bg-card p-4" data-testid="invoice-detail-accounting-sync">
+    <div className="[overflow-wrap:anywhere] rounded-lg border bg-card p-4" data-testid="invoice-detail-accounting-sync">
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {t('invoiceDetail.accountingSync.title', { provider: providerName })}
       </h3>
@@ -317,7 +318,7 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
         </span>
 
         {syncStatus === 'synced_with_tax_variance' && (
-          <p className="text-xs text-amber-800" data-testid="invoice-accounting-sync-variance">
+          <p className="text-xs text-warning-ink" data-testid="invoice-accounting-sync-variance">
             {t('invoiceDetail.accountingSync.taxVarianceHint', { provider: providerName })}
           </p>
         )}
@@ -329,7 +330,7 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
         )}
 
         {syncStatus === 'error' && sync?.lastError && !question && (
-          <p className="text-xs text-red-700" data-testid="invoice-accounting-sync-error">
+          <p className="text-xs text-destructive-ink" data-testid="invoice-accounting-sync-error">
             {sync.lastError}
           </p>
         )}

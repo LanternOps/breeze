@@ -7,11 +7,26 @@
 // preview endpoint is live everywhere.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FilterConditionGroup } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { withoutIncompleteConditions } from '@/lib/filterConditionCompleteness';
 import { useFilterFieldLookup } from './pageFilterFields';
 import { optionsOrgInit, useListOptionsOrgId } from './listOptionsOrg';
+
+/** A software version that has no version yet is not sent. */
+function lacksVersion(condition: FilterCondition): boolean {
+  const value = condition.value as unknown;
+  return typeof value === 'object' && value !== null && 'name' in value && 'version' in value && String(value.version ?? '').trim() === '';
+}
+
+function withoutMissingVersions(group: FilterConditionGroup): FilterConditionGroup {
+  return {
+    ...group,
+    conditions: group.conditions
+      .filter((entry) => 'conditions' in entry || !lacksVersion(entry))
+      .map((entry) => ('conditions' in entry ? withoutMissingVersions(entry) : entry)),
+  };
+}
 
 export interface FilterPreviewFooterProps {
   // Single-chip preview group. Caller wraps the in-flight chip into an
@@ -39,7 +54,7 @@ export function FilterPreviewFooter({ group: requested }: FilterPreviewFooterPro
   // count answers the same question the list does. Serialized, so a change to
   // a half-built row alone does not ask again.
   const requestBody = useMemo(() => {
-    const complete = group ? withoutIncompleteConditions(group) : null;
+    const complete = group ? withoutIncompleteConditions(withoutMissingVersions(group)) : null;
     return complete ? JSON.stringify({ conditions: complete, limit: 1 }) : null;
   }, [group]);
   // Conditions, none complete yet (#9857): a hint instead of a meaningless "~0".

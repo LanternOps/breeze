@@ -44,6 +44,13 @@ beforeEach(() => {
   answerSession = async () => json(200, { session: { id: SESSION, type: 'general', status: 'active', orgId: 'o' }, messages: [] });
 });
 
+describe('DevicePlaybookHistory, what started a run', () => {
+  it.each([['ai', 'AI'], ['manual', 'Manual'], ['something_new', 'something_new']])('says for "%s": %s', async (triggeredBy, word) => {
+    const { row } = await show({ triggeredBy });
+    expect(row).toHaveTextContent(`Triggered by: ${word}`);
+  });
+});
+
 describe('DevicePlaybookHistory, a run that was started in a chat (#14905)', () => {
   it.each([
     ['cancelled by the clean-up of before', {}],

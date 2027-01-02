@@ -346,7 +346,7 @@ describe('SitesPage (#9794)', () => {
       await waitFor(() => expect(row(SITE_B.id)!.contains(document.activeElement)).toBe(true));
     });
 
-    it('a list that cannot be read again after a delete says so once; the focus goes to the heading, also after Try again', async () => {
+    it('a list that cannot be read again after a delete keeps its rows and says so once; the focus stays on the page, also after Retry', async () => {
       const api = serve();
       const user = userEvent.setup();
       render(<SitesPage />);
@@ -357,13 +357,30 @@ describe('SitesPage (#9794)', () => {
       await deleteFirst(user);
       await waitFor(() => expect(api.reads()).toBe(2));
       await act(async () => api.answer(jsonResponse({ error: 'boom' }, 500)));
-      await waitFor(() => expect(alert).toContainElement(screen.getByTestId('sites-load-error')));
-      await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+      expect(screen.getByTestId('sites-stale')).toHaveAttribute('role', 'alert');
+      expect(screen.getByTestId('sites-stale')).toHaveTextContent('What is shown may be out of date.');
+      expect(alert).toBeEmptyDOMElement();
+      expect(row(SITE_A.id)).toBeNull();
+      expect(screen.getByTestId('sites-add-button')).toBeInTheDocument();
+      await waitFor(() => expect(row(SITE_B.id)!.contains(document.activeElement)).toBe(true));
 
-      await tabTo(user, () => screen.getByRole('button', { name: /try again/i }));
+      screen.getByTestId('sites-stale-retry').focus();
       await user.keyboard('{Enter}');
-      await screen.findByTestId(`sites-list-table-row-${SITE_B.id}`);
+      await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
+      expect(screen.queryByTestId('sites-stale')).toBeNull();
       await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+    });
+
+    it('keeps no row of the organization that was in view before', async () => {
+      const api = serve();
+      useOrgStore.setState({ currentOrgId: ORG_A });
+      render(<SitesPage />);
+      await screen.findByTestId(`sites-list-table-row-${SITE_A.id}`);
+      act(() => useOrgStore.setState({ currentOrgId: null }));
+      await act(async () => api.answer(jsonResponse({ error: 'boom' }, 500)));
+      expect(await screen.findByTestId('sites-load-error')).toBeInTheDocument();
+      expect(row(SITE_A.id)).toBeNull();
+      expect(screen.queryByTestId('sites-stale')).toBeNull();
     });
 
     it('Add site stays while the list is read again, and has the focus after a new site', async () => {
@@ -378,12 +395,11 @@ describe('SitesPage (#9794)', () => {
       await user.click(screen.getByTestId('site-form-submit'));
       await waitFor(() => expect(api.reads()).toBe(2));
       expect(row(SITE_A.id)).toBeTruthy();
-      // The form stays until its save has ended, so a late answer closes no other one.
-      await user.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(screen.getByLabelText('Site name')).toHaveValue('New Branch');
-      await act(async () => api.answer(jsonResponse({ data: SITES })));
+      // The form is gone before the list was read again.
       await waitFor(() => expect(screen.queryByLabelText('Site name')).toBeNull());
       await waitFor(() => expect(add).toHaveFocus());
+      await act(async () => api.answer(jsonResponse({ data: SITES })));
+      expect(add).toHaveFocus();
     });
 
     it('never shows the sites of one organization under another', async () => {

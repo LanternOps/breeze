@@ -28,6 +28,7 @@ import {
 import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { SNAPSHOT_TIME } from './snapshotCards';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -1316,7 +1317,7 @@ function RecoveryBootstrap() {
                         {recoveryOptionLabel(t, snapshot, [
                           snapshot.deviceName,
                           snapshot.label ?? snapshot.id,
-                          snapshot.timestamp ? formatDateTime(snapshot.timestamp) : null,
+                          snapshot.timestamp ? formatDateTime(snapshot.timestamp, SNAPSHOT_TIME) : null,
                         ].filter(Boolean).join(' — '))}
                       </option>
                     ))}
@@ -1498,7 +1499,7 @@ function RecoveryBootstrap() {
                       <p className="text-xs text-muted-foreground">
                         {t('recoveryBootstrapTab.exactWhenThePlaintextTokenIsKnownIn')} </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {selectedToken.token ? (
                         <>
                           <button
@@ -1623,7 +1624,7 @@ function RecoveryBootstrap() {
                                 {artifact.completedAt ? ` • ${formatTime(artifact.completedAt)}` : ''}
                               </p>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               {artifact.checksumSha256 ? (
                                 <button
                                   type="button"

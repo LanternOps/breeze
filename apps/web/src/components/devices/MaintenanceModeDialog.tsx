@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Wrench } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
@@ -113,6 +114,7 @@ export default function MaintenanceModeDialog({
     trimmedReason.length >= MAINTENANCE_REASON_MIN &&
     trimmedReason.length <= MAINTENANCE_REASON_MAX;
   const isBulk = devices.length > 1;
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && trimmedReason !== '', busy: submitting, onClose });
 
   const submit = useCallback(async () => {
     // ONE canonical object for both the mint and the body: the server digests
@@ -202,7 +204,8 @@ export default function MaintenanceModeDialog({
     reasonValid && !submitting && (phase === 'form' || tier === 'passkey' || code.length === 6);
 
   return (
-    <Dialog open={open} onClose={submitting ? () => {} : onClose} title={title} maxWidth="lg" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={title} maxWidth="lg" className="p-6">
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning/10">
           <Wrench className="h-5 w-5 text-warning" aria-hidden="true" />
@@ -328,7 +331,7 @@ export default function MaintenanceModeDialog({
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={submitting}
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50"
         >
@@ -351,5 +354,7 @@ export default function MaintenanceModeDialog({
         )}
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

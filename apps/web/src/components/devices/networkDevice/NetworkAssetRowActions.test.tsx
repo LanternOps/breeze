@@ -214,7 +214,7 @@ describe('NetworkAssetRowActions', () => {
   });
 
   it('tells a screen reader that the page opened, although the panel is gone by then', async () => {
-    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.spyOn(window, 'open').mockReturnValue({} as Window);
     render(<NetworkAssetRowActions asset={ASSET} />);
     await pressButton();
     await screen.findByTestId('network-detail-proxy-popover');
@@ -267,6 +267,8 @@ describe('NetworkAssetRowActions', () => {
     expect(screen.queryByTestId('network-row-open-web-ui-a1') !== null).toBe(webUi);
     await openMenu();
     expect(itemIds()).toEqual(['open', ...(webUi ? ['web-ui'] : []), 'details', 'settings', ...changes].map((id) => `network-row-${id}-a1`));
+    // The settings are there to read: the item only says "edit" to a person who may.
+    expect(screen.getByTestId('network-row-settings-a1')).toHaveTextContent(changes.length > 0 ? 'Edit monitoring settings' : /^Settings$/);
   });
 
   it('offers Resume only to a person who may change devices', async () => {

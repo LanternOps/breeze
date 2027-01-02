@@ -11,7 +11,7 @@ import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listAllContracts } from '../../lib/listAllContracts';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
-import { listContractTemplates, type ContractTemplateWithLatest } from '../../lib/api/contractTemplates';
+import { listContractTemplates, publishedVersionOf, type ContractTemplateWithLatest } from '../../lib/api/contractTemplates';
 import { getContract, type ContractSummary, type ContractDetail } from '../../lib/api/contracts';
 import {
   recordSignedAgreement,
@@ -211,17 +211,18 @@ export default function RecordSignedAgreementDialog({
     return () => { cancelled = true; };
   }, [open, orgId, lockedContractId]);
 
-  // Only a template with a published latest version can be recorded against,
-  // and only one this org can see (partner-wide, or owned by this org).
+  // Only a template with a published version can be recorded against, also when a later
+  // draft exists, and only one this org can see (partner-wide, or owned by this org).
   const usable = useMemo(
-    () => templates.filter((tpl) =>
-      tpl.status === 'active'
-      && tpl.latestVersion?.status === 'published'
-      && (tpl.ownerScope === 'partner' || tpl.orgId === orgId)),
+    () => templates.flatMap((tpl) => {
+      const published = publishedVersionOf(tpl);
+      return tpl.status === 'active' && published && (tpl.ownerScope === 'partner' || tpl.orgId === orgId)
+        ? [{ id: tpl.id, name: tpl.name, version: published }] : [];
+    }),
     [templates, orgId],
   );
   const template = usable.find((tpl) => tpl.id === templateId);
-  const version = template?.latestVersion ?? null;
+  const version = template?.version ?? null;
 
   useEffect(() => {
     if (templateId && !template) setTemplateId('');
@@ -398,7 +399,7 @@ export default function RecordSignedAgreementDialog({
                 <option value="">{t('agreements.recordSigned.templatePlaceholder')}</option>
                 {usable.map((tpl) => (
                   <option key={tpl.id} value={tpl.id}>
-                    {t('contracts.contractDetail.documents.templateVersion', { name: tpl.name, number: tpl.latestVersion!.versionNumber })}
+                    {t('contracts.contractDetail.documents.templateVersion', { name: tpl.name, number: tpl.version.versionNumber })}
                   </option>
                 ))}
               </select>

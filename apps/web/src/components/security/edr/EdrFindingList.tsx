@@ -84,7 +84,7 @@ export default function EdrFindingList<Row extends { id: string }, Page extends 
     );
   };
   const pageState = selection?.pageState(rows);
-  const headers = [t('securityOtherEdr.table.device'), labels.name, ...(labels.extra ? [labels.extra] : []), t('securityOtherEdr.table.severity'), t('securityOtherEdr.table.status'), labels.at];
+  const headers = [t('securityOtherEdr.table.device'), labels.name, ...(labels.extra ? [labels.extra] : []), labels.at];
 
   const table = () => (
     <ResponsiveTable
@@ -119,11 +119,16 @@ export default function EdrFindingList<Row extends { id: string }, Page extends 
                 className="cursor-pointer text-sm transition hover:bg-muted/40"
               >
                 {selection && <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>{box(row, finding)}</td>}
-                <td className="px-4 py-3 font-medium"><FindingDevice finding={finding} /></td>
-                <td className="px-4 py-3">{nameButton(finding)}{finding.marker}</td>
+                <td className="px-4 py-3 font-medium"><div className="max-w-48 wrap-break-word"><FindingDevice finding={finding} /></div></td>
+                <td className="px-4 py-3">
+                  <div className="min-w-40 max-w-80 wrap-anywhere">{nameButton(finding)}{finding.marker}</div>
+                  {/* Under the name and not in columns of their own: those were the first to go below the actions. */}
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <div><span className="sr-only">{t('securityOtherEdr.table.severity')}: </span><SeverityChip value={finding.severity} /></div>
+                    <div><span className="sr-only">{t('securityOtherEdr.table.status')}: </span><StatusChip value={finding.status} /></div>
+                  </div>
+                </td>
                 {labels.extra && <td className="px-4 py-3">{finding.extra}</td>}
-                <td className="px-4 py-3"><SeverityChip value={finding.severity} /></td>
-                <td className="px-4 py-3"><StatusChip value={finding.status} /></td>
                 <td className="px-4 py-3 text-xs text-muted-foreground"><When value={finding.at} /></td>
                 <td className={cn('px-4 py-3', STICKY_END)} onClick={(event) => event.stopPropagation()}>{renderActions(row, 'row')}</td>
               </tr>

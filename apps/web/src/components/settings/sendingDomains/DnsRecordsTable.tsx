@@ -10,9 +10,9 @@ export interface DnsRecordsTableProps {
 }
 
 const RECORD_STATUS_CLASS: Record<SendingDomainDnsRecordDto['status'], string> = {
-  verified: 'text-emerald-600',
+  verified: 'text-success-ink',
   pending: 'text-muted-foreground',
-  failed: 'text-amber-600',
+  failed: 'text-warning-ink',
 };
 
 /**

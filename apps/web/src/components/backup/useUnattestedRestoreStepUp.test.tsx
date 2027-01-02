@@ -118,6 +118,68 @@ describe('useUnattestedRestoreStepUp', () => {
     await waitFor(() => expect(screen.queryByTestId('unattested-restore-stepup')).toBeNull());
   });
 
+  it('sends the code on Enter, once whatever is pressed, and not before it has six digits (SB4)', async () => {
+    let answerMint!: (response: Response) => void;
+    let restoreCalls = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/restore') {
+        restoreCalls += 1;
+        return restoreCalls === 1 ? json(stepUpBody('mfa'), 403) : json({ id: 'restore-1' }, 201);
+      }
+      if (url === '/users/me') return json({ mfaMethod: 'totp' });
+      if (url === '/auth/passkeys') return json([]);
+      if (url === '/auth/mfa/step-up') return new Promise<Response>((resolve) => { answerMint = resolve; });
+      return json({}, 404);
+    });
+    const mints = () => fetchMock.mock.calls.filter(([url]) => url === '/auth/mfa/step-up');
+
+    render(<Harness />);
+    fireEvent.click(screen.getByText('Start restore'));
+    const field = await screen.findByTestId('unattested-restore-stepup-code');
+    fireEvent.change(field, { target: { value: '12345' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(mints()).toHaveLength(0);
+
+    fireEvent.change(field, { target: { value: '123456' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(mints()).toHaveLength(1);
+    // A disabled field loses the focus in a browser, so the person could not type the next code.
+    expect(field).toBeEnabled();
+    expect(field).toHaveAttribute('readonly');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.click(screen.getByTestId('unattested-restore-stepup-confirm'));
+    expect(mints()).toHaveLength(1);
+
+    answerMint(json({ stepUpGrantId: 'grant-1' }));
+    await screen.findByText('restore started');
+    expect(mints()).toHaveLength(1);
+    expect(restoreBodies()).toEqual([{ snapshotId: 's' }, { snapshotId: 's', stepUpGrant: 'grant-1' }]);
+  });
+
+  it('does not send a refused code a second time when Enter is pressed again (SB4)', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/restore') return json(stepUpBody('mfa'), 403);
+      if (url === '/users/me') return json({ mfaMethod: 'totp' });
+      if (url === '/auth/passkeys') return json([]);
+      if (url === '/auth/mfa/step-up') return json({ error: 'The code is wrong.' }, 400);
+      return json({}, 404);
+    });
+
+    render(<Harness />);
+    fireEvent.click(screen.getByText('Start restore'));
+    const field = await screen.findByTestId('unattested-restore-stepup-code');
+    fireEvent.change(field, { target: { value: '123456' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await screen.findByRole('alert');
+    await waitFor(() => expect(field).not.toHaveAttribute('readonly'));
+    fireEvent.keyDown(field, { key: 'Enter' });
+
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/auth/mfa/step-up')).toHaveLength(1);
+    expect(field).toHaveValue('');
+  });
+
   it('on a deployment without two-factor authentication, an explicit confirmation resubmits the restore', async () => {
     let restoreCalls = 0;
     fetchMock.mockImplementation(async (input) => {

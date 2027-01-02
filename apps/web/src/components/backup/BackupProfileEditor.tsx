@@ -38,7 +38,7 @@ function SourceSection({
 }) {
   return (
     <div className="rounded-md border">
-      <div className="flex items-center justify-between px-4 py-3">
+      <div className="flex items-center justify-between gap-4 px-4 py-3">
         <div>
           <p className="text-sm font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">{description}</p>
@@ -49,7 +49,7 @@ function SourceSection({
           aria-checked={enabled}
           aria-label={title}
           onClick={() => onToggle(!enabled)}
-          className={`relative inline-flex h-6 w-11 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${enabled ? "bg-emerald-500/80" : "bg-muted"}`}
         >
           <span
             className={`inline-block h-5 w-5 rounded-full bg-white transition ${enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -201,7 +201,7 @@ export function BackupProfileEditor({
   onClose,
   onSaved,
 }: BackupProfileEditorProps) {
-  useTranslation("backup");
+  const { t } = useTranslation(["backup", "settings"]);
   const editingId = profile?.id ?? null;
   const [stored] = useState<Draft>(() => profile
     ? {
@@ -233,7 +233,17 @@ export function BackupProfileEditor({
   }, []);
   const dirty = JSON.stringify(draft) !== JSON.stringify(stored);
   useUnsavedForm(dirty);
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty,
+    busy: saving,
+    onClose,
+    // This form is a page, not a window.
+    question: {
+      title: t("settings:discardChanges.title"),
+      message: t("settings:partnerSettingsPage.unsavedConfirm"),
+      confirmLabel: t("settings:discardChanges.confirm"),
+    },
+  });
 
   const updateSelections = <K extends keyof DraftSelections>(
     source: K,

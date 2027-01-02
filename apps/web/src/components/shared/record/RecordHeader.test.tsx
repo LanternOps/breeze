@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { RecordHeader } from './RecordHeader';
 import type { RecordAction, RecordActionConfirm, RecordHeaderSpec } from './types';
@@ -14,6 +15,9 @@ vi.mock('../Toast', () => ({ showToast }));
 
 const ORG = 'org-1';
 const granted = new Set<string>();
+const signIn = (...permissions: string[]) => useAuthStore.setState({
+  user: { permissions: permissions.map((p) => { const [resource, action] = p.split(':'); return { resource, action }; }) } as never,
+});
 const scoped = (scope: string) => ({ status: 'resolved', claims: { scope, orgId: null, partnerId: null } });
 
 type Extra = Partial<Omit<RecordAction<object>, 'confirm' | 'confirmation' | 'tone'>> & (RecordActionConfirm | object);
@@ -47,6 +51,7 @@ beforeEach(() => {
   showToast.mockClear();
   navigateTo.mockClear();
   claims.current = scoped('partner');
+  signIn('organizations:read', 'sites:read');
   useOrgStore.setState({
     organizations: [{ id: ORG, name: 'Acme Corp' }, { id: 'org-2', name: 'Other Co' }] as never,
     organizationsLoaded: true,
@@ -191,6 +196,21 @@ describe('RecordHeader: identity and scope', () => {
       expect(screen.getByTestId('rec-scope-badge')).toHaveTextContent('Acme Corp');
       view.unmount();
     }
+  });
+
+  it('the organization and the site are links only with the right to open them', () => {
+    const scope = { orgId: ORG, siteId: 's1', siteName: 'Depot' };
+    signIn('sites:read');
+    const siteOnly = draw({ scope });
+    expect(screen.queryByTestId('rec-org-link')).toBeNull();
+    expect(screen.getByTestId('rec-scope-badge')).toHaveTextContent('Acme Corp');
+    expect(screen.getByRole('link', { name: 'Depot' })).toHaveAttribute('href', '/sites/s1');
+    siteOnly.unmount();
+    signIn('organizations:read');
+    draw({ scope });
+    expect(screen.getByTestId('rec-org-link')).toHaveAttribute('href', `/organizations/${ORG}`);
+    expect(screen.queryByRole('link', { name: 'Depot' })).toBeNull();
+    expect(screen.getByText('Depot')).toBeInTheDocument();
   });
 
   it('partner-wide shows its badge, and no other-organization line', () => {

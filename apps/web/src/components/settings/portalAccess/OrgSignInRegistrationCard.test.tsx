@@ -9,6 +9,7 @@ vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 const fetchWithAuthMock = vi.fn();
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuthMock(...a),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
 }));
 const navigateToMock = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateToMock(...a) }));

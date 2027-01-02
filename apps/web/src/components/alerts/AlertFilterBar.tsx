@@ -19,7 +19,7 @@ import { conditionText } from '../shared/filter/conditionText';
 import type { FilterBarProps, FilterBarState, FilterSupports } from '../shared/filter/types';
 import { DeviceConditionPicker } from '../shared/DeviceConditionPicker';
 import { alertDeviceFields, alertFilterFields, alertQuickFilters } from './alertFilterCatalog';
-import { alertConditionsOf, bareDeviceCondition, DEVICE_PREFIX, devicePartOf, withDevicePart } from './alertFilterQuery';
+import { alertConditionsOf, bareDeviceCondition, DEVICE_PREFIX, devicePartOf, namesCustomField, withDevicePart } from './alertFilterQuery';
 import { useAlertSites } from './useAlertSites';
 
 export interface AlertFilterBarProps {
@@ -54,7 +54,9 @@ const isDeviceField = (field: FilterFieldDefinition) => field.key.startsWith(DEV
 export function AlertFilterBar({ state, supports, canReadDevices, offersDevices, rowsCurrent, devices, orgId, site }: AlertFilterBarProps) {
   const { filter, setFilter } = state;
   const { t } = useTranslation('alerts');
-  const catalog = useDeviceFilterFields({ customFields: canReadDevices });
+  // Their names are read when a menu lists them, or a chip shows one.
+  const [fieldsWanted, setFieldsWanted] = useState(false);
+  const catalog = useDeviceFilterFields({ customFields: canReadDevices && (fieldsWanted || (filter !== null && namesCustomField(filter))) });
   const hidden = !canReadDevices || !offersDevices;
   const part = useMemo(() => devicePartOf(filter), [filter]);
   const [groupsReloadKey, setGroupsReloadKey] = useState(0);
@@ -197,6 +199,7 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
           search={{ scope: t('alertFilters.search') }}
           describe={describe}
           conditionEditor={conditionEditor}
+          onFieldsOpen={() => setFieldsWanted(true)}
           groups={hidden ? undefined : {
             menu: (menu) => (
               <DeviceGroupMenu

@@ -37,7 +37,7 @@ const toLogin = () => void navigateTo('/login', { replace: true });
 /**
  * #11582: the org lost its proven Microsoft tenant while Microsoft sign-in was
  * on, so its portal fell back to password sign-in (W4 D2 keeps that fallback so
- * nobody is locked out). Shown to partner admins on the Sign-in & registration
+ * nobody is locked out). Shown to everybody who reads the Sign-in & registration
  * card and on Organization › Domains until the tenant is proven again or an
  * admin dismisses it; the API derives it from the fallback audit row.
  */

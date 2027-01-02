@@ -39,7 +39,7 @@ export default function ReattachDeviceDialog({
   const { t } = useTranslation('devices');
   const title = t('reattachDialog.title', { target: candidate.hostname });
   return (
-    <Dialog open={open} onClose={onClose} title={title} maxWidth="2xl" className="p-6">
+    <Dialog open={open} onClose={onClose} title={title} maxWidth="2xl" className="max-h-[90vh] overflow-y-auto p-6">
       <div data-testid="reattach-dialog">
         <div className="flex gap-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">

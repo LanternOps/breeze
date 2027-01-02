@@ -260,7 +260,7 @@ function SecurityStatusDetails({
             <h2 className="text-lg font-semibold">
               {t("securityDeviceSecurityStatus.deviceSecurityStatus")}
             </h2>
-            <p className="text-sm text-muted-foreground">{deviceLabelWithHostname(data.deviceDisplayName, data.deviceName)}</p>
+            <p className="[overflow-wrap:anywhere] text-sm text-muted-foreground">{deviceLabelWithHostname(data.deviceDisplayName, data.deviceName)}</p>
           </div>
         </div>
 
@@ -275,7 +275,7 @@ function SecurityStatusDetails({
               {knownProvider(data.provider)?.name ??
                 t("securityDeviceSecurityStatus.unknownProvider")}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 [overflow-wrap:anywhere] text-xs text-muted-foreground">
               {knownProvider(data.provider)?.vendor ??
                 t("securityDeviceSecurityStatus.unknownVendor")}
             </p>

@@ -5,31 +5,6 @@
     "hoursAgo": "{{count}} h fa",
     "daysAgo": "{{count}} g fa"
   },
-  "alertCorrelationView": {
-    "tryAgain": "Riprova",
-    "alertCorrelation": "Correlazione degli avvisi",
-    "visualizeRelatedAlertsAndConfirmRootCause": "Visualizza gli avvisi correlati e conferma le catene di causa principale.",
-    "bulkAcknowledge": "Conferma in blocco",
-    "alertSelection": "Selezione avvisi",
-    "autoLoadFromContext": "Caricamento automatico dal contesto",
-    "correlationSummary": "Riepilogo correlazione",
-    "relatedAlerts": "Avvisi correlati",
-    "rootCauseConfidence": "Affidabilità della causa principale",
-    "lastUpdate": "Ultimo aggiornamento",
-    "correlationDiagram": "Diagramma di correlazione",
-    "rootCauseAlert": "Avviso causa principale",
-    "confidence": "% di affidabilità",
-    "noCorrelationsFoundForThisAlert": "Nessuna correlazione trovata per questo avviso.",
-    "correlationList": "Elenco correlazioni",
-    "relatedAlert": "Avviso correlato",
-    "type": "Tipo",
-    "confidence2": "Affidabilità",
-    "noCorrelationsFound": "Nessuna correlazione trovata.",
-    "timelineView": "Vista cronologica",
-    "noTimelineEventsAvailable": "Nessun evento cronologico disponibile.",
-    "noAlertSelected": "Nessun avviso selezionato",
-    "confidenceValue": "{{confidence}}% di affidabilità"
-  },
   "alertDetailPage": {
     "externalTickets": "Ticket esterni",
     "externalTicketsFailedToLoad": "Impossibile caricare i ticket esterni.",
@@ -570,6 +545,7 @@
     "loading": "Caricamento delle impostazioni di consegna…",
     "loadFailed": "Impossibile caricare le impostazioni di consegna.",
     "refreshFailed": "Impossibile rileggere le impostazioni di consegna. I dati visualizzati potrebbero non essere aggiornati.",
+    "permissionMissing": "Puoi leggere questo contenuto, ma non modificarlo. Per modificare la consegna degli avvisi serve l’autorizzazione di scrittura degli avvisi (alerts:write).",
     "discardTitle": "Eliminare le modifiche a questo canale?",
     "discardMessage": "I dati inseriti non sono stati salvati.",
     "discardConfirm": "Elimina modifiche",
@@ -834,6 +810,7 @@
     "unknown": "Sconosciuto"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Aggiungi l’avviso a un ticket esistente",
     "createTicketFromAlert": "Crea ticket da avviso",
     "close": "Chiudi",
     "couldnTCheckForExistingTicketsOn": "Impossibile verificare l'esistenza di ticket per questo avviso - potrebbe già essere aperto un duplicato.",
@@ -844,7 +821,18 @@
     "ticketCreated": "Ticket creato",
     "openTicketWarning": "Questo avviso ha già il ticket aperto {{ticket}}. È consentito crearne un altro, ma potrebbe duplicare il lavoro.",
     "creating": "Creazione...",
-    "createTicket": "Crea ticket"
+    "createTicket": "Crea ticket",
+    "target": "Dove va il lavoro",
+    "targetNew": "Crea un nuovo ticket",
+    "targetExisting": "Aggiungi a un ticket esistente",
+    "ticketsLoading": "Caricamento dell’organizzazione dell’avviso…",
+    "ticketsFailed": "Impossibile caricare l’organizzazione dell’avviso, quindi non è possibile cercare i suoi ticket.",
+    "addToTicket": "Aggiungi al ticket",
+    "adding": "Aggiunta in corso…",
+    "added": "Avviso aggiunto al ticket {{ticket}}",
+    "addFailed": "Impossibile aggiungere l’avviso al ticket.",
+    "alreadyLinked": "L’avviso è già collegato a questo ticket.",
+    "chooseTicket": "Ticket a cui viene aggiunto l’avviso"
   },
   "notificationChannelForm": {
     "channelName": "Nome canale",

@@ -243,6 +243,14 @@ that belongs to this object missing from its record?
   - A window that goes to another page after a save calls `release()` first.
   - A window inside a page that already holds the same text passes
     `holdsPage: false`.
+  - `apps/web/src/components/shared/windowsAskBeforeTheyClose.test.ts` holds
+    this rule. A window that needs no question stands there with the reason.
+- When the server has answered a change, the window closes, then the message
+  appears, then the list is read. The row shows what was saved at once. Where
+  the answer does not hold all of it, the row opens again only after the read
+  (`apps/web/src/components/settings/useOpenAfterRead.ts`). A refusal keeps
+  the window and its text. A secret that is shown once stays until the person
+  closes it.
 - Never `window.confirm`, `window.prompt` or `window.alert`, never a hand-written `fixed inset-0` panel.
 
 *Test:* is every overlay one of the shared three, used for its purpose?
@@ -358,7 +366,7 @@ rest in the code. It proves what a page shows and sends, not what an agent does.
 | S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly: both steps work, but for a group whose rule uses software the policy page says that automations do not apply, and the group page says that they run on admitted devices. The group page and the edit in a browser with made-up API answers; the policy page, and that the policy follows, in code, 2027-01-02. |
 | S6 | pin that group to the dashboard as a count that opens the list | 5, 6, 13 | Passes, the number and the list agree. Browser with made-up API answers, 2027-01-02. |
 | S7 | queue a script for an offline device from the device's own page and see it waiting | 8, 9 | Passes. Browser with made-up API answers, 2027-01-02. |
-| S8 | schedule the same script weekly from the dialog that runs it now | 8 | Passes from the Devices list, to the enabled flow. Partly from an application's devices: Back loses the ticks. Browser with made-up API answers, 2027-01-02; local stack on 2026-12-29. |
+| S8 | schedule the same script weekly from the dialog that runs it now | 8 | Passes from the Devices list, to the enabled flow. From an application's devices Back keeps the ticks (in code and tests, not seen in a browser). Browser with made-up API answers, 2027-01-02; local stack on 2026-12-29. |
 | S9 | from a printer row, open the printer's own web page through the proxy | 3 | Partly: not followed to its end. The row, the panel and the new tab work in a browser with made-up API answers, 2027-01-02; the printer's page itself needs a real agent and printer. |
 | S10 | find custom fields by typing "UDF", and Automations by typing "jobs" | 4, 11 | Passes. Browser with made-up API answers, 2027-01-02. |
 | S11 | set up DNS security for some organizations and see on its page which organizations and sites it covers | 10 | Partly: set-up and coverage work, but a block list for Cloudflare or Umbrella never reaches the provider, and a new policy does not say which organization it is for. Browser with made-up API answers; the sync in code, 2027-01-02. |
@@ -492,6 +500,9 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
    with a `[param]` segment are exempt). Not built: the retired-noun guard, and
-   the local date formatter part of the rule 4 line.
+   the local date formatter part of the rule 4 line. Beside them,
+   `no-unreachable-files.test.ts` fails for a file under `apps/web/src` that no
+   page reaches: delete such a file with its tests and texts, or use it on a
+   page. Do not write an `index.ts` that nothing imports.
 2. A coherence pass in the `ui-qa-sweep` skill.
 3. The review of existing pages, registered as a feature (D8).

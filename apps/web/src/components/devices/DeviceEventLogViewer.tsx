@@ -2,7 +2,7 @@ import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { LoadingState } from "../shared/states/LoadingState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { readBody, useRead } from "../shared/states/useRead";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle,
@@ -28,6 +28,7 @@ import {
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { formatTimeAgo } from "@/lib/formatTime";
 import { useActivityTitle } from "./activityTitle";
+import { useActivitySearchCodes } from "./activitySearchCodes";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { pageToHash } from "@/lib/useHashParam";
 import { tabPageWanted, useTabFilters } from "./useTabFilters";
@@ -38,6 +39,7 @@ import {
   type AuditCorrectionFields,
 } from "../audit/AuditCorrectionMark";
 import { CHIP_TONE } from "../shared/chipTones";
+import { PAGER_BUTTON_OFF, pagerButton } from "../shared/pagerButton";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -87,16 +89,13 @@ const NOTHING_READ: ActivityPage = {
   timezone: undefined,
 };
 
-/** `fetchWithAuth` has a limit of its own only for a caller without a signal. */
-const READ_LIMIT_MS = 30_000;
-
 async function readActivities(url: string, signal: AbortSignal): Promise<ActivityPage> {
   const json = await readBody<{
     data?: ActivityEntry[];
     pagination?: ActivityPage["pagination"];
     timezone?: string;
     siteTimezone?: string;
-  } | null>(await fetchWithAuth(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(READ_LIMIT_MS)]) }));
+  } | null>(await fetchWithAuth(url, { signal }));
   return {
     activities: json?.data ?? [],
     pagination: json?.pagination ?? NOTHING_READ.pagination,
@@ -233,18 +232,27 @@ export default function DeviceEventLogViewer({
   const resultFilter = RESULT_OPTIONS.includes(filters.actResult) ? filters.actResult : "";
   const page = tabPageWanted(filters.actPage);
 
+  // The server knows the English names of the actions; the page says which ones it shows under the words.
+  const searchActions = useActivitySearchCodes(search);
+
   const params = new URLSearchParams();
-  params.set("page", String(page));
   params.set("limit", "50");
   // This view renders a total count and page-number pagination, so it needs
   // the count(*). The lightweight overview feed omits it (issue #1726).
   params.set("withTotal", "true");
   if (search) params.set("search", search);
+  if (searchActions.length > 0) params.set("searchActions", searchActions.join(","));
   if (categoryFilter) params.set("category", categoryFilter);
   if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
   if (resultFilter) params.set("result", resultFilter);
-  const read = useRead(`/devices/${deviceId}/events?${params}`, readActivities);
-  const { activities, pagination, timezone: siteTimezone } = read.data ?? NOTHING_READ;
+  const list = `${deviceId}?${params}`;
+  const read = useRead(`/devices/${deviceId}/events?page=${page}&${params}`, readActivities);
+  const { activities, timezone: siteTimezone } = read.data ?? NOTHING_READ;
+  // While another page of the same list is read the pager stays: the pressed button keeps the focus.
+  const lastRead = useRef<{ list: string; pagination: typeof NOTHING_READ.pagination } | null>(null);
+  if (read.data) lastRead.current = { list, pagination: read.data.pagination };
+  const sameList = lastRead.current?.list === list ? lastRead.current.pagination : null;
+  const pagination = sameList ?? NOTHING_READ.pagination;
 
   const effectiveTimezone =
     timezone ??
@@ -434,9 +442,9 @@ export default function DeviceEventLogViewer({
 
                       {/* Content */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium leading-snug">
+                        <div className="flex items-start justify-between gap-2 max-sm:flex-col">
+                          <div className="min-w-0 flex-1 max-sm:w-full">
+                            <p className="[overflow-wrap:anywhere] text-sm font-medium leading-snug">
                               {activityTitle(activity)}
                             </p>
                             {corrects && <AuditCorrectsNote corrects={corrects} className="mt-0.5" />}
@@ -462,7 +470,7 @@ export default function DeviceEventLogViewer({
                               {!corrects &&
                                 activity.result === "failure" &&
                                 activity.errorMessage && (
-                                  <span className="flex items-center gap-1 text-destructive-ink">
+                                  <span className="flex min-w-0 items-center gap-1 [overflow-wrap:anywhere] text-destructive-ink">
                                     <XCircle className="h-3 w-3" />
                                     {activity.errorMessage.length > 60
                                       ? `${activity.errorMessage.slice(0, 60)}...`
@@ -472,8 +480,8 @@ export default function DeviceEventLogViewer({
                             </div>
                           </div>
 
-                          {/* Badges */}
-                          <div className="flex shrink-0 items-center gap-2">
+                          {/* Badges: below the title on a phone */}
+                          <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:flex-wrap">
                             {/* Initiated by badge */}
                             {activity.initiatedBy &&
                               initiatedByIcon[activity.initiatedBy] &&
@@ -511,7 +519,7 @@ export default function DeviceEventLogViewer({
                             )}
 
                             <ChevronDown
-                              className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                              className={`h-4 w-4 text-muted-foreground transition-transform max-sm:ml-auto ${isExpanded ? "rotate-180" : ""}`}
                             />
                           </div>
                         </div>
@@ -664,7 +672,7 @@ export default function DeviceEventLogViewer({
         </StateRegion>
 
         {/* Pagination */}
-        {read.data && (pagination.total > pagination.limit || page > 1) && (
+        {(read.data || (read.loading && sameList)) && (pagination.total > pagination.limit || page > 1) && (
           <div className="flex items-center justify-between border-t px-4 py-3">
             <p
               className="text-xs text-muted-foreground"
@@ -675,7 +683,7 @@ export default function DeviceEventLogViewer({
                   comes back empty. Compute the range from the rows actually
                   returned rather than from `limit`, or the trailing page
                   renders an inverted "10051–10050" range. */}
-              {activities.length === 0 ? (
+              {!read.data ? null : activities.length === 0 ? (
                 t("deviceEventLogViewer.noMoreActivity")
               ) : (
                 <>
@@ -691,10 +699,9 @@ export default function DeviceEventLogViewer({
               <button
                 type="button"
                 // An address can name a page past the end; a total that is only a lower bound does not tell the end.
-                onClick={() => setPage(pagination.totalIsLowerBound ? page - 1 : Math.min(page - 1, totalPages))}
-                disabled={page <= 1}
+                {...pagerButton(!read.data || page <= 1, () => setPage(pagination.totalIsLowerBound ? page - 1 : Math.min(page - 1, totalPages)))}
                 aria-label={t("common:actions.previousPage")}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted ${PAGER_BUTTON_OFF}`}
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
@@ -704,10 +711,9 @@ export default function DeviceEventLogViewer({
               <button
                 type="button"
                 data-testid="event-log-next-page"
-                onClick={() => setPage(page + 1)}
-                disabled={!canGoNext}
+                {...pagerButton(!canGoNext, () => setPage(page + 1))}
                 aria-label={t("common:actions.nextPage")}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"
+                className={`inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted ${PAGER_BUTTON_OFF}`}
               >
                 <ChevronRight className="h-4 w-4" />
               </button>

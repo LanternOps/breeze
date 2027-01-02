@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, KeyRound } from 'lucide-react';
 import { Dialog } from '../../shared/Dialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { fetchWithAuth } from '../../../stores/auth';
 import { preAssignmentPath } from '../../../lib/preAssignmentPath';
 import { ActionError, runAction } from '../../../lib/runAction';
@@ -68,6 +69,8 @@ export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId
   const [issued, setIssued] = useState<IssuedKey | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
+  // What the form was filled with when it opened: a rotation starts from the old key.
+  const [openedWith, setOpenedWith] = useState<string | null>(null);
 
   // Reset the form when the dialog opens or targets another key, and only
   // then. Issuing a key reloads the list, which hands this dialog new
@@ -79,12 +82,21 @@ export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId
   useEffect(() => {
     if (!open) return;
     const { rotateFrom: from, limits: lim } = latest.current;
-    setName(from?.name ?? '');
-    setImageLabel(from?.imageLabel ?? '');
-    setExpiresInDays(clamp(DEPLOY_KEY_DEFAULT_TERMS.expiresInDays, lim.maxTtlDays));
-    setMaxUsage(clamp(from?.maxUsage ?? DEPLOY_KEY_DEFAULT_TERMS.maxUsage, lim.maxUsage));
-    setMaxParked(clamp(from?.maxParked ?? DEPLOY_KEY_DEFAULT_TERMS.maxParked, lim.maxParked));
-    setSourceText((from?.sourceCidrs ?? []).join('\n'));
+    const start = {
+      name: from?.name ?? '',
+      imageLabel: from?.imageLabel ?? '',
+      expiresInDays: clamp(DEPLOY_KEY_DEFAULT_TERMS.expiresInDays, lim.maxTtlDays),
+      maxUsage: clamp(from?.maxUsage ?? DEPLOY_KEY_DEFAULT_TERMS.maxUsage, lim.maxUsage),
+      maxParked: clamp(from?.maxParked ?? DEPLOY_KEY_DEFAULT_TERMS.maxParked, lim.maxParked),
+      sourceText: (from?.sourceCidrs ?? []).join('\n'),
+    };
+    setName(start.name);
+    setImageLabel(start.imageLabel);
+    setExpiresInDays(start.expiresInDays);
+    setMaxUsage(start.maxUsage);
+    setMaxParked(start.maxParked);
+    setSourceText(start.sourceText);
+    setOpenedWith(JSON.stringify(start));
     setSubmitting(false);
     setError(null);
     setIssued(null);
@@ -187,6 +199,14 @@ export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId
     stepUp.cancel();
     onClose();
   };
+  const changed = openedWith !== null
+    && JSON.stringify({ name, imageLabel, expiresInDays, maxUsage, maxParked, sourceText }) !== openedWith;
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && !issued && changed,
+    // The prompt for the second factor can be left.
+    busy: submitting && (!stepUp.pending || stepUp.busy),
+    onClose: close,
+  });
 
   const title = issued
     ? t('deployKeys.issue.revealTitle')
@@ -197,7 +217,8 @@ export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId
   const inputClass = 'mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50';
 
   return (
-    <Dialog open={open} onClose={submitting && !stepUp.pending ? () => {} : close} title={title} maxWidth="lg" className="p-6" dismissOnBackdrop={!issued && !locked}>
+    <>
+    <Dialog open={open} onClose={requestClose} title={title} maxWidth="lg" className="p-6" dismissOnBackdrop={!issued && !locked}>
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
           <KeyRound className="h-5 w-5 text-primary" aria-hidden="true" />
@@ -360,7 +381,7 @@ export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId
           {stepUp.prompt}
           {!stepUp.pending && (
             <div className="flex justify-end gap-3 pt-2">
-              <button type="button" className="rounded-md border px-4 py-2 text-sm hover:bg-muted" onClick={close} disabled={submitting} data-testid="deploy-key-issue-cancel">
+              <button type="button" className="rounded-md border px-4 py-2 text-sm hover:bg-muted" onClick={requestClose} disabled={submitting} data-testid="deploy-key-issue-cancel">
                 {t('common:actions.cancel')}
               </button>
               <button
@@ -376,5 +397,7 @@ export default function DeployKeyIssueDialog({ open, partnerId, requestPartnerId
         </form>
       )}
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

@@ -65,6 +65,10 @@ const ORG = '11111111-1111-4111-8111-111111111111';
 const PARTNER = '22222222-2222-4222-8222-222222222222';
 const OTHER_PARTNER = '44444444-4444-4444-8444-444444444444';
 
+/** The `FOR UPDATE` read of the stored row in the transaction of an update. */
+const lockedRead = (row: Record<string, unknown>) =>
+  vi.fn(() => ({ from: () => ({ where: () => ({ for: async () => [row] }) }) }));
+
 /**
  * Hard reset, not just `vi.clearAllMocks()` (which only clears call history —
  * it does NOT remove a `mockReturnValue`/`mockImplementation` set by a
@@ -646,7 +650,7 @@ describe('monitor lifecycle overrides (alert re-arm W2, #10765)', () => {
     const query = (result: unknown[]) => ({ from: () => ({ where: () => ({ limit: async () => result }) }) });
     const select = vi.fn().mockReturnValue(query([row]));
     const set = vi.fn((_values: Record<string, unknown>) => ({ where: () => ({ returning: async () => [row] }) }));
-    const tx = { update: vi.fn(() => ({ set })) };
+    const tx = { select: lockedRead(row), update: vi.fn(() => ({ set })) };
     return { set, executor: { select, transaction: vi.fn(async (work: (value: typeof tx) => Promise<unknown>) => work(tx)) } };
   }
 
@@ -1291,7 +1295,7 @@ describe('recovery condition is checked against the MERGED kind (alert re-arm W3
       const set = vi.fn((values: Record<string, unknown>) => ({
         where: () => ({ returning: async () => [{ ...eventLogRow(), ...values }] }),
       }));
-      const tx = { update: vi.fn(() => ({ set })) };
+      const tx = { select: lockedRead(eventLogRow()), update: vi.fn(() => ({ set })) };
       dbMock.transaction.mockImplementation((async (work: (value: typeof tx) => Promise<unknown>) => work(tx)) as never);
       return set;
     }

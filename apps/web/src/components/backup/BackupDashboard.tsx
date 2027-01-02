@@ -147,6 +147,20 @@ function useFormsOfTabs(activeTab: BackupTab, selectTab: (tab: BackupTab) => voi
   return { register, guardedSelect, leaveViewDialog };
 }
 
+/** The usage of 14 days for the chart; null when it could not be read. */
+async function readUsageHistory(): Promise<UsageHistoryPoint[] | null> {
+  try {
+    const response = await fetchWithAuth('/backup/usage-history?days=14');
+    if (!response.ok) throw new Error(`Backup usage history: ${response.status}`);
+    return parseUsageHistory(await response.json());
+  } catch (err) {
+    console.error('[BackupDashboard] usage history:', err);
+    return null;
+  }
+}
+/** A day without a provider: the chart says that there is no timeline yet, not that nothing was ever backed up. */
+const USAGE_NOT_READ: UsageHistoryPoint[] = [{ timestamp: '', totalBytes: 0, providers: [] }];
+
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const stableT = useStableT(t);
@@ -165,6 +179,8 @@ function BackupDashboardInner() {
   const [storageProviders, setStorageProviders] = useState<StorageProvider[]>([]);
   const [usageHistory, setUsageHistory] = useState<UsageHistoryPoint[]>([]);
   const [usageHistoryError, setUsageHistoryError] = useState<string>();
+  // False until the usage was read: an empty history then says nothing.
+  const [usageKnown, setUsageKnown] = useState(false);
   const [attentionItems, setAttentionItems] = useState<AttentionItem[]>([]);
   // A list that could not be worked out is unknown, never "all is well".
   const [overdueUnknown, setOverdueUnknown] = useState(false);
@@ -188,7 +204,7 @@ function BackupDashboardInner() {
     scrollWithinNearest(card, { block: 'start' });
   };
   const mayRead = useMayReadTab();
-  const { permissions, can } = usePermissions();
+  const { can } = usePermissions();
   // The overview was refused: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
   const [nothingBackedUp, setNothingBackedUp] = useState<'nothing' | 'firstUnfinished' | null>(null);
@@ -215,11 +231,13 @@ function BackupDashboardInner() {
   const latest = useRef(0);
   const fetchOverview = useCallback(async () => {
     const mine = ++latest.current;
+    // Both are asked for at once, and the overview does not wait for the chart in it.
+    const overviewRead = fetchWithAuth('/backup/dashboard');
+    const usageRead = readUsageHistory();
     try {
       if (!shown.current) setLoading(true);
       setError(undefined);
-      setUsageHistoryError(undefined);
-      const response = await fetchWithAuth('/backup/dashboard');
+      const response = await overviewRead;
       if (mine === latest.current) setDenied(response.status === 403);
       if (!response.ok) {
         throw new Error(`Backup overview: ${response.status}`);
@@ -231,7 +249,8 @@ function BackupDashboardInner() {
       const attentionFailed = overview.attentionError === true;
       // An API without `overdueError` reports both lists under one flag.
       const overdueFailed = typeof overview.overdueError === 'boolean' ? overview.overdueError : attentionFailed;
-      setAttentionUnknown(attentionFailed);
+      // A read that stopped before it found anything does not say that all is well either.
+      setAttentionUnknown(attentionFailed || (overview.attentionTotalIsMinimum === true && overview.attentionTotal === 0));
       setOverdueUnknown(overdueFailed);
       const nothing = overview.coverage?.nothingBackedUp === true && !overdueFailed;
       setNothingBackedUp(!nothing ? null : overview.coverage.firstBackupUnfinished === true ? 'firstUnfinished' : 'nothing');
@@ -304,21 +323,6 @@ function BackupDashboardInner() {
         atLeast: overview.attentionTotalIsMinimum === true,
       });
 
-      try {
-        const usageResponse = await fetchWithAuth('/backup/usage-history?days=14');
-        if (!usageResponse.ok) {
-          throw new Error(`Backup usage history: ${usageResponse.status}`);
-        }
-
-        const usagePayload = await usageResponse.json();
-        if (mine !== latest.current) return;
-        setUsageHistory(parseUsageHistory(usagePayload));
-      } catch (usageErr) {
-        if (mine !== latest.current) return;
-        setUsageHistory([]);
-        console.error('[BackupDashboard] usage history:', usageErr);
-        setUsageHistoryError(stableT('backupDashboard.usageFailed'));
-      }
       shown.current = true;
     } catch (err) {
       console.error('[BackupDashboard] fetchOverview:', err);
@@ -333,6 +337,12 @@ function BackupDashboardInner() {
         setReads((n) => n + 1);
       }
     }
+    const usage = await usageRead;
+    // Without an overview there is no chart: the page shows that failure alone.
+    if (mine !== latest.current || !shown.current) return;
+    setUsageHistory(usage ?? []);
+    setUsageKnown(usage !== null);
+    setUsageHistoryError(usage ? undefined : stableT('backupDashboard.usageFailed'));
   }, [stableT]);
 
   useEffect(() => {
@@ -503,7 +513,7 @@ function BackupDashboardInner() {
           recentJobs={recentJobs}
           overdueDevices={overdueDevices}
           storageProviders={storageProviders}
-          usageHistory={usageHistory}
+          usageHistory={usageKnown ? usageHistory : USAGE_NOT_READ}
           usageHistoryError={usageHistoryError}
           attentionItems={attentionItems}
           overdueUnknown={overdueUnknown}
@@ -567,8 +577,8 @@ function BackupDashboardInner() {
         <Suspense fallback={<TabFallback />}>
           <div key={orgId} className="space-y-6">
             {/* The machines ask for organizations:read, the restore below for backup:read.
-                Each is there for those who have its permission; with neither there is no tab. */}
-            {!permissions && <TabFallback />}
+                Each is there for those who have its permission; with neither there is no tab.
+                Until the permissions are known, the place of the tabs says so. */}
             {can('organizations', 'read') && <HypervDashboard orgId={orgId} />}
             {can('backup', 'read') && <HypervRestorePanel orgId={orgId} />}
           </div>

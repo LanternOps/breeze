@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
+const rights = vi.hoisted(() => ({ may: (_permission: string): boolean => true, scope: null as string | null }));
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: (r: string, a: string) => rights.may(`${r}:${a}`) }) }));
+vi.mock('../../lib/partnerOnlyFeatures', () => ({ useIsOrganizationScope: () => rights.scope === 'organization' }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ tokens: null }), { getState: () => ({ tokens: null }) }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -32,6 +35,8 @@ const invoiceCalls = () => fetchWithAuth.mock.calls.filter(([u, init]) => String
 const invoiceButton = () => screen.getByTestId('ticket-workbench-create-invoice');
 
 beforeEach(() => {
+  rights.may = () => true;
+  rights.scope = null;
   navigateTo.mockReset();
   answers = {
     'tk-1/billing-summary': () => ok(summary),
@@ -45,10 +50,10 @@ beforeEach(() => {
   });
 });
 
-const ui = (id: string) => (
+const ui = (id: string, merged = false) => (
   <TicketDetailsSections
     ticket={{ id, orgId: 'o-1', ticketType: 'incident', tags: [], createdAt: '2026-06-01T00:00:00Z' } as unknown as TicketDetail}
-    merged={false}
+    merged={merged}
     canEdit
     canWrite
     categories={[]}
@@ -141,4 +146,38 @@ it('the section summaries drop the facts of the earlier ticket when the new read
   await screen.findByTestId('ticket-billing-error');
   expect(screen.getByTestId('ticket-details-parts-summary')).toHaveTextContent(/^Parts$/);
   expect(screen.getByTestId('ticket-details-billing-summary')).toHaveTextContent(/^Time & Billing$/);
+});
+
+describe('the drafts and invoices of a ticket', () => {
+  const invoice = { id: 'inv-7', invoiceNumber: 'INV-2026-0007', status: 'paid', sentAt: null, createdAt: '2026-04-30T12:00:00Z', issueDate: '2026-05-01' };
+  const reads = () => fetchWithAuth.mock.calls.filter(([u]) => String(u).endsWith('/invoices'));
+  beforeEach(() => { answers['tk-1/invoices'] = () => ok([invoice]); });
+
+  it.each([
+    ['a person who may read invoices and make none', false, (permission: string) => permission !== 'invoices:write'],
+    ['a merged ticket', true, () => true],
+  ])('are listed for %s, without "Create invoice"', async (_name, merged, may) => {
+    rights.may = may;
+    render(ui('tk-1', merged));
+    expect(await screen.findByTestId('ticket-invoice-link-inv-7')).toHaveAttribute('href', '/billing/invoices/inv-7');
+    expect(screen.queryByTestId('ticket-workbench-create-invoice')).toBeNull();
+    expect(reads()).toHaveLength(1);
+  });
+
+  it('are listed once where "Create invoice" lists them already', async () => {
+    render(ui('tk-1'));
+    expect(await screen.findAllByTestId('ticket-invoice-link-inv-7')).toHaveLength(1);
+    expect(reads()).toHaveLength(1);
+  });
+
+  it.each([
+    ['who may not read invoices', () => { rights.may = (permission) => !permission.startsWith('invoices:'); }],
+    ['of an organization, whom the route refuses', () => { rights.may = (permission) => permission !== 'invoices:write'; rights.scope = 'organization'; }],
+  ])('are not asked for by a person %s', async (_name, who) => {
+    who();
+    render(ui('tk-1'));
+    await act(async () => {});
+    expect(reads()).toEqual([]);
+    expect(screen.queryByTestId('ticket-invoices')).toBeNull();
+  });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteActions from './QuoteActions';
@@ -88,6 +88,86 @@ describe('QuoteActions — post-send success copy', () => {
       type: 'warning',
       message: '2 line(s) no longer match the live device count: Servers: 12.00 → 15; VIP laptops: GROUP_EVALUATION_FAILED',
     }));
+  });
+
+  it.each([[true, 1], [false, 0]])('Send now lets a waiting removal go first (taken: %s)', async (taken, sends) => {
+    vi.mocked(cancelScheduledSend).mockResolvedValue({ data: { canceled: true } } as never);
+    vi.mocked(sendQuote).mockResolvedValue({ data: {} } as never);
+    let answer!: (ok: boolean) => void;
+    const sendRemovals = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    const props = { onChanged: vi.fn(), variant: 'rail' as const, sendRemovals };
+    const view = render(<QuoteActions detail={draft()} {...props} />);
+    fireEvent.click(screen.getByTestId('quote-send'));
+    await waitFor(() => expect(screen.getByTestId('quote-send-to')).toHaveValue('ap@customer.example'));
+    fireEvent.click(screen.getByTestId('quote-send-confirm'));
+    await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
+    view.rerender(<QuoteActions detail={draft({ sendScheduledAt: '2099-01-01T00:00:00Z' })} {...props} />);
+
+    const sendNow = await screen.findByTestId('quote-send-now');
+    fireEvent.click(sendNow);
+    await waitFor(() => expect(sendRemovals).toHaveBeenCalledTimes(1));
+    fireEvent.click(sendNow);
+    expect(sendRemovals).toHaveBeenCalledTimes(1);
+    expect(cancelScheduledSend).not.toHaveBeenCalled();
+    answer(taken);
+    await waitFor(() => expect(sendNow).toBeEnabled());
+    expect(cancelScheduledSend).toHaveBeenCalledTimes(sends);
+    expect(sendQuote).toHaveBeenCalledTimes(sends);
+  });
+
+  it('a waiting removal goes before the scheduled send, and not as long as Undo has its time', () => {
+    vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
+    try {
+      const sendRemovals = vi.fn(async () => true);
+      const props = { onChanged: vi.fn(), variant: 'rail' as const, sendRemovals };
+      const scheduled = draft({ sendScheduledAt: '2026-06-01T10:00:30Z' });
+      const view = render(<QuoteActions detail={scheduled} {...props} savePending />);
+      act(() => { vi.advanceTimersByTime(19_000); });
+      expect(sendRemovals).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(3_000); });
+      expect(sendRemovals).toHaveBeenCalled();
+      // Nothing waits: nothing is asked. A line removed in the last seconds is.
+      view.rerender(<QuoteActions detail={scheduled} {...props} savePending={false} />);
+      sendRemovals.mockClear();
+      act(() => { vi.advanceTimersByTime(3_000); });
+      expect(sendRemovals).not.toHaveBeenCalled();
+      view.rerender(<QuoteActions detail={scheduled} {...props} savePending />);
+      expect(sendRemovals).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a removal that is refused takes the scheduled send back, once', async () => {
+    vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
+    try {
+      vi.mocked(cancelScheduledSend).mockResolvedValue({ data: { canceled: true } } as never);
+      const sendRemovals = vi.fn(async () => false);
+      render(<QuoteActions detail={draft({ sendScheduledAt: '2026-06-01T10:00:30Z' })} onChanged={vi.fn()} variant="rail" sendRemovals={sendRemovals} savePending />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(19_000); });
+      expect(cancelScheduledSend).not.toHaveBeenCalled();
+      for (let second = 0; second < 5; second += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(sendRemovals.mock.calls.length).toBeGreaterThan(1);
+      expect(cancelScheduledSend).toHaveBeenCalledTimes(1);
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tries once more when the scheduled send could not be taken back', async () => {
+    vi.useFakeTimers({ now: new Date('2026-06-01T10:00:00Z') });
+    try {
+      vi.mocked(cancelScheduledSend).mockClear();
+      vi.mocked(cancelScheduledSend).mockRejectedValueOnce(new Error('no connection')).mockResolvedValue({ data: { canceled: true } } as never);
+      const sendRemovals = vi.fn(async () => false);
+      render(<QuoteActions detail={draft({ sendScheduledAt: '2026-06-01T10:00:30Z' })} onChanged={vi.fn()} variant="rail" sendRemovals={sendRemovals} savePending />);
+      for (let second = 0; second < 29; second += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(cancelScheduledSend).toHaveBeenCalledTimes(2);
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'success' }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('confirm shows the undo-window toast with the customer name', async () => {

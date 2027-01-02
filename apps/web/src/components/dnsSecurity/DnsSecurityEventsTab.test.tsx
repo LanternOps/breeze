@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 import DnsSecurityEventsTab from './DnsSecurityEventsTab';
 import { navigateTo } from '@/lib/navigation';
@@ -302,4 +303,16 @@ describe('DnsSecurityEventsTab device display name (#14589)', () => {
     expect(tableScreen.getByText('host-a')).toHaveAttribute('title', 'host-a');
     expect(tableScreen.getByText('source-c')).toBeInTheDocument();
   });
+});
+
+it('counts the events in the language of the person', async () => {
+  formatsIn('de-DE');
+  window.location.hash = '';
+  fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+    data: [{ id: 'evt-1', timestamp: '2026-05-22T20:00:00.000Z', domain: 'malware.example.com', queryType: 'A', action: 'blocked',
+      category: null, threatType: null, sourceIp: null, sourceHostname: null, deviceId: null, deviceHostname: null, integrationId: 'int-1' }],
+    pagination: { total: 12345 },
+  }));
+  render(<DnsSecurityEventsTab />);
+  expect(await screen.findByText(/12\.345/)).toBeVisible();
 });

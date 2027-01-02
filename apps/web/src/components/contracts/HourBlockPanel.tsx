@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { HourBlockEstimate } from '@breeze/shared';
+import { formatNumber } from '@/lib/i18n/format';
 import { listContractHourPeriods, type HourPeriodRow } from '../../lib/api/contracts';
 import { formatDate, formatMoney } from '../billing/invoiceTypes';
 import { InvoiceNameLink } from './contractLinks';
 
-/** 6.5 -> "6.5", 10 -> "10", "12.00" -> "12": hours are 2-dp, never padded. */
-const fmtHours = (n: number | string): string => String(Number(Number(n).toFixed(2)));
+/** 6.5 -> "6.5", 10 -> "10", "12.00" -> "12": hours are 2-dp, never padded, in the language of the person. */
+const fmtHours = (n: number | string): string => formatNumber(Number(n), { maximumFractionDigits: 2 });
 const PAGE = 12;
 
 interface Props {
@@ -121,12 +122,12 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
               </p>
             )}
             {est.unapprovedHours > 0 && (
-              <p className="text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-unapproved">
+              <p className="text-xs text-warning-ink" data-testid="hour-block-unapproved">
                 {t('contracts.hourBlock.detail.unapproved', { hours: fmtHours(est.unapprovedHours) })}
               </p>
             )}
             {est.foreignCurrencyHours > 0 && (
-              <p className="text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-foreign">
+              <p className="text-xs text-warning-ink" data-testid="hour-block-foreign">
                 {t('contracts.hourBlock.detail.foreign', { hours: fmtHours(est.foreignCurrencyHours) })}
               </p>
             )}
@@ -150,7 +151,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
             </p>
           </>
         ) : estimateFailed ? (
-          <p className="text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-load-failed">
+          <p className="text-xs text-warning-ink" data-testid="hour-block-load-failed">
             {t('contracts.hourBlock.detail.loadFailed')}
           </p>
         ) : null}
@@ -160,7 +161,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
         {t('contracts.hourBlock.history.title')}
       </h4>
       {failed ? (
-        <p className="px-3 py-4 text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-history-error">
+        <p className="px-3 py-4 text-xs text-warning-ink" data-testid="hour-block-history-error">
           {t('contracts.hourBlock.detail.loadFailed')}
         </p>
       ) : loaded && rows.length === 0 ? (
@@ -169,6 +170,11 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
         </p>
       ) : (
         <>
+        {/* `w-0 min-w-full`: as wide as the card, and the table inside never widens the page. */}
+        <div
+          className="w-0 min-w-full overflow-x-auto focus-visible:-outline-offset-2"
+          role="region" aria-label={t('contracts.hourBlock.history.title')} tabIndex={0}
+        >
         <table className="w-full text-sm" data-testid="hour-block-history">
           <thead>
             <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -178,7 +184,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
               <th className="px-3 py-2 text-right font-medium">{t('contracts.hourBlock.history.used')}</th>
               <th className="px-3 py-2 text-right font-medium">{t('contracts.hourBlock.history.over')}</th>
               <th className="px-3 py-2 text-right font-medium">{t('contracts.hourBlock.history.carriedOut')}</th>
-              <th className="px-3 py-2 font-medium">{t('contracts.contractDetail.billingHistory.invoice')}</th>
+              <th className="min-w-40 px-3 py-2 font-medium">{t('contracts.contractDetail.billingHistory.invoice')}</th>
             </tr>
           </thead>
           <tbody>
@@ -196,15 +202,16 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
                     : Number(r.overageHours) > 0
                       // I7: the ledger says hours were over, but the draft invoice that carried them is gone
                       // (the FK is ON DELETE SET NULL) — nothing billed them. Say so; never a quiet dash.
-                      ? <span className="text-xs text-amber-600 dark:text-amber-500" data-testid={`hour-block-history-removed-${r.id}`}>{t('contracts.hourBlock.history.invoiceRemoved')}</span>
+                      ? <span className="text-xs text-warning-ink" data-testid={`hour-block-history-removed-${r.id}`}>{t('contracts.hourBlock.history.invoiceRemoved')}</span>
                       : <span className="text-muted-foreground">—</span>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </div>
         {moreFailed && (
-          <p className="border-t px-3 py-2 text-xs text-amber-600 dark:text-amber-500" data-testid="hour-block-history-error">
+          <p className="border-t px-3 py-2 text-xs text-warning-ink" data-testid="hour-block-history-error">
             {t('contracts.hourBlock.detail.loadFailed')}
           </p>
         )}

@@ -13,6 +13,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 
 // #9652. Bearer authentication is stored by the API as an encrypted
 // `Authorization: Bearer <token>` custom header. The form's Bearer option must
@@ -68,8 +69,8 @@ async function sentBody(method: 'POST' | 'PATCH') {
 async function openEdit(row: Record<string, unknown>) {
   serve([row]);
   render(<WebhooksPage />);
-  const [editButton] = await screen.findAllByTitle('Edit webhook');
-  fireEvent.click(editButton!);
+  await screen.findByTestId('webhooks-table-row-wh-1');
+  await chooseInRow('edit');
 }
 
 const tokenInput = () => document.getElementById('webhook-token') as HTMLInputElement | null;

@@ -9,6 +9,7 @@ import { Plus, Trash2, Mail, MessageSquare, Bell, Webhook, Phone, Smartphone } f
 import { NOTIFICATION_CHANNEL_TYPES } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { isValidEmail } from '@/lib/email';
+import PermissionFieldset from '../settings/PermissionFieldset';
 import type { NotificationChannelType } from './NotificationChannelList';
 
 const E164_PHONE_REGEX = /^\+[1-9]\d{1,14}$/;
@@ -169,6 +170,8 @@ type NotificationChannelFormProps = {
   loading?: boolean;
   /** A stored channel: the API cannot change its type. */
   typeLocked?: boolean;
+  /** To read only: every field is locked, and there is no Save. */
+  readOnly?: boolean;
   /** Shown above the fields, inside the part that scrolls. */
   lead?: ReactNode;
   /** Says whether something was typed that is not saved. */
@@ -211,6 +214,7 @@ export default function NotificationChannelForm({
   submitLabel,
   loading,
   typeLocked = false,
+  readOnly = false,
   lead,
   onDirtyChange
 }: NotificationChannelFormProps) {
@@ -336,7 +340,7 @@ export default function NotificationChannelForm({
       ref={formRef}
       onSubmit={(event) => {
         event.preventDefault();
-        if (loading || sending.current) return;
+        if (readOnly || loading || sending.current) return;
         sending.current = true;
         void handleSubmit(async values => {
           await onSubmit?.(values);
@@ -344,8 +348,13 @@ export default function NotificationChannelForm({
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4">
+      <div
+        className="flex-1 space-y-6 overflow-y-auto px-5 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        // No locked field takes the focus: without a stop here the keyboard could not scroll.
+        {...(readOnly ? { tabIndex: 0, role: 'region', 'aria-label': defaultValues?.name ?? '' } : {})}
+      >
       {lead}
+      <PermissionFieldset allowed={!readOnly} note={false} className="space-y-6">
       {/* Basic Information */}
       <div className="grid gap-6 md:grid-cols-2">
         <div className="space-y-2">
@@ -437,7 +446,7 @@ export default function NotificationChannelForm({
               ref={addRowRef}
               type="button"
               onClick={() => appendEmail({ value: '' })}
-              className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
               {t('notificationChannelForm.addRecipient')}
@@ -933,6 +942,7 @@ export default function NotificationChannelForm({
         </div>
       </div>
 
+      </PermissionFieldset>
       </div>
       {/* Form Actions */}
       <div className="flex justify-end gap-2 border-t px-5 py-4">
@@ -941,16 +951,16 @@ export default function NotificationChannelForm({
           onClick={onCancel}
           className="h-9 rounded-md border px-4 text-sm font-medium text-foreground transition hover:bg-muted"
         >
-          {t('notificationChannelForm.cancel')}
+          {readOnly ? t('common:actions.close') : t('notificationChannelForm.cancel')}
         </button>
-        <button
+        {!readOnly && <button
           type="submit"
           // Not `disabled`, which would drop the focus; the handler takes no second press.
           aria-disabled={isLoading || undefined}
           className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {isLoading ? t('common:states.saving') : (submitLabel ?? t('notificationChannelForm.saveChannel'))}
-        </button>
+        </button>}
       </div>
     </form>
   );

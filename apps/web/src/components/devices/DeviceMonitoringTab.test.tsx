@@ -58,6 +58,18 @@ describe('DeviceMonitoringTab — effective device monitors', () => {
     expect(screen.getByTestId('device-monitor-episode-m1')).toHaveAttribute('href', '/alerts/a1');
   });
 
+  it('shows the monitor and when the episode began, and has no links for a person who cannot open alerts', async () => {
+    signIn();
+    fetchMock.mockResolvedValue(json({ data: [row, { ...row, monitorId: 'm2', openEpisode: { ...row.openEpisode, alertId: null } }] }));
+    render(<DeviceMonitoringTab deviceId="d1" timezone="UTC" />);
+    for (const id of ['m1', 'm2']) {
+      const episode = await screen.findByTestId(`device-monitor-episode-${id}`);
+      expect(episode).toHaveTextContent(/2026/);
+      expect(episode.closest('a')).toBeNull();
+    }
+    for (const name of screen.getAllByText(row.name)) expect(name.closest('a')).toBeNull();
+  });
+
   it('shows unknown evidence and disabled effective attachments without a reset action', async () => {
     fetchMock.mockResolvedValue(
       json({

@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
+import { orgScopeStamp } from '../../lib/orgScopeStamp';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { useListFocus } from '../shared/list/useListFocus';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
 import '@/lib/i18n';
 import { useUnsavedForm } from './unsavedForms';
-import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import InboundOffNote from './InboundOffNote';
 import { OrgInText } from './OrgName';
 
@@ -140,13 +143,17 @@ function GmailHandlingRow({
   /** The id of the text that says why this person cannot change it. Absent = they can. */
   blockedReasonId: string | undefined;
   busy: boolean;
-  onSave: (id: string, label: string | null, archive: boolean) => Promise<boolean>;
+  /** `onSaved` runs when the server has answered, before the message. */
+  onSave: (id: string, label: string | null, archive: boolean, onSaved: () => void) => Promise<void>;
 }) {
   const { t } = useTranslation('settings');
   const handling = connection.gmailHandling ?? { label: null, archive: true, error: null };
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState(handling.label ?? '');
   const [archive, setArchive] = useState(handling.archive);
+  const labelRef = useRef<HTMLInputElement>(null);
+  // The button that opened the form is gone: without this the focus lands on the button of the note above.
+  useLayoutEffect(() => { if (open) labelRef.current?.focus(); }, [open]);
 
   useUnsavedForm(open && (label.trim() !== (handling.label ?? '') || archive !== handling.archive));
 
@@ -156,8 +163,7 @@ function GmailHandlingRow({
     setOpen(true);
   };
   const save = async () => {
-    const ok = await onSave(connection.id, label.trim() ? label.trim() : null, archive);
-    if (ok) setOpen(false);
+    await onSave(connection.id, label.trim() ? label.trim() : null, archive, () => setOpen(false));
   };
 
   return (
@@ -178,6 +184,7 @@ function GmailHandlingRow({
         <button
           type="button"
           data-testid="gmail-handling-edit"
+          data-focus-first
           disabled={busy || blockedReasonId !== undefined}
           aria-describedby={blockedReasonId}
           className="self-start text-sm text-primary hover:underline disabled:opacity-50"
@@ -192,6 +199,7 @@ function GmailHandlingRow({
             {t('gmailMailbox.handling.labelField')}
           </label>
           <input
+            ref={labelRef}
             id={`gmail-handling-label-${connection.id}`}
             data-testid="gmail-handling-label"
             className="rounded border p-2 text-sm"
@@ -250,6 +258,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  // The last read failed, and what is shown is from before it.
+  const [stale, setStale] = useState(false);
   const [orgsLoadError, setOrgsLoadError] = useState(false);
   const [orgId, setOrgId] = useState('');
   const [address, setAddress] = useState('');
@@ -265,10 +275,23 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
 
   // An older answer never replaces a newer one.
   const readRef = useRef(0);
-  // `quiet` keeps the list on screen, and with it what is typed in a row.
+  // The newest list, for an answer that arrives later than the click it belongs to.
+  const shownRef = useRef(connections);
+  shownRef.current = connections;
+  // The organization in view when the list was read. Null without a list: then there is
+  // nothing a quiet read could leave on screen.
+  const listed = useRef<number | null>(null);
+  // `quiet` keeps the list on screen, and with it what is typed in a row, also when it fails.
   const refresh = useCallback(async (quiet = false) => {
     const read = ++readRef.current;
-    if (!quiet) setLoading(true);
+    if (!quiet || listed.current === null) setLoading(true);
+    const scope = orgScopeStamp();
+    const fail = (refused = false) => {
+      const keeps = quiet && !refused && listed.current === orgScopeStamp();
+      if (!keeps) listed.current = null;
+      setStale(keeps);
+      setLoadError(!keeps);
+    };
     setLoadError(false);
     try {
       const res = await fetchWithAuth('/tickets/mailbox/connections');
@@ -276,21 +299,23 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
       // A failed or malformed list must surface as an ERROR, never as an empty
       // "no mailbox connected" state — that would tell an operator the mailbox is
       // gone when the API was merely unavailable.
-      if (!res.ok) { setLoadError(true); return; }
+      if (!res.ok) { fail(res.status === 403 || res.status === 404); return; }
       const body = await res.json().catch(() => null);
       if (read !== readRef.current) return;
-      if (!isRecord(body) || !Array.isArray(body.connections)) { setLoadError(true); return; }
+      if (!isRecord(body) || !Array.isArray(body.connections)) { fail(); return; }
       const parsed = body.connections.map(parseMailboxConnection);
       // One malformed row is a malformed list: dropping it could leave the
       // "no mailbox connected" state showing while a mailbox is connected.
-      if (parsed.some((connection) => connection === null)) { setLoadError(true); return; }
+      if (parsed.some((connection) => connection === null)) { fail(); return; }
       setConnections(
         parsed
           .filter((connection): connection is GmailMailboxConnectionDTO => connection !== null)
           .filter((connection) => connection.provider === 'gmail'),
       );
+      listed.current = scope;
+      setStale(false);
     } catch {
-      if (read === readRef.current) setLoadError(true);
+      if (read === readRef.current) fail();
     } finally {
       if (read === readRef.current) setLoading(false);
     }
@@ -322,11 +347,11 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   // Microsoft consent redirect). Provisioning against the org's stored Google
   // Workspace credential; a missing credential surfaces as the route's error.
   const connectGmail = useCallback(
-    async (targetOrgId: string, mailboxAddress: string, mailboxDisplayName: string | null) => {
-      if (!targetOrgId || !mailboxAddress.trim()) return false;
+    async (targetOrgId: string, mailboxAddress: string, mailboxDisplayName: string | null, onConnected?: () => void) => {
+      if (!targetOrgId || !mailboxAddress.trim()) return;
       setBusy(true);
       try {
-        await runAction({
+        const saved = await runAction<{ connectionId?: string } | null>({
           request: () =>
             fetchWithAuth('/tickets/mailbox/connect/gmail', {
               method: 'POST',
@@ -338,14 +363,17 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
               }),
             }),
           errorFallback: t('gmailMailbox.connectFailed'),
-          successMessage: t('gmailMailbox.connected'),
           onUnauthorized,
         });
-        await refresh();
-        return true;
+        onConnected?.();
+        // The row shows its new state before the list is read again.
+        setConnections((shown) => shown.map((connection) => (
+          connection.id === saved?.connectionId ? { ...connection, status: 'connected', verificationError: null } : connection)));
+        showToast({ type: 'success', message: t('gmailMailbox.connected') });
+        // Without a row to keep, the card loads: it would say that no mailbox is connected.
+        void refresh(shownRef.current.some((c) => c.status !== 'disabled' || c.id === saved?.connectionId));
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.connectFailed'));
-        return false;
       } finally {
         setBusy(false);
       }
@@ -354,11 +382,10 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   );
 
   const handleConnect = useCallback(async () => {
-    const ok = await connectGmail(orgId, address, displayName);
-    if (ok) {
+    await connectGmail(orgId, address, displayName, () => {
       setAddress('');
       setDisplayName('');
-    }
+    });
   }, [orgId, address, displayName, connectGmail]);
 
   const handleReconnect = useCallback(
@@ -382,12 +409,12 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
         await runAction({
           request: () => fetchWithAuth(`/tickets/mailbox/connections/${id}`, { method: 'DELETE' }),
           errorFallback: t('gmailMailbox.disconnectFailed'),
-          successMessage: t('gmailMailbox.disconnected'),
           onUnauthorized,
         });
         // The question and the row go at once; the list is read behind them.
         setDisconnecting(null);
         setConnections((shown) => shown.filter((connection) => connection.id !== id));
+        showToast({ type: 'success', message: t('gmailMailbox.disconnected') });
         void refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.disconnectFailed'));
@@ -399,10 +426,10 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   );
 
   const saveHandling = useCallback(
-    async (id: string, label: string | null, archive: boolean) => {
+    async (id: string, label: string | null, archive: boolean, onSaved: () => void) => {
       setBusy(true);
       try {
-        await runAction({
+        const saved = await runAction<{ gmailHandling?: unknown } | null>({
           request: () =>
             fetchWithAuth(`/tickets/mailbox/connections/${id}/gmail-handling`, {
               method: 'PATCH',
@@ -410,14 +437,16 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
               body: JSON.stringify({ label, archive }),
             }),
           errorFallback: t('gmailMailbox.handling.saveFailed'),
-          successMessage: t('gmailMailbox.handling.saved'),
           onUnauthorized,
         });
-        await refresh();
-        return true;
+        // The form goes, the row shows what was saved, then the message; the list is read behind them.
+        onSaved();
+        setConnections((shown) => shown.map((connection) => (
+          connection.id === id ? { ...connection, gmailHandling: parseGmailHandling(saved?.gmailHandling) ?? { label, archive, error: null } } : connection)));
+        showToast({ type: 'success', message: t('gmailMailbox.handling.saved') });
+        void refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.handling.saveFailed'));
-        return false;
       } finally {
         setBusy(false);
       }
@@ -427,10 +456,13 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
 
   const visible = connections.filter((c) => c.status !== 'disabled');
 
+  // A form that closed or a mailbox that is gone takes the focused button along.
+  const cardRef = useRef<HTMLElement>(null);
+  useListFocus(cardRef, t('gmailMailbox.title'));
   const notePressed = useDialogReturnFocus(disconnecting !== null, disconnecting !== null);
 
   return (
-    <section onClickCapture={notePressed} data-testid="gmail-mailbox-card" className="rounded-lg border p-4">
+    <section ref={cardRef} onClickCapture={notePressed} data-testid="gmail-mailbox-card" className="rounded-lg border p-4">
       <h3 className="text-base font-semibold">{t('gmailMailbox.title')}</h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {t('gmailMailbox.description')}
@@ -441,20 +473,35 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           {t('gmailMailbox.changeNeedsPartnerWide')}
         </p>
       ) : null}
+      {stale && !loading && visible.length > 0 ? (
+        <div className="mt-4">
+          <ReadFailed
+            variant="warning"
+            message={t('common:stateParts.error.refreshFailed')}
+            onRetry={() => refresh(true)}
+            testId="gmail-stale"
+            retryTestId="gmail-stale-retry"
+          />
+        </div>
+      ) : null}
       {loading ? (
         <p className="mt-4 text-sm text-muted-foreground">{t('common:states.loading')}</p>
-      ) : loadError ? (
-        <p className="mt-4 text-sm text-destructive" data-testid="gmail-load-error">{t('gmailMailbox.loadError')}</p>
+      // An empty list does not stay: it would say that no mailbox is connected.
+      ) : loadError || (stale && visible.length === 0) ? (
+        <div className="mt-4">
+          <ReadFailed message={t('gmailMailbox.loadError')} onRetry={() => refresh()} testId="gmail-load-error" retryTestId="gmail-load-retry" />
+        </div>
       ) : visible.length > 0 ? (
         <ul className="mt-4 space-y-3">
           {visible.map((c) => (
             <li
               key={c.id}
               data-testid="gmail-connection"
+              data-focus-row={c.id}
               className="flex flex-col gap-2 rounded border p-3"
             >
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-medium">{c.mailboxAddress}</span>
                   {c.displayName ? (
                     <span className="ml-2 text-sm text-muted-foreground">{c.displayName}</span>

@@ -115,7 +115,7 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
           kind="device"
           id={live ? deviceId : ''}
           name={name}
-          className="break-words text-sm font-medium [&>span]:line-clamp-2 [&>span]:whitespace-normal [&>span]:break-words"
+          className="break-words text-sm font-medium [&>span]:line-clamp-2 [&>span]:whitespace-normal [&>span]:break-words [&>span]:[word-break:normal]"
           testId="ticket-workbench-device-link"
         />
       </span>

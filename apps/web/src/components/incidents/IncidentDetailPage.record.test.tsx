@@ -27,6 +27,7 @@ vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal
 const download = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 vi.mock('@/lib/downloadBlob', () => download);
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { openFindingHref } from '../security/threats/findingLinks';
@@ -66,7 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // jsdom measures every width as 0, and the tab strip would fold its tabs away.
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
-  perms.list = [{ resource: 'alerts', action: 'read' }, { resource: 'alerts', action: 'write' }];
+  perms.list = [{ resource: 'alerts', action: 'read' }, { resource: 'alerts', action: 'write' }, { resource: 'organizations', action: 'read' }];
   useOrgStore.setState({
     organizations: [{ id: 'org-1', name: 'Acme Dental' }] as never, organizationsLoaded: true, currentOrgId: 'org-1', allOrgs: false, error: null,
   });
@@ -604,5 +605,23 @@ describe('the finding that the incident came from', () => {
     expect(line()).toHaveTextContent('Found by SentinelOne: example.exe');
     expect(line()).toHaveTextContent('Choose that organization at the top of the page');
     expect(link()).toBeNull();
+  });
+});
+
+describe('leaving the page with a text that is not sent', () => {
+  it('is asked while the dialog is open; the dialog itself keeps the text and asks nothing', async () => {
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await open();
+    await choose('note');
+    expect(confirmLeave()).toBe(true);
+    await userEvent.type(screen.getByTestId('incident-note-text'), 'Seen on the server');
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(confirmLeave()).toBe(true);
+    await choose('note');
+    expect(screen.getByTestId('incident-note-text')).toHaveValue('Seen on the server');
+    leave.mockRestore();
   });
 });

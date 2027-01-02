@@ -8,7 +8,7 @@
  */
 
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
-import { formatNumber } from '@/lib/i18n/format';
+import { formatBytes as formatSize } from '@/lib/utils';
 
 export type FilesystemSummary = {
   filesScanned?: number;
@@ -115,27 +115,17 @@ export const CLEANUP_ACTION_STATUSES: readonly CleanupActionStatus[] = [
   'skipped_budget',
 ];
 
+/** An agent does not report every size: a dash says so. */
 export function formatBytes(value: number | undefined): string {
-  if (value === undefined || !Number.isFinite(value)) return '-';
-  if (value <= 0) return '0 B';
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) {
-    return `${formatNumber(value / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB`;
-  }
-  if (value < 1024 * 1024 * 1024) {
-    return `${formatNumber(value / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
-  }
-  if (value < 1024 * 1024 * 1024 * 1024) {
-    return `${formatNumber(value / (1024 * 1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GB`;
-  }
-  return `${formatNumber(value / (1024 * 1024 * 1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TB`;
+  return formatSize(value, '-');
 }
 
-export function formatDateTime(value: string | undefined): string {
+export function formatDateTime(value: string | undefined, timeZone: string | undefined): string {
   if (!value) return '-';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return formatUserDateTime(parsed, {
+    timeZone,
     year: 'numeric',
     month: 'short',
     day: 'numeric',

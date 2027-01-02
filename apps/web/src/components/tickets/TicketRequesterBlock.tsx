@@ -215,7 +215,7 @@ export default function TicketRequesterBlock({ ticket, merged, canEdit, canWrite
             <button
               type="button"
               onClick={save}
-              className="rounded-md bg-primary px-2 py-0.5 text-xs font-medium text-white"
+              className="rounded-md bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground"
               data-testid="ticket-workbench-requester-save"
             >
               {t('common:actions.save')}

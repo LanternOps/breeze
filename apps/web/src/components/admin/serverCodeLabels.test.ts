@@ -1,7 +1,7 @@
-import { SENDING_DOMAIN_STATUSES, SENDING_DOMAIN_STATUS_REASONS } from '@breeze/shared';
+import { SENDING_DOMAIN_STATUSES, SENDING_DOMAIN_STATUS_REASONS, SUPPORTED_LOCALES } from '@breeze/shared';
 import { describe, expect, it } from 'vitest';
-import { i18n } from '@/lib/i18n';
-import { codeLabel, domainStateLabel, ipSourceLabel, suspendLeftoversText, trustReasonText } from './serverCodeLabels';
+import { i18n, loadLocale } from '@/lib/i18n';
+import { ADMIN_REASON, codeLabel, domainStateLabel, ipSourceLabel, suspendLeftoversText, trustReasonText } from './serverCodeLabels';
 
 const t = i18n.getFixedT('en', 'admin');
 const has = (key: string) => i18n.exists(`admin:admin.sendingDomainsAdmin.${key}`);
@@ -21,6 +21,7 @@ describe('the words for what the server sends as a code', () => {
     expect(codeLabel(t, 'trustState', code)).toBe(code);
     expect(domainStateLabel(t, code, code)).toBe(`${code} (${code})`);
     expect(trustReasonText(t, `auto:${code}`)).toBe(`auto:${code}`);
+    expect(trustReasonText(t, `admin:${code}`)).toBe(`admin:${code}`);
   });
 
   it('a reason that a person typed is not taken for a code', () => {
@@ -28,8 +29,16 @@ describe('the words for what the server sends as a code', () => {
     expect(trustReasonText(t, 'auto:card_testing')).toBe('Automatic: card testing suspected');
   });
 
+  it.each(SUPPORTED_LOCALES)('what an administrator did has words in %s, and not those of a code', async (locale) => {
+    await loadLocale(locale);
+    const words = Object.values(ADMIN_REASON).map((code) => trustReasonText(i18n.getFixedT(locale, 'admin'), code));
+    expect(words.filter((text) => text.includes(':') || text.includes('_'))).toEqual([]);
+    const english = Object.values(ADMIN_REASON).map((code) => trustReasonText(t, code));
+    if (locale !== 'en') expect(words.filter((text) => english.includes(text))).toEqual([]);
+  });
+
   it.each([
-    [null, 'hosting', 'not recorded'], ['offline', 'unknown', 'offline: nothing found'], ['offline', 'hosting', 'offline baseline'],
+    [null, 'hosting', 'no source recorded'], ['offline', 'unknown', 'offline: nothing found'], ['offline', 'hosting', 'offline baseline'],
     ['offline-partial', 'unknown', 'offline: Tor list only'], ['none', 'unknown', 'private address, not checked'], ['ipinfo', 'hosting', 'ipinfo'],
   ])('the source %s of the class %s reads "%s"', (source, ipClass, words) => {
     expect(ipSourceLabel(t, ipClass, source)).toBe(words);

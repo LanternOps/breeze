@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -59,10 +60,10 @@ test.describe('AI suggested fixes', () => {
   let page: Page;
   test.setTimeout(90_000);
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     // Fresh ids every run, so a serial retry never trips over leftover rows.
     seed = seedFromFile<Seed>('seed-fix-memory.sql', ['ALERT_ID', 'MEMORY_SUGGESTION_ID', 'BUILTIN_ID', 'STEPS_ID', 'DRAFT_ID', 'MEMORY_ID']);
-    ctx = await browser.newContext({ storageState: workerStorageState });
+    ctx = await openWorkerContext();
     page = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {
@@ -78,8 +79,8 @@ test.describe('AI suggested fixes', () => {
     await expect(panel.aiWrittenLabel(seed.stepsId)).toBeVisible();
   });
 
-  // No live model on the stack, so the request is denied; observed deterministic
-  // across repeated runs. UNCOVERED here: research-state-running/-failed/
+  // No live model on the stack, so the request is refused, or fails where the
+  // stack has a placeholder key. UNCOVERED here: research-state-running/
   // -no-safe-fix/-credits (need a real run or a billing denial) and the
   // running -> done transition; those are covered by the web unit tests.
   test('Research deeper always lands on an explicit state, never an empty panel', async () => {

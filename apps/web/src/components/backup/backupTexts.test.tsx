@@ -142,16 +142,25 @@ describe('changed block tracking', () => {
 describe('the tab strip on a narrow screen', () => {
   it('keeps every tab in the strip and brings the one a link opens into view', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 767px)', media: query, addEventListener: () => {}, removeEventListener: () => {} }));
-    const scrolled: string[] = [];
-    const before = HTMLElement.prototype.scrollIntoView;
-    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { scrolled.push(this.dataset.testid ?? ''); };
+    // Each tab is 100 px wide, and the strip shows three of them.
+    let scrolled = 0;
+    vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => scrolled);
+    vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation((to) => { scrolled = to; });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = ALL_TABS.findIndex((tab) => this.getAttribute('data-testid') === `backup-tab-${tab}`);
+      const left = at < 0 ? 0 : at * 100 - scrolled;
+      return { left, right: left + 100, width: 100 } as DOMRect;
+    });
     try {
       const { rerender } = render(<BackupTabStrip activeTab="overview" visibleTabs={ALL_TABS} selectTab={vi.fn()} />);
       expect(screen.getAllByRole('tab')).toHaveLength(ALL_TABS.length);
       rerender(<BackupTabStrip activeTab="sla" visibleTabs={ALL_TABS} selectTab={vi.fn()} />);
-      expect(scrolled.at(-1)).toBe('backup-tab-sla');
+      const sla = screen.getByTestId('backup-tab-sla').getBoundingClientRect();
+      expect(sla.left).toBeGreaterThanOrEqual(0);
+      expect(sla.right).toBeLessThanOrEqual(300);
     } finally {
-      HTMLElement.prototype.scrollIntoView = before;
+      vi.restoreAllMocks();
       vi.unstubAllGlobals();
     }
   });

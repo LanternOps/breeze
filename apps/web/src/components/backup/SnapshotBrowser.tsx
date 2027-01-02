@@ -1103,7 +1103,7 @@ export default function SnapshotBrowser() {
               <SnapshotProtectionQuestion
                 action={pendingProtection}
                 snapshot={selectedSnapshot}
-                name={selectedSnapshotDisplayLabel}
+                name={[selectedSnapshotDisplayLabel, selectedSnapshot.createdAt && formatDateTime(selectedSnapshot.createdAt)].filter(Boolean).join(', ')}
                 chosen={immutabilityMode}
                 days={immutableDays}
                 formatTime={formatDateTime}

@@ -16,6 +16,7 @@ const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; ac
 vi.mock('../../stores/auth', () => {
   const state = () => ({ user: { id: 'user-1', name: 'Todd', permissions: auth.permissions } });
   return {
+    fetchAndApplyPreferences: vi.fn(async () => {}),
     fetchWithAuth: vi.fn(),
     registerOrgIdProvider: vi.fn(),
     useAuthStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel(state()) : state()), { getState: state }),

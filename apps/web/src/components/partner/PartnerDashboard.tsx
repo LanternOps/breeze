@@ -305,7 +305,7 @@ export default function PartnerDashboard() {
                 <tbody>
                   {organizations.map((org) => (
                     <tr key={org.id} className="border-t" data-testid={`partner-billing-${org.id}`}>
-                      <td className="px-3 py-2"><EntityLink kind="org" id={org.id} name={org.name} /></td>
+                      <td className="px-3 py-2"><EntityLink kind="org" id={org.id} name={org.name} className="[&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:wrap-anywhere [&>span]:[word-break:normal]" /></td>
                       <td
                         className="px-3 py-2 text-right text-sm font-semibold text-foreground"
                         data-testid={`partner-dashboard-mrr-${org.id}`}

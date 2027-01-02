@@ -4,6 +4,7 @@ import { useIsOrganizationScope } from './partnerOnlyFeatures';
 import { formatMinutes } from './timeFormat';
 import { formatMoney } from '../components/billing/shared/format';
 import { broadcastBillingChanged, onBillingChanged, onTimerChanged } from './timerActions';
+import { useOnWindowReturn } from '../hooks/useOnWindowReturn';
 
 /** Customer work approval (#8196): shapes of GET /tickets/:id/approval-summary. */
 export type Effective<T> = { value: T; source: 'org' | 'partner' | 'default' };
@@ -95,9 +96,39 @@ export function notifyApprovalChanged(): void {
   broadcastBillingChanged();
 }
 
+type SummaryAnswer = { status: number; data: ApprovalSummary | null };
+/** By ticket: the reads of this tick, and those of a return to the window that have no answer yet. */
+const readsOfTick = new Map<string, Promise<SummaryAnswer>>();
+const readsOfReturn = new Map<string, Promise<SummaryAnswer>>();
+
 /**
- * Loads the approval summary and keeps it fresh: reloads on ticket switch and on
- * the shared billing / timer change events. Only a 403/404 (org-scope caller, or
+ * Reads the approvals of a ticket, once for all who ask in the same tick: the
+ * rail, and each held entry with its chip and Write off. `onReturn`: the person
+ * came back to the window, which the browser can say twice (visible, then
+ * focused): that is one read. Rejects when no answer came.
+ */
+export function readApprovalSummary(ticketId: string, { onReturn = false } = {}): Promise<SummaryAnswer> {
+  const shared = readsOfTick.get(ticketId) ?? (onReturn ? readsOfReturn.get(ticketId) : undefined);
+  if (shared) return shared;
+  const read = (async () => {
+    const res = await fetchWithAuth(`/tickets/${encodeURIComponent(ticketId)}/approval-summary`);
+    const body = res.ok ? ((await res.json().catch(() => null)) as { data?: ApprovalSummary } | null) : null;
+    return { status: res.status, data: body?.data ?? null };
+  })();
+  readsOfTick.set(ticketId, read);
+  setTimeout(() => { if (readsOfTick.get(ticketId) === read) readsOfTick.delete(ticketId); }, 0);
+  if (onReturn) {
+    readsOfReturn.set(ticketId, read);
+    const ended = () => { if (readsOfReturn.get(ticketId) === read) readsOfReturn.delete(ticketId); };
+    read.then(ended, ended);
+  }
+  return read;
+}
+
+/**
+ * Loads the approval summary and keeps it fresh: reloads on ticket switch, on
+ * the shared billing / timer change events, and when the person comes back to
+ * the window, since the customer answers elsewhere. Only a 403/404 (org-scope caller, or
  * the feature off) resolves to `summary: null`; any other failure keeps the
  * previous summary and sets `error` so the rail can offer a retry.
  */
@@ -116,32 +147,41 @@ export function useTicketApprovalSummary(ticketId: string): {
   const [error, setError] = useState(false);
   const latest = useRef(ticketId);
   latest.current = ticketId;
+  // The number of the newest read, and of the newest one that was shown.
+  const asked = useRef(0);
+  const shown = useRef(0);
 
-  const reload = useCallback(async () => {
+  const read = useCallback(async (onReturn: boolean) => {
     if (orgScope) return;
     const requested = ticketId;
+    const mine = ++asked.current;
+    // An answer for the previously selected ticket, or an older one that comes late.
+    const isPast = () => requested !== latest.current || mine < shown.current;
     try {
-      const res = await fetchWithAuth(`/tickets/${ticketId}/approval-summary`);
-      if (requested !== latest.current) return; // a response for the previously selected ticket
+      const res = await readApprovalSummary(ticketId, { onReturn });
+      if (isPast()) return;
       if (res.status === 403 || res.status === 404) {
         // Not applicable (org-scope caller, or the feature is off): render nothing.
+        shown.current = mine;
         setSummary(null);
         setError(false);
         return;
       }
-      const body = res.ok ? ((await res.json().catch(() => null)) as { data?: ApprovalSummary } | null) : null;
-      if (requested !== latest.current) return;
-      if (!body?.data) throw new Error(`approval-summary failed (${res.status})`);
-      setSummary(body.data);
+      if (!res.data) throw new Error(`approval-summary failed (${res.status})`);
+      shown.current = mine;
+      setSummary(res.data);
       setError(false);
     } catch (err) {
       console.warn('[ticketApproval] summary load failed', err);
       // Keep whatever we already have; a transient failure must not wipe the cards.
-      if (requested === latest.current) setError(true);
+      // Nobody asked for the read of a return: it fails without a word.
+      if (!onReturn && !isPast()) setError(true);
     } finally {
       if (requested === latest.current) setLoading(false);
     }
   }, [ticketId, orgScope]);
+  const reload = useCallback(() => read(false), [read]);
+  useOnWindowReturn(() => void read(true));
 
   useEffect(() => {
     setSummary(null);

@@ -18,6 +18,7 @@ import { networkAssetRowFacts } from './networkAssetBulkActions';
 import { assetRowLabel, DEFAULT_ASSET_COLUMNS, networkAssetColumns, type NetworkAssetPage } from './networkAssetColumns';
 import type { NetworkAssetQuery } from './networkAssetSource';
 import { NetworkAssetTiles, type AssetTile } from './NetworkAssetTiles';
+import { webPagesOf } from './printerRows';
 
 export type { AssetTile };
 
@@ -53,9 +54,10 @@ const NO_ACTIONS: ObjectAction<NetworkAssetListRow, NetworkAssetQuery>[] = [];
 /** What the row menu knows of the polling. */
 function snmpOf({ facts, printer }: NetworkAssetListRow): { configured: boolean; isActive: boolean } | undefined {
   if (facts) return { configured: facts.snmp !== null, isActive: facts.snmp?.isActive === true };
-  // "Not monitored" also stands for a paused printer that never reported, so the
-  // row cannot tell which it is: its menu leaves polling to the settings.
-  return printer && { configured: printer.state !== 'not_monitored', isActive: printer.stateReason !== 'paused' };
+  return printer && {
+    configured: printer.state !== 'not_monitored' || printer.stateReason === 'paused',
+    isActive: printer.stateReason !== 'paused',
+  };
 }
 
 export default function NetworkAssetListView({
@@ -116,7 +118,7 @@ export default function NetworkAssetListView({
           <NetworkAssetRowActions
             asset={{ id: row.id, name: rowLabel(row), ipAddress: row.ipAddress }}
             // Ports that were not checked say nothing: the button then finds out on a press.
-            webPages={row.facts?.webPages.state === 'unchecked' ? undefined : row.facts?.webPages.pages}
+            webPages={webPagesOf(row)?.state === 'unchecked' ? undefined : webPagesOf(row)?.pages}
             snmp={snmpOf(row)}
             approvalStatus={row.facts?.approvalStatus}
             onViewDetails={onViewDetails && (() => onViewDetails(row))}

@@ -35,6 +35,22 @@ const DATA_TYPE_KEYS: Record<string, string> = {
   financial: 'financial',
 };
 
+/** What a scan looks for, by the id that the agent sends (`sensitivePatternCatalog`, agent). */
+const PATTERN_KEYS: Record<string, string> = {
+  pii_ssn: 'socialSecurity',
+  ssn: 'socialSecurity',
+  pii_email: 'email',
+  pci_card_number: 'cardNumber',
+  phi_medical_reference: 'medicalRecord',
+  credential_aws_access_key: 'awsAccessKey',
+  credential_private_key: 'privateKey',
+  credential_secret_assignment: 'secretInText',
+  financial_account_reference: 'bankAccount',
+  bank_account: 'bankAccount',
+};
+/** The same word in every language. */
+const PATTERN_NAMES: Record<string, string> = { financial_iban: 'IBAN' };
+
 /** Fallback for an enum value with no catalog entry: "some_value" → "Some value". */
 export function humanizeRaw(value: string): string {
   const spaced = value.replace(/_/g, ' ');
@@ -53,7 +69,7 @@ export function sortByRisk<T>(entries: Array<[string, T]>): Array<[string, T]> {
 }
 
 export function useSensitiveDataLabels() {
-  const { t } = useTranslation('security');
+  const { t } = useTranslation(['security', 'common']);
   return useMemo(() => {
     const lookup = (group: string, keys: Record<string, string>, value: string, fallback: string) => {
       const key = keys[value];
@@ -66,6 +82,12 @@ export function useSensitiveDataLabels() {
       scanStatusLabel: (status: string) => lookup('scanStatus', SCAN_STATUS_KEYS, status, humanizeRaw(status)),
       dataTypeLabel: (dataType: string) =>
         lookup('dataType', DATA_TYPE_KEYS, dataType, dataTypeLabel(dataType)),
+      patternLabel: (patternId: string) => {
+        const key = PATTERN_KEYS[patternId];
+        return key
+          ? t(/* i18n-dynamic */ `common:longTail.sensitiveData.patterns.${key}`)
+          : PATTERN_NAMES[patternId] ?? humanizeRaw(patternId ?? '');
+      },
     };
   }, [t]);
 }

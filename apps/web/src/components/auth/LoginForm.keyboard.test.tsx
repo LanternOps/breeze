@@ -9,13 +9,35 @@ vi.mock('../../stores/featuresStore', () => ({ useRegistrationGate: () => ({ ena
 import LoginForm from './LoginForm';
 
 describe('LoginForm by keyboard', () => {
+  it('Tab goes from the address to the password, and only then to the forgotten password', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<LoginForm onSubmit={onSubmit} />);
+    await user.click(screen.getByLabelText('Email'));
+    await user.keyboard('tech@example.com{Tab}');
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByTestId('login-submit')).toHaveFocus();
+  });
+
+  it('address, Tab, password, Enter signs in', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<LoginForm onSubmit={onSubmit} />);
+    await user.click(screen.getByLabelText('Email'));
+    await user.keyboard('tech@example.com{Tab}not-the-one{Enter}');
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ email: 'tech@example.com', password: 'not-the-one' }));
+  });
+
   it('ties the reason to a wrong field, says it, and puts the person into the field', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     render(<LoginForm onSubmit={onSubmit} />);
     await user.click(screen.getByLabelText('Email'));
     // The browser itself stops what has no "@"; this is what it lets through.
-    await user.keyboard('nobody@example{Tab}{Tab}{Enter}');
+    await user.keyboard('nobody@example{Tab}{Enter}');
     const email = screen.getByLabelText('Email');
     await vi.waitFor(() => expect(email).toHaveFocus());
     expect(email).toBeInvalid();
@@ -85,7 +107,6 @@ describe('LoginForm when the address turns out to sign in elsewhere', () => {
     expect(line).toBeEmptyDOMElement();
     await user.type(screen.getByLabelText('Email'), 'tech@example.com');
     await user.tab();
-    await user.tab();
     await user.keyboard('half');
     await arrive();
     expect(screen.getByLabelText('Password')).toHaveFocus();
@@ -99,6 +120,8 @@ describe('LoginForm when the address turns out to sign in elsewhere', () => {
     const { user, onSelect, arrive } = setup();
     await user.click(screen.getByLabelText('Password'));
     await arrive();
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveFocus();
     await user.tab();
     expect(screen.getByTestId('login-submit')).toHaveFocus();
     await user.tab();

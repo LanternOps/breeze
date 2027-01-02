@@ -460,7 +460,6 @@
     "deleteKeyConfirm": "Tem certeza de que deseja excluir a chave \"{{name}}\", todas as suas subchaves e seus valores? Esta ação não pode ser desfeita.",
     "deleteValue": "Excluir valor",
     "deleteValueConfirm": "Tem certeza de que deseja excluir o valor \"{{name}}\"? Esta ação não pode ser desfeita.",
-    "device": "Dispositivo: {{id}}",
     "editValue": "Editar valor",
     "enterDecimalValue": "Informe o valor decimal",
     "enterHexBytes": "Insira bytes hexadecimais separados por espaços (ex.: 00 01 02 03)",
@@ -612,15 +611,6 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "O dispositivo solicitado não existe ou você não tem acesso a ele.",
-    "deviceNotFoundTitle": "Dispositivo não encontrado",
-    "errorTitle": "Não foi possível abrir o terminal",
-    "errors": {
-      "deviceNotFound": "Dispositivo não encontrado",
-      "fetchDevice": "Falha ao carregar o dispositivo",
-      "generic": "Ocorreu um erro"
-    },
-    "offlineWarning": "O dispositivo está {{status}}. Mesmo assim, tentaremos conectar.",
     "title": "Terminal remoto"
   },
   "remoteToolsPage": {
@@ -694,7 +684,6 @@
     "adjustSearch": "Tente ajustar sua pesquisa",
     "arguments": "Argumentos",
     "author": "Autor",
-    "deviceId": "ID do dispositivo: {{id}}",
     "inFolder": " em {{folder}}",
     "lastResult": "Último resultado",
     "lastRun": "Última execução",

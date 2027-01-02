@@ -3,6 +3,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import WebhookList from './WebhookList';
 
+// The list draws each webhook also as a card for a phone: WebhookList.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
+
 describe('WebhookList status filter select accessible name (#7156)', () => {
   it('gives the status filter select a real accessible name', () => {
     render(<WebhookList webhooks={[]} />);
@@ -25,14 +28,14 @@ describe('WebhookList search', () => {
     fireEvent.change(box, { target: { value: 'ticket' } });
     expect(screen.getByText('Ticket relay')).toBeInTheDocument();
     expect(screen.queryByText('Alert relay')).toBeNull();
-    expect(screen.getByText(/1 of 2/)).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 webhooks')).toBeInTheDocument();
 
     fireEvent.change(box, { target: { value: '/ONE' } });
     expect(screen.getByText('Alert relay')).toBeInTheDocument();
     expect(screen.queryByText('Ticket relay')).toBeNull();
 
     fireEvent.keyDown(box, { key: 'Escape' });
-    expect(screen.getByText(/2 of 2/)).toBeInTheDocument();
+    expect(screen.getByText('2 of 2 webhooks')).toBeInTheDocument();
   });
 });
 
@@ -85,9 +88,9 @@ describe('WebhookList sorting and pages', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sort by Status' }));
     expect(shown()).toEqual(['Alpha', 'Charlie', 'Bravo']);
     // A webhook that never delivered stands last, in both directions.
-    fireEvent.click(screen.getByTestId('webhooks-sort-delivered'));
+    fireEvent.click(screen.getByTestId('webhooks-table-sort-delivered'));
     expect(shown()).toEqual(['Bravo', 'Alpha', 'Charlie']);
-    fireEvent.click(screen.getByTestId('webhooks-sort-delivered'));
+    fireEvent.click(screen.getByTestId('webhooks-table-sort-delivered'));
     expect(shown()).toEqual(['Alpha', 'Bravo', 'Charlie']);
   });
 
@@ -105,14 +108,12 @@ describe('WebhookList sorting and pages', () => {
 describe('WebhookList opens a webhook without a mouse', () => {
   const hook = { id: 'a', name: 'Alert relay', url: 'https://example.com/one', events: [], status: 'active' as const };
 
-  it('the name is a button that opens the webhook once; the row still opens it too', () => {
+  it('the name is a button that opens the webhook once', () => {
     const onSelect = vi.fn();
     render(<WebhookList webhooks={[hook]} onSelect={onSelect} />);
     fireEvent.click(screen.getByRole('button', { name: 'Alert relay' }));
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith(hook);
-    fireEvent.click(screen.getByText('https://example.com/one'));
-    expect(onSelect).toHaveBeenCalledTimes(2);
   });
 
   it('offers no button where there is nothing to open', () => {

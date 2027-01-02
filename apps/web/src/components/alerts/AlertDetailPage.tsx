@@ -156,7 +156,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
       const data = await response.json();
       if (read !== newestRead.current) return;
       const deviceName = isDeviceAlert({ ownerKind: data.ownerKind, deviceId: data.deviceId })
-        ? data.device?.hostname || data.deviceName || stableT('alertDetailPage.unknownDevice')
+        ? data.deviceName || data.device?.hostname || stableT('alertDetailPage.unknownDevice')
         : data.subjectName || data.ownerLabel || stableT(data.ownerKind === 'topology_site' ? 'subject.topologySite' : 'subject.backupWorkload');
       // Map API response to component structure
       setAlert({
@@ -278,7 +278,13 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
         <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm">{alert.message}</p>
       </div>
 
-      <RemediationSuggestionsPanel sourceType="alert" sourceId={alert.id} orgId={alert.orgId} />
+      <RemediationSuggestionsPanel
+        sourceType="alert"
+        sourceId={alert.id}
+        orgId={alert.orgId}
+        device={isDeviceAlert(alert) && alert.deviceId ? { id: alert.deviceId, name: alert.deviceName } : null}
+        sourceTitle={alert.title}
+      />
 
       {isDeviceAlert(alert) && alert.anomalyContext && (
         <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-6 shadow-xs">
@@ -286,7 +292,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <p className="text-xs text-muted-foreground">{t('alertDetailPage.metric')}</p>
-              <p className="text-sm font-medium">{alert.anomalyContext.metricName ?? t('alertDetailPage.unknownMetric')}</p>
+              <p className="[overflow-wrap:anywhere] text-sm font-medium">{alert.anomalyContext.metricName ?? t('alertDetailPage.unknownMetric')}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">{t('alertDetailPage.type')}</p>

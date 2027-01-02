@@ -26,7 +26,7 @@ const answer = (...admissions: string[]) => ({
   targets: admissions.map((admission, i) => ({ requestedDeviceId: `d-${i + 1}`, admission })),
 }) as unknown as ScriptExecuteResult;
 
-const QUESTION = 'Run “Clean up” on 2 device(s) as System.';
+const QUESTION = 'Run “Clean up” on 2 devices as System.';
 const execute = () => screen.getByRole('button', { name: /^(Execute|Confirm Execute|Executing\.\.\.|Queued|Review result)$/ });
 const saidBy = (role: 'status' | 'alert', text: string) =>
   screen.queryAllByRole(role).filter((region) => region.textContent?.includes(text));
@@ -136,7 +136,7 @@ describe('ScriptExecutionModal with the keyboard', () => {
     const user = userEvent.setup();
     const { onExecute } = open({ initialDeviceIds: [] });
     expect(execute()).toHaveAttribute('aria-disabled', 'true');
-    expect(execute()).toHaveAccessibleDescription(expect.stringContaining('0 device(s) selected'));
+    expect(execute()).toHaveAccessibleDescription(expect.stringContaining('0 devices selected'));
     execute().focus();
     expect(execute()).toHaveFocus();
     await user.keyboard('{Enter}');

@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Stub the five tab islands — each has its own test file; here we only test
 // the hash routing shell.
-vi.mock('./OrgsTab', () => ({
+vi.mock('./OrgsTab', async (original) => ({
+  ...(await original<typeof import('./OrgsTab')>()),
   default: ({ onOpenPolicy }: { onOpenPolicy: (id: string) => void }) => (
     <button data-testid="stub-orgs" onClick={() => onOpenPolicy('ORG-1')}>
       orgs
@@ -30,12 +31,26 @@ vi.mock('./TemplatesTab', () => ({ default: () => <div data-testid="stub-templat
 const grants = vi.hoisted(() => ({
   current: undefined as { resource: string; action: string }[] | undefined,
 }));
-vi.mock('../../stores/auth', () => ({
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', async (original) => ({
+  ...(await original<typeof import('../../stores/auth')>()),
+  fetchWithAuth: fetchMock,
   useAuthStore: (selector: (s: { user: { permissions?: { resource: string; action: string }[] } }) => unknown) =>
     selector({ user: { permissions: grants.current } }),
 }));
 
 import AiForOfficePage, { getStateFromHash } from './AiForOfficePage';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
+
+const answer = (status: number, body: unknown = {}) => ({ ok: status < 400, status, json: async () => body });
+beforeEach(() => { fetchMock.mockReset().mockResolvedValue(answer(200, { data: [] })); });
+
+/** The page once the server said that AI for Office is on. */
+async function open() {
+  const view = render(<AiForOfficePage />);
+  await waitFor(() => expect(screen.queryByTestId('ai-office-tab-loading')).toBeNull());
+  return view;
+}
 
 it.each([
   ['orgs&orgs.sort=cost.desc', { tab: 'orgs' }],
@@ -48,6 +63,24 @@ it.each([
   expect(getStateFromHash(hash)).toEqual(state);
 });
 
+describe('another organization picked at the top', () => {
+  it.each([
+    ['#sessions', 'sessions'],
+    ['#templates&templates.q=budget', 'templates'],
+    ['#usage', 'usage'],
+    ['#sessions/s-1&sessions.page=2', 'sessions'],
+    ['#policy/ORG-1', 'orgs'],
+    ['', 'orgs'],
+  ])('keeps the tab of %s, and nothing of the organization before', async (hash, kept) => {
+    grants.current = [{ resource: 'client_ai_templates', action: 'read' }];
+    window.history.replaceState(null, '', `/ai-for-office${hash}`);
+    const { unmount } = await open();
+    expect(orgSwitchKeptHash()).toBe(kept);
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+});
+
 describe('AiForOfficePage', () => {
   giveTabsRoom();
   beforeEach(() => {
@@ -55,31 +88,31 @@ describe('AiForOfficePage', () => {
     grants.current = [{ resource: 'client_ai_templates', action: 'read' }];
   });
 
-  it('the heading carries the ai_for_office Beta badge', () => {
-    render(<AiForOfficePage />);
+  it('the heading carries the ai_for_office Beta badge', async () => {
+    await open();
     expect(screen.getByRole('heading', { level: 1 })).toContainElement(screen.getByTestId('maturity-badge-ai_for_office'));
   });
 
-  it('defaults to the orgs tab', () => {
-    render(<AiForOfficePage />);
+  it('defaults to the orgs tab', async () => {
+    await open();
     expect(screen.getByTestId('stub-orgs')).toBeInTheDocument();
   });
 
   // #6004: the tab was called just "Usage", which read like a third AI budget
   // page next to /settings/ai-usage and the partner AI budgets tab.
-  it('labels the usage tab "Office add-in usage"', () => {
-    render(<AiForOfficePage />);
+  it('labels the usage tab "Office add-in usage"', async () => {
+    await open();
     expect(screen.getByTestId('ai-office-tab-usage').textContent).toBe('Office add-in usage');
   });
 
-  it('reads the initial tab from the hash', () => {
+  it('reads the initial tab from the hash', async () => {
     window.location.hash = '#sessions';
-    render(<AiForOfficePage />);
+    await open();
     expect(screen.getByTestId('stub-sessions')).toBeInTheDocument();
   });
 
-  it('switches tabs on click and writes the hash', () => {
-    render(<AiForOfficePage />);
+  it('switches tabs on click and writes the hash', async () => {
+    await open();
     fireEvent.click(screen.getByTestId('ai-office-tab-usage'));
     expect(screen.getByTestId('stub-usage')).toBeInTheDocument();
     expect(window.location.hash).toBe('#usage');
@@ -88,14 +121,14 @@ describe('AiForOfficePage', () => {
     expect(window.location.hash).toBe('#templates');
   });
 
-  it('routes #policy/<orgId> deep links to the policy editor', () => {
+  it('routes #policy/<orgId> deep links to the policy editor', async () => {
     window.location.hash = '#policy/ORG-9';
-    render(<AiForOfficePage />);
+    await open();
     expect(screen.getByTestId('stub-policy-org').textContent).toBe('ORG-9');
   });
 
-  it('OrgsTab → policy editor → back round-trip updates the hash', () => {
-    render(<AiForOfficePage />);
+  it('OrgsTab → policy editor → back round-trip updates the hash', async () => {
+    await open();
     fireEvent.click(screen.getByTestId('stub-orgs')); // calls onOpenPolicy('ORG-1')
     expect(screen.getByTestId('stub-policy-org').textContent).toBe('ORG-1');
     expect(window.location.hash).toBe('#policy/ORG-1');
@@ -104,16 +137,16 @@ describe('AiForOfficePage', () => {
     expect(window.location.hash).toBe('#orgs');
   });
 
-  it('a link to one session opens the sessions tab', () => {
+  it('a link to one session opens the sessions tab', async () => {
     window.location.hash = '#sessions/SESSION-1';
-    render(<AiForOfficePage />);
+    await open();
     expect(screen.getByTestId('stub-sessions')).toBeInTheDocument();
     expect(getStateFromHash('sessions/')).toEqual({ tab: 'sessions' });
   });
 
   it('a session link followed from an edited policy still leads to that session once the edits are dropped', async () => {
     window.location.hash = '#policy/ORG-1';
-    render(<AiForOfficePage />);
+    await open();
     fireEvent.click(await screen.findByTestId('stub-policy-edit'));
     window.history.replaceState(null, '', '#sessions/SESSION-1');
     act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
@@ -129,17 +162,17 @@ describe('AiForOfficePage', () => {
   });
 
   describe('templates tab gating', () => {
-    it('hides the templates tab without client_ai_templates:read', () => {
+    it('hides the templates tab without client_ai_templates:read', async () => {
       grants.current = [{ resource: 'organizations', action: 'read' }];
-      render(<AiForOfficePage />);
+      await open();
       expect(screen.getByTestId('ai-office-tab-usage')).toBeInTheDocument();
       expect(screen.queryByTestId('ai-office-tab-templates')).toBeNull();
     });
 
-    it('falls back to the orgs tab on a #templates deep link without the grant and rewrites the hash', () => {
+    it('falls back to the orgs tab on a #templates deep link without the grant and rewrites the hash', async () => {
       grants.current = [{ resource: 'organizations', action: 'read' }];
       window.location.hash = '#templates';
-      render(<AiForOfficePage />);
+      await open();
       expect(screen.queryByTestId('stub-templates')).toBeNull();
       expect(screen.getByTestId('stub-orgs')).toBeInTheDocument();
       expect(window.location.hash).toBe('#orgs');
@@ -157,10 +190,10 @@ describe('AiForOfficePage', () => {
       expect(window.location.hash).toBe('#templates');
     });
 
-    it('shows the templates tab to the wildcard grant', () => {
+    it('shows the templates tab to the wildcard grant', async () => {
       grants.current = [{ resource: '*', action: '*' }];
       window.location.hash = '#templates';
-      render(<AiForOfficePage />);
+      await open();
       expect(screen.getByTestId('ai-office-tab-templates')).toBeInTheDocument();
       expect(screen.getByTestId('stub-templates')).toBeInTheDocument();
     });
@@ -175,7 +208,7 @@ describe('AiForOfficePage', () => {
       expect(window.location.hash).toBe('#policy/ORG-1');
     };
     window.location.hash = '#policy/ORG-1';
-    render(<AiForOfficePage />);
+    await open();
     fireEvent.click(await screen.findByTestId('stub-policy-edit'));
 
     fireEvent.click(screen.getByTestId('ai-office-tab-usage'));
@@ -196,7 +229,7 @@ describe('AiForOfficePage', () => {
 
   it('says which tab is open, and the arrow keys go through them', async () => {
     const user = userEvent.setup();
-    render(<AiForOfficePage />);
+    await open();
     expect(screen.getByRole('tablist', { name: 'Breeze AI for Office' })).toBeInTheDocument();
     const tab = (name: string) => screen.getByRole('tab', { name });
     expect(tab('Organizations')).toHaveAttribute('aria-selected', 'true');
@@ -209,9 +242,9 @@ describe('AiForOfficePage', () => {
     expect(window.location.hash).toBe('#sessions');
   });
 
-  it('the policy of an organization stands under the tab Organizations', () => {
+  it('the policy of an organization stands under the tab Organizations', async () => {
     window.location.hash = '#policy/ORG-9';
-    render(<AiForOfficePage />);
+    await open();
     expect(screen.getByRole('tab', { name: 'Organizations' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Organizations' })).toContainElement(screen.getByTestId('stub-policy'));
   });
@@ -219,7 +252,7 @@ describe('AiForOfficePage', () => {
   it('the keys do not leave an edited policy either: the focus stays on its tab until the answer', async () => {
     const user = userEvent.setup();
     window.location.hash = '#policy/ORG-1';
-    render(<AiForOfficePage />);
+    await open();
     fireEvent.click(screen.getByTestId('stub-policy-edit'));
     screen.getByRole('tab', { name: 'Organizations' }).focus();
     await user.keyboard('{ArrowRight}');
@@ -229,5 +262,68 @@ describe('AiForOfficePage', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByTestId('stub-sessions')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Sessions' })).toHaveFocus());
+  });
+});
+
+describe('AI for Office that is off', () => {
+  giveTabsRoom();
+  beforeEach(() => { grants.current = [{ resource: '*', action: '*' }]; });
+  const off = (code?: string) => answer(404, { error: 'Breeze AI for Office is not enabled', code });
+  const noTab = () => {
+    for (const tab of ['orgs', 'policy', 'sessions', 'usage', 'templates']) expect(screen.queryByTestId(`stub-${tab}`)).toBeNull();
+  };
+
+  it.each(['#orgs', '#templates', '#policy/ORG-1', '#sessions', '#usage'])('for the partner: %s says so and whom to ask, and draws nothing below', async (hash) => {
+    window.history.replaceState(null, '', `/ai-for-office${hash}`);
+    fetchMock.mockResolvedValue(off('client_ai_partner_not_enabled'));
+    await open();
+    const notice = screen.getByTestId('ai-office-not-enabled');
+    expect(notice).toHaveTextContent('Breeze AI for Office is turned off for your partner.');
+    expect(notice).toHaveTextContent('Whoever runs this Breeze server');
+    expect(notice).not.toHaveTextContent('CLIENT_AI_ENTRA_CLIENT_ID');
+    expect(notice.compareDocumentPosition(screen.getByRole('tablist')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    noTab();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is announced: the live region was there before the answer', async () => {
+    fetchMock.mockResolvedValue(off('client_ai_partner_not_enabled'));
+    render(<AiForOfficePage />);
+    const region = screen.getByTestId('ai-office-switch-status');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    await waitFor(() => expect(region).toHaveTextContent('Breeze AI for Office is turned off for your partner.'));
+  });
+
+  it.each(['client_ai_not_configured', undefined])('on the server (%s, for an older one its own sentence counts): the setting is named', async (code) => {
+    window.history.replaceState(null, '', '/ai-for-office#templates');
+    fetchMock.mockResolvedValue(off(code));
+    await open();
+    expect(screen.getByTestId('ai-office-not-enabled')).toHaveTextContent('CLIENT_AI_ENTRA_CLIENT_ID');
+    noTab();
+  });
+
+  it.each([
+    ['a refusal', async () => answer(403)],
+    ['a failure of the server', async () => answer(500)],
+    ['no answer', async () => { throw new TypeError('Failed to fetch'); }],
+    ['a server that does not know the question yet', async () => answer(404, { error: 'Not Found', path: '/api/v1/client-ai/admin/addin-manifests' })],
+    ['a 404 with a reason of its own', async () => answer(404, { error: 'Breeze AI for Office is not enabled', code: 'another_reason' })],
+    ['a 404 without a body', async () => answer(404)],
+  ])('%s does not say that it is off: the tab says what is wrong', async (_name, reply) => {
+    window.history.replaceState(null, '', '/ai-for-office#usage');
+    fetchMock.mockImplementation(reply);
+    await open();
+    expect(screen.getByTestId('stub-usage')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-office-not-enabled')).toBeNull();
+  });
+
+  it('no tab asks for its rows before the answer is there', async () => {
+    window.history.replaceState(null, '', '/ai-for-office#templates');
+    fetchMock.mockReturnValue(new Promise(() => {}));
+    render(<AiForOfficePage />);
+    await act(async () => {});
+    expect(screen.getByTestId('ai-office-tab-loading')).toBeInTheDocument();
+    noTab();
   });
 });

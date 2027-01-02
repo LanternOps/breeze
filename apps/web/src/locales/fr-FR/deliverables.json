@@ -90,7 +90,7 @@
     "instructionsHint": "Interne — jamais visible du client.",
     "checklistTemplate": "Modèle de liste de contrôle",
     "checklistTemplateNone": "Aucun",
-    "checklistTemplateAllOrgs": "Toutes les orgs",
+    "checklistTemplateAllOrgs": "Toutes les organisations",
     "checklistTemplateManage": "Gérer les modèles de liste de contrôle",
     "ownerNone": "Aucun responsable",
     "ownerHelp": "Le ticket de chaque occurrence est assigné à cette personne si elle a accès à cette organisation.",
@@ -105,6 +105,7 @@
   },
   "drawer": {
     "title": "Occurrences",
+    "due": "Échéance",
     "empty_one": "Aucune occurrence pour le moment. La première est planifiée {{count}} jour avant son échéance.",
     "empty_other": "Aucune occurrence pour le moment. La première est planifiée {{count}} jours avant son échéance.",
     "emptyWithDate_one": "Aucune occurrence pour le moment. La première est planifiée {{count}} jour avant son échéance ({{date}}).",
@@ -148,7 +149,9 @@
   },
   "upcoming": {
     "title": "90 prochains jours",
-    "empty": "Aucune échéance dans les 90 prochains jours."
+    "empty": "Aucune échéance dans les 90 prochains jours.",
+    "showAll": "Tout afficher ({{count}})",
+    "showLess": "Afficher moins"
   },
   "group": {
     "noContract": "Sans contrat"
@@ -219,9 +222,9 @@
   },
   "templates": {
     "pageTitle": "Modèles de livrables",
-    "pageDescription": "Définissez un niveau de service une fois et appliquez-le à n'importe quel client. Les ensembles valables pour tout le partenaire sont disponibles pour chaque organisation que vous gérez.",
+    "pageDescription": "Définissez un niveau de service une fois et appliquez-le à n'importe quel client. Les ensembles pour toutes les organisations sont disponibles pour chaque organisation que vous gérez.",
     "empty": "Aucun ensemble de modèles pour le moment. Créez-en un pour définir un niveau de service réutilisable pour vos clients.",
-    "allOrganizations": "Toutes les orgs",
+    "allOrganizations": "Toutes les organisations",
     "actions": {
       "newSet": "Nouvel ensemble de modèles",
       "addItem": "Ajouter un livrable",
@@ -254,7 +257,7 @@
     },
     "ownerScope": {
       "legend": "Pour qui est cet ensemble ?",
-      "allOrganizations": "Toutes les organisations (tout le partenaire)",
+      "allOrganizations": "Toutes les organisations",
       "thisOrganizationOnly": "Cette organisation uniquement"
     },
     "apply": {
@@ -280,7 +283,7 @@
       "duplicateSetName": "Un ensemble de modèles portant ce nom existe déjà.",
       "duplicateItemName": "Un élément portant ce nom existe déjà dans l'ensemble.",
       "daysRange": "Saisissez un nombre entier de jours de 0 à 365.",
-      "partnerWideDenied": "La gestion des modèles valables pour tout le partenaire nécessite un accès complet à l'organisation partenaire.",
+      "partnerWideDenied": "La gestion des modèles pour toutes les organisations nécessite un accès complet à l'organisation partenaire.",
       "loadFailed": "Impossible de charger les ensembles de modèles.",
       "saveFailed": "Impossible d'enregistrer l'ensemble de modèles.",
       "deleteFailed": "Impossible de supprimer l'ensemble de modèles.",

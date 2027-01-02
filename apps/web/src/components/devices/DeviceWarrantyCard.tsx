@@ -439,7 +439,7 @@ function WarrantyRow({ label, children }: { label: string; children: ReactNode }
   return (
     <div className="flex items-center justify-between gap-4 py-2">
       <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-right text-sm font-medium">{children}</dd>
+      <dd className="min-w-0 [overflow-wrap:anywhere] text-right text-sm font-medium">{children}</dd>
     </div>
   );
 }

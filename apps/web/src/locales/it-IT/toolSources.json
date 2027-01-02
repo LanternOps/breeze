@@ -75,7 +75,7 @@
     "lastDiscovered": "Ultimo rilevamento",
     "discovering": "Rilevamento strumenti in corso…",
     "loadFailed": "Impossibile caricare questa fonte di strumenti.",
-    "skippedHeading": "Operazioni saltate",
+    "skippedHeading": "Strumenti e operazioni saltati",
     "skippedBody": "Queste operazioni non sono state trasformate in strumenti. Breeze salta ciò che non può chiamare in sicurezza invece di tirare a indovinare.",
     "skippedShowing": "Visualizzati {{shown}} di {{total}}",
     "summaryAt": "Dall’esecuzione di rilevamento del {{at}}.",
@@ -162,12 +162,17 @@
     "tierSaveFor": "Salva: livello di rischio di {{name}}",
     "tierDiscard": "Scarta",
     "tierDiscardFor": "Scarta: livello di rischio di {{name}}",
+    "confirmTier": "Conferma livello",
+    "confirmTierFor": "Conferma livello: {{name}}",
     "tierFirst": "Prima salva o scarta il livello di rischio",
     "tierLeave": "Un livello di rischio scelto non è salvato. Uscire dalla pagina e scartarlo?",
     "enabledFor": "Abilitato: {{name}}",
     "testFor": "Prova: {{name}}",
+    "testOnlyEnabled": "Si può provare solo uno strumento abilitato",
+    "testSourceInactive": "La fonte non è attiva, quindi i suoi strumenti non si possono provare",
     "tierDropped": "La tua scelta non è stata mantenuta: lo strumento è cambiato",
-    "tierDroppedStatus": "Modificato nel frattempo, quindi la tua scelta del livello di rischio non è stata mantenuta: {{names}}"
+    "tierDroppedStatus": "Modificato nel frattempo, quindi la tua scelta del livello di rischio non è stata mantenuta: {{names}}",
+    "tierChangedMeanwhile": "{{name}} è cambiato nel frattempo, quindi il suo livello di rischio non è stato salvato. Controllalo di nuovo."
   },
   "test": {
     "title": "Testa {{tool}}",

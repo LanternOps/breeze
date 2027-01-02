@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ShieldCheck,
   ShieldQuestion,
-  Lock,
   Loader2,
   Play,
 } from 'lucide-react';
@@ -16,16 +15,20 @@ import { fetchWithAuth } from '@/stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
 import { ErrorState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
+import { CHIP_TONE } from '../shared/chipTones';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { CardActions, CardField, DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
 import { RecordFacts } from '../shared/record/RecordFacts';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { DialogError, useDialogAction, type DialogActionOptions } from './useDialogAction';
 // Initializes the shared i18next singleton — see ThirdPartyCatalog.tsx for why
 // this import must run before any island renders translated text.
 import '../../lib/i18n';
 
+type Surface = 'row' | 'card';
 type CatalogStatus = 'draft' | 'listed' | 'delisted';
 type AuthMode = 'x-api-key' | 'bearer';
 
@@ -70,8 +73,8 @@ interface CatalogEntry {
 
 const statusStyles: Record<CatalogStatus, string> = {
   draft: 'bg-muted text-foreground',
-  listed: 'bg-green-100 text-green-800',
-  delisted: 'bg-red-100 text-red-800',
+  listed: CHIP_TONE.success,
+  delisted: CHIP_TONE.danger,
 };
 
 const PRICE_FIELDS = [
@@ -149,7 +152,7 @@ function VerificationResult({ result }: { result: VerifyOutcome | null }) {
     <div className="space-y-3">
       <div
         data-testid="llm-catalog-verify-result"
-        className={`text-sm px-3 py-2 rounded ${result.passed ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}
+        className={`border text-sm px-3 py-2 rounded ${result.passed ? CHIP_TONE.success : CHIP_TONE.danger}`}
       >
         {word(result.passed)}
       </div>
@@ -515,30 +518,187 @@ export default function LlmProviderCatalog() {
   };
 
   if (requiresPlatformAdmin) {
+    return <PlatformAdminOnly icon={<Cpu className="h-5 w-5" />} title={t('admin.llmProviderCatalog.title')} testId="llm-catalog-requires-platform-admin" />;
+  }
+
+  // The table and the cards of a phone draw the same provider; the test ids say which of the two.
+  const renderToggle = (entry: CatalogEntry, surface: Surface) => {
+    const expanded = expandedId === entry.entryId;
     return (
-      <div className="p-6">
-        <h1 className="text-2xl font-semibold flex items-center gap-2 mb-6">
-          <Cpu className="w-6 h-6" /> {t('admin.llmProviderCatalog.title')}
-        </h1>
-        <div
-          data-testid="llm-catalog-requires-platform-admin"
-          className="bg-blue-50 border border-blue-200 text-blue-900 px-6 py-8 rounded flex items-start gap-4"
+      <button
+        data-testid={`llm-catalog-${surface}-${entry.entryId}-toggle`}
+        onClick={() => setExpandedId(expanded ? null : entry.entryId)}
+        aria-label={expanded
+          ? t('admin.llmProviderCatalog.actions.collapse')
+          : t('admin.llmProviderCatalog.actions.expand')}
+        className={surface === 'card' ? '-mr-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded hover:bg-muted' : 'p-1 rounded hover:bg-muted'}
+      >
+        {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+      </button>
+    );
+  };
+  const renderStatus = (entry: CatalogEntry, surface: Surface) => (
+    <span
+      data-testid={`llm-catalog-${surface}-${entry.entryId}-status`}
+      className={`inline-block border px-2 py-0.5 rounded text-xs ${statusStyles[entry.status]}`}
+    >
+      {t(/* i18n-dynamic */ `admin.llmProviderCatalog.status.${entry.status}`)}
+    </span>
+  );
+  const renderActions = (entry: CatalogEntry, surface: Surface) => {
+    // Listing re-runs the verification gate server-side (409 on a
+    // half-verified active revision), so the button must mirror the
+    // Activate button's rule rather than only checking that SOME
+    // revision is active.
+    const activeRevision = activeRevisionOf(entry);
+    const canList = activeRevision !== undefined && isFullyVerified(activeRevision);
+    return (
+      <>
+        <button
+          data-testid={`llm-catalog-${surface}-${entry.entryId}-add-revision`}
+          onClick={() => openRevisionForm(entry)}
+          className="px-2 py-1 text-xs border rounded hover:bg-muted"
         >
-          <Lock className="w-6 h-6 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold mb-1">{t('admin.llmProviderCatalog.platformAdmin.title')}</div>
-            <div className="text-sm">
-              {t('admin.llmProviderCatalog.platformAdmin.prefix')}
-              {' ('}
-              {t('admin.llmProviderCatalog.platformAdmin.role')}
-              {') '}
-              {t('admin.llmProviderCatalog.platformAdmin.suffix')}
-            </div>
-          </div>
-        </div>
+          {t('admin.llmProviderCatalog.actions.addRevision')}
+        </button>
+        {entry.status !== 'listed' && (
+          <button
+            data-testid={`llm-catalog-${surface}-${entry.entryId}-list`}
+            onClick={() => void handleList(entry)}
+            disabled={!canList || statusChangingEntryId === entry.entryId}
+            aria-label={named(t('admin.llmProviderCatalog.actions.list'), entry.name)}
+            title={canList ? undefined : t('admin.llmProviderCatalog.revision.listBlocked')}
+            aria-describedby={surface === 'card' && !canList ? `${entry.entryId}-list-blocked` : undefined}
+            className="px-2 py-1 text-xs border rounded hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {t('admin.llmProviderCatalog.actions.list')}
+          </button>
+        )}
+        {entry.status !== 'delisted' && (
+          <button
+            data-testid={`llm-catalog-${surface}-${entry.entryId}-delist`}
+            onClick={() => {
+              keepFocus();
+              clearDelistError();
+              setDelisting(entry);
+            }}
+            disabled={statusChangingEntryId === entry.entryId}
+            aria-label={named(t('admin.llmProviderCatalog.actions.delist'), entry.name)}
+            className="px-2 py-1 text-xs border rounded hover:bg-muted disabled:opacity-50"
+          >
+            {t('admin.llmProviderCatalog.actions.delist')}
+          </button>
+        )}
+        {/* A phone has no title to point at: a card says in words why List is off. */}
+        {surface === 'card' && entry.status !== 'listed' && !canList && (
+          <p id={`${entry.entryId}-list-blocked`} className="basis-full text-right text-xs text-muted-foreground">
+            {t('admin.llmProviderCatalog.revision.listBlocked')}
+          </p>
+        )}
+      </>
+    );
+  };
+  const renderRevisions = (entry: CatalogEntry, surface: Surface) => {
+    const on = surface === 'card' ? 'card-' : '';
+    return (
+      <div data-testid={`llm-catalog-${on}revisions-${entry.entryId}`} className="space-y-3">
+        {entry.revisions.length === 0 ? (
+          <div className="text-xs text-muted-foreground">{t('admin.llmProviderCatalog.noRevisions')}</div>
+        ) : (
+          entry.revisions.map((revision) => {
+            const modelIds = Object.keys(revision.modelMap);
+            const allVerified = isFullyVerified(revision);
+            const isActive = entry.activeRevisionId === revision.revisionId;
+            return (
+              <div
+                key={revision.revisionId}
+                data-testid={`llm-catalog-${on}revision-${revision.revisionId}`}
+                className="border rounded p-3 bg-card text-card-foreground space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 text-sm">
+                    <span className="font-medium">
+                      {t('admin.llmProviderCatalog.revision.baseUrl')}:
+                    </span>{' '}
+                    <span className="font-mono text-xs">{revision.baseUrl}</span>
+                    {isActive && (
+                      <span
+                        data-testid={`llm-catalog-${on}revision-${revision.revisionId}-active-badge`}
+                        className={`ml-2 inline-block border px-2 py-0.5 rounded text-xs ${CHIP_TONE.info}`}
+                      >
+                        {t('admin.llmProviderCatalog.table.activeRevision')}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    data-testid={`llm-catalog-${on}revision-${revision.revisionId}-activate`}
+                    onClick={() => handleActivate(entry, revision)}
+                    disabled={!allVerified || isActive || activatingRevisionId === revision.revisionId}
+                    aria-label={named(
+                      t('admin.llmProviderCatalog.actions.activate'),
+                      inRevision(entry, revision, revision.baseUrl, (other) => other.baseUrl === revision.baseUrl),
+                    )}
+                    title={allVerified ? undefined : t('admin.llmProviderCatalog.revision.activateBlocked')}
+                    aria-describedby={surface === 'card' && !allVerified ? `${revision.revisionId}-activate-blocked` : undefined}
+                    className="max-sm:min-h-11 px-2 py-1 text-xs bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {t('admin.llmProviderCatalog.actions.activate')}
+                  </button>
+                </div>
+                {surface === 'card' && !allVerified && (
+                  <p id={`${revision.revisionId}-activate-blocked`} className="text-xs text-muted-foreground">
+                    {t('admin.llmProviderCatalog.revision.activateBlocked')}
+                  </p>
+                )}
+                <div className="text-xs text-muted-foreground">
+                  {t('admin.llmProviderCatalog.revision.authMode')}: {t(/* i18n-dynamic */ `admin.llmProviderCatalog.authModeOptions.${revision.authMode}`)}
+                </div>
+                <table className="w-full text-xs">
+                  <tbody>
+                    {modelIds.map((modelId) => {
+                      const verified = revision.verifiedModels.includes(modelId);
+                      return (
+                        <tr key={modelId} className="border-t">
+                          <td className="py-1 pr-2 font-mono">{modelId}</td>
+                          <td className="py-1 pr-2">
+                            {verified ? (
+                              <span
+                                data-testid={`llm-catalog-${on}revision-${revision.revisionId}-${modelId}-verified-badge`}
+                                className={`inline-flex items-center gap-1 border px-1.5 py-0.5 rounded ${CHIP_TONE.success}`}
+                              >
+                                <ShieldCheck className="w-3 h-3" /> {t('admin.llmProviderCatalog.revision.verified')}
+                              </span>
+                            ) : (
+                              <span className={`inline-flex items-center gap-1 border px-1.5 py-0.5 rounded ${CHIP_TONE.neutral}`}>
+                                <ShieldQuestion className="w-3 h-3" /> {t('admin.llmProviderCatalog.revision.notVerified')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1 text-right">
+                            <button
+                              data-testid={`llm-catalog-${on}revision-${revision.revisionId}-${modelId}-verify`}
+                              onClick={() => openVerifyForm(entry, revision, modelId)}
+                              className={surface === 'card' ? 'inline-flex min-h-11 min-w-11 items-center justify-center rounded hover:bg-muted' : 'p-1 rounded hover:bg-muted'}
+                              aria-label={named(
+                                t('admin.llmProviderCatalog.actions.verify'),
+                                inRevision(entry, revision, modelId, (other) => modelId in other.modelMap),
+                              )}
+                            >
+                              <Play className="w-3 h-3 text-blue-600" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })
+        )}
       </div>
     );
-  }
+  };
 
   return (
     <div ref={rootRef} className="p-6">
@@ -566,7 +726,7 @@ export default function LlmProviderCatalog() {
           <button
             data-testid="llm-catalog-add-entry"
             onClick={() => setShowEntryForm(true)}
-            className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 flex items-center gap-1"
+            className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 flex items-center gap-1"
           >
             <Plus className="w-4 h-4" /> {t('admin.llmProviderCatalog.addEntry')}
           </button>
@@ -623,7 +783,7 @@ export default function LlmProviderCatalog() {
               data-testid="llm-catalog-entry-submit"
               onClick={handleCreateEntry}
               disabled={!entrySlug.trim() || !entryName.trim() || savingEntry}
-              className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2"
             >
               {savingEntry && <Loader2 className="w-4 h-4 animate-spin" />}
               {t('admin.llmProviderCatalog.entryForm.submit')}
@@ -658,194 +818,59 @@ export default function LlmProviderCatalog() {
           {t('admin.llmProviderCatalog.empty')}
         </div>
       ) : (
-        <div className="overflow-x-auto border rounded">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 border-b">
-              <tr className="text-left">
-                <th className="px-4 py-2 font-medium" />
-                <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.slug')}</th>
-                <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.name')}</th>
-                <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.status')}</th>
-                <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.revisions')}</th>
-                <th className="sticky right-0 bg-muted px-4 py-2 font-medium text-right">{t('admin.llmProviderCatalog.table.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry) => {
-                const expanded = expandedId === entry.entryId;
-                // Listing re-runs the verification gate server-side (409 on a
-                // half-verified active revision), so the button must mirror the
-                // Activate button's rule rather than only checking that SOME
-                // revision is active.
-                const activeRevision = activeRevisionOf(entry);
-                const canList = activeRevision !== undefined && isFullyVerified(activeRevision);
-                return (
+        <ResponsiveTable
+          table={
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 border-b">
+                <tr className="text-left">
+                  <th className="px-4 py-2 font-medium" />
+                  <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.slug')}</th>
+                  <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.name')}</th>
+                  <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.status')}</th>
+                  <th className="px-4 py-2 font-medium">{t('admin.llmProviderCatalog.table.revisions')}</th>
+                  <th className="sticky right-0 bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--color-card))] px-4 py-2 font-medium text-right">{t('admin.llmProviderCatalog.table.actions')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((entry) => (
                   <Fragment key={entry.entryId}>
                     <tr data-testid={`llm-catalog-row-${entry.entryId}`} className="border-b hover:bg-muted/50">
-                      <td className="px-4 py-2">
-                        <button
-                          data-testid={`llm-catalog-row-${entry.entryId}-toggle`}
-                          onClick={() => setExpandedId(expanded ? null : entry.entryId)}
-                          aria-label={expanded
-                            ? t('admin.llmProviderCatalog.actions.collapse')
-                            : t('admin.llmProviderCatalog.actions.expand')}
-                          className="p-1 rounded hover:bg-muted"
-                        >
-                          {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                        </button>
-                      </td>
+                      <td className="px-4 py-2">{renderToggle(entry, 'row')}</td>
                       <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{entry.slug}</td>
                       <td className="px-4 py-2">{entry.name}</td>
-                      <td className="px-4 py-2">
-                        <span
-                          data-testid={`llm-catalog-row-${entry.entryId}-status`}
-                          className={`inline-block px-2 py-0.5 rounded text-xs ${statusStyles[entry.status]}`}
-                        >
-                          {t(/* i18n-dynamic */ `admin.llmProviderCatalog.status.${entry.status}`)}
-                        </span>
-                      </td>
+                      <td className="px-4 py-2">{renderStatus(entry, 'row')}</td>
                       <td className="px-4 py-2 text-muted-foreground">{entry.revisions.length}</td>
                       <td className="sticky right-0 bg-card px-4 py-2 text-right">
-                        <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:justify-end">
-                          <button
-                            data-testid={`llm-catalog-row-${entry.entryId}-add-revision`}
-                            onClick={() => openRevisionForm(entry)}
-                            className="px-2 py-1 text-xs border rounded hover:bg-muted"
-                          >
-                            {t('admin.llmProviderCatalog.actions.addRevision')}
-                          </button>
-                          {entry.status !== 'listed' && (
-                            <button
-                              data-testid={`llm-catalog-row-${entry.entryId}-list`}
-                              onClick={() => void handleList(entry)}
-                              disabled={!canList || statusChangingEntryId === entry.entryId}
-                              aria-label={named(t('admin.llmProviderCatalog.actions.list'), entry.name)}
-                              title={canList ? undefined : t('admin.llmProviderCatalog.revision.listBlocked')}
-                              className="px-2 py-1 text-xs border rounded hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                              {t('admin.llmProviderCatalog.actions.list')}
-                            </button>
-                          )}
-                          {entry.status !== 'delisted' && (
-                            <button
-                              data-testid={`llm-catalog-row-${entry.entryId}-delist`}
-                              onClick={() => {
-                                keepFocus();
-                                clearDelistError();
-                                setDelisting(entry);
-                              }}
-                              disabled={statusChangingEntryId === entry.entryId}
-                              aria-label={named(t('admin.llmProviderCatalog.actions.delist'), entry.name)}
-                              className="px-2 py-1 text-xs border rounded hover:bg-muted disabled:opacity-50"
-                            >
-                              {t('admin.llmProviderCatalog.actions.delist')}
-                            </button>
-                          )}
-                        </div>
+                        <div className="flex items-center justify-end gap-2">{renderActions(entry, 'row')}</div>
                       </td>
                     </tr>
-                    {expanded && (
+                    {expandedId === entry.entryId && (
                       <tr>
-                        <td colSpan={6} className="px-4 py-3 bg-muted/50 border-b">
-                          <div data-testid={`llm-catalog-revisions-${entry.entryId}`} className="space-y-3">
-                            {entry.revisions.length === 0 ? (
-                              <div className="text-xs text-muted-foreground">{t('admin.llmProviderCatalog.noRevisions')}</div>
-                            ) : (
-                              entry.revisions.map((revision) => {
-                                const modelIds = Object.keys(revision.modelMap);
-                                const allVerified = isFullyVerified(revision);
-                                const isActive = entry.activeRevisionId === revision.revisionId;
-                                return (
-                                  <div
-                                    key={revision.revisionId}
-                                    data-testid={`llm-catalog-revision-${revision.revisionId}`}
-                                    className="border rounded p-3 bg-card text-card-foreground space-y-2"
-                                  >
-                                    <div className="flex items-center justify-between">
-                                      <div className="text-sm">
-                                        <span className="font-medium">
-                                          {t('admin.llmProviderCatalog.revision.baseUrl')}:
-                                        </span>{' '}
-                                        <span className="font-mono text-xs">{revision.baseUrl}</span>
-                                        {isActive && (
-                                          <span
-                                            data-testid={`llm-catalog-revision-${revision.revisionId}-active-badge`}
-                                            className="ml-2 inline-block px-2 py-0.5 rounded text-xs bg-blue-100 text-blue-800"
-                                          >
-                                            {t('admin.llmProviderCatalog.table.activeRevision')}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <button
-                                        data-testid={`llm-catalog-revision-${revision.revisionId}-activate`}
-                                        onClick={() => handleActivate(entry, revision)}
-                                        disabled={!allVerified || isActive || activatingRevisionId === revision.revisionId}
-                                        aria-label={named(
-                                          t('admin.llmProviderCatalog.actions.activate'),
-                                          inRevision(entry, revision, revision.baseUrl, (other) => other.baseUrl === revision.baseUrl),
-                                        )}
-                                        title={allVerified ? undefined : t('admin.llmProviderCatalog.revision.activateBlocked')}
-                                        className="px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-                                      >
-                                        {t('admin.llmProviderCatalog.actions.activate')}
-                                      </button>
-                                    </div>
-                                    <div className="text-xs text-muted-foreground">
-                                      {t('admin.llmProviderCatalog.revision.authMode')}: {t(/* i18n-dynamic */ `admin.llmProviderCatalog.authModeOptions.${revision.authMode}`)}
-                                    </div>
-                                    <table className="w-full text-xs">
-                                      <tbody>
-                                        {modelIds.map((modelId) => {
-                                          const verified = revision.verifiedModels.includes(modelId);
-                                          return (
-                                            <tr key={modelId} className="border-t">
-                                              <td className="py-1 pr-2 font-mono">{modelId}</td>
-                                              <td className="py-1 pr-2">
-                                                {verified ? (
-                                                  <span
-                                                    data-testid={`llm-catalog-revision-${revision.revisionId}-${modelId}-verified-badge`}
-                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-green-100 text-green-800"
-                                                  >
-                                                    <ShieldCheck className="w-3 h-3" /> {t('admin.llmProviderCatalog.revision.verified')}
-                                                  </span>
-                                                ) : (
-                                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                                                    <ShieldQuestion className="w-3 h-3" /> {t('admin.llmProviderCatalog.revision.notVerified')}
-                                                  </span>
-                                                )}
-                                              </td>
-                                              <td className="py-1 text-right">
-                                                <button
-                                                  data-testid={`llm-catalog-revision-${revision.revisionId}-${modelId}-verify`}
-                                                  onClick={() => openVerifyForm(entry, revision, modelId)}
-                                                  className="p-1 rounded hover:bg-muted"
-                                                  aria-label={named(
-                                                    t('admin.llmProviderCatalog.actions.verify'),
-                                                    inRevision(entry, revision, modelId, (other) => modelId in other.modelMap),
-                                                  )}
-                                                >
-                                                  <Play className="w-3 h-3 text-blue-600" />
-                                                </button>
-                                              </td>
-                                            </tr>
-                                          );
-                                        })}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                );
-                              })
-                            )}
-                          </div>
-                        </td>
+                        <td colSpan={6} className="px-4 py-3 bg-muted/50 border-b">{renderRevisions(entry, 'row')}</td>
                       </tr>
                     )}
                   </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          }
+          cards={entries.map((entry) => (
+            <DataCard key={entry.entryId} className="space-y-2">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-medium">{entry.name}</div>
+                  <div className="font-mono text-xs text-muted-foreground">{entry.slug}</div>
+                </div>
+                <div className="shrink-0">{renderStatus(entry, 'card')}</div>
+              </div>
+              <CardField label={t('admin.llmProviderCatalog.table.revisions')} className="items-center">
+                <div className="flex items-center">{entry.revisions.length}{renderToggle(entry, 'card')}</div>
+              </CardField>
+              {expandedId === entry.entryId && renderRevisions(entry, 'card')}
+              <CardActions className="flex flex-wrap justify-end gap-2">{renderActions(entry, 'card')}</CardActions>
+            </DataCard>
+          ))}
+        />
       )}
       </StateRegion>
 
@@ -932,29 +957,31 @@ export default function LlmProviderCatalog() {
                           </label>
                           {row.included && (
                             <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
-                              <input
-                                data-testid={`llm-catalog-modelmap-${modelId}-providermodel`}
-                                type="text"
-                                value={row.providerModel}
-                                onChange={(e) => updateModelMapRow(modelId, { providerModel: e.target.value })}
-                                placeholder={t('admin.llmProviderCatalog.revisionForm.modelMap.providerModel')}
-                                className="col-span-2 border rounded px-2 py-1 text-xs font-mono bg-background text-foreground dark:[color-scheme:dark]"
-                              />
-                              {PRICE_FIELDS.map(({ key, testId, label }) => (
+                              <label className="col-span-2 flex min-w-0 flex-col justify-end gap-1 text-xs">
+                                <span>{t('admin.llmProviderCatalog.revisionForm.modelMap.providerModel')}</span>
                                 <input
-                                  key={key}
-                                  data-testid={`llm-catalog-modelmap-${modelId}-${testId}`}
-                                  type="number"
-                                  min={0}
-                                  step={1}
-                                  value={row[key]}
-                                  onChange={(e) => updateModelMapRow(modelId, { [key]: e.target.value })}
-                                  placeholder={t(/* i18n-dynamic */ `admin.llmProviderCatalog.revisionForm.modelMap.${label}`)}
-                                  aria-label={t(/* i18n-dynamic */ `admin.llmProviderCatalog.revisionForm.modelMap.${label}`)}
-                                  aria-invalid={priceInvalid(row[key]) || undefined}
-                                  aria-describedby={priceInvalid(row[key]) ? priceErrorId : undefined}
-                                  className="border rounded px-2 py-1 text-xs bg-background text-foreground aria-[invalid=true]:border-destructive dark:[color-scheme:dark]"
+                                  data-testid={`llm-catalog-modelmap-${modelId}-providermodel`}
+                                  type="text"
+                                  value={row.providerModel}
+                                  onChange={(e) => updateModelMapRow(modelId, { providerModel: e.target.value })}
+                                  className="w-full border rounded px-2 py-1 text-xs font-mono bg-background text-foreground dark:[color-scheme:dark]"
                                 />
+                              </label>
+                              {PRICE_FIELDS.map(({ key, testId, label }) => (
+                                <label key={key} className="flex min-w-0 flex-col justify-end gap-1 text-xs">
+                                  <span className="hyphens-auto wrap-break-word">{t(/* i18n-dynamic */ `admin.llmProviderCatalog.revisionForm.modelMap.${label}`)}</span>
+                                  <input
+                                    data-testid={`llm-catalog-modelmap-${modelId}-${testId}`}
+                                    type="number"
+                                    min={0}
+                                    step={1}
+                                    value={row[key]}
+                                    onChange={(e) => updateModelMapRow(modelId, { [key]: e.target.value })}
+                                    aria-invalid={priceInvalid(row[key]) || undefined}
+                                    aria-describedby={priceInvalid(row[key]) ? priceErrorId : undefined}
+                                    className="w-full border rounded px-2 py-1 text-xs bg-background text-foreground aria-[invalid=true]:border-destructive dark:[color-scheme:dark]"
+                                  />
+                                </label>
                               ))}
                               {PRICE_FIELDS.some(({ key }) => priceInvalid(row[key])) && (
                                 <p id={priceErrorId} className="col-span-2 text-xs sm:col-span-6 text-destructive">
@@ -994,7 +1021,7 @@ export default function LlmProviderCatalog() {
                   data-testid="llm-catalog-revision-submit"
                   onClick={() => void handleCreateRevision(revisionFormEntry)}
                   disabled={!revisionBaseUrl.trim() || savingRevision}
-                  className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                  className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2"
                 >
                   {savingRevision && <Loader2 className="w-4 h-4 animate-spin" />}
                   {t('admin.llmProviderCatalog.revisionForm.submit')}
@@ -1065,7 +1092,7 @@ export default function LlmProviderCatalog() {
                 // Not `disabled`: the focus stays here while the check runs and when the key is cleared after it.
                 aria-disabled={!verifyApiKey.trim() || verifyRunning}
                 aria-busy={verifyRunning}
-                className="px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed flex items-center gap-2"
+                className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed flex items-center gap-2"
               >
                 {verifyRunning && <Loader2 className="w-4 h-4 animate-spin" />}
                 {verifyRunning ? t('admin.llmProviderCatalog.verifyForm.running') : t('admin.llmProviderCatalog.verifyForm.submit')}

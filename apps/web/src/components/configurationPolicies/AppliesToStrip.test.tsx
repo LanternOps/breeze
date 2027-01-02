@@ -5,6 +5,7 @@ import AppliesToStrip from './AppliesToStrip';
 import type { ConfigPolicyAppliesToSummary, ConfigPolicyAppliesToTarget } from './appliesToSummary';
 import { i18n } from '../../lib/i18n';
 import { useOrgStore } from '../../stores/orgStore';
+import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 import { groupReference } from '../devices/deviceGroupMenuData';
 import { devicesListHref } from '../devices/list/devicesHref';
 
@@ -88,6 +89,19 @@ describe('AppliesToStrip (#12306)', () => {
     expect(screen.queryByTestId('config-policy-applies-to-edit')).toBeNull();
     fireEvent.click(screen.getByTestId('config-policy-applies-to-assign'));
     expect(onEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells a person who may only read that it is not applied, and does not ask them to choose', () => {
+    render(<AppliesToStrip policyOrgId="org-b" summary={summary()} status="active" />);
+    expect(screen.getByTestId('config-policy-applies-to-not-applied').textContent).toBe('Not applied to any device.');
+  });
+
+  it('the warning can be read on its own ground', () => {
+    render(<AppliesToStrip policyOrgId="org-b" summary={summary()} status="active" onEdit={vi.fn()} />);
+    const strip = screen.getByTestId('config-policy-applies-to-strip');
+    // The strip names two grounds; the later one, the tint, is what is painted.
+    const tint = strip.className.split(' ').filter((name) => name !== 'bg-card').join(' ');
+    expectReadable('warning', screen.getByTestId('config-policy-applies-to-not-applied').className, [tint], PANE_BASES);
   });
 
   it('renders each target with its name, All organizations for a partner row, and its filter badges', () => {

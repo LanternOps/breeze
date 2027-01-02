@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { formatBytes } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -21,14 +22,6 @@ import type { TicketAttachmentMeta } from './ticketConfig';
  * empty box — a silent hide is indistinguishable from "there was no attachment".
  */
 
-const KB = 1024;
-
-function formatSize(bytes: number): string {
-  if (bytes < KB) return `${bytes} B`;
-  if (bytes < KB * KB) return `${Math.round(bytes / KB)} KB`;
-  return `${(bytes / (KB * KB)).toFixed(1)} MB`;
-}
-
 function contentUrl(ticketId: string, attachmentId: string): string {
   return `/tickets/${ticketId}/attachments/${attachmentId}/content`;
 }
@@ -45,7 +38,7 @@ function BrokenAttachment({ meta, error, onRetry, retrying }: { meta: TicketAtta
   const { t } = useTranslation('tickets');
   const text = t('ticketFeed.attachments.broken', { name: meta.originalFilename });
   return (
-    <div className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground" data-testid={`ticket-attachment-error-${meta.id}`}>
+    <div className="inline-flex items-center gap-1 rounded-md border border-dashed px-2 py-1 text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid={`ticket-attachment-error-${meta.id}`}>
       {error.retryable ? (
         <ReadFailed message={text} onRetry={onRetry} retrying={retrying} retryTestId={`ticket-attachment-retry-${meta.id}`} />
       ) : (
@@ -145,8 +138,8 @@ function AttachmentFileChip({ ticketId, meta }: { ticketId: string; meta: Ticket
       data-testid={`ticket-attachment-file-${meta.id}`}
       title={t('ticketFeed.attachments.open')}
     >
-      <span className="font-medium">{meta.originalFilename}</span>
-      <span className="text-muted-foreground">{formatSize(meta.byteSize)}</span>
+      <span className="text-left font-medium [overflow-wrap:anywhere]">{meta.originalFilename}</span>
+      <span className="shrink-0 whitespace-nowrap text-muted-foreground">{formatBytes(meta.byteSize)}</span>
     </button>
   );
 }

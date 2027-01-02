@@ -1,20 +1,26 @@
+import '@/lib/i18n';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { LucideIcon } from 'lucide-react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
-import { useShowRowOrganization } from '../security/RowOrganization';
+import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import {
   type ElevationFlowType,
   type ElevationRequest,
   type ElevationStatus,
   FLOW_ICONS,
-  FLOW_LABELS,
-  STATUS_LABELS,
-  requestTarget,
+  FLOW_KEYS,
+  STATUS_KEYS,
   statusBadgeClass,
 } from './types';
+import { requestTarget } from './requestTarget';
+import { DeviceCell } from '../shared/list';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
+import { CardActions, DataCard } from '../shared/ResponsiveTable';
 
 /**
  * Shared presentational vocabulary for the /pam console. Class constants and
@@ -31,8 +37,14 @@ export const thClass = 'px-4 py-3 font-semibold';
 export const tbodyClass = 'divide-y';
 export const rowClass = 'transition-colors hover:bg-muted/40';
 export const tdClass = 'px-4 py-3';
+/**
+ * The cells of the device and of the user have a limit, so that the status stays in view. The name of a
+ * user wraps: after a long domain its end is what tells two people apart.
+ */
+export const tdDeviceClass = `${tdClass} max-w-[200px] font-medium 2xl:max-w-72`;
+export const tdUserClass = `${tdClass} min-w-36 max-w-[160px] wrap-anywhere 2xl:max-w-60`;
 /** The column with the row's actions stays in view while a narrow table scrolls sideways. */
-export const thActionsClass = `${thClass} sticky right-0 bg-muted`;
+export const thActionsClass = `${thClass} sticky right-0 ${STICKY_HEAD_SHADE}`;
 export const tdActionsClass = `${tdClass} sticky right-0 bg-card whitespace-nowrap text-right`;
 /** Below each other until the table is wide, so that they leave room for the row. */
 export const actionsClass = 'inline-flex flex-col items-end gap-1.5 2xl:flex-row 2xl:items-center';
@@ -58,9 +70,50 @@ export function useSeveralOrganizations(): boolean {
   return all && count !== 1;
 }
 
+/** The device of a request with its organization under it, so that a long name takes no room from the status. */
+export function RequestDevice({ request: r, showOrg }: { request: ElevationRequest; showOrg: boolean }) {
+  return (
+    <>
+      <DeviceCell
+        device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }}
+        showOrg={false}
+      />
+      {showOrg && <div className="truncate text-xs"><RowOrganization orgId={r.orgId} /></div>}
+    </>
+  );
+}
+
+/** On a card nothing is cut: a name or a path goes on in the next line. */
+const READ_WHOLE = '[&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:[word-break:normal]';
+
+/** A row on a phone: what it is about, its fields, and the same buttons as in the table. */
+export function RowCard({ id, testId, title, actions, children }: {
+  id: string;
+  testId: string;
+  title: ReactNode;
+  /** Null for a person or a row without any: then no bar is drawn. */
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li data-testid={testId}>
+      <DataCard rowId={id} className={READ_WHOLE}>
+        <div className="font-medium">{title}</div>
+        <div className="mt-2 space-y-1">{children}</div>
+        {actions && <CardActions className="flex flex-wrap justify-end gap-2">{actions}</CardActions>}
+      </DataCard>
+    </li>
+  );
+}
+
+/** The cards of a list, for `ResponsiveTable`. */
+export function RowCards({ children }: { children: ReactNode }) {
+  return <ul role="list" className="space-y-2">{children}</ul>;
+}
+
 /** Who asks for what on which device: what a button of the request's row adds to its name. */
-export function requestName(r: ElevationRequest): string {
-  return [r.subjectUsername, requestTarget(r), deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)].filter(Boolean).join(', ');
+export function requestName(t: TFunction, r: ElevationRequest): string {
+  return [r.subjectUsername, requestTarget(t, r), deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)].filter(Boolean).join(', ');
 }
 
 /** Inline error banner (role=alert), shared shape across every PAM surface. */
@@ -138,11 +191,12 @@ export function EmptyState({
 
 /** Rounded status pill; colors come from types.statusBadgeClass. */
 export function StatusBadge({ status }: { status: ElevationStatus }) {
+  const { t } = useTranslation('security');
   return (
     <span
       className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeClass(status)}`}
     >
-      {STATUS_LABELS[status]}
+      {t(/* i18n-dynamic */ STATUS_KEYS[status])}
     </span>
   );
 }
@@ -175,11 +229,12 @@ export function RiskTierBadge({
 
 /** Flow icon + label pair used by the Requests and Audit flow cells. */
 export function FlowCell({ flowType }: { flowType: ElevationFlowType }) {
+  const { t } = useTranslation('security');
   const FlowIcon = FLOW_ICONS[flowType];
   return (
     <span className="inline-flex items-center gap-1.5">
       <FlowIcon aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
-      {FLOW_LABELS[flowType]}
+      {t(/* i18n-dynamic */ FLOW_KEYS[flowType])}
     </span>
   );
 }

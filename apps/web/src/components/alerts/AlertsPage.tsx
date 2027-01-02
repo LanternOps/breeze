@@ -281,18 +281,6 @@ export default function AlertsPage() {
   const orgIdParamPending = useOrgIdParamSwitch('/alerts', {
     skip: () => parseAlertsHash(window.location.hash).site !== null,
   });
-  const fleetDeviceOptions = useDeviceOptions({
-    orgId: currentOrgId ?? undefined,
-    siteId,
-    // Named on the filter's chip also when it is not among the first ones.
-    includeIds: typeof filterDeviceId === 'string' ? [filterDeviceId] : undefined,
-    enabled: readsAllowed,
-  });
-  const deviceStatus = fleetDeviceOptions.state === 'error'
-    ? 'error'
-    : fleetDeviceOptions.state === 'loading' || fleetDeviceOptions.state === 'stale'
-      ? 'loading'
-      : 'success';
   // Fleet (All-organizations) view — the list shows an Organization column so
   // cross-org rows stay legible (mirrors the Devices list).
   const isFleetView = !currentOrgId && allOrgs;
@@ -582,6 +570,24 @@ export default function AlertsPage() {
   // devices"); only make it when no filter narrows the list and the scope
   // holds no alert in any status.
   const showEmptyState = rowsCurrent && !filtersActive && alerts.length === 0 && !(scopeAlertTotal !== null && scopeAlertTotal > 0);
+  // Asked only when the page needs the answer: no alert shown has a device, so whether there are devices at
+  // all is open (the empty list says so, and Groups go with them), or a chip names one. Kept up from then on.
+  const wantsDevicesNow = (rowsCurrent && !alerts.some(isDeviceAlert)) || typeof filterDeviceId === 'string';
+  const [devicesWanted, setDevicesWanted] = useState(wantsDevicesNow);
+  if (wantsDevicesNow && !devicesWanted) setDevicesWanted(true);
+  const fleetDeviceOptions = useDeviceOptions({
+    orgId: currentOrgId ?? undefined,
+    siteId,
+    // Named on the filter's chip also when it is not among the first ones.
+    includeIds: typeof filterDeviceId === 'string' ? [filterDeviceId] : undefined,
+    enabled: readsAllowed && devicesWanted,
+  });
+  const deviceStatus = fleetDeviceOptions.state === 'error'
+    ? 'error'
+    // No page yet: not asked, or asked and not answered.
+    : fleetDeviceOptions.state === 'loading' || fleetDeviceOptions.state === 'stale' || fleetDeviceOptions.page === null
+      ? 'loading'
+      : 'success';
   const handleSelect = (alert: Alert) => {
     activeDetailIdRef.current = alert.id;
     // The open alert is in the address beside the filter, so a reload or a copied address opens it.

@@ -44,6 +44,7 @@ import PolicyDetailsForm, { type PolicyDetails } from './page/PolicyDetailsForm'
 import { usePolicyStateActions } from './page/PolicyStateActions';
 import type { PolicyStatus } from './page/PolicyHeader';
 import { FeaturePolicyContext, type FeaturePolicyInfo } from './featureTabs/featurePolicyContext';
+import { FeatureExecutionContext } from './featureTabs/FeatureTabShell';
 import { resolveViewerAccess } from './page/viewerAccess';
 import { configFeatureLabel } from './configPolicyLabels';
 import UnavailableFeaturePanel from './page/UnavailableFeaturePanel';
@@ -914,6 +915,13 @@ export default function ConfigPolicyDetailPage({
                   )}
                   precedence={precedence}
                 />
+                <FeatureExecutionContext.Provider
+                  value={{
+                    featureType: shownFeature,
+                    featureTypesOn: [...featureLinks, ...parentFeatureLinks].map((link) => link.featureType),
+                    execution: reach?.execution,
+                  }}
+                >
                 <PolicyFeatureEditor
                   featureType={shownFeature}
                   policyId={id ?? ""}
@@ -924,6 +932,7 @@ export default function ConfigPolicyDetailPage({
                   partnerId={current.partnerId}
                   onLinkChanged={handleLinkChanged}
                 />
+                </FeatureExecutionContext.Provider>
                 </>
               ))}
           </FeaturePolicyContext.Provider>

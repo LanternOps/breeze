@@ -232,7 +232,7 @@ describe('OrgSitesTab', () => {
       await waitFor(() => expect(row('site-2')!.contains(document.activeElement)).toBe(true));
     });
 
-    it('a list that cannot be read again after a delete says so once, and Try again keeps the focus in the tab', async () => {
+    it('a list that cannot be read again after a delete keeps its rows and says so once, and Retry keeps the focus in the tab', async () => {
       const api = serve();
       const user = userEvent.setup();
       render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
@@ -244,13 +244,31 @@ describe('OrgSitesTab', () => {
       await waitFor(() => expect(api.reads()).toBe(2));
       api.answer(jsonResponse({ error: 'boom' }, false, 500));
 
-      await waitFor(() => expect(alert).toContainElement(screen.getByTestId('org-sites-load-error')));
+      expect(await screen.findByTestId('org-sites-stale')).toHaveAttribute('role', 'alert');
+      expect(screen.getByTestId('org-sites-stale')).toHaveTextContent('What is shown may be out of date.');
+      expect(alert).toBeEmptyDOMElement();
+      expect(row('site-1')).toBeNull();
+      expect(row('site-2')).toBeTruthy();
       const inTab = () => document.activeElement !== document.body && screen.getByTestId('org-sites-tab').contains(document.activeElement);
       await waitFor(() => expect(inTab()).toBe(true));
-      await tabTo(user, () => screen.getByRole('button', { name: /try again/i }));
+      (await screen.findByTestId('org-sites-stale-retry')).focus();
       await user.keyboard('{Enter}');
       await screen.findByTestId('sites-list-table-row-site-1');
+      expect(screen.queryByTestId('org-sites-stale')).toBeNull();
       await waitFor(() => expect(inTab()).toBe(true));
+    });
+
+    it('keeps no row after a refusal', async () => {
+      const api = serve();
+      const user = userEvent.setup();
+      render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
+      await screen.findByTestId('sites-list-table-row-site-1');
+      await deleteFirst(user);
+      await waitFor(() => expect(api.reads()).toBe(2));
+      api.answer(jsonResponse({ error: 'no' }, false, 403));
+      expect(await screen.findByTestId('org-sites-load-error')).toBeTruthy();
+      expect(row('site-2')).toBeNull();
+      expect(screen.queryByTestId('org-sites-stale')).toBeNull();
     });
 
     it('after a new site the focus is on Add site again', async () => {
@@ -270,17 +288,19 @@ describe('OrgSitesTab', () => {
     });
 
     it('the form stays until its save has ended, so a late answer closes no other one', async () => {
-      const api = serve();
+      let saved!: (res: Response) => void;
+      fetchMock.mockImplementation(async (url: string) => (isList(url)
+        ? jsonResponse({ data: SITES })
+        : new Promise<Response>((resolve) => { saved = resolve; })));
       const user = userEvent.setup();
       render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
       await screen.findByTestId('sites-list-table-row-site-1');
       await user.click(screen.getByRole('button', { name: /add site/i }));
       await user.type(await screen.findByLabelText(/site name/i), 'New Branch');
       await user.click(screen.getByRole('button', { name: /create site/i }));
-      await waitFor(() => expect(api.reads()).toBe(2));
       await user.click(screen.getByRole('button', { name: /cancel/i }));
       expect(screen.getByLabelText(/site name/i)).toHaveValue('New Branch');
-      api.answer(jsonResponse({ data: SITES }));
+      saved(jsonResponse({ success: true }));
       await waitFor(() => expect(screen.queryByLabelText(/site name/i)).toBeNull());
     });
 

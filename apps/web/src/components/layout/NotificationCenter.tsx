@@ -33,6 +33,7 @@ import { playNotificationChime } from '@/lib/notificationChime';
 import { fetchWithAuth } from '../../stores/auth';
 import { useEventStream } from '../../hooks/useEventStream';
 import { useTranslation } from 'react-i18next';
+import { useStableT } from '@/lib/i18n/useStableT';
 
 const POLL_INTERVAL_MS = 30000;
 // What GET /notifications gives when no limit is asked for.
@@ -295,6 +296,8 @@ export const normalizeNotification = (raw: RawNotification, index: number): Noti
 
 export default function NotificationCenter() {
   const { t } = useTranslation('common');
+  // The texts arrive after the page: what reads the rows must not start over with them.
+  const stableT = useStableT(t);
   const [isOpen, setIsOpen] = useState(false);
   /** Once true, a failed read leaves the rows and the number as they are. */
   const [loaded, setLoaded] = useState(false);
@@ -377,13 +380,13 @@ export default function NotificationCenter() {
       })) {
         showToast({
           type: 'info', message: title,
-          action: { label: t('layout.notifications.replyToast.open'), onClick: () => void navigateTo(href) },
+          action: { label: stableT('layout.notifications.replyToast.open'), onClick: () => void navigateTo(href) },
         });
       }
     }).catch((err: unknown) => {
       console.warn('[NotificationCenter] reply toast skipped', err);
     });
-  }, [t]);
+  }, [stableT]);
 
   const fetchNotifications = useCallback(async () => {
     const mine = (lastAsked.current += 1);

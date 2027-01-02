@@ -548,6 +548,28 @@ describe('listTemplates', () => {
     expect(rows[0]!.latestVersion).toBeNull();
   });
 
+  it('names the newest published version beside the newest one, without its text', async () => {
+    const auth = makeAuth({ scope: 'system', partnerId: null, accessibleOrgIds: null, orgCondition: () => undefined });
+    const TWICE = { ...ORG_TEMPLATE, id: 'tmpl-twice' };
+    queueResult([ORG_TEMPLATE, PARTNER_TEMPLATE, TWICE]);
+    chain.select.mock.calls.length = 0;
+    const version = (templateId: string, versionNumber: number, status: string) =>
+      ({ id: `${templateId}-v${versionNumber}`, templateId, versionNumber, status, bodyHtml: '<p>Terms</p>', declaredVariables: [] });
+    queueResult([
+      version(ORG_TEMPLATE.id, 3, 'draft'), version(ORG_TEMPLATE.id, 2, 'published'), version(ORG_TEMPLATE.id, 1, 'published'),
+      version(TWICE.id, 2, 'published'), version(TWICE.id, 1, 'published'),
+      version(PARTNER_TEMPLATE.id, 1, 'draft'),
+    ]);
+    const rows = await svc.listTemplates(auth);
+    const numbers = rows.map((r) => [r.id, r.latestVersion?.versionNumber, r.latestPublishedVersion?.versionNumber ?? null]);
+    expect(numbers).toEqual([[ORG_TEMPLATE.id, 3, 2], [PARTNER_TEMPLATE.id, 1, null], [TWICE.id, 2, 2]]);
+    expect(rows[1]!.latestPublishedVersion).toBeNull();
+    expect(rows[0]!.latestPublishedVersion).not.toHaveProperty('bodyHtml');
+    // Two reads as before, and none of them takes the file.
+    expect(chain.select.mock.calls).toHaveLength(2);
+    expect(Object.keys(chain.select.mock.calls[1]![0] as object)).not.toContain('fileData');
+  });
+
   it('returns [] without querying versions when no templates match', async () => {
     const auth = makeAuth({ scope: 'system', partnerId: null, accessibleOrgIds: null, orgCondition: () => undefined });
     queueResult([]);

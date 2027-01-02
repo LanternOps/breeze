@@ -9,7 +9,7 @@ DNS Security provides DNS-level threat prevention for your managed fleet by inte
 
 You manage DNS Security from the **Security → DNS Security** page in the left menu. The page has tabs for an overview, blocked-event feed, policy management, and provider integrations. The API endpoints below back the same workflows for scripts and automations.
 
-With **All organizations** selected, each integration and each policy names its organization, and the **Integrations** tab says how many organizations have an active DNS integration and lists the ones without. An organization whose integration is switched off counts as without one. An integration is set up for a whole organization, not for a single site.
+With **All organizations** selected, each integration and each policy names its organization, and the **Integrations** tab says how many organizations have an active DNS integration and lists the ones without. If the last sync of an active integration failed, the line also says for how many organizations, for example "2 of 2, 1 with a failed sync". An organization whose integration is switched off counts as without one. An integration is set up for a whole organization, not for a single site.
 
 Integrations connect Breeze to your existing DNS filtering infrastructure. Each integration is scoped to an organization and stores encrypted API credentials for the target provider. Once connected, Breeze periodically syncs DNS security events from the provider and stores them in the `dns_security_events` table, where they can be queried, filtered, and analyzed. Policies define domain-level allowlists and blocklists that are pushed back to the provider through a sync pipeline.
 
@@ -91,6 +91,8 @@ For DNSFilter, `apiKey` is an API key from the DNSFilter dashboard (Account Sett
 </Aside>
 
 Pi-hole supports both the legacy v5 admin API and the newer v6 session-based API. In the Add DNS Integration form, pick **Pi-hole v6 (session API)** from the **Pi-hole version** select (the credential field then becomes **App password**). Through the API, set `config.piholeVersion` to `v5` or `v6`. Either way, match your Pi-hole installation's major version.
+
+Hosted Breeze needs an address that can be reached from the internet. It refuses names and addresses of the local network; only a self-hosted Breeze can use those.
 
 An existing Pi-hole integration can be switched later from **Stored data** on the integration row, or with `PATCH` (see below). If you change the version, the stored credential must still match: switching from v5 to v6 needs an app password, so re-create the integration when the stored key is a v5 token.
 
@@ -278,7 +280,7 @@ Policies define domain-level allowlists and blocklists that are enforced through
 
 ### Creating a Policy
 
-On the **Policies** tab, click **New policy**, choose the **Integration** and the **Type** (**Blocklist (deny)** or **Allowlist (permit)**), enter a name and optionally the first domains, and click **Create policy**. To change the domains later, open the policy with **Edit domains**. Removing a domain asks for confirmation. A policy cannot be deleted on its own; it is removed with its integration.
+On the **Policies** tab, click **New policy**, choose the **Integration** and the **Type** (**Blocklist (deny)** or **Allowlist (permit)**), enter a name and optionally the first domains, and click **Create policy**. With **All organizations** selected and several integrations, none is chosen for you; each option names its organization. To change the domains later, open the policy with **Edit domains**. Removing a domain asks for confirmation. A policy cannot be deleted on its own; it is removed with its integration.
 
 Or call the API:
 

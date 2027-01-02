@@ -29,11 +29,15 @@ import UnifiIntegration from "./UnifiIntegration";
 import BackupProvidersIntegration from "./BackupProvidersIntegration";
 import EdrProvidersIntegration from "./EdrProvidersIntegration";
 import AccessDenied from "../shared/AccessDenied";
-import { ErrorState, StateRegion } from "../shared/states";
+import { ErrorState, LoadingState, StateRegion } from "../shared/states";
 import ConnectionHealthPanel from "./ConnectionHealthPanel";
 import ConnectionHealthSettingsCard from "./ConnectionHealthSettingsCard";
 import { useConnectionHealth } from "./useConnectionHealth";
 import { usePermissions } from "../../lib/permissions";
+import { fetchAndApplyPreferences } from "../../stores/auth";
+import { isNavGateVisible, type NavGate } from "../../lib/navGates";
+import { useNavViewer } from "../../lib/navVisibility";
+import { INTEGRATION_GATES } from "../../lib/palettePages";
 import { useJwtClaims } from "../../lib/authScope";
 import { useHelpStore, rebaseDocsUrl } from "../../stores/helpStore";
 import { useOrgStore } from "../../stores/orgStore";
@@ -50,6 +54,7 @@ import {
   type AccountingProvidersResponse,
 } from "../../lib/accountingProviders";
 import { OrgName } from "../settings/OrgName";
+import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
 
 type TabId =
   | "overview"
@@ -224,6 +229,21 @@ function parseHashValue(hash: string, fallbackTab: TabId): ParsedHash {
   return { tab: fallbackTab };
 }
 
+/** The active connection's provider if it is visible, else the first visible one, else none. */
+function pickAccountingProvider(
+  providers: AccountingProvidersResponse | null | undefined,
+): AccountingProviderId | undefined {
+  if (!providers) return undefined;
+  const active = providers.activeConnection;
+  const activeVisible = active
+    && providers.data.find(
+      (p) => p.id === active.provider && isAccountingProviderVisible(p, active),
+    );
+  return activeVisible
+    ? active.provider
+    : providers.data.find((p) => isAccountingProviderVisible(p, active))?.id;
+}
+
 // One entry per destination in the page's navigation. Tabs with sub-tabs list
 // each sub-tab as its own entry under the tab's label, so every integration is
 // one click away and can carry its own status. Accounting and Stripe payments
@@ -243,27 +263,35 @@ const NAV_FEATURE: Partial<Record<string, FeatureKey>> = {
   google: "google_workspace",
 };
 
-function navItemsFor(tab: TabId, isOrgScoped: boolean): NavItem[] {
+function allNavItemsFor(tab: TabId): NavItem[] {
   switch (tab) {
     case "security":
       return securitySubTabs.map((s) => ({ hash: s.id, labelKey: s.labelKey, tab }));
     case "cloud-tenants":
       return cloudTenantsSubTabs.map((s) => ({ hash: s.id, labelKey: s.labelKey, tab }));
     case "distributors":
-      // Org scope can't use these APIs; one entry leads to the explanation.
-      return isOrgScoped
-        ? [{ hash: tab, labelKey: "integrationsPage.distributors", tab }]
-        : distributorSubTabs.map((s) => ({ hash: s.id, labelKey: s.labelKey, tab }));
+      return distributorSubTabs.map((s) => ({ hash: s.id, labelKey: s.labelKey, tab }));
     case "accounting":
-      return isOrgScoped
-        ? [{ hash: tab, labelKey: "integrationsPage.accounting", tab }]
-        : [
-            { hash: "accounting", labelKey: "integrationsPage.accounting", tab },
-            { hash: "stripe", labelKey: "integrationsPage.payments", tab },
-          ];
+      return [
+        { hash: "accounting", labelKey: "integrationsPage.accounting", tab },
+        { hash: "stripe", labelKey: "integrationsPage.payments", tab },
+      ];
     default:
       return [{ hash: tab, labelKey: tabs.find((t) => t.id === tab)?.labelKey ?? tab, tab }];
   }
+}
+
+const gateOf = (hash: string): NavGate => (INTEGRATION_GATES as Readonly<Record<string, NavGate>>)[hash] ?? {};
+
+/** The entries of a tab that this person can open. */
+const navItemsFor = (tab: TabId, canOpen: (hash: string) => boolean) =>
+  allNavItemsFor(tab).filter((item) => canOpen(item.hash));
+
+/** What the hash names: one entry, a group of entries (`#security`), or neither. */
+function hashNames(hash: string, parsed: ParsedHash): "entry" | "group" | null {
+  if (parsed.securitySub || parsed.cloudTenantsSub || parsed.distributorSub || parsed.accountingSub) return "entry";
+  if (hash === "identity" || ["security", "cloud-tenants", "distributors"].includes(hash)) return "group";
+  return hash.startsWith(parsed.tab) ? "entry" : null;
 }
 
 /**
@@ -363,15 +391,6 @@ export default function IntegrationsPage({
     orgId: string | null;
   }>({ result: null, refreshKey: 0, orgId: null });
 
-  // Webhooks require `webhooks:read`. Without it the tab is not listed, and a
-  // page opened without a hash starts on the first tab the user can see rather
-  // than on Webhooks. A deep link to #webhooks still opens the webhooks panel,
-  // which renders its own access-denied state. While grants are loading
-  // (permissions undefined) the default is left alone, so nothing flashes.
-  // UX only — every webhook route re-checks server-side.
-  const { permissions: grants, can } = usePermissions();
-  const canReadWebhooks = can("webhooks", "read");
-  const webhooksDenied = grants !== undefined && !canReadWebhooks;
   // Pax8 and TD SYNNEX APIs both enforce requireScope('partner','system'). Gate
   // the Distributors tab on the JWT scope (never on useOrgStore().partners.length,
   // which is empty for real partner users — a known broken anti-pattern here) so
@@ -380,13 +399,40 @@ export default function IntegrationsPage({
   // scope is blocked; everything else falls through to the server's own check.
   // The connection-health overview is partner/system only for the same reason.
   const isOrgScoped = tokenScope === "organization";
-  const visibleTabs = tabs.filter(
-    (tab) =>
-      (tab.id !== "webhooks" || canReadWebhooks)
-      && (tab.id !== "overview" || !isOrgScoped),
-  );
-  // True when the current hash names #webhooks explicitly (a deep link).
-  const webhooksExplicitRef = useRef(false);
+  // Who can open what, from the same table as the header search. System scope
+  // passes the routes that a partner passes. UX only: the routes re-check.
+  const { permissions: grants } = usePermissions();
+  const viewer = {
+    ...useNavViewer(),
+    permissions: grants,
+    getScope: () => (tokenScope === "system" ? "partner" : tokenScope),
+  };
+  // No token yet: also so while the server's markup is taken over, when no panel may read.
+  const scopeKnown = jwt.status === "resolved";
+  const panelState = (hash: string): "open" | "denied" | "waiting" => {
+    const gate = gateOf(hash);
+    // The overview has no text for an organization's user: it is left for the first entry.
+    if (isOrgScoped && hash === "overview") return grants === undefined ? "waiting" : "denied";
+    if (grants === undefined) return scopeKnown ? "open" : "waiting";
+    if (!isNavGateVisible(gate, viewer)) {
+      // An organization's user reads there that the page is for partner accounts.
+      return isOrgScoped && gate.partnerScopeOnly ? "open" : "denied";
+    }
+    return !scopeKnown && (gate.partnerScopeOnly || gate.refusesLimitedPartnerUser) ? "waiting" : "open";
+  };
+  const navSections = tabs
+    .map((tab) => ({
+      tab,
+      items: navItemsFor(
+        tab.id,
+        (hash) => grants !== undefined && panelState(hash) === "open" && isNavGateVisible(gateOf(hash), viewer),
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
+  const navItems = navSections.flatMap((section) => section.items);
+  // What the address asks for. Its entry stays open, also when that says "no access".
+  const [linkRead, setLinkRead] = useState(false);
+  const linkRef = useRef<{ names: "entry" | "group" | null; tab: TabId }>({ names: null, tab: initialTab });
 
   // Keep the latest org id available to applyHash below without making it a
   // dependency of that effect (see the comment there). useRef's initial value
@@ -414,7 +460,8 @@ export default function IntegrationsPage({
   useIsomorphicLayoutEffect(() => {
     const applyHash = () => {
       const parsed = parseHash(initialTab);
-      webhooksExplicitRef.current = window.location.hash.replace(/^#/, "") === "webhooks";
+      setLinkRead(true);
+      linkRef.current = { names: hashNames(window.location.hash.replace(/^#/, ""), parsed), tab: parsed.tab };
       setActiveTab(parsed.tab);
       if (parsed.securitySub) setSecuritySubTab(parsed.securitySub);
       if (parsed.cloudTenantsSub) setCloudTenantsSubTab(parsed.cloudTenantsSub);
@@ -483,22 +530,6 @@ export default function IntegrationsPage({
     return () => window.removeEventListener("hashchange", applyHash);
   }, [initialTab]);
 
-  // Leave a default tab the user can't see (Webhooks without `webhooks:read`,
-  // the health overview in org scope) for the first visible tab. Never
-  // overrides an explicit #webhooks link and never writes the hash. The update
-  // is functional because on mount this runs in the same commit as applyHash
-  // above, so `activeTab` from this render can still be the SSR fallback.
-  const firstVisibleTab = visibleTabs[0]?.id ?? initialTab;
-  useIsomorphicLayoutEffect(() => {
-    setActiveTab((current) => {
-      if (current === "overview" && isOrgScoped) return firstVisibleTab;
-      if (current === "webhooks" && webhooksDenied && !webhooksExplicitRef.current) {
-        return firstVisibleTab;
-      }
-      return current;
-    });
-  }, [activeTab, webhooksDenied, isOrgScoped, firstVisibleTab]);
-
   // Backfill a captured-but-unscoped callback result once the org id resolves
   // (cold load: the result was captured from the hash before the org store
   // hydrated, so it went in with orgId: null). This never re-parses the hash,
@@ -521,13 +552,19 @@ export default function IntegrationsPage({
   // shareable and survives a reload. State is set directly too: re-selecting
   // the current hash fires no hashchange.
   const selectNavItem = (item: NavItem) => {
-    if (typeof window !== "undefined") window.location.hash = item.hash;
+    const select = () => {
+      if (typeof window !== "undefined") window.location.hash = item.hash;
+      linkRef.current = { names: "entry", tab: item.tab };
+      openNavItem(item);
+    };
+    if (item.hash === activeNavHash && viewOf(item.hash) === view) select();
+    else leaveView(select);
+  };
+  const openNavItem = (item: NavItem) => {
     setActiveTab(item.tab);
     if (item.tab === "security") setSecuritySubTab(item.hash as SecuritySubTab);
     if (item.tab === "cloud-tenants") setCloudTenantsSubTab(item.hash as CloudTenantsSubTab);
-    if (item.tab === "distributors" && item.hash !== "distributors") {
-      setDistributorSubTab(item.hash as DistributorSubTab);
-    }
+    if (item.tab === "distributors") setDistributorSubTab(item.hash as DistributorSubTab);
     if (item.hash === "stripe") {
       accountingSubTabExplicitRef.current = true;
       setAccountingSubTab("stripe");
@@ -543,10 +580,45 @@ export default function IntegrationsPage({
   const activeSubTab: Partial<Record<TabId, string>> = {
     security: securitySubTab,
     "cloud-tenants": cloudTenantsSubTab,
-    distributors: isOrgScoped ? "distributors" : distributorSubTab,
-    accounting: isOrgScoped ? "accounting" : accountingSubTab === "stripe" ? "stripe" : "accounting",
+    distributors: distributorSubTab,
+    accounting: accountingSubTab === "stripe" ? "stripe" : "accounting",
   };
   const activeNavHash = activeSubTab[activeTab] ?? activeTab;
+
+  /** The provider that a bare `#accounting` opens, as the auto-pick effect below reads it. */
+  const accountingPick = pickAccountingProvider(accountingProviders);
+  // The panel on screen, and the one that another hash would put there: with the
+  // panel goes what was typed in it. Lists and callback results stay in theirs.
+  const panelOf = ({ tab, ...subs }: ParsedHash) => `${tab}/${({
+    security: subs.securitySub ?? securitySubTab,
+    "cloud-tenants": subs.cloudTenantsSub ?? cloudTenantsSubTab,
+    distributors: subs.distributorSub ?? distributorSubTab,
+    accounting: subs.accountingSub ?? accountingSubTab,
+  } as Partial<Record<TabId, string>>)[tab] ?? ""}`;
+  const view = panelOf({ tab: activeTab });
+  const viewOf = (hash: string) => {
+    const parsed = parseHashValue(hash, initialTab);
+    return panelOf(parsed.tab === "accounting" ? { ...parsed, accountingSub: parsed.accountingSub ?? accountingPick } : parsed);
+  };
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view, viewOf });
+  // The first render does not know the address yet: the default's panel must not read.
+  const activePanel = linkRead ? panelState(activeNavHash) : "waiting";
+  // The stored permissions can be older than the role: ask once before the refusal stands.
+  const refused = activePanel === "denied" && !(isOrgScoped && activeNavHash === "overview");
+  useEffect(() => {
+    if (refused) void fetchAndApplyPreferences();
+  }, [refused]);
+  // Leave an entry that the person cannot open and that no link names (the
+  // default, or the first entry of a group like #security) for the first one
+  // they can. Never writes the hash. On mount this runs in the same commit as
+  // applyHash above, so a group is looked up by the link, not by `activeTab`.
+  useIsomorphicLayoutEffect(() => {
+    const { names, tab } = linkRef.current;
+    if (!scopeKnown || grants === undefined || (names === "entry" && !(tab === "overview" && isOrgScoped))) return;
+    const offered = names === "group" ? navItems.filter((item) => item.tab === tab) : navItems;
+    const shown = names === "group" ? activeSubTab[tab] : activeNavHash;
+    if (offered.length > 0 && !offered.some((item) => item.hash === shown)) openNavItem(offered[0]!);
+  });
   // #9954: the scope bar's "Change" (and the header switcher) re-render this
   // page in place under the new org. Keep the user on the entry they were on —
   // the entry's own hash, never a re-consent row or a consent callback result,
@@ -556,15 +628,9 @@ export default function IntegrationsPage({
     activeNavHashRef.current = activeNavHash;
   }, [activeNavHash]);
   useEffect(() => keepHashAcrossOrgSwitch(() => activeNavHashRef.current), []);
-  const navSections = visibleTabs.map((tab) => ({
-    tab,
-    items: navItemsFor(tab.id, isOrgScoped),
-  }));
-  const navItems = navSections.flatMap((section) => section.items);
-
   // Open incidents per nav entry, from the same fix links the overview's Fix
   // buttons use. Incidents fixed outside this page only count on the overview.
-  const health = useConnectionHealth(!isOrgScoped);
+  const health = useConnectionHealth(panelState("overview") === "open");
   // Moving between entries is when somebody comes from a repair.
   const refreshHealth = health.refresh;
   const healthReadForRef = useRef(activeNavHash);
@@ -606,13 +672,6 @@ export default function IntegrationsPage({
       "integrationsPage.integrations",
   );
 
-  // The accounting provider routes require the dedicated
-  // `accounting:read` capability. Gate the provider cards and every provider
-  // panel on it so a caller without the grant gets the standard
-  // permission-denied state instead of a screen of 403s. The Stripe payments
-  // sub-tab is a separate integration with its own routes and is NOT gated on
-  // the accounting capability. UX only — every route re-checks server-side.
-  const canReadAccounting = can("accounting", "read");
   const selectedAccountingProvider = isAccountingProviderId(accountingSubTab)
     ? accountingSubTab
     : null;
@@ -627,9 +686,13 @@ export default function IntegrationsPage({
         && isAccountingProviderVisible(p, accountingProviders.activeConnection),
     );
   const selectAccountingSubTab = (id: AccountingSubTab) => {
-    accountingSubTabExplicitRef.current = true;
-    if (typeof window !== "undefined") window.location.hash = id;
-    setAccountingSubTab(id);
+    const select = () => {
+      accountingSubTabExplicitRef.current = true;
+      if (typeof window !== "undefined") window.location.hash = id;
+      setAccountingSubTab(id);
+    };
+    if (id === accountingSubTab) select();
+    else leaveView(select);
   };
   // Auto-pick a provider for a bare `#accounting` hash once the provider list
   // loads: the active connection's provider if it's visible, else the first
@@ -644,15 +707,7 @@ export default function IntegrationsPage({
   // (e.g. after a connect/disconnect bumps `accountingProvidersRefreshKey`).
   useEffect(() => {
     if (accountingSubTabExplicitRef.current) return;
-    if (!accountingProviders) return;
-    const active = accountingProviders.activeConnection;
-    const activeVisible = active
-      && accountingProviders.data.find(
-        (p) => p.id === active.provider && isAccountingProviderVisible(p, active),
-      );
-    const pick = activeVisible
-      ? active.provider
-      : accountingProviders.data.find((p) => isAccountingProviderVisible(p, active))?.id;
+    const pick = pickAccountingProvider(accountingProviders);
     if (pick) setAccountingSubTab(pick);
   }, [accountingProviders, accountingAutoPickTrigger]);
   const visibleCustomerGraphReadResult = callbackOrgId !== null
@@ -691,6 +746,7 @@ export default function IntegrationsPage({
   const scope = tabScope[activeTab];
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <PageHeader
         title={t("integrationsPage.integrations")}
@@ -715,7 +771,7 @@ export default function IntegrationsPage({
       <div className="md:grid md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
         {/* Below md the list collapses to a native select: every entry, with
             its open-problem count, in one control. */}
-        <label className="mb-4 block md:hidden">
+        <label className={navItems.length > 0 ? "mb-4 block md:hidden" : "hidden"}>
           <span className="sr-only">{t("integrationsPage.nav.select")}</span>
           <select
             data-testid="integrations-nav-select"
@@ -726,6 +782,12 @@ export default function IntegrationsPage({
             }}
             className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
           >
+            {!navItems.some((item) => item.hash === activeNavHash) && (
+              // Without it the control would name the first entry, which could then not be chosen.
+              <option value={activeNavHash} disabled hidden>
+                {t(/* i18n-dynamic */ allNavItemsFor(activeTab).find((item) => item.hash === activeNavHash)?.labelKey ?? "integrationsPage.integrations")}
+              </option>
+            )}
             {navSections.map(({ tab, items }) => {
               const options = items.map((item) => {
                 const status = navStatus.get(item.hash);
@@ -801,6 +863,11 @@ export default function IntegrationsPage({
         </nav>
 
         <div className="min-w-0 space-y-4">
+          {activePanel === "waiting" ? (
+            <LoadingState layout="block" testId="integrations-panel-loading" />
+          ) : activePanel === "denied" ? (
+            <AccessDenied testId={activeNavHash === "accounting" ? `accounting-${accountingSubTab}-denied` : undefined} />
+          ) : (<>
           {scope === "org" && callbackOrgId && (
             <div
               data-testid="integrations-scope-bar"
@@ -903,7 +970,7 @@ export default function IntegrationsPage({
               )}
             </p>
           )}
-          {activeTab === "accounting" && !isOrgScoped && accountingSubTab !== "stripe" && canReadAccounting && (
+          {activeTab === "accounting" && !isOrgScoped && accountingSubTab !== "stripe" && (
             <AccountingProviderCards
               selected={selectedAccountingProvider}
               onSelect={selectAccountingSubTab}
@@ -913,9 +980,7 @@ export default function IntegrationsPage({
           )}
           {activeTab === "accounting" && !isOrgScoped && selectedAccountingProvider && (
             <StateRegion label={t("integrationsPage.accounting")}>
-              {!canReadAccounting ? (
-                <AccessDenied testId={`accounting-${selectedAccountingProvider}-denied`} />
-              ) : accountingProviders === undefined ? (
+              {accountingProviders === undefined ? (
                 <p
                   className="py-12 text-center text-sm text-muted-foreground"
                   data-state-loading=""
@@ -956,8 +1021,11 @@ export default function IntegrationsPage({
           {/* The panel owns its own partner-scope gate, so no isOrgScoped branch is
               needed here — see BackupProvidersIntegration. */}
           {activeTab === "backup" && <BackupProvidersIntegration />}
+          </>)}
         </div>
       </div>
+      {leaveViewDialog}
     </div>
+    </UnsavedFormsContext.Provider>
   );
 }

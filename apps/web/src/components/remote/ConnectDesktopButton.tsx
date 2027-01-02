@@ -1,4 +1,5 @@
-import { useState, useCallback, useRef, useEffect, useId, type MouseEvent, type ReactNode } from 'react';
+import { useState, useCallback, useRef, useEffect, useId, useLayoutEffect, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { cn } from '@/lib/utils';
 import { Monitor, MonitorOff, ExternalLink, Download, X, Globe, ChevronDown } from 'lucide-react';
 import * as Sentry from '@sentry/astro';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
@@ -143,6 +144,9 @@ const LOGIN_WINDOW_REFUSAL_CODE = '(login_window)';
 const LATE_START_POLL_MS = 3_000;
 const LATE_START_WATCH_MS = 150_000;
 
+/** Between a card and the edge that would cut it. */
+const CARD_MARGIN_PX = 8;
+
 interface SessionAnswer {
   status?: string;
   terminationPhase?: string;
@@ -156,6 +160,33 @@ function sessionStatusOf(answer: SessionAnswer | null): string | undefined {
 
 function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean {
   return typeof errorMessage === 'string' && errorMessage.includes(LOGIN_WINDOW_REFUSAL_CODE);
+}
+
+/**
+ * What came of a press on the button, as a card under it. It hangs from the
+ * right edge of the button, and on a phone it is wider than the space to the
+ * left of there: a pane that cuts what stands out of it would take its first
+ * letters (the ticket does). Then the card moves to the right.
+ */
+function ConnectCard({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const card = ref.current;
+      if (!card) return;
+      card.style.right = '';
+      let edge = 0;
+      for (let at = card.parentElement; at && at !== document.body; at = at.parentElement) {
+        if (/auto|scroll|hidden|clip/.test(getComputedStyle(at).overflowX)) edge = Math.max(edge, at.getBoundingClientRect().left);
+      }
+      const { left } = card.getBoundingClientRect();
+      if (left < edge) card.style.right = `${left - edge - CARD_MARGIN_PX}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, []);
+  return <div ref={ref} className={cn('absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-3rem)] rounded-lg border p-3 text-sm shadow-lg', className)} {...props} />;
 }
 
 export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, renderMenu, onPreparingChange, autoStart = false, onConnected, showReason = false }: Props) {
@@ -419,12 +450,21 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     let vncPollCount = 0;
     const vncMaxPolls = 5;
 
+    // The button went to another device: this wait, its card and its failure belong to the earlier one.
+    const leftDevice = () => {
+      if (deviceIdRef.current === deviceId) return false;
+      setStatus((cur) => cur === 'launching' ? 'idle' : cur);
+      return true;
+    };
+
     const pollVnc = async () => {
+      if (leftDevice()) return;
       vncPollCount++;
       try {
         const res = await fetchWithAuth(`/tunnels/${tunnel.id}`);
         if (res.ok) {
           const data = await res.json();
+          if (leftDevice()) return;
           if (data.status === 'active') {
             setStatus((cur) => cur === 'launching' || cur === 'fallback' ? 'idle' : cur);
             onConnectedRef.current?.();
@@ -437,6 +477,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           }
         }
       } catch { /* network error — keep polling */ }
+      if (leftDevice()) return;
 
       if (vncPollCount >= vncMaxPolls) {
         // Viewer didn't pick it up in time — show the fallback card so the
@@ -929,7 +970,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // viewer connected and the device has not yet confirmed the teardown.
   // Deliberately not the connected/idle state and not the denied card.
   const endingContent = status === 'ending' ? (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm shadow-lg dark:border-amber-800 dark:bg-amber-950">
+    <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <div className="flex-1">
@@ -958,7 +999,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // #7047: the Mac is at the login window, where macOS drops remote keyboard
@@ -968,7 +1009,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // when the device policy allows it, otherwise how to enable it.
   const vncRelayAllowed = remoteAccessPolicy?.vncRelay === true;
   const loginWindowContent = status === 'loginWindow' || status === 'unavailable' ? (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm shadow-lg dark:border-amber-800 dark:bg-amber-950">
+    <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <div className="flex-1">
@@ -1019,14 +1060,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // #7335: the agent failed the start for a reason other than the login window.
   // The button stays enabled (status is neither creating nor launching), so the
   // technician can retry straight away.
   const startFailedContent = status === 'startFailed' ? (
-    <div role="alert" className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-200 bg-red-50 p-3 text-sm shadow-lg dark:border-red-800 dark:bg-red-950">
+    <ConnectCard role="alert" className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
         <div className="flex-1">
@@ -1055,12 +1096,12 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-red-600 dark:text-red-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // Shown when the end user on the managed device denied the consent prompt.
   const deniedContent = status === 'denied' ? (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-200 bg-red-50 p-3 text-sm shadow-lg dark:border-red-800 dark:bg-red-950">
+    <ConnectCard className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
         <div className="flex-1">
@@ -1088,7 +1129,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-red-600 dark:text-red-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // Shown when the revocation lease killed the session before the viewer
@@ -1104,7 +1145,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     ? revokedReason
     : 'default';
   const revokedContent = status === 'revoked' ? (
-    <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-red-200 bg-red-50 p-3 text-sm shadow-lg dark:border-red-800 dark:bg-red-950">
+    <ConnectCard className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
       <div className="flex items-start gap-2.5">
         <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
         <div className="flex-1">
@@ -1143,7 +1184,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <X className="h-3 w-3 text-red-600 dark:text-red-400" />
         </button>
       </div>
-    </div>
+    </ConnectCard>
   ) : null;
 
   // Shared fallback content for both compact and full modes.
@@ -1154,7 +1195,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const fallbackContent = status === 'fallback' ? (
     vncFallback ? (
       // VNC path timed out — viewer didn't pick up the deep link
-      <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm shadow-lg dark:border-blue-800 dark:bg-blue-950">
+      <ConnectCard className="border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950">
         <div className="flex items-start gap-2.5">
           <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
           <div className="flex-1">
@@ -1190,10 +1231,10 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <X className="h-3 w-3 text-blue-600 dark:text-blue-400" />
           </button>
         </div>
-      </div>
+      </ConnectCard>
     ) : (
       // WebRTC path timed out — viewer didn't pick up the deep link
-      <div className="absolute right-0 top-full z-50 mt-2 w-72 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm shadow-lg dark:border-amber-800 dark:bg-amber-950">
+      <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
         <div className="flex items-start gap-2.5">
           <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <div className="flex-1">
@@ -1291,7 +1332,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
           </button>
         </div>
-      </div>
+      </ConnectCard>
     )
   ) : null;
 

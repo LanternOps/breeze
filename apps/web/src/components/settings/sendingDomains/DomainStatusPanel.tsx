@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SendingDomainDto } from '@breeze/shared';
+import { CHIP_TONE } from '../../shared/chipTones';
 import { useListFocus } from '../../shared/list/useListFocus';
 import DnsRecordsTable from './DnsRecordsTable';
 import { failureCopySuffix, firstUnhealthyRecord, isInsideRetryWindow, isProvisioningSlow } from './domainView';
@@ -32,11 +33,11 @@ const STATUS_SUFFIX: Record<SendingDomainDto['status'], string> = {
 const STATUS_CLASS: Record<SendingDomainDto['status'], string> = {
   provisioning: 'border-muted text-muted-foreground',
   pending: 'border-muted text-muted-foreground',
-  verified: 'border-emerald-500/40 text-emerald-600',
-  at_risk: 'border-amber-500/40 text-amber-600',
+  verified: 'border-emerald-500/40 text-success-ink',
+  at_risk: 'border-amber-500/40 text-warning-ink',
   failed: 'border-destructive/40 text-destructive',
   suspended: 'border-destructive/40 text-destructive',
-  removing: 'border-muted text-muted-foreground',
+  removing: CHIP_TONE.neutral,
 };
 
 /**
@@ -80,7 +81,7 @@ export default function DomainStatusPanel({
   return (
     <section
       ref={root}
-      className={`rounded-lg border p-4 ${removing ? 'opacity-60' : ''}`}
+      className="rounded-lg border p-4"
       aria-busy={removing || undefined}
       data-testid={`sending-domain-row-${domain.id}`}
     >
@@ -102,7 +103,7 @@ export default function DomainStatusPanel({
         </p>
       )}
       {isProvisioningSlow(domain, nowMs) && (
-        <p className="mt-1.5 text-xs text-amber-600" data-testid={`sending-domain-${domain.id}-provisioning-slow`}>
+        <p className="mt-1.5 text-xs text-warning-ink" data-testid={`sending-domain-${domain.id}-provisioning-slow`}>
           {t('partnerSendingDomains.provisioningSlow')}
         </p>
       )}
@@ -142,7 +143,7 @@ export default function DomainStatusPanel({
       )}
 
       {domain.lastSendError && (
-        <p className="mt-2 text-xs text-amber-600" data-testid={`sending-domain-${domain.id}-send-error`}>
+        <p className="mt-2 text-xs text-warning-ink" data-testid={`sending-domain-${domain.id}-send-error`}>
           {t('partnerSendingDomains.lastSendError', { error: domain.lastSendError })}
         </p>
       )}

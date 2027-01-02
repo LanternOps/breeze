@@ -53,11 +53,10 @@ export default function EdrPage() {
     setHashTab(next as EdrTab);
   };
 
-  const sameProvider = new Set(providers.map((p) => p.provider)).size === 1;
   const tabs = [
     { id: "sentinelone", label: t("securityEdrPage.sentineloneThreats"), icon: <ShieldAlert className="h-4 w-4" /> },
     { id: "huntress", label: t("securityEdrPage.huntressIncidents"), icon: <Activity className="h-4 w-4" /> },
-    ...(hasOther ? [{ id: "other-edr", label: sameProvider ? providers[0]!.label : t("securityOtherEdr.tabLabel"), icon: <Shield className="h-4 w-4" /> }] : []),
+    ...(hasOther ? [{ id: "other-edr", label: t("securityOtherEdr.title"), icon: <Shield className="h-4 w-4" /> }] : []),
   ];
 
   // Another organization's list starts anew: no tick, question or open finding of the former one stays.

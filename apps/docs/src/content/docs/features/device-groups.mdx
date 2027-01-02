@@ -126,7 +126,7 @@ From v0.132.0, an automation created for **All organizations** (`ownerScope: 'pa
 
 2. Specify the **organization** the group belongs to. Optionally scope it to a **site**. Partner administrators can instead choose **All organizations** to create a [partner-wide group](#partner-wide-groups).
 
-3. For dynamic groups, define **filter conditions** (see [Dynamic group rules](#dynamic-group-rules) below).
+3. For dynamic groups, define **filter conditions** (see [Dynamic group rules](#dynamic-group-rules) below). When the rule uses a field the device reports about itself, the form names the field and says that each device must be admitted in the group's review list before scripts, automations and software deployments run on it.
 
 4. Optionally set a **parent group** to create a hierarchy. The parent must belong to the same organization.
 
@@ -278,7 +278,7 @@ A group like this can **restrict** a device but never grant it more:
 
 A group's policy restricts a device only where it is the policy that would otherwise have won; where a more specific assignment wins outright, it changes nothing. When a device is in several such groups with a policy for the same feature, only the highest-ranked one restricts it. If a restricting policy's settings cannot be read, the device gets the most restrictive settings instead (every remote capability off; for containment, no extra destinations, a signed release token and no dead-man release), and the **Applied policies** tab and the audit log say so. A restricting remote-access or containment policy is shown on the device's **Applied policies** tab, with the group and the settings the device gets, and on the policy's page as **Applies as a restriction on N devices**.
 
-Each skip, and each remote-access or containment restriction, is recorded in the audit log with the group, the fields that caused it, and the policy and feature it affected. The Assist permission level is recorded with the group and its fields only. Where you target a group interactively, for example from an update ring or a deployment, the response also shows a warning naming the group. Assigning a configuration policy to such a group, from the policy's Applies to panel, the Device Groups page, the API or the AI assistant, shows a warning that names the group and the features that only restrict or do not apply through it. The assignment is still made.
+Each skip, and each remote-access or containment restriction, is recorded in the audit log with the group, the fields that caused it, and the policy and feature it affected. The Assist permission level is recorded with the group and its fields only. Where you target a group interactively, for example from an update ring or a deployment, the response also shows a warning naming the group. Assigning a configuration policy to such a group, from the policy's Applies to panel, the Device Groups page, the API or the AI assistant, shows a warning that names the group and the features that only restrict or do not apply through it. The assignment is still made. A [reviewed group](#reviewed-groups) gets no such warning, because those features run on its admitted devices.
 
 **From v0.132.0.** Breeze also skips a group as an execution target in these cases. The same checks apply to an inline filter target that references a group, and to an automation or flow step whose target conditions name a group: if such a group is skipped, the automation run or flow step runs on no devices, even where the condition excludes the group.
 
@@ -449,7 +449,7 @@ Fields are organized by category. Each field supports a specific set of operator
 |---|---|---|---|
 | `software.installed` | Has Software Installed | string or string array | `contains`, `notContains`, `equals`, `in`, `hasAny`, `hasAll` |
 | `software.notInstalled` | Missing Software | string or string array | `contains`, `equals`, `in`, `hasAny` |
-| `software.version` | Software Version | object (`name`, `version`) | `below`, `atLeast`, `equals` |
+| `software.version` | Software Version | object (`name`, `version`) | `equals`, `atLeast`, `below` |
 | `software.vendor` | Software Vendor | string | `contains`, `equals` |
 | `daysSinceLastSeen` | Days Since Last Seen | number | `greaterThan`, `lessThan` |
 | `daysSinceEnrolled` | Days Since Enrolled | number | `greaterThan`, `lessThan` |
@@ -709,7 +709,7 @@ On the **Device Groups** page, tick one or more groups and choose **Run script**
 
 The groups are resolved by the rules in [How groups are resolved](/features/scripts/#how-groups-are-resolved). The question says what is left out:
 
-- A [reviewed group](#reviewed-groups) runs on its admitted devices. The question shows how many proposals are not admitted and, for an organization's group, links to them.
+- A [reviewed group](#reviewed-groups) runs on its admitted devices. The question shows how many proposals are not admitted and links to them. A person of one organization sees no link for a partner-wide group.
 - A group that is [skipped as an execution target](#dynamic-groups-as-execution-targets) adds no device. The question names the reason and how many devices are left out.
 - If your access is limited to sites, devices at other sites are left out and counted.
 - A partner-wide group needs a partner user with access to all organizations. For anyone else the page names the group and runs nothing.

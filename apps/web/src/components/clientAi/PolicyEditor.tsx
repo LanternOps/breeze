@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { ErrorState } from "../shared/states/ErrorState";
+import { ReadOnlyNote, lockedFields, useMayChange } from "../settings/PermissionFieldset";
 import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
 import ModelDefaultsLink from "../settings/aiModels/ModelDefaultsLink";
 import TranscriptRetentionPreview, { previewDays } from "../ai/TranscriptRetentionPreview";
@@ -147,7 +148,9 @@ export default function PolicyEditor({
 }) {
   const { t } = useTranslation("ai");
   // The policy holds for the whole organization: a person limited to some sites only reads it.
-  const readOnly = useSiteLimit() === "limited";
+  const siteLimited = useSiteLimit() === "limited";
+  const mayChange = useMayChange("organizations", "write");
+  const readOnly = siteLimited || !mayChange;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -461,8 +464,8 @@ export default function PolicyEditor({
   }
 
   return (
-    <div className="space-y-6" data-testid="ai-office-policy-editor">
-      <div className="flex items-center gap-3">
+    <div className={`space-y-6 ${lockedFields(!readOnly)}`} data-testid="ai-office-policy-editor">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
         <button
           type="button"
           onClick={onBack}
@@ -481,13 +484,14 @@ export default function PolicyEditor({
         </div>
       </div>
 
-      {readOnly && <SiteLimitNotice about="aiForOffice" />}
+      <ReadOnlyNote allowed={mayChange} className="" />
+      {siteLimited && mayChange && <SiteLimitNotice about="aiForOffice" />}
       {/* General */}
       <section className="rounded-lg border bg-card p-6">
         <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t("policyEditor.sections.general")}
         </h3>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="text-muted-foreground">
               {t("policyEditor.assistant")}
@@ -885,7 +889,7 @@ export default function PolicyEditor({
                       }
                       aria-label={t("policyEditor.ruleName")}
                       placeholder={t("policyEditor.ruleName")}
-                      className="rounded-md border bg-background px-3 py-2 text-sm"
+                      className="min-w-0 rounded-md border bg-background px-3 py-2 text-sm"
                       disabled={readOnly}
                       data-testid={`ai-office-policy-dlp-rule-name-${idx}`}
                     />
@@ -897,7 +901,7 @@ export default function PolicyEditor({
                       }
                       aria-label={t("policyEditor.rulePattern")}
                       placeholder={t("policyEditor.regexPlaceholder")}
-                      className="rounded-md border bg-background px-3 py-2 font-mono text-sm"
+                      className="min-w-0 rounded-md border bg-background px-3 py-2 font-mono text-sm"
                       disabled={readOnly}
                       data-testid={`ai-office-policy-dlp-rule-pattern-${idx}`}
                     />

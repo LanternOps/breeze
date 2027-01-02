@@ -12,11 +12,13 @@ import {
   Play,
 } from "lucide-react";
 import { scrollWithinNearest } from "../../lib/scrollWithin";
-import { formatRelativeTime, formatToolName } from "../../lib/utils";
+import { formatRelativeTime } from "../../lib/utils";
+import { CHIP_TONE } from "../shared/chipTones";
 import type { ActionRequest, ToolExecution } from "./AiRiskDashboard";
 import { ConversationName, type ConversationOf } from "./useConversations";
 import { useTempPasswordOutcomeText, useTempPasswordReveal, type TempPasswordReveal } from "./TempPasswordWindow";
 import { useExecutionErrorText } from "./useExecutionErrorText";
+import { useToolName } from "./useToolName";
 export type ApprovalStatusFilter = "all" | "pending" | "approved" | "rejected";
 const STATUS_BADGE: Record<
   string,
@@ -27,7 +29,7 @@ const STATUS_BADGE: Record<
 > = {
   approved: {
     icon: CheckCircle,
-    className: "bg-green-500/15 text-green-700 border-green-500/30",
+    className: CHIP_TONE.success,
   },
   // Approved and running now: nothing waits for a person.
   executing: {
@@ -36,32 +38,32 @@ const STATUS_BADGE: Record<
   },
   completed: {
     icon: CheckCircle,
-    className: "bg-green-500/15 text-green-700 border-green-500/30",
+    className: CHIP_TONE.success,
   },
   rejected: {
     icon: XCircle,
-    className: "bg-red-500/15 text-red-700 border-red-500/30",
+    className: CHIP_TONE.danger,
   },
   // #10411: the platform refused the call before it ran — never "pending".
   refused: {
     icon: XCircle,
-    className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+    className: CHIP_TONE.neutral,
   },
   expired: {
     icon: XCircle,
-    className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+    className: CHIP_TONE.neutral,
   },
   cancelled: {
     icon: XCircle,
-    className: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+    className: CHIP_TONE.neutral,
   },
   failed: {
     icon: XCircle,
-    className: "bg-red-500/15 text-red-700 border-red-500/30",
+    className: CHIP_TONE.danger,
   },
   pending: {
     icon: Clock,
-    className: "bg-amber-500/15 text-amber-700 border-amber-500/30",
+    className: CHIP_TONE.warning,
   },
 };
 /** A status this build does not know: shown by its name, never as one that waits. */
@@ -88,11 +90,11 @@ export function ApprovalHistoryHeader({
     { label: t("aiRiskApprovalHistoryFeed.rejected"), value: "rejected" },
   ];
   return (
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 className="text-lg font-semibold">
           {t("aiRiskApprovalHistoryFeed.tier3ApprovalHistory")}
         </h2>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           {filters.map((f) => (
             <button
               key={f.value}
@@ -129,14 +131,15 @@ function StatusBadge({ status }: { status: string }) {
 function RequestRow({ request }: { request: ActionRequest }) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
+  const toolName = useToolName();
   return (
     <div className="rounded-lg border bg-card p-4 pl-11 shadow-xs" data-entry={request.id} data-testid={`ai-risk-request-${request.id}`}>
       <div className="flex items-center gap-2">
         <span className="min-w-0 break-words text-sm font-medium" data-testid="ai-risk-request-title">{request.actionLabel}</span>
         <StatusBadge status={request.status} />
       </div>
-      <p className="mt-0.5 break-words text-xs text-muted-foreground">{formatToolName(request.toolName)}</p>
-      {request.errorMessage && <p className="mt-0.5 break-words text-xs text-red-600">{errorText(request.errorMessage)}</p>}
+      <p className="mt-0.5 break-words text-xs text-muted-foreground">{toolName(request.toolName)}</p>
+      {request.errorMessage && <p className="mt-0.5 break-words text-xs text-destructive-ink">{errorText(request.errorMessage)}</p>}
       <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
         <span>{formatRelativeTime(new Date(request.createdAt))}</span>
         {/* bare-hash-anchor-exempt: this page is never /approvals */}
@@ -159,17 +162,19 @@ interface ApprovalHistoryFeedProps {
   /** The action request whose entry a link opens; null once it was. */
   linkedIntentId?: string | null;
   onLinkedOpened?: (intentId: string) => void;
+  /** Held by a page that outlives this list, which then draws the window. Absent: the list does both. */
+  tempPassword?: TempPasswordReveal;
 }
 /**
  * Actions that need approval, as the server chose them: tool calls
  * (`needsApproval=true`) and the action requests that none of them stands for.
  */
 export function ApprovalHistoryFeed(props: ApprovalHistoryFeedProps) {
-  const tempPassword = useTempPasswordReveal();
+  const own = useTempPasswordReveal();
   return (
     <>
-      <ApprovalList {...props} tempPassword={tempPassword} />
-      {tempPassword.window}
+      <ApprovalList {...props} tempPassword={props.tempPassword ?? own} />
+      {own.window}
     </>
   );
 }
@@ -185,6 +190,7 @@ function ApprovalList({
 }: ApprovalHistoryFeedProps & { tempPassword: TempPasswordReveal }) {
   const { t } = useTranslation("security");
   const errorText = useExecutionErrorText();
+  const toolName = useToolName();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const entries = useMemo(
     () =>
@@ -266,7 +272,7 @@ function ApprovalList({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium">
-                      {formatToolName(exec.toolName)}
+                      {toolName(exec.toolName)}
                     </span>
                     <StatusBadge status={exec.status} />
                   </div>
@@ -316,10 +322,10 @@ function ApprovalList({
                   )}
                   {exec.errorMessage && (
                     <div className="mt-2">
-                      <p className="mb-1 text-xs font-medium text-red-600">
+                      <p className="mb-1 text-xs font-medium text-destructive-ink">
                         {t("aiRiskApprovalHistoryFeed.error")}
                       </p>
-                      <p className="text-xs text-red-600">
+                      <p className="text-xs text-destructive-ink">
                         {errorText(exec.errorMessage)}
                       </p>
                     </div>

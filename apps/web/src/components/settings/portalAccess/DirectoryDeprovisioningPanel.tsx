@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
@@ -151,7 +152,7 @@ function SourceLine({ status, t }: { status: PortalDirectorySourceStatus; t: TFu
       <span className="font-medium">{label}</span>
       {lastRun && (
         <span className="ml-2 text-xs text-muted-foreground">
-          {t('portalDirectory.source.lastRead', { when: new Date(lastRun.createdAt).toLocaleString() })}
+          {t('portalDirectory.source.lastRead', { when: formatDateTime(lastRun.createdAt) })}
         </span>
       )}
       <p className="text-xs text-muted-foreground">{detail}</p>
@@ -174,7 +175,7 @@ function ActionLine({ row, t }: { row: PortalDirectoryActionRow; t: TFunction })
           {row.keepsPassword && (
             <span
               data-testid={`portal-directory-tag-keeps-password-${row.identityId}`}
-              className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700"
+              className="inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
             >
               {t('portalDirectory.tags.keepsPassword')}
             </span>

@@ -3,9 +3,9 @@
  * Invoices page, so a filter or an access rule can never apply to one of them
  * and not to another.
  */
-import { and, count, eq, exists, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, eq, gte, ilike, inArray, lte, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { invoiceLines, invoices } from '../db/schema';
+import { invoices } from '../db/schema';
 import { containsPattern, orgNameMatches, type ListSortDirection, type ListSortSpec } from './billingListSql';
 import { newestFirst, type CurrencyAmount } from './billingListTotals';
 import { requireOrgAccess, type InvoiceActor } from './invoiceTypes';
@@ -79,17 +79,6 @@ export function invoiceListSort(query: { sort?: InvoiceListSort; dir?: ListSortD
 export async function countInvoices(filter: InvoiceListFilter, actor: InvoiceActor): Promise<number> {
   const [row] = await db.select({ n: count() }).from(invoices).where(and(...invoiceListConditions(filter, actor)));
   return Number(row?.n ?? 0);
-}
-
-/** The drafts among `ids` that the caller may see and that bill time: only their hours can differ from a timesheet. */
-export async function draftsWithTimeLines(ids: readonly string[], actor: InvoiceActor): Promise<string[]> {
-  const rows = await db.select({ id: invoices.id }).from(invoices).where(and(
-    ...invoiceAccessConditions({}, actor), inArray(invoices.id, [...ids]), invoiceStatusCondition('draft'),
-    exists(db.select({ one: sql`1` }).from(invoiceLines).where(and(
-      eq(invoiceLines.invoiceId, invoices.id), eq(invoiceLines.sourceType, 'time_entry'), eq(invoiceLines.customerVisible, true),
-    ))),
-  )).orderBy(invoices.createdAt, invoices.id);
-  return rows.map((row) => row.id);
 }
 
 export interface InvoiceTotals {

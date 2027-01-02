@@ -29,6 +29,78 @@ const maxWidthClass: Record<DialogMaxWidth, string> = {
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+/** What says that a part is still read. Not on a control: a busy button is not a body that loads. */
+const LOADING = ['[data-state-loading]', '[aria-busy="true"]', '.animate-spin', '.animate-pulse']
+  .map((mark) => `${mark}:not(button, button *, a, a *, select, input)`)
+  .join(',');
+const TYPED_IN = 'textarea,input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"],[type="reset"],[type="file"])';
+/** `LoadingState` draws nothing for its first 300 ms: until then only the body that comes tells. */
+const BODY_COMES_MS = 1000;
+
+/** So much of a control that is high, such as a text area, is enough to be in view. */
+const IN_VIEW_PX = 48;
+
+/**
+ * Whether a control stands below what one sees before anything scrolls: the
+ * window, or a part of the panel that scrolls by itself.
+ */
+function standsBelowView(control: HTMLElement, panel: HTMLElement): boolean {
+  const box = panel.getBoundingClientRect();
+  // The panel opens a little smaller (`dialog-panel-in`): places are read as it will stand.
+  const scale = box.height / panel.offsetHeight || 1;
+  const middle = box.top + box.height / 2;
+  const asItWillStand = (y: number) => middle + (y - middle) / scale;
+  let viewEnd = window.innerHeight;
+  for (let el = control.parentElement; el && panel.contains(el); el = el.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) viewEnd = Math.min(viewEnd, asItWillStand(el.getBoundingClientRect().bottom));
+  }
+  const { top, bottom } = control.getBoundingClientRect();
+  // Half a pixel is rounding.
+  return asItWillStand(Math.min(bottom, top + IN_VIEW_PX)) > viewEnd + 0.5;
+}
+
+/**
+ * Puts the first focus in a dialog that opens: on its first control, or on the
+ * panel, which has the dialog's name, while the body is still loading. The first
+ * control then stands below what is to come, such as the pager of a list. A field
+ * to type in keeps the focus: it is ready whatever loads beside it. A control that
+ * stands further down than one sees leaves it to the panel, too: the window would
+ * open scrolled, past what is to be read first.
+ * Returns what ends the watch.
+ */
+function placeFirstFocus(panel: HTMLElement): () => void {
+  const toPanel = () => panel.focus({ preventScroll: true });
+  const first = panel.querySelector<HTMLElement>(FOCUSABLE);
+  const typedIn = first?.matches(TYPED_IN) ?? false;
+  if (!first || (!typedIn && panel.querySelector(LOADING)) || standsBelowView(first, panel)) {
+    toPanel();
+    return () => {};
+  }
+  first.focus();
+  if (typedIn) return () => {};
+
+  const observer = new MutationObserver((records) => {
+    if (document.activeElement !== first) return stop();
+    const above = records.flatMap((record) => [...record.addedNodes]).some(
+      (node) => node instanceof Element && (node.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        && panel.contains(node),
+    );
+    if (!above) return;
+    stop();
+    toPanel();
+  });
+  const stop = () => {
+    window.clearTimeout(timer);
+    observer.disconnect();
+    for (const type of ['keydown', 'pointerdown', 'click']) document.removeEventListener(type, stop, true);
+  };
+  const timer = window.setTimeout(stop, BODY_COMES_MS);
+  observer.observe(panel, { childList: true, subtree: true });
+  // From the first key or press on, the focus is the person's.
+  for (const type of ['keydown', 'pointerdown', 'click']) document.addEventListener(type, stop, true);
+  return stop;
+}
+
 /* Gesture-tail guard (#3705).
  *
  * A dialog closes by tearing its portal out of the DOM, so on a REAL
@@ -253,7 +325,7 @@ export interface DialogProps {
   describedBy?: string;
   /** Maps to Tailwind max-w-{value}. Default: 'lg' */
   maxWidth?: DialogMaxWidth;
-  /** Top-align instead of center (for tall content that scrolls the backdrop) */
+  /** Top-align instead of center. Either way the layer scrolls when the dialog is taller than the window. */
   alignTop?: boolean;
   /** Classes on the dialog panel (e.g. 'p-6', 'flex flex-col max-h-[90vh]') */
   className?: string;
@@ -284,17 +356,17 @@ export function Dialog({
   useEffect(() => {
     if (!open) return;
     triggerRef.current = document.activeElement;
+    let stopWatching = () => {};
     const raf = requestAnimationFrame(() => {
       if (!panelRef.current) return;
       // Focus already inside (an autoFocus field, or a click that beat this
       // frame) stays where it is: moving it would send the next keys elsewhere.
       if (panelRef.current.contains(document.activeElement)) return;
-      const first = panelRef.current.querySelector<HTMLElement>(FOCUSABLE);
-      if (first) first.focus();
-      else panelRef.current.focus();
+      stopWatching = placeFirstFocus(panelRef.current);
     });
     return () => {
       cancelAnimationFrame(raf);
+      stopWatching();
       if (triggerRef.current instanceof HTMLElement) triggerRef.current.focus();
     };
   }, [open]);
@@ -348,7 +420,13 @@ export function Dialog({
       }
       if (e.key === 'Tab' && panelRef.current) {
         const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-        if (nodes.length === 0) return;
+        if (nodes.length === 0) {
+          // Nothing to go to: the focus stays. In a window on top of this one, the key is that window's.
+          if (!panelRef.current.contains(document.activeElement)) return;
+          e.preventDefault();
+          panelRef.current.focus();
+          return;
+        }
         const first = nodes[0];
         const last = nodes[nodes.length - 1];
         // Focus can also be on the panel, or on text in it that took focus from a control that went.
@@ -370,7 +448,11 @@ export function Dialog({
 
   const handleBackdropClick = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
-      if (dismissOnBackdrop && e.target === e.currentTarget) onClose();
+      if (!dismissOnBackdrop || e.target !== e.currentTarget) return;
+      // The layer scrolls: a click on its scroll bar is not a click beside the window.
+      const { clientWidth, offsetWidth } = e.currentTarget;
+      if (offsetWidth > clientWidth && e.clientX >= clientWidth) return;
+      onClose();
     },
     [onClose, dismissOnBackdrop],
   );
@@ -379,9 +461,11 @@ export function Dialog({
 
   return createPortal(
     <div
-      className={`dialog-backdrop fixed inset-0 z-50 flex ${
-        alignTop ? 'items-start overflow-y-auto' : 'items-center'
-      } justify-center bg-background/80 px-4 py-8`}
+      // Centred by the panel's own margin: `items-center` would cut a tall panel at the top, where
+      // nothing scrolls to. `py-4` leaves room for the callers' `max-h-[90vh]` and `calc(100vh-2rem)`.
+      className={`dialog-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-background/80 px-4 ${
+        alignTop ? 'py-8' : 'py-4'
+      }`}
       style={{ animation: 'dialog-backdrop-in 150ms ease-out' }}
       onClick={handleBackdropClick}
       onKeyDown={handleKeyDown}
@@ -391,12 +475,13 @@ export function Dialog({
     >
       <div
         ref={panelRef}
+        // `relative` in the class: hidden text in a panel that scrolls would else lengthen the layer.
         role="dialog"
         aria-modal="true"
         {...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': title })}
         aria-describedby={describedBy}
         tabIndex={-1}
-        className={`dialog-panel w-full ${maxWidthClass[maxWidth]} rounded-lg border bg-card shadow-lg focus:outline-hidden ${className}`}
+        className={`dialog-panel relative ${alignTop ? '' : 'my-auto'} w-full ${maxWidthClass[maxWidth]} rounded-lg border bg-card shadow-lg focus:outline-hidden ${className}`}
         style={{ animation: 'dialog-panel-in 200ms cubic-bezier(0.25, 1, 0.5, 1)' }}
       >
         {children}

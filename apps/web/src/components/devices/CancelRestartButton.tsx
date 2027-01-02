@@ -6,6 +6,7 @@ import { handleActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import type { Device } from './deviceTypes';
+import { useDeviceTimezone } from './deviceTimezone';
 
 /**
  * "Cancel restart" beside the badge of a booked restart (#12848). Only while the
@@ -14,6 +15,7 @@ import type { Device } from './deviceTypes';
  */
 export default function CancelRestartButton({ device, name }: { device: Pick<Device, 'id' | 'status' | 'rebootScheduledAt'>; name: string }) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const { can } = usePermissions();
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
@@ -54,7 +56,7 @@ export default function CancelRestartButton({ device, name }: { device: Pick<Dev
         isLoading={sending}
         variant="warning"
         title={t('deviceDetails.cancelRestart.title')}
-        message={t('deviceDetails.cancelRestart.message', { device: name, time: formatDateTime(at) })}
+        message={t('deviceDetails.cancelRestart.message', { device: name, time: formatDateTime(at, { timeZone: timezone }) })}
         cancelLabel={t('deviceDetails.cancelRestart.keep')}
         confirmLabel={t('deviceDetails.cancelRestart.action')}
         confirmTestId="device-cancel-restart-confirm"

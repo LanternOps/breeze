@@ -958,6 +958,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     line: z.record(z.string(), z.unknown()).optional(),
     patch: z.record(z.string(), z.unknown()).optional(),
     payment: z.record(z.string(), z.unknown()).optional(),
+    sourceChanges: z.record(z.string(), z.unknown()).optional(),
   }),
 
   // Org document library (service deliverables W03). No byte-carrying field:

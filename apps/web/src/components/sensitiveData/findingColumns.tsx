@@ -8,6 +8,7 @@ import { RowOrganization } from '../security/RowOrganization';
 import type { ListColumn } from '../shared/list/types';
 import { MissingValue } from '../shared/states';
 import { DATA_TYPE_COLORS, RISK_COLORS, STATUS_COLORS } from './constants';
+import FindingPath from './FindingPath';
 import { notQueuedOf, removalStateOf, type NotQueued } from './removalState';
 import type { useSensitiveDataLabels } from './useSensitiveDataLabels';
 
@@ -29,6 +30,8 @@ export type Finding = {
   remediationMetadata?: Record<string, unknown> | null;
 };
 
+/** The name of the device has the first line; its state, Connect and its menu stand under it, so the risk stays in view in the table. */
+const NAME_ON_ITS_OWN_LINE = '[&>div]:flex-wrap [&>div]:gap-y-1 [&>div>:first-child]:basis-full max-sm:[&>div>:first-child]:max-w-full sm:w-52';
 const BADGE = 'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium';
 
 /** What was asked for on a finding, its state and since when. Nothing for a finding without a removal. */
@@ -68,25 +71,35 @@ interface FindingColumnsProps {
 /** None can be sorted: `GET /sensitive-data/report` has one order, the last seen first. */
 export function useFindingColumns({ labels, showOrg, factsOf, onConnect, notQueued }: FindingColumnsProps): ListColumn<Finding>[] {
   const { t } = useTranslation('security');
-  const { riskLabel, findingStatusLabel, dataTypeLabel } = labels;
+  const { riskLabel, findingStatusLabel, dataTypeLabel, patternLabel } = labels;
   return [
     {
       id: 'filePath', label: t('sensitiveDataFindingsTab.table.filePath'), locked: true, card: 'title',
-      cell: (f) => (
-        <span className="font-mono text-xs max-sm:break-all sm:block sm:max-w-64 sm:truncate" title={f.filePath}>{f.filePath}</span>
-      ),
+      cell: (f) => <FindingPath path={f.filePath} />,
+    },
+    {
+      id: 'device', label: t('sensitiveDataFindingsTab.table.device'), card: 'subtitle',
+      cell: (f) => {
+        const facts = factsOf(f.deviceId);
+        // The search takes the display name and the hostname, so the row shows both once they are known.
+        return (
+          <div data-finding-device="" className={`text-xs ${NAME_ON_ITS_OWN_LINE}`}>
+            <RowDevice deviceId={f.deviceId} name={facts?.name ?? (f.deviceName || f.deviceId.slice(0, 8))} facts={facts} onConnect={onConnect} />
+          </div>
+        );
+      },
     },
     {
       id: 'type', label: t('sensitiveDataFindingsTab.table.type'),
       cell: (f) => <span className={`${BADGE} ${DATA_TYPE_COLORS[f.dataType] ?? ''}`}>{dataTypeLabel(f.dataType)}</span>,
     },
     {
-      id: 'pattern', label: t('sensitiveDataFindingsTab.table.pattern'),
-      cell: (f) => <span className="text-xs text-muted-foreground max-sm:break-all">{f.patternId}</span>,
-    },
-    {
       id: 'risk', label: t('sensitiveDataFindingsTab.table.risk'),
       cell: (f) => <span className={`${BADGE} ${RISK_COLORS[f.risk] ?? ''}`}>{riskLabel(f.risk)}</span>,
+    },
+    {
+      id: 'pattern', label: t('sensitiveDataFindingsTab.table.pattern'),
+      cell: (f) => <span className="text-xs text-muted-foreground" title={f.patternId}>{patternLabel(f.patternId)}{/* A finger has no tooltip, and a policy asks for this code. */}<code className="block break-all text-[11px] sm:hidden">{f.patternId}</code></span>,
     },
     {
       id: 'confidence', label: t('sensitiveDataFindingsTab.table.confidence'),
@@ -104,14 +117,6 @@ export function useFindingColumns({ labels, showOrg, factsOf, onConnect, notQueu
     ...(showOrg
       ? [{ id: 'organization', label: t('common:labels.organization'), cell: (f: Finding) => <span className="text-xs"><RowOrganization orgId={f.orgId} /></span> }]
       : []),
-    {
-      id: 'device', label: t('sensitiveDataFindingsTab.table.device'),
-      cell: (f) => {
-        const facts = factsOf(f.deviceId);
-        // The search takes the display name and the hostname, so the row shows both once they are known.
-        return <div className="text-xs"><RowDevice deviceId={f.deviceId} name={facts?.name ?? (f.deviceName || f.deviceId.slice(0, 8))} facts={facts} onConnect={onConnect} /></div>;
-      },
-    },
     {
       id: 'lastSeen', label: t('sensitiveDataFindingsTab.table.lastSeen'),
       cell: (f) => <span className="text-xs text-muted-foreground">{f.lastSeenAt ? formatDate(f.lastSeenAt) : <MissingValue reason="unknown" />}</span>,

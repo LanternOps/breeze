@@ -134,17 +134,17 @@ export default function ConnectSsoCard() {
       {options.length > 0 && (
         <ul className="space-y-2">
           {options.map((o) => (
-            <li key={o.id} className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm">
-              <span className="font-medium">{o.name}</span>
+            <li key={o.id} className="flex items-center justify-between gap-3 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+              <span className="min-w-0 break-words font-medium">{o.name}</span>
               {o.linked ? (
-                <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{t('connectSsoCard.connected')}</span>
+                <span className="shrink-0 rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{t('connectSsoCard.connected')}</span>
               ) : (
                 <button
                   type="button"
                   onClick={() => connect(o.id)}
                   disabled={connectingId === o.id}
                   data-testid={`connect-sso-${o.id}`}
-                  className="rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                  className="shrink-0 rounded-md border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {connectingId === o.id ? t('connectSsoCard.connecting') : t('connectSsoCard.connect')}
                 </button>

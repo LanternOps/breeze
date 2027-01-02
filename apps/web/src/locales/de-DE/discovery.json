@@ -157,7 +157,8 @@
       "cron": "Cron-Zeitplan",
       "cronValue": "Cron: {{cron}}",
       "daily": "Täglich um {{time}}",
-      "everyHours": "Alle {{count}} Stunden",
+      "everyHours_one": "Jede Stunde",
+      "everyHours_other": "Alle {{count}} Stunden",
       "everyMinutes": "Alle {{count}} Min",
       "interval": "Intervallplan",
       "manual": "Manuell",
@@ -254,7 +255,8 @@
       "scanAgent": "Scan-Agent"
     },
     "options": {
-      "everyHours": "Alle {{count}} Stunden",
+      "everyHours_one": "Jede Stunde",
+      "everyHours_other": "Alle {{count}} Stunden",
       "selectSite": "Wählen Sie eine Standort aus...",
       "automaticAgent": "Automatisch (Agent in diesen Subnetzen bevorzugen)",
       "agentOffline": "{{name}} (nicht online)",
@@ -578,7 +580,8 @@
       "loadProfileFilters": "Profilfilter konnten nicht geladen werden",
       "loadMore": "Die nächsten Ereignisse konnten nicht geladen werden"
     },
-    "eventsLoaded": "{{count}} Ereignisse geladen",
+    "eventsLoaded_one": "{{count}} Ereignis geladen",
+    "eventsLoaded_other": "{{count}} Ereignisse geladen",
     "pagerCountsLoaded": "Seitenzahlen und Summen zählen nur die geladenen Ereignisse.",
     "fields": {
       "baseline": "Netzwerk-Baseline",
@@ -590,7 +593,8 @@
     "oneBaseline": "Änderungen einer einzelnen Baseline",
     "beingRead": "Die Ereignisse zu diesem Filter werden noch geladen",
     "messages": {
-      "acknowledgedCount": "Bestätigte {{count}} Ereignisse.",
+      "acknowledgedCount_one": "{{count}} Ereignis bestätigt.",
+      "acknowledgedCount_other": "{{count}} Ereignisse bestätigt.",
       "deviceLinked": "Gerät verknüpft.",
       "eventAcknowledged": "Ereignis bestätigt."
     },
@@ -644,7 +648,8 @@
     "adjacencyNote": "Verbindungslinien erscheinen nur dort, wo echte Nachbarschaft gemessen wird (LLDP/CDP/SNMP). Da noch keine erfasst wurden, werden die Assets ohne abgeleitete Links nach Subnetz gruppiert.",
     "allDevices": "Alle Geräte ({{count}})",
     "canvasAriaEmpty": "Karte der Netzwerktopologie: Noch keine Geräte entdeckt.",
-    "canvasAriaWithDevices": "Karte der Netzwerktopologie: {{count}} Gerät{{suffix}}. Verwenden Sie die Geräteliste unten, um jedes Gerät mit der Tastatur zu überprüfen.",
+    "canvasAriaWithDevices_one": "Karte der Netzwerktopologie: {{count}} Gerät. Verwenden Sie die Geräteliste unten, um es mit der Tastatur zu überprüfen.",
+    "canvasAriaWithDevices_other": "Karte der Netzwerktopologie: {{count}} Geräte. Verwenden Sie die Geräteliste unten, um jedes Gerät mit der Tastatur zu überprüfen.",
     "confidence": "{{confidence}} Vertrauen",
     "connectHint": "Tippen Sie auf einen anderen Knoten, um eine Verbindung herzustellen",
     "connection": "Verbindung",

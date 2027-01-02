@@ -1033,7 +1033,7 @@ export default function FileManager({
   return (
     <div className={cn('flex flex-col min-h-0 flex-1 rounded-lg border bg-card shadow-xs overflow-hidden', className)}>
       {/* Header */}
-      <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2">
         <div className="flex items-center gap-3">
           <Folder className="h-5 w-5 text-muted-foreground" />
           <div>
@@ -1042,7 +1042,7 @@ export default function FileManager({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 [&>button]:shrink-0">
           <input
             ref={fileInputRef}
             type="file"
@@ -1081,7 +1081,7 @@ export default function FileManager({
                 type="button"
                 onClick={() => openDeleteConfirm(selectedEntries)}
                 disabled={operationLoading}
-                className="flex h-8 items-center gap-1.5 rounded-md border border-red-600/30 px-3 text-sm font-medium text-red-400 hover:bg-red-600/10 disabled:opacity-50"
+                className="flex h-8 items-center gap-1.5 rounded-md border border-destructive/30 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" />
                 {t('common:actions.delete')}
@@ -1115,7 +1115,7 @@ export default function FileManager({
             onClick={() => setShowTrash(!showTrash)}
             className={cn(
               'flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors',
-              showTrash ? 'bg-red-600/20 text-red-400' : 'hover:bg-muted'
+              showTrash ? 'bg-destructive/10 text-destructive-ink' : 'hover:bg-muted'
             )}
           >
             <Trash2 className="h-4 w-4" />
@@ -1223,7 +1223,7 @@ export default function FileManager({
           onClick={() => setShowActivity(!showActivity)}
           className={cn(
             'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
-            showActivity ? 'bg-blue-600/20 text-blue-400' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            showActivity ? 'bg-primary/15 text-primary-ink' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
           )}
         >
           <History className="h-3.5 w-3.5" />
@@ -1319,7 +1319,7 @@ export default function FileManager({
 
           <div className="min-h-0 flex-1 overflow-auto">
           {truncated && !loading && !error && (
-            <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-truncated">
+            <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning-ink" data-testid="folder-truncated">
               {t('fileManager.truncated', { count: entries.length })}
             </p>
           )}
@@ -1392,8 +1392,8 @@ export default function FileManager({
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center">
                     <div className="flex flex-col items-center gap-2">
-                      <AlertCircle className="h-6 w-6 text-red-500" />
-                      <p role="alert" className="text-sm text-red-500">{error.message}</p>
+                      <AlertCircle className="h-6 w-6 text-destructive-ink" />
+                      <p role="alert" className="text-sm text-destructive-ink">{error.message}</p>
                       <button
                         type="button"
                         onClick={() => fetchDirectory(error.path)}
@@ -1539,10 +1539,10 @@ export default function FileManager({
                     <p className={cn(
                       'mt-1 text-xs',
                       transfer.status === 'unverified'
-                        ? 'text-amber-500'
+                        ? 'text-warning-ink'
                         : transfer.status === 'cancelled'
                           ? 'text-muted-foreground'
-                          : 'text-red-500',
+                          : 'text-destructive-ink',
                     )}>
                       {transfer.error}
                     </p>
@@ -1553,10 +1553,10 @@ export default function FileManager({
                     <CheckCircle className="h-4 w-4 text-green-500" />
                   )}
                   {transfer.status === 'failed' && (
-                    <AlertCircle className="h-4 w-4 text-red-500" />
+                    <AlertCircle className="h-4 w-4 text-destructive-ink" />
                   )}
                   {transfer.status === 'unverified' && (
-                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                    <AlertTriangle className="h-4 w-4 text-warning-ink" />
                   )}
                   {transfer.status === 'cancelled' && (
                     <span className="text-xs text-muted-foreground">
@@ -1598,23 +1598,23 @@ export default function FileManager({
       {contextMenu && (
         <div
           className={cn(
-            'fixed z-50 min-w-[160px] rounded-lg border border-gray-700 bg-gray-800 py-1 shadow-xl',
+            'fixed z-50 min-w-[160px] rounded-lg border bg-popover py-1 shadow-xl',
             leftPxClass(contextMenu.x),
             topPxClass(contextMenu.y)
           )}
         >
-          <button type="button" onClick={contextCopyTo} className="w-full px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 flex items-center gap-2">
+          <button type="button" onClick={contextCopyTo} className="w-full px-3 py-2 text-left text-sm text-foreground hover:bg-muted flex items-center gap-2">
             <Copy className="w-4 h-4" /> {t('fileManager.copyTo')}
           </button>
-          <button type="button" onClick={contextMoveTo} className="w-full px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 flex items-center gap-2">
+          <button type="button" onClick={contextMoveTo} className="w-full px-3 py-2 text-left text-sm text-foreground hover:bg-muted flex items-center gap-2">
             <Move className="w-4 h-4" /> {t('fileManager.moveTo')}
           </button>
-          <div className="border-t border-gray-700 my-1" />
-          <button type="button" onClick={contextDelete} className="w-full px-3 py-2 text-left text-sm text-red-400 hover:bg-gray-700 flex items-center gap-2">
+          <div className="border-t my-1" />
+          <button type="button" onClick={contextDelete} className="w-full px-3 py-2 text-left text-sm text-destructive-ink hover:bg-destructive/10 flex items-center gap-2">
             <Trash2 className="w-4 h-4" /> {t('common:actions.delete')}
           </button>
           {contextMenu.entry.type === 'file' && (
-            <button type="button" onClick={() => { initiateDownload(contextMenu.entry); setContextMenu(null); }} className="w-full px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 flex items-center gap-2">
+            <button type="button" onClick={() => { initiateDownload(contextMenu.entry); setContextMenu(null); }} className="w-full px-3 py-2 text-left text-sm text-foreground hover:bg-muted flex items-center gap-2">
               <Download className="w-4 h-4" /> {t('common:actions.download')}
             </button>
           )}

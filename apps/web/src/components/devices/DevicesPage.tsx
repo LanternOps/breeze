@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useEventStream } from '../../hooks/useEventStream';
 import { List, Grid, Plus, ChevronDown, RefreshCw, Upload } from 'lucide-react';
 import { showToast } from '../shared/Toast';
-import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { DEVICE_BULK_ACTIONS, DEVICE_STANDARD_BULK_ACTION_IDS } from '@breeze/shared';
 import { useSoftwareNameOptions } from './useSoftwareNameOptions';
@@ -21,7 +20,7 @@ import ManualAssetModal from './ManualAssetModal';
 import AddNetworkAssetModal from './AddNetworkAssetModal';
 import RmmCustomFieldImport from './RmmCustomFieldImport';
 import LinkVmHostModal from './LinkVmHostModal';
-import { addToLinkGroupInit, deviceLabel, MAX_LINK_GROUP_ADD_PER_REQUEST, planLinkSelection, type LinkGroupKind, type LinkSelectionPlan } from './linkGroupSelection';
+import { addToLinkGroupInit, MAX_LINK_GROUP_ADD_PER_REQUEST, planLinkSelection, type LinkGroupKind, type LinkSelectionPlan } from './linkGroupSelection';
 import { useOrgIdFromHash } from './orgHash';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
@@ -35,6 +34,8 @@ import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
 import { REBOOT_QUESTION } from './rebootQuestion';
 import { useRebootTimings } from './useRebootTimings';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
+import { commandQueuedMessage, commandWaitsSentence } from './commandQueuedMessage';
+import { knownWebPages } from './list/networkRowFacts';
 import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
 import { isInMaintenance } from '../../lib/maintenanceResource';
@@ -64,7 +65,7 @@ import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import { fetchManualAssetForEdit } from './list/manualAssetForEdit';
 import ProgressBar from '../shared/ProgressBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { isBeingRemoved, useDeviceRemoval } from './useDeviceRemoval';
+import { DEVICES_REMOVED_EVENT, isBeingRemoved, useDeviceRemoval } from './useDeviceRemoval';
 import { BULK_GROUP_MEMBERSHIP_CAP, BULK_SITE_MOVE_CAP, CONFIRM_REQUIRED_BULK_COMMANDS, DECOMMISSION_BLOCKED_BULK_ACTIONS, QUEUEING_BULK_COMMANDS, bulkGroupMembershipBlock, bulkMoveSiteAgents, bulkMoveSiteBlock } from './bulkActionGating';
 import {
   LOCK_OFFLINE_WAIT_MINUTES,
@@ -157,8 +158,8 @@ function shortenDeviceNames(names: string[], t: TFunction<'devices'>): string {
 // starts a countdown the operator has to NOTICE to stop.
 const CONFIRM_REQUIRED_ACTIONS = new Set(['reboot', 'reboot_safe_mode', 'shutdown', 'decommission', 'permanent-delete', 'delete-manual']);
 
-/** Asked about one device by its name, also when the list or its bulk bar starts them. */
-const ASKED_BY_NAME: ReadonlySet<string> = new Set(['shutdown', 'decommission', 'permanent-delete']);
+/** One ticked device goes past the bulk dialog of these: Undo and "Delete anyway" are about one device. */
+const REMOVALS: ReadonlySet<string> = new Set(['decommission', 'permanent-delete', 'delete-manual']);
 
 // ConfirmDialog encodes severity by SHAPE as well as colour (stop-octagon vs
 // caution-triangle), so the grading has to match the detail page rather than
@@ -173,6 +174,7 @@ const CONFIRM_KEY_OVERRIDES: Record<string, string> = {
   reboot_safe_mode: 'rebootSafeMode',
   'permanent-delete': 'permanentDelete',
   'delete-manual': 'deleteManual',
+  'maintenance-off': 'exitMaintenance',
 };
 const confirmKeyFor = (action: string): string => CONFIRM_KEY_OVERRIDES[action] ?? action;
 
@@ -566,6 +568,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   });
   useEffect(() => {
     listV2MatchingIds.current = new Set();
+    setPendingBulkCommand(null);
+    setPendingDeviceAction(null);
+    setPendingBulkDeleteManual(null);
     setPendingBulkRemove(null);
     setPendingBulkPurge(null);
     setMaintenanceDialogDevices(null);
@@ -679,13 +684,17 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
 
   // A list row lacks fields the edit dialog saves (notes, purchase date, contact),
   // so the dialog opens on the asset's full record, never on the row (#14531).
+  // Only the newest question opens it: a late answer neither replaces nor reopens the form.
+  const manualAssetOpening = useRef(0);
   const openManualAsset = async (device: Device) => {
+    const opening = ++manualAssetOpening.current;
     let full: Partial<Device> | null = null;
     try {
       full = await fetchManualAssetForEdit(device);
     } catch (err) {
       console.error('[DevicesPage] manual asset read failed:', err);
     }
+    if (opening !== manualAssetOpening.current) return;
     if (!full) {
       showToast({ type: 'error', message: t('deviceCompare.failedToLoadDeviceDetails') });
       return;
@@ -717,12 +726,23 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     '',
     listV2Context.scope === 'all' && orgStoreOrgs.length > 1 ? device.orgName : undefined,
   );
+  /** The name of the one device an action ran on; null when there are several, or its name is not known. */
+  const onlyName = (targets: readonly Device[]): string | null =>
+    // A device the list never loaded has its id for a name (handleListV2Matching).
+    targets.length === 1 && targets[0].hostname !== targets[0].id ? removalName(targets[0]) : null;
+  /** For a result that reads the names from the devices. */
+  const withName = <D extends Device>(device: D): D => ({ ...device, displayName: removalName(device) });
   const removal = useDeviceRemoval({
     nameOf: removalName,
-    onRemoved: refreshDevices,
     onUnauthorized: handleSessionExpired,
     confirmTestId: 'permanent-delete-force-confirm',
   });
+  // Also for one that was confirmed on the device's own page, or on this list before it was opened again.
+  useEffect(() => {
+    const onRemoved = () => void refreshDevices();
+    window.addEventListener(DEVICES_REMOVED_EVENT, onRemoved);
+    return () => window.removeEventListener(DEVICES_REMOVED_EVENT, onRemoved);
+  }, [refreshDevices]);
   /** One removal per device: one that waits for Undo goes its own way, and Undo still stops it. */
   const withoutPendingRemoval = (targets: Device[]): Device[] => targets.filter((device) => {
     if (!isBeingRemoved(device.id)) return true;
@@ -766,11 +786,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       connect.open(device, action === 'connect' ? 'start' : 'choose');
       return;
     }
-    if (CONFIRM_REQUIRED_ACTIONS.has(action)) {
-      setPendingDeviceAction({ action, device });
+    // The card's one maintenance item: it ends a running maintenance, and asks first as the record does.
+    const asked = action === 'maintenance' && isInMaintenance(device) ? 'maintenance-off' : action;
+    if (asked === 'maintenance-off' || CONFIRM_REQUIRED_ACTIONS.has(asked)) {
+      setPendingDeviceAction({ action: asked, device });
       return;
     }
-    await runDeviceAction(action, device);
+    await runDeviceAction(asked, device);
   };
 
   const runDeviceAction = async (
@@ -824,7 +846,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               type: 'error',
               message: t('devicesPage.toasts.commandCancelled', {
                 action: label,
-                hostname: device.hostname,
+                hostname: removalName(device),
                 reason: result.cancelReason ?? 'unknown',
               }),
             });
@@ -833,10 +855,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           showToast({
             type: 'success',
             message: result.delivery !== 'queued_offline'
-              ? t('devicesPage.toasts.commandSent', { action: label, hostname: device.hostname })
-              : result.deliverBy
-                ? t('devicesPage.toasts.runsWhenOnline', { date: formatDateTime(result.deliverBy) })
-                : t('devicesPage.toasts.runsWhenOnlineNoExpiry'),
+              ? t('deviceRecord.toasts.commandSent', { action: label, hostname: removalName(device) })
+              : commandQueuedMessage(t, { action: label, hostname: removalName(device), needsApproval: action !== 'lock' && timingOf(device) === 'waits-for-approval', deliverBy: result.deliverBy }),
           });
           break;
         }
@@ -846,10 +866,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             const wake = await runAction<WakeResponse>({
               request: () => requestWakeCommand(device.id),
               onUnauthorized: handleSessionExpired,
-              errorFallback: t('devicesPage.toasts.actionFailed', { action: 'wake', hostname: device.hostname }),
-              friendly: (code, message) => `${device.hostname}: ${wakeFriendlyErrorMessage(code) ?? message}`,
+              errorFallback: t('devicesPage.toasts.actionFailed', { action: 'wake', hostname: removalName(device) }),
+              friendly: (code, message) => `${removalName(device)}: ${wakeFriendlyErrorMessage(code) ?? message}`,
             });
-            const hostname = device.hostname;
+            const hostname = removalName(device);
             showToast({
               type: 'success',
               message: t('devicesPage.toasts.wakeSentWatching', {
@@ -887,23 +907,23 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           await sendDeviceCommand(device.id, 'refresh_inventory');
           showToast({
             type: 'success',
-            message: t('devicesPage.toasts.inventoryRefreshRequested', { hostname: device.hostname }),
+            message: t('devicesPage.toasts.inventoryRefreshRequested', { hostname: removalName(device) }),
           });
           break;
         }
 
         case 'maintenance':
-          // RMM-QA-176 D10: exit is a one-click, un-gated operation; ENTRY
-          // needs a reason, a duration and possibly a step-up factor, so it
-          // opens MaintenanceModeDialog instead of firing a request here.
-          if (!isInMaintenance(device)) {
-            setMaintenanceDialogDevices([device]);
-            break;
-          }
+          // RMM-QA-176 D10: ENTRY needs a reason, a duration and possibly a
+          // step-up factor, so it opens MaintenanceModeDialog instead of firing
+          // a request here.
+          setMaintenanceDialogDevices([device]);
+          break;
+
+        case 'maintenance-off':
           await exitMaintenanceMode(device.id);
           showToast({
             type: 'success',
-            message: t('devicesPage.toasts.maintenanceOff', { hostname: device.hostname }),
+            message: t('deviceRecord.toasts.maintenanceEnded', { hostname: removalName(device) }),
           });
           // Refetch rather than assume: exit returns the device to its REAL
           // liveness state, never a blind 'online'.
@@ -948,10 +968,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           try {
             await runAction({
               request: () => fetchWithAuth(`/devices/${device.id}/restore`, { method: 'POST' }),
-              errorFallback: t('devicesPage.toasts.actionFailed', { action, hostname: device.hostname }),
+              errorFallback: t('deviceRecord.toasts.restoreFailed', { hostname: removalName(device) }),
               friendly: (code) => (code === 'MFA_REQUIRED' ? t('devicesPage.toasts.mfaRequired') : undefined),
               onUnauthorized: handleSessionExpired,
-              successMessage: t('devicesPage.toasts.restored', { hostname: device.hostname }),
+              successMessage: t('deviceRecord.toasts.restored', { hostname: removalName(device) }),
             });
             await refreshDevices();
           } catch {
@@ -974,10 +994,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           try {
             await runAction({
               request: () => fetchWithAuth(`/devices/manual/${device.id}`, { method: 'DELETE' }),
-              errorFallback: t('devicesPage.toasts.deleteManualFailed', { hostname: device.hostname }),
+              errorFallback: t('devicesPage.toasts.deleteManualFailed', { hostname: removalName(device) }),
               friendly: (code) => (code === 'MFA_REQUIRED' ? t('devicesPage.toasts.mfaRequired') : undefined),
               onUnauthorized: handleSessionExpired,
-              successMessage: t('devicesPage.toasts.manualDeleted', { hostname: device.hostname }),
+              successMessage: t('devicesPage.toasts.manualDeleted', { hostname: removalName(device) }),
             });
             await refreshDevices();
           } catch {
@@ -993,11 +1013,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       if (rebootAlreadyWaiting(action, err)) {
         showToast({
           type: 'warning',
-          message: t('devicesPage.toasts.rebootAlreadyWaiting', { hostname: deviceLabelWithHostname(device.displayName, device.hostname) }),
+          message: t('devicesPage.toasts.rebootAlreadyWaiting', { hostname: removalName(device) }),
         });
         return;
       }
-      showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.actionFailed', { action, hostname: device.hostname }) });
+      showToast({ type: 'error', message: err instanceof Error ? `${removalName(device)}: ${err.message}` : t('devicesPage.toasts.actionFailed', { action, hostname: removalName(device) }) });
     } finally {
       setActionInProgress(false);
     }
@@ -1016,7 +1036,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         type: 'success',
         message: t('devicesPage.linkGroup.guestsLinked', {
           count: targets.length - 1,
-          host: host ? deviceLabel(host) : t('devicesPage.linkGroup.theHost'),
+          host: host ? removalName(host) : t('devicesPage.linkGroup.theHost'),
         }),
       });
       setVmHostPickerDevices(null);
@@ -1067,7 +1087,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         errorFallback,
         onUnauthorized: handleSessionExpired,
         successMessage: kind === 'vm_host'
-          ? t('devicesPage.linkGroup.guestsAdded', { count, host: host ? deviceLabel(host) : t('devicesPage.linkGroup.theHost') })
+          ? t('devicesPage.linkGroup.guestsAdded', { count, host: host ? removalName(host) : t('devicesPage.linkGroup.theHost') })
           : t('devicesPage.linkGroup.profilesAdded', { count }),
       });
     } catch (err) {
@@ -1093,8 +1113,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
    * are, and they would find out from the alert storm.
    */
   const reportMaintenanceEntryOutcome = (targets: Device[], result: unknown) => {
-    const hostnameFor = (deviceId: string) =>
-      targets.find(d => d.id === deviceId)?.hostname || deviceId;
+    const hostnameFor = (deviceId: string) => {
+      const target = targets.find(d => d.id === deviceId);
+      return target ? removalName(target) : deviceId;
+    };
     const bulk = result as Partial<BulkMaintenanceResponse> | null;
     if (bulk && Array.isArray(bulk.succeeded) && Array.isArray(bulk.failed)) {
       const verb = t('devicesPage.maintenanceVerb.on');
@@ -1128,9 +1150,12 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // Single device: every failure arrived as a REJECTED promise inside the
     // dialog (the single route uses status codes, not a failed[] list), so
     // reaching here means that one device entered maintenance.
+    const name = onlyName(targets);
     showToast({
       type: 'success',
-      message: t('devicesPage.toasts.maintenanceOn', { hostname: targets[0]?.hostname ?? '' }),
+      message: name
+        ? t('deviceRecord.toasts.maintenanceStarted', { hostname: name })
+        : t('devicesPage.toasts.bulkMaintenanceSuccess', { count: targets.length, verb: t('devicesPage.maintenanceVerb.on') }),
     });
   };
 
@@ -1145,9 +1170,12 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
    * bulk move) from a `forbidden` a retry will not fix.
    */
   const reportBulkSiteMove = (devices: Device[], result: BulkSiteMoveResponse, site: string) => {
-    const summary = summarizeBulkSiteMove(result, devices);
+    const summary = summarizeBulkSiteMove(result, devices.map(withName));
     if (summary.tone === 'success') {
-      showToast({ type: 'success', message: t('devicesPage.toasts.bulkMoveSiteSuccess', { count: summary.total, site }) });
+      const name = onlyName(devices);
+      showToast({ type: 'success', message: name
+        ? t('devicesPage.toasts.deviceMovedToSite', { hostname: name })
+        : t('devicesPage.toasts.bulkMoveSiteSuccess', { count: summary.total, site }) });
       return;
     }
     const notMoved = (outcome: BulkSiteMoveFailureOutcome, names: string[]): string => {
@@ -1194,7 +1222,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       if (skippedCount > 0) {
         showToast({ type: 'warning', message: t('devicesPage.toasts.manualSkipped', { count: skippedCount }) });
       }
-      setPendingBulkDeleteManual(manualOnly);
+      if (manualOnly.length === 1) setPendingDeviceAction({ action, device: manualOnly[0] });
+      else setPendingBulkDeleteManual(manualOnly);
       return;
     }
 
@@ -1305,6 +1334,12 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // orgs, so the confirm-required commands still get their own confirm.
   const proceedBulkAction = async (action: string, selectedDevices: Device[]) => {
     if (CONFIRM_REQUIRED_BULK_COMMANDS.has(action)) {
+      // One device is asked about by its name, as on its card and its own page; Wake runs at once there too.
+      if (selectedDevices.length === 1) {
+        if (action === 'wake') await runDeviceAction(action, selectedDevices[0]);
+        else setPendingDeviceAction({ action, device: selectedDevices[0] });
+        return;
+      }
       setPendingBulkCommand({ action, devices: selectedDevices });
       return;
     }
@@ -1405,7 +1440,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       }
       // #13493: when the selection extends an existing group, its host is
       // already fixed — add the rest as guests without offering a host choice.
-      const plan = planLinkSelection(selectedDevices, 'vm_host');
+      const plan = planLinkSelection(selectedDevices.map(withName), 'vm_host');
       if (plan.action === 'error') {
         showToast({ type: 'error', message: linkSelectionErrorMessage(plan, 'vm_host') });
         return;
@@ -1434,7 +1469,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           }
           // #13493: extend an existing multiboot group instead of a create
           // the API would refuse with 409.
-          const plan = planLinkSelection(selectedDevices, 'multiboot');
+          const plan = planLinkSelection(selectedDevices.map(withName), 'multiboot');
           if (plan.action === 'error') {
             showToast({ type: 'error', message: linkSelectionErrorMessage(plan, 'multiboot') });
             break;
@@ -1475,11 +1510,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             : t(/* i18n-dynamic */ `devicesPage.actions.${action}`, { defaultValue: action.charAt(0).toUpperCase() + action.slice(1) });
           // #14905: a device on which a reboot already waits gets a sentence of its own, with the place to cancel it.
           const alreadyWaiting = action !== 'reboot' || skippedCount === 0 ? ''
-            // A device the list never loaded has its id for a name (handleListV2Matching).
-            : deviceCount === 1 && selectedDevices[0].hostname !== selectedDevices[0].id
-              ? t('devicesPage.toasts.rebootAlreadyWaiting', {
-                hostname: deviceLabelWithHostname(selectedDevices[0].displayName, selectedDevices[0].hostname),
-              })
+            : onlyName(selectedDevices)
+              ? t('devicesPage.toasts.rebootAlreadyWaiting', { hostname: onlyName(selectedDevices) })
               : t('devicesPage.toasts.rebootAlreadyWaitingFor', { count: skippedCount });
           const skippedTail = (skippedCount > 0 && !alreadyWaiting ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '')
             + (lockSkippedCount > 0
@@ -1543,7 +1575,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             try {
               await exitMaintenanceMode(device.id);
             } catch {
-              mFailed.push(device.hostname || device.id);
+              mFailed.push(removalName(device) || device.id);
             }
             mDone++;
             setBulkProgress({ current: mDone, total: deviceCount, label: mLabel });
@@ -1576,15 +1608,16 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           // so there is nothing to poll. Emitted by the bulk bar ONLY for an
           // all-removed selection (REMOVED_ONLY_BULK_ACTIONS).
           const result = await bulkRestoreDevices(deviceIds);
+          const name = onlyName(selectedDevices);
           const dispatched = result.succeeded.filter(r => r.uninstallAlreadyDispatched).length;
           // Devices refused at the partner device limit: say so, in the API's
           // own words, instead of leaving only a failure count.
           const limitRefusal = result.failed.find(f => f.code === 'DEVICE_LIMIT_REACHED');
           const failureDetail = limitRefusal ? { detail: limitRefusal.message } : {};
           if (result.failed.length === 0) {
-            showToast({ type: 'success', message: t('devicesPage.toasts.bulkRestored', { count: result.succeeded.length }) });
+            showToast({ type: 'success', message: name ? t('deviceRecord.toasts.restored', { hostname: name }) : t('devicesPage.toasts.bulkRestored', { count: result.succeeded.length }) });
           } else if (result.succeeded.length === 0) {
-            showToast({ type: 'error', message: t('devicesPage.toasts.bulkRestoreAllFailed', { count: result.failed.length }), ...failureDetail });
+            showToast({ type: 'error', message: name ? t('deviceRecord.toasts.restoreFailed', { hostname: name }) : t('devicesPage.toasts.bulkRestoreAllFailed', { count: result.failed.length }), ...failureDetail });
           } else {
             showToast({ type: 'error', message: t('devicesPage.toasts.bulkRestoreSomeFailed', { count: result.succeeded.length, failed: result.failed.length }), ...failureDetail });
           }
@@ -1813,7 +1846,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     setActionInProgress(true);
     try {
       const result = await bulkDecommissionDevices(
-        selectedDevices.map(d => ({ id: d.id, hostname: d.hostname })),
+        selectedDevices.map(d => ({ id: d.id, hostname: removalName(d) })),
         choice,
       );
       if (result.failed.length === 0) {
@@ -1868,14 +1901,14 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             if (resp.status === 403 && body && (body as { code?: string }).code === 'MFA_REQUIRED') {
               mfaBlocked = true;
             }
-            failed.push(device.hostname || device.id);
+            failed.push(removalName(device) || device.id);
           }
         } catch (err) {
           // Logged (not silent) — MFA detection above only inspects the
           // response shape, so a network failure or a non-JSON error body
           // would otherwise be invisible beyond "one of N failed".
           console.warn(`[DevicesPage] delete-manual failed for ${device.id}:`, err);
-          failed.push(device.hostname || device.id);
+          failed.push(removalName(device) || device.id);
         }
       }
       const succeeded = selectedDevices.length - failed.length;
@@ -2015,14 +2048,17 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         id,
         (rows: DeviceRow[]) =>
           // One device is asked about by name, with Undo and "Delete anyway", as on its card (#14905).
-          // A shutdown that waits for its device keeps the bulk question: it says what is queued.
-          rows.length === 1 && ASKED_BY_NAME.has(id) && (id !== 'shutdown' || rows[0].status === 'online')
+          rows.length === 1 && REMOVALS.has(id)
             ? handleDeviceAction(id, deviceRowToLegacyDevice(rows[0]))
             : handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
   );
   for (const id of ['connect', 'connect-with', 'terminal', 'edit-details'] as const) {
     listV2Handlers[id] = ([row]) => handleDeviceAction(id, deviceRowToLegacyDevice(row));
+  }
+  // Edit of a manual row and View of a network row open what the row's name opens.
+  for (const id of ['edit', 'view'] as const) {
+    listV2Handlers[id] = ([row]) => handleSelectDevice(deviceRowToLegacyDevice(row));
   }
   // "All matching" on the new list: the server resolved and the user confirmed
   // the ids, so they go to this page's handlers as rows. A device on a page the
@@ -2208,16 +2244,16 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               className="flex items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted sm:px-4"
             >
               {/* #9037: at phone width the full label wrapped to four lines. #14316: below
-                  xl it squeezed the title, so the short label runs up to xl. */}
+                  2xl it squeezed the title, so the short label runs up to 2xl. */}
               <Upload className="h-4 w-4 sm:hidden" aria-hidden="true" />
-              <span className="xl:hidden">{t('devicesPage.importFromRmmShort')}</span>
-              <span className="hidden xl:inline">{t('devicesPage.importFromRmm')}</span>
+              <span className="2xl:hidden">{t('devicesPage.importFromRmmShort')}</span>
+              <span className="hidden 2xl:inline">{t('devicesPage.importFromRmm')}</span>
             </button>
             )}
             <AddAssetMenu
               testIdPrefix="devices-page-add-menu"
               onInstallAgent={() => { setDevicesDialogHash('add-device'); setShowAddDevice(true); }}
-              onAddManualAsset={() => { setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
+              onAddManualAsset={() => { manualAssetOpening.current += 1; setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
               onAddNetworkAsset={() => {
                 setDevicesDialogHash('add-network-asset');
                 setShowAddNetworkAsset(true);
@@ -2261,7 +2297,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       )}
       {showAddDevice && installDenied && !listV2Denied && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="devices-add-device-denied">
-          {t('devicesPage.addDeviceNoAccess')}
+          {canWriteDevices
+            ? t('devicesPage.addAgentNoAccess', { add: t('devicesPage.addMenu.trigger') })
+            : t('devicesPage.addDeviceNoAccess')}
         </p>
       )}
       <DeviceListView
@@ -2281,6 +2319,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         onAccessDenied={handleListV2AccessDenied}
         selectionStore={ticksForReturn.store}
         onOpenManualRow={(row: DeviceRow) => handleSelectDevice(deviceRowToLegacyDevice(row))}
+        networkAssetActions
         gridCard={
           viewMode === 'grid'
             ? (row: DeviceRow) => (
@@ -2290,6 +2329,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
                   showOrganization={listV2Context.scope === 'all'}
                   onClick={handleSelectDevice}
                   onAction={handleDeviceAction}
+                  webPages={knownWebPages(row)}
+                  onNetworkAssetChanged={refreshDevices}
                 />
               )
             : undefined
@@ -2301,7 +2342,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               <AddAssetMenu
                 testIdPrefix="devices-list-v2-empty-add-menu"
                 onInstallAgent={() => { setDevicesDialogHash('add-device'); setShowAddDevice(true); }}
-                onAddManualAsset={() => { setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
+                onAddManualAsset={() => { manualAssetOpening.current += 1; setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
                 onAddNetworkAsset={() => {
                   setDevicesDialogHash('add-network-asset');
                   setShowAddNetworkAsset(true);
@@ -2324,6 +2365,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       <ManualAssetModal
         isOpen={(showAddManualAsset && canWriteDevices && !inHost) || editingManualAsset != null}
         onClose={() => {
+          manualAssetOpening.current += 1;
           setShowAddManualAsset(false);
           setEditingManualAsset(null);
           if (dialogInHash(window.location.hash) === 'add-manual-asset') setDevicesDialogHash(null);
@@ -2360,7 +2402,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       {maintenanceDialogDevices && (
         <MaintenanceModeDialog
           open={true}
-          devices={maintenanceDialogDevices.map(d => ({ id: d.id, hostname: d.hostname }))}
+          devices={maintenanceDialogDevices.map(d => ({ id: d.id, hostname: removalName(d) }))}
           onClose={() => setMaintenanceDialogDevices(null)}
           onCompleted={result => {
             reportMaintenanceEntryOutcome(maintenanceDialogDevices, result);
@@ -2375,7 +2417,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           isOpen
           onClose={() => setMoveSiteTarget(null)}
           onSaved={() => {
-            showToast({ type: 'success', message: t('devicesPage.toasts.deviceMovedToSite', { hostname: moveSiteTarget.device.hostname }) });
+            showToast({ type: 'success', message: t('devicesPage.toasts.deviceMovedToSite', { hostname: removalName(moveSiteTarget.device) }) });
             void refreshDevices();
           }}
         />
@@ -2406,7 +2448,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           open
           onClose={() => setMessageDevices(null)}
           targets={{ deviceIds: messageDevices.map(d => d.id) }}
-          devices={messageDevices.map(d => ({ id: d.id, hostname: d.hostname, osType: d.os, agentVersion: d.agentVersion }))}
+          devices={messageDevices.map(d => ({ id: d.id, hostname: removalName(d), osType: d.os, agentVersion: d.agentVersion }))}
         />
       )}
 
@@ -2429,8 +2471,6 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         const waiting = runs('waits') + quarantined;
         const atNextCheckIn = runs('next-check-in');
         const online = action === 'reboot' ? runs('now') : targets.filter(d => d.status === 'online').length;
-        // One device whose reboot does not run at once is asked about as on its own page.
-        const oneQuestion = targets.length === 1 && waiting + atNextCheckIn === 1 ? `deviceActions.confirm.${REBOOT_QUESTION[timings[0]]}` : null;
         const split = QUEUEING_BULK_COMMANDS.has(action);
         // #13204: a restart that reaches a Windows device, or one whose OS is not known.
         const bitLockerBoxVisible = isRestartAction(action) && restartReachesWindows(targets.map(d => d.os));
@@ -2443,17 +2483,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               setPendingBulkCommand(null);
               void runBulkAction(p.action, p.devices, restartBitLockerAnswer(bitLockerBoxVisible, p.skipBitLockerSuspend));
             }}
-            title={oneQuestion
-              ? t(/* i18n-dynamic */ `${oneQuestion}.title`)
-              : t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
+            title={t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
             variant="warning"
-            confirmLabel={oneQuestion ? t(/* i18n-dynamic */ `${oneQuestion}.confirm`) : verb}
+            confirmLabel={verb}
             confirmTestId="confirm-bulk-command"
-            message={oneQuestion
-              ? t(/* i18n-dynamic */ `${oneQuestion}.message`, {
-                hostname: deviceLabelWithHostname(targets[0].displayName, targets[0].hostname),
-              })
-              : split && action === 'lock'
+            message={split && action === 'lock'
               ? t('devicesPage.confirmBulkCommand.messageSplitLock', {
                 action: verb,
                 count: targets.length,
@@ -2537,8 +2571,16 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         // #14905: a reboot asks the question of the device's status now, with the text of its own page.
         const { action, device } = pendingDeviceAction;
         const confirmKey = action === 'reboot' ? REBOOT_QUESTION[timingOf(device)] : confirmKeyFor(action);
-        const hostname = action === 'permanent-delete' ? removalName(device)
-          : action === 'reboot' && confirmKey !== 'reboot' ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
+        const hostname = removalName(device);
+        const timing = timingOf(device);
+        const waits = timing === 'waits' || timing === 'waits-for-approval';
+        const message = action === 'lock' && waits
+          ? t('deviceActions.confirm.lock.messageOffline', { hostname, minutes: LOCK_OFFLINE_WAIT_MINUTES })
+          : [
+            t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.message`, { hostname }),
+            // The question of a reboot says this itself.
+            action === 'shutdown' || action === 'reboot_safe_mode' ? commandWaitsSentence(t, timing) : null,
+          ].filter(Boolean).join(' ');
         return (
         <ConfirmDialog
           open={true}
@@ -2557,7 +2599,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           // operator reads before an irreversible delete. A no-op for the
           // existing keys, whose titles carry no placeholder.
           title={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.title`, { hostname })}
-          message={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.message`, { hostname })}
+          message={message}
           confirmLabel={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.confirm`)}
           variant={DESTRUCTIVE_CONFIRM_ACTIONS.has(pendingDeviceAction.action) ? 'destructive' : 'warning'}
           confirmTestId="confirm-device-action"
@@ -2568,6 +2610,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               checked={pendingDeviceAction.skipBitLockerSuspend === true}
               onChange={(checked) => setPendingDeviceAction(p => p && { ...p, skipBitLockerSuspend: checked })}
             />
+          ) : action === 'lock' && lockSkippedNote ? (
+            <p className="text-sm text-muted-foreground" data-testid="confirm-device-action-skipped">{lockSkippedNote}</p>
           ) : null}
         </ConfirmDialog>
         );
@@ -2576,7 +2620,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       {pendingBulkRemove && (
         <RemoveDeviceDialog
           open
-          targets={pendingBulkRemove.map(d => ({ hostname: d.hostname, status: d.status }))}
+          targets={pendingBulkRemove.map(d => ({ hostname: removalName(d), status: d.status }))}
           onClose={() => setPendingBulkRemove(null)}
           onConfirm={(choice) => {
             const devicesToRemove = pendingBulkRemove;
@@ -2609,7 +2653,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       {pendingBulkPurge && (
         <BulkPurgeDialog
           open
-          targets={pendingBulkPurge.map(d => ({ hostname: d.hostname, orgId: d.orgId }))}
+          targets={pendingBulkPurge.map(d => ({ hostname: removalName(d), orgId: d.orgId }))}
           onClose={() => setPendingBulkPurge(null)}
           onConfirm={() => {
             const devicesToPurge = pendingBulkPurge;

@@ -60,3 +60,10 @@ describe('OrgOverviewTab: corrected and correcting audit entries', () => {
     expect(screen.queryByTestId('audit-corrects-note')).toBeNull();
   });
 });
+
+describe('OrgOverviewTab: how an entry ended', () => {
+  it('says so when it did not succeed, and draws nothing for a success', async () => {
+    const list = await rows({ ...base, id: 'ok' }, { ...base, id: 'bad', result: 'failure' }, { ...base, id: 'no', result: 'denied' }, { ...base, id: 'sent', result: 'dispatched' });
+    expect(list.map((row) => within(row).queryByTestId('audit-result')?.textContent ?? null)).toEqual([null, 'Failed', 'Denied', 'Sent']);
+  });
+});

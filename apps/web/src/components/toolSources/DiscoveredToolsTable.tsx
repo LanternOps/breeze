@@ -1,9 +1,11 @@
 import { useId, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { useMayChange } from '../settings/PermissionFieldset';
 import { handleActionError } from '../../lib/runAction';
+import { showToast } from '../shared/Toast';
 import { runClientAction } from '../../lib/runClientAction';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { ListPager } from '../shared/list/ListPager';
@@ -14,11 +16,28 @@ import { useSortedPages } from '../settings/useSortedPages';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { Switch } from '../pam/ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { bulkTools, patchSourceTool, type ToolSourceKind, type ToolSourceToolDto, type ToolTier } from './api';
+import { bulkTools, listSourceTools, patchSourceTool, type ToolSourceKind, type ToolSourceToolDto, type ToolTier } from './api';
 import { isUnusable, operationOf } from './toolUsable';
 import { useEnableSelected, withTool, type UpdateTools } from './useEnableSelected';
 
 const TIERS: ToolTier[] = [1, 2, 3];
+
+/** The actions stay at the right edge of a table that is wider than the page, and the switch beside them: `right-24` is their width. */
+const STICKY_ACTIONS = 'sticky right-0 z-[1] w-24 min-w-24 bg-card';
+const STICKY_ENABLED = 'sticky right-24 z-[1] bg-card shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+
+/**
+ * Pans the table until a button that got the focus is clear of those columns:
+ * for the browser a button under them is in view. By keyboard only, since a
+ * button that moves while it is pressed gets no click.
+ */
+function panFromUnderColumns(target: Element): void {
+  const column = target.closest('tr')?.querySelector('[data-stays]');
+  const scroller = target.closest('table')?.parentElement;
+  if (!column || !scroller || target.tagName !== 'BUTTON' || !target.matches(':focus-visible')) return;
+  const under = target.getBoundingClientRect().right - column.getBoundingClientRect().left;
+  if (under > 0) scroller.scrollLeft += under + 8;
+}
 
 /** A tier that somebody chose and has not saved, with the tier and the definition of the tool that they saw. */
 interface TierChoice { tier: ToolTier; from: ToolTier; revision: string }
@@ -35,6 +54,7 @@ export function DiscoveredToolsTable({
   kind = 'mcp',
   tools,
   canChange = true,
+  sourceActive = true,
   updateTools,
   onChanged,
   onTest,
@@ -45,6 +65,8 @@ export function DiscoveredToolsTable({
   tools: ToolSourceToolDto[];
   /** The viewer may change this source's tools; without it none can be selected. */
   canChange?: boolean;
+  /** The source works; the server tests no tool of one that does not. */
+  sourceActive?: boolean;
   /** Takes what an answer says about the tools into the list, before it is read again. */
   updateTools?: UpdateTools;
   onChanged: () => void;
@@ -56,10 +78,11 @@ export function DiscoveredToolsTable({
   const rootRef = useRef<HTMLDivElement>(null);
   useListFocus(rootRef, t('tools.heading'));
   // The ref holds a second press of the same moment, which still sees the old state.
-  const savingRef = useRef(new Map<string, 'tier' | 'enabled'>());
-  const [saving, setSaving] = useState<ReadonlyMap<string, 'tier' | 'enabled'>>(new Map());
+  const savingRef = useRef(new Set<string>());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [choices, setChoices] = useState<Readonly<Record<string, TierChoice>>>({});
-  const [lastChosen, setLastChosen] = useState<string | null>(null);
+  /** The newest choice, and the tools whose choice was dropped before it: those were read out already. */
+  const [lastChosen, setLastChosen] = useState<{ id: string; droppedBefore: string[] } | null>(null);
   const [confirmingEnableReads, setConfirmingEnableReads] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const isOpenapi = kind === 'openapi';
@@ -80,9 +103,10 @@ export function DiscoveredToolsTable({
   const unsaved = tools.filter((tool) => unsavedTier(tool) !== null);
   useUnsavedGuard(unsaved.length > 0, t('tools.tierLeave'));
   const dropped = tools.filter(choiceIsOld);
-  const lastUnsaved = unsaved.find((tool) => tool.id === lastChosen);
-  const tierStatus = dropped.length > 0
-    ? t('tools.tierDroppedStatus', { names: dropped.map((tool) => tool.qualifiedName).join(', ') })
+  const newlyDropped = dropped.filter((tool) => !lastChosen?.droppedBefore.includes(tool.id));
+  const lastUnsaved = unsaved.find((tool) => tool.id === lastChosen?.id);
+  const tierStatus = newlyDropped.length > 0
+    ? t('tools.tierDroppedStatus', { names: newlyDropped.map((tool) => tool.qualifiedName).join(', ') })
     : lastUnsaved ? t('tools.tierNotSavedStatus', { name: lastUnsaved.qualifiedName }) : '';
 
   const dropChoice = (id: string) => setChoices(({ [id]: _dropped, ...rest }) => rest);
@@ -133,12 +157,23 @@ export function DiscoveredToolsTable({
     );
   };
 
+  /** A tier is saved for the tool as its row shows it: one that changed meanwhile is shown as it is now, for another look. */
+  const isAsShown = async (shown: ToolSourceToolDto): Promise<boolean> => {
+    const now = await listSourceTools(fetchWithAuth, sourceId);
+    const current = now.find((tool) => tool.id === shown.id);
+    if (current && current.revision === shown.revision && current.tier === shown.tier && current.removedAt === shown.removedAt) return true;
+    updateTools?.(() => now);
+    showToast({ type: 'warning', message: t('tools.tierChangedMeanwhile', { name: shown.qualifiedName }) });
+    return false;
+  };
+
   /** `onSaved` runs before the row is drawn with the answer: what it takes away can still hand on the focus. */
   const patch = async (tool: ToolSourceToolDto, body: { tier?: ToolTier; enabled?: boolean }, onSaved?: (saved: ToolSourceToolDto | undefined) => void) => {
     if (savingRef.current.has(tool.id)) return;
-    savingRef.current.set(tool.id, body.tier !== undefined ? 'tier' : 'enabled');
-    setSaving(new Map(savingRef.current));
+    savingRef.current.add(tool.id);
+    setSaving(new Set(savingRef.current));
     try {
+      if (body.tier !== undefined && !(await isAsShown(tool))) return;
       const saved = await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
         errorFallback: t('toasts.toolUpdateFailed'),
         successMessage: t('toasts.toolUpdated'),
@@ -150,7 +185,7 @@ export function DiscoveredToolsTable({
       handleActionError(err, t('toasts.toolUpdateFailed'));
     } finally {
       savingRef.current.delete(tool.id);
-      setSaving(new Map(savingRef.current));
+      setSaving(new Set(savingRef.current));
     }
   };
 
@@ -223,10 +258,10 @@ export function DiscoveredToolsTable({
     const noteId = `${selectId}-note`;
     /** The buttons go once the choice is saved or taken back: whoever is on one goes on at the list. */
     const focusSelect = () => document.getElementById(selectId)?.focus();
-    const save = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const save = (event: ReactMouseEvent<HTMLButtonElement>, tier: ToolTier) => {
       const button = event.currentTarget;
-      if (unsavedChoice === null || isSaving) return;
-      void patch(tool, { tier: unsavedChoice }, () => {
+      if (isSaving) return;
+      void patch(tool, { tier }, () => {
         if (document.activeElement === button) focusSelect();
         dropChoice(tool.id);
       });
@@ -238,7 +273,10 @@ export function DiscoveredToolsTable({
     };
     const buttonClass = 'h-8 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
     return (
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        className="flex min-w-0 max-w-full flex-wrap items-center gap-2"
+        onFocus={({ target }) => panFromUnderColumns(target)}
+      >
         <select
           id={selectId}
           data-testid={`tool-${surface}-${tool.id}-tier`}
@@ -246,14 +284,16 @@ export function DiscoveredToolsTable({
           aria-label={t('tools.tierFor', { name: tool.qualifiedName })}
           aria-describedby={unsavedChoice !== null || wasDropped ? noteId : undefined}
           aria-disabled={isSaving || undefined}
-          className="h-8 max-w-full rounded-md border bg-background px-1.5 text-sm"
+          // In a row it is as wide as its longest choice (460 px in German) and lay under the switch: its text is cut there.
+          title={surface === 'row' ? t(/* i18n-dynamic */ `tools.tier${unsavedChoice ?? tool.tier}`) : undefined}
+          className={cn('h-8 min-w-0 max-w-full rounded-md border bg-background px-1.5 text-sm', surface === 'row' && 'w-30 xl:w-36')}
           value={unsavedChoice ?? tool.tier}
           disabled={!canChange || tool.removedAt !== null}
           onChange={(e) => {
             if (isSaving) return;
             const tier = Number(e.target.value) as ToolTier;
             if (tier === tool.tier && !tool.reviewNeeded) return dropChoice(tool.id);
-            setLastChosen(tool.id);
+            setLastChosen({ id: tool.id, droppedBefore: dropped.filter(({ id }) => id !== tool.id).map(({ id }) => id) });
             setChoices((current) => ({ ...current, [tool.id]: { tier, from: tool.tier, revision: tool.revision } }));
           }}
         >
@@ -274,7 +314,7 @@ export function DiscoveredToolsTable({
               aria-label={t('tools.tierSaveFor', { name: tool.qualifiedName })}
               aria-disabled={isSaving || undefined}
               className={buttonClass}
-              onClick={save}
+              onClick={(event) => save(event, unsavedChoice)}
             >
               {t('tools.tierSave')}
             </button>
@@ -289,6 +329,19 @@ export function DiscoveredToolsTable({
               {t('tools.tierDiscard')}
             </button>
           </>
+        )}
+        {/* Setting a tier is the review, so the one that is shown can be sent as it is. */}
+        {tool.reviewNeeded && canChange && tool.removedAt === null && unsavedChoice === null && (
+          <button
+            type="button"
+            data-testid={`tool-${surface}-${tool.id}-tier-confirm`}
+            aria-label={t('tools.confirmTierFor', { name: tool.qualifiedName })}
+            aria-disabled={isSaving || undefined}
+            className={buttonClass}
+            onClick={(event) => save(event, tool.tier)}
+          >
+            {t('tools.confirmTier')}
+          </button>
         )}
       </div>
     );
@@ -307,8 +360,9 @@ export function DiscoveredToolsTable({
         // bare { enabled: true }, which the API now refuses — the tier select
         // is the review (clears reviewNeeded server-side). Turning one OFF is
         // never gated. Mirrors the server contract in patchSourceTool.
-        // While its own change is saved it only takes no second press: disabled, it would lose the focus.
-        disabled={!canChange || isUnusable(tool) || tierFirst || saving.get(tool.id) === 'tier' || (tool.reviewNeeded && !tool.enabled)}
+        disabled={!canChange || isUnusable(tool) || tierFirst || (tool.reviewNeeded && !tool.enabled)}
+        // While its row is saved it only takes no press: disabled, it would lose the focus.
+        ariaDisabled={saving.has(tool.id)}
         title={tierFirst ? t('tools.tierFirst') : undefined}
         onToggle={() => void patch(tool, { enabled: !tool.enabled }, (saved) => {
           // Off and in need of review: the switch cannot be used until the tier is set.
@@ -321,18 +375,30 @@ export function DiscoveredToolsTable({
     );
   };
 
-  const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') =>
-    mayTest && tool.tier === 1 && !isUnusable(tool) ? (
+  const offersTest = (tool: ToolSourceToolDto) => mayTest && tool.tier === 1 && !isUnusable(tool);
+  // The test route takes the tools that the assistant can call: enabled, and of an active source.
+  const testOffReason = (tool: ToolSourceToolDto) =>
+    !sourceActive ? t('tools.testSourceInactive') : !tool.enabled ? t('tools.testOnlyEnabled') : null;
+
+  const testButton = (tool: ToolSourceToolDto, surface: 'row' | 'card' = 'row') => {
+    if (!offersTest(tool)) return null;
+    const offReason = testOffReason(tool);
+    return (
       <button
         type="button"
         data-testid={`tool-${surface}-${tool.id}-test`}
         aria-label={t('tools.testFor', { name: tool.qualifiedName })}
-        className="h-8 rounded-md border px-2 text-sm"
-        onClick={() => onTest(tool)}
+        aria-disabled={offReason !== null || undefined}
+        // A phone has no title to point at: a card says it in words below.
+        title={surface === 'row' ? offReason ?? undefined : undefined}
+        aria-describedby={surface === 'card' && offReason !== null ? `${baseId}-test-off-${tool.id}` : undefined}
+        className="h-8 rounded-md border px-2 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        onClick={() => { if (offReason === null) onTest(tool); }}
       >
         {t('tools.test')}
       </button>
-    ) : null;
+    );
+  };
 
   const selectAll = (testId: string) => (
     <input
@@ -355,7 +421,7 @@ export function DiscoveredToolsTable({
 
   return (
     <div ref={rootRef} className={`space-y-3 ${canChange && bar ? 'pb-20 sm:pb-0' : ''}`}>
-      {canChange && <div className="flex justify-end gap-2">
+      {canChange && <div className="flex flex-wrap justify-end gap-2">
         <button type="button" data-testid="tools-enable-reads" className="h-8 rounded-md border px-2 text-sm" onClick={() => setConfirmingEnableReads(true)}>
           {t('tools.enableReads')}
         </button>
@@ -433,9 +499,9 @@ export function DiscoveredToolsTable({
                 <th className="p-2">{t('tools.description')}</th>
                 <SortableTh {...list.column('proposed', t('tools.proposedTier'))} className="p-2" />
                 <SortableTh {...list.column('tier', t('tools.tier'))} className="p-2" />
-                <SortableTh {...list.column('enabled', t('tools.enabled'))} className="p-2" />
                 <th className="p-2">{t('tools.flags')}</th>
-                <th className="p-2">{t('tools.actions')}</th>
+                <SortableTh {...list.column('enabled', t('tools.enabled'))} className={cn('p-2', STICKY_ENABLED)} />
+                <th className={cn('p-2', STICKY_ACTIONS)}>{t('tools.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -444,7 +510,7 @@ export function DiscoveredToolsTable({
                 return (
                 <tr key={tool.id} data-testid={`tool-row-${tool.id}`} data-focus-row={tool.id} className="border-t">
                   {canChange && <td className="p-2">{selectBox(tool)}</td>}
-                  <td className="p-2 font-mono text-xs">{tool.qualifiedName}</td>
+                  <td className="min-w-40 break-all p-2 font-mono text-xs">{tool.qualifiedName}</td>
                   {isOpenapi && (
                     <td className="p-2 text-xs font-medium" data-testid={`tool-row-${tool.id}-method`}>{op?.method ?? ''}</td>
                   )}
@@ -457,12 +523,12 @@ export function DiscoveredToolsTable({
                       {op?.path ?? ''}
                     </td>
                   )}
-                  <td className="max-w-xs truncate p-2" title={tool.description}>{tool.description}</td>
+                  <td className="max-w-24 truncate p-2 xl:max-w-xs" title={tool.description}>{tool.description}</td>
                   <td className="p-2" data-testid={`tool-row-${tool.id}-proposed`}>{tool.proposedTier}</td>
                   <td className="p-2">{tierSelect(tool)}</td>
-                  <td className="p-2">{enabledSwitch(tool)}</td>
                   <td className="p-2">{flags(tool)}</td>
-                  <td className="p-2">{testButton(tool)}</td>
+                  <td data-stays className={cn('p-2', STICKY_ENABLED)}>{enabledSwitch(tool)}</td>
+                  <td className={cn('p-2', STICKY_ACTIONS)}>{testButton(tool)}</td>
                 </tr>
                 );
               })}
@@ -495,6 +561,11 @@ export function DiscoveredToolsTable({
                     {enabledSwitch(tool, 'card')}
                     {testButton(tool, 'card')}
                   </div>
+                  {offersTest(tool) && testOffReason(tool) !== null && (
+                    <p id={`${baseId}-test-off-${tool.id}`} data-testid={`tool-card-${tool.id}-test-off`} className="text-xs text-muted-foreground">
+                      {testOffReason(tool)}
+                    </p>
+                  )}
                   {flags(tool, 'card')}
                 </div>
               </DataCard>

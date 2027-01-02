@@ -151,6 +151,18 @@ describe('describeScriptExecuteError', () => {
     expect(message).toContain('Laptops (300)');
   });
 
+  it('follows two equal names with their organizations, and leaves the others alone', () => {
+    const err = new ActionError('x', 400, 'TOO_MANY_TARGETS', {
+      count: 612,
+      perGroupCounts: [{ id: 'k-1', memberCount: 3 }, { id: 'k-2', memberCount: 400 }, { id: 'g-1', memberCount: 300 }],
+    });
+    const alike = new Map([['k-1', 'Kiosks'], ['k-2', 'Kiosks'], ['g-1', 'Servers']]);
+    const owners = new Map([['k-1', 'Acme'], ['k-2', 'Contoso'], ['g-1', 'Acme']]);
+    expect(describeScriptExecuteError(err, t, alike, 'fb', owners)).toContain('Kiosks · Acme (3), Kiosks · Contoso (400), Servers (300)');
+    // A caller that does not know the organizations still gets the names.
+    expect(describeScriptExecuteError(err, t, alike, 'fb')).toContain('Kiosks (3), Kiosks (400), Servers (300)');
+  });
+
   it('renders GROUP_NOT_FOUND and NO_TARGETS with their own copy', () => {
     expect(describeScriptExecuteError(new ActionError('x', 404, 'GROUP_NOT_FOUND', { groupIds: ['g-1', 'g-9'] }), t, names, 'fb'))
       .toContain('groupNotFound');

@@ -94,10 +94,10 @@ describe('InvoiceActions — savePending gating', () => {
   });
 
   it('flushes deferred deletions when Issue is clicked while saving', () => {
-    const onIssueWhilePending = vi.fn();
-    render(<InvoiceActions detail={detail()} variant="header" savePending onIssueWhilePending={onIssueWhilePending} />);
+    const sendRemovals = vi.fn();
+    render(<InvoiceActions detail={detail()} variant="header" savePending sendRemovals={sendRemovals} />);
     fireEvent.click(screen.getByTestId('invoice-issue'));
-    expect(onIssueWhilePending).toHaveBeenCalledTimes(1);
+    expect(sendRemovals).toHaveBeenCalledTimes(1);
   });
 
   it('cancels a queued Issue when a save FAILURE is reported — quiescence after a failure must not issue', async () => {

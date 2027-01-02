@@ -1,5 +1,5 @@
 import AccountingFeeSettings from "./AccountingFeeSettings";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,10 +14,12 @@ import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { HttpError } from "../../lib/httpError";
+import { CHIP_TONE } from "../shared/chipTones";
 import { showToast } from "../shared/Toast";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
 import AccountingCustomerImport from "./AccountingCustomerImport";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
 import AccountingConnectButton from "./AccountingConnectButton";
@@ -220,6 +222,17 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
       setLoading(false);
     }
   }, [fetchStatus, fetchOwedOperations]);
+
+  // While the status is read the forms of this panel are gone, and what was typed
+  // into them with them. The panel asks about its own forms only; the page hears
+  // of them as before.
+  const registerOnPage = useContext(UnsavedFormsContext);
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ message: t("accountingConnection.refreshDiscards") });
+  const registerForm = useCallback((id: string, dirty: boolean) => {
+    register(id, dirty);
+    registerOnPage?.(id, dirty);
+  }, [register, registerOnPage]);
+  const readAgain = () => leaveView(() => void load());
 
   // Surface the OAuth round-trip result. The API callback redirects back to
   // /integrations?accounting=<provider>&connected=1 (or &error=...). Show a
@@ -578,19 +591,20 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
 
   return (
     <StateRegion label={providerName}>
+    <UnsavedFormsContext.Provider value={registerForm}>
     <div className="space-y-6" data-testid={`${provider}-panel`}>
       <div className="flex items-center gap-3">
         <Header provider={provider} />
         {isConnected ? (
           <span
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700"
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}
             data-testid={`${provider}-status-connected`}
           >
             <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
           </span>
         ) : needsReauth ? (
           <span
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700"
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}
             data-testid={`${provider}-status-reauth`}
           >
             <AlertTriangle className="h-3.5 w-3.5" />{" "}
@@ -598,7 +612,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
           </span>
         ) : isPending ? (
           <span
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-700"
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.warning}`}
             data-testid={`${provider}-status-pending`}
           >
             <AlertTriangle className="h-3.5 w-3.5" />{" "}
@@ -606,7 +620,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
           </span>
         ) : (
           <span
-            className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}
             data-testid={`${provider}-status-disconnected`}
           >
             <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
@@ -618,14 +632,14 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         <ReadFailed
           variant="warning"
           message={t("connectionCard.refreshFailed", { name: providerName })}
-          onRetry={load}
+          onRetry={readAgain}
           testId={`${provider}-refresh-failed`}
         />
       )}
       {mfaNeeded && (
         <p
           role="alert"
-          className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+          className={`rounded-md border px-3 py-2 text-sm ${CHIP_TONE.warning}`}
           data-testid={`${provider}-mfa-hint`}
         >
           {t("accountingConnection.mfaRequiredHint", { provider: providerName })}
@@ -654,7 +668,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
           </p>
           {needsReauth && status?.lastError && (
             <p
-              className="mt-2 text-xs text-amber-700"
+              className="mt-2 text-xs text-warning-ink"
               data-testid={`${provider}-last-error`}
             >
               {status.lastError}
@@ -690,7 +704,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
                 type="button"
                 onClick={() => setConfirmingDisconnect(true)}
                 disabled={disconnecting || !canManageAccounting}
-                className="inline-flex h-10 items-center gap-2 rounded-md border border-red-200 px-4 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-destructive/40 px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
                 data-testid={`${provider}-disconnect`}
               >
                 {disconnecting ? (
@@ -944,7 +958,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               the `needsReauth` block above. */}
           {(caps.paymentPull || caps.paymentPush) && status.lastError && (
             <p
-              className="text-xs text-amber-700"
+              className="text-xs text-warning-ink"
               data-testid={`${provider}-reconcile-last-error`}
             >
               {status.lastError}
@@ -954,7 +968,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
           <div className="flex flex-wrap items-center gap-3 border-t pt-4">
             <button
               type="button"
-              onClick={() => void load()}
+              onClick={readAgain}
               className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
               data-testid={`${provider}-refresh`}
             >
@@ -978,7 +992,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               type="button"
               onClick={() => setConfirmingDisconnect(true)}
               disabled={disconnecting || !canManageAccounting}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
               data-testid={`${provider}-disconnect`}
             >
               {disconnecting ? (
@@ -1045,6 +1059,8 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         <AccountingCustomerImport provider={provider} onUnauthorized={onUnauthorized} />
       )}
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
     </StateRegion>
   );
 }

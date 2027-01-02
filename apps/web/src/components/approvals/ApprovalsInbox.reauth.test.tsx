@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ApprovalsInbox from './ApprovalsInbox';
 import { ActionError } from '@/lib/runAction';
@@ -21,6 +21,7 @@ const navigateToMock = vi.hoisted(() => vi.fn());
 const authenticatorMock = vi.hoisted(() => ({
   getApprovalAssertion: vi.fn(),
   getBatchApprovalAssertion: vi.fn(),
+  listApproverDevices: vi.fn(),
 }));
 
 vi.mock('../../stores/auth', () => ({
@@ -31,6 +32,7 @@ vi.mock('../../stores/auth', () => ({
   }),
   fetchAndApplyPreferences: refreshProfileMock,
 }));
+vi.mock('@monaco-editor/react', () => ({ default: ({ value }: { value: string }) => <pre>{value}</pre>, loader: { config: vi.fn() } }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/authenticator', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/authenticator')>()),
@@ -133,6 +135,7 @@ beforeEach(() => {
   refreshProfileMock.mockResolvedValue(undefined);
   authState.user = { mfaEnabled: true, mfaMethod: 'totp', totpEnrolled: true, hasPassword: true };
   intentApprovalsMock.decide.mockResolvedValue('decided');
+  authenticatorMock.listApproverDevices.mockResolvedValue([{ id: 'device-1', kind: 'webauthn_platform' }]);
   authenticatorMock.getApprovalAssertion.mockResolvedValue({ type: 'webauthn_platform', credentialId: 'c' });
   authenticatorMock.getBatchApprovalAssertion.mockResolvedValue({ type: 'webauthn_platform', credentialId: 'c' });
   fetchMock.mockResolvedValue(response({ approvals: [criticalCard], nextCursor: null }));
@@ -332,5 +335,123 @@ describe('ApprovalsInbox — critical re-auth (#13133)', () => {
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
     expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent(/critical request/i);
     expect(screen.getByTestId('approval-reauth-password-approval-1')).toBeInTheDocument();
+  });
+});
+
+describe('ApprovalsInbox — Enter in the field (WA5)', () => {
+  const password = () => screen.findByTestId('approval-reauth-password-approval-1');
+  const enter = (field: HTMLElement, more: object = {}) => fireEvent.keyDown(field, { key: 'Enter', ...more });
+
+  it('sends the approve once, also when it is pressed again while that is on its way', async () => {
+    intentApprovalsMock.decide.mockReturnValue(new Promise(() => {}));
+    render(<ApprovalsInbox />);
+    const field = await password();
+    fireEvent.change(field, { target: { value: 'hunter2' } });
+    enter(field);
+    enter(field);
+    expect(intentApprovalsMock.decide).toHaveBeenCalledTimes(1);
+    expect(intentApprovalsMock.decide).toHaveBeenLastCalledWith('approval-1', 'approve', undefined, 'four_eyes', expect.objectContaining({ reauthPassword: 'hunter2' }));
+  });
+
+  it('sends nothing from an empty field, with another key, while it is held down, or from the button beside it', async () => {
+    render(<ApprovalsInbox />);
+    const field = await password();
+    enter(field);
+    fireEvent.change(field, { target: { value: 'hunter2' } });
+    fireEvent.keyDown(field, { key: 'a' });
+    enter(field, { repeat: true });
+    // The Enter that confirms a text being composed.
+    enter(field, { isComposing: true });
+    enter(field, { keyCode: 229 });
+    enter(screen.getByTestId('approval-reauth-switch-approval-1'));
+    expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing while the script proposal is open: its window asks for the ticks', async () => {
+    fetchMock.mockResolvedValue(response({ approvals: [{ ...criticalCard, actionToolName: 'run_script', actionArguments: { proposalId: 'p1' } }], nextCursor: null }));
+    render(<ApprovalsInbox />);
+    const field = await password();
+    fireEvent.click(screen.getByTestId('approval-script-review-toggle-approval-1'));
+    fireEvent.change(field, { target: { value: 'hunter2' } });
+    enter(field);
+    expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
+  });
+});
+
+const PROPOSAL = {
+  proposal: {
+    id: 'p1', status: 'reviewed', language: 'powershell', content: 'Restart-Service spooler', contentDigest: 'a'.repeat(64),
+    goal: 'Restart the print spooler', expectedEffect: 'Spooler returns', rollbackNote: null, verification: { kind: 'service_running', name: 'spooler' },
+    runAs: 'system', timeoutSeconds: 300, targetDeviceIds: ['d1'], basicHits: [], strictHits: [], touchClasses: ['services'], riskTier: 'critical',
+    revision: 1, acknowledgedPatterns: [], intentId: 'intent-1', createdAt: '2026-08-23T12:00:00.000Z', expiresAt: '2099-08-23T12:00:00.000Z', promotedScriptId: null,
+  },
+  review: null,
+  devices: [{ id: 'd1', hostname: 'HOST-1', osType: 'windows', status: 'online' }],
+  executions: [], verification: { outcome: 'pending', verifiedAt: null, attempts: 0, detail: null },
+  viewer: { canDecide: true, canAcknowledge: true, canPromote: false },
+};
+
+describe('ApprovalsInbox — a person without an approver device (WA5)', () => {
+  const missing = () => screen.queryByTestId('approval-device-missing-approval-1');
+  const field = () => screen.queryByTestId('approval-reauth-field-approval-1');
+
+  it.each([
+    ['none at all', []],
+    ['only a phone', [{ id: 'phone-1', kind: 'mobile_hw_key' }]],
+  ])('%s: is told to register one in place of being asked for the password', async (_name, devices) => {
+    authenticatorMock.listApproverDevices.mockResolvedValue(devices);
+    render(<ApprovalsInbox />);
+    const notice = await screen.findByTestId('approval-device-missing-approval-1');
+    expect(notice).toHaveTextContent('Register an approver device in your profile');
+    expect(notice.querySelector('a')).toHaveAttribute('href', '/settings/profile');
+    expect(field()).toBeNull();
+    const approve = screen.getByTestId('approval-approve-approval-1');
+    expect(approve).toHaveAttribute('aria-disabled', 'true');
+    expect(approve).toHaveAccessibleDescription(/Register an approver device/);
+    expect(screen.getByTestId('approval-deny-approval-1')).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is told the same by the Approve of the open script proposal, and nothing is sent', async () => {
+    authenticatorMock.listApproverDevices.mockResolvedValue([]);
+    fetchMock.mockImplementation(async (url) => (String(url).includes('script-proposals')
+      ? response(PROPOSAL)
+      : response({ approvals: [{ ...criticalCard, actionToolName: 'run_script', actionArguments: { proposalId: 'p1' } }], nextCursor: null })));
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-device-missing-approval-1');
+    fireEvent.click(screen.getByTestId('approval-script-review-toggle-approval-1'));
+    fireEvent.click(await screen.findByTestId('script-proposal-approve-button'));
+    expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent('Register an approver device');
+    // Said once: as the error, no longer as the note.
+    expect(missing()).toBeNull();
+    expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
+  });
+
+  it('is not asked for the password before it is known', async () => {
+    let answer!: (devices: unknown[]) => void;
+    authenticatorMock.listApproverDevices.mockReturnValue(new Promise((r) => { answer = r; }));
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    expect(field()).toBeNull();
+    expect(missing()).toBeNull();
+    await act(async () => answer([{ id: 'device-1', kind: 'webauthn_platform' }]));
+    expect(field()).toBeInTheDocument();
+    expect(missing()).toBeNull();
+  });
+
+  it('who registered one in another tab gets the field on coming back', async () => {
+    authenticatorMock.listApproverDevices.mockResolvedValue([]);
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-device-missing-approval-1');
+    authenticatorMock.listApproverDevices.mockResolvedValue([{ id: 'device-1', kind: 'webauthn_platform' }]);
+    fireEvent.focus(window);
+    expect(await screen.findByTestId('approval-reauth-field-approval-1')).toBeInTheDocument();
+    expect(missing()).toBeNull();
+  });
+
+  it('a list of devices that could not be read keeps the field', async () => {
+    authenticatorMock.listApproverDevices.mockRejectedValue(new Error('offline'));
+    render(<ApprovalsInbox />);
+    expect(await screen.findByTestId('approval-reauth-field-approval-1')).toBeInTheDocument();
+    expect(missing()).toBeNull();
   });
 });

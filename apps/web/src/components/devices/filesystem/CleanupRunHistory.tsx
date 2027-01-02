@@ -21,6 +21,7 @@ import { formatBytes, formatDateTime } from './filesystemTabUtils';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ErrorState } from '../../shared/states/ErrorState';
 import { CHIP_TONE } from '@/components/shared/chipTones';
+import { useDeviceTimezone } from '../deviceTimezone';
 
 const PAGE_LIMIT = 20;
 // #6485 F-6: a run started elsewhere (the AI lane, another tech's tab) never
@@ -58,6 +59,7 @@ type Props = { deviceId: string; refreshToken: number };
 
 export default function CleanupRunHistory({ deviceId, refreshToken }: Props) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [runs, setRuns] = useState<CleanupRunListItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -170,7 +172,7 @@ export default function CleanupRunHistory({ deviceId, refreshToken }: Props) {
                 {run.scanPath ? ` · ${run.scanPath}` : ''}
               </p>
               <p className="text-xs text-muted-foreground">
-                {formatDateTime(run.requestedAt)} ·{' '}
+                {formatDateTime(run.requestedAt, timezone)} ·{' '}
                 {t('deviceFilesystemTab.historyCandidates', { count: run.candidateCount })}
                 {/* Issue #6376: `estimatedBytes` was fetched and typed but never
                     shown, so a previewed run read as "N candidates · 0 B". */}

@@ -4,9 +4,11 @@ import { Loader2 } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { deviceScriptsHash } from '@/lib/deviceScriptsLink';
 import RestorePointBadge from '../restorePoints/RestorePointBadge';
 import HashLink from '../shared/HashLink';
+import { useDeviceTimezone } from './deviceTimezone';
 
 /**
  * Device "System Restore" tab (#4609 W08): every System Restore checkpoint
@@ -55,6 +57,9 @@ async function fetchPage(deviceId: string, before?: string): Promise<Page> {
 
 export default function DeviceRestorePointAttempts({ deviceId }: { deviceId: string }) {
   const { t } = useTranslation('restorePoints');
+  const timezone = useDeviceTimezone();
+  // The run is read with scripts:read.
+  const opensRun = usePermissions().can('scripts', 'read');
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [nextBefore, setNextBefore] = useState<string | undefined>();
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -178,11 +183,11 @@ export default function DeviceRestorePointAttempts({ deviceId }: { deviceId: str
               {attempts.map((a) => (
                 <tr key={a.requestId} data-testid={`restore-point-attempt-row-${a.requestId}`}>
                   <td className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
-                    {formatDateTime(a.requestedAt)}
+                    {formatDateTime(a.requestedAt, { timeZone: timezone })}
                   </td>
                   <td className="py-2 pr-4">
                     <span>{triggerLabel(a.trigger)}</span>
-                    {a.trigger === 'script' && a.scriptExecutionId && (
+                    {a.trigger === 'script' && a.scriptExecutionId && opensRun && (
                       <HashLink
                         hash={deviceScriptsHash(a.scriptExecutionId)}
                         className="ml-2 text-xs text-primary hover:underline"

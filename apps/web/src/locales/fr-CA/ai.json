@@ -178,7 +178,7 @@
     "unflagConversation": "Retirer le signalement de la conversation",
     "flagConversation": "Signaler la conversation pour examen",
     "flaggedLocked": "Signalée pour examen. Seul votre fournisseur de services peut retirer le signalement.",
-    "closeShortcut": "Fermeture (Cmd+Shift+A)",
+    "closeShortcut": "Fermeture ({{keys}})",
     "searchPlaceholder": "Rechercher des conversations...",
     "noResults": "Aucun résultat trouvé",
     "untitledConversation": "Conversation sans titre",
@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office n’est pas activé sur cette instance.",
       "description": "Définissez <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (l’inscription de l’application complémentaire Entra) dans l’API, puis rechargez."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office est désactivé pour votre partenaire.",
+      "description": "L’exploitant de ce serveur Breeze l’active individuellement pour chaque partenaire. Demandez-lui de l’activer, puis rechargez cette page."
+    },
     "title": "Organisations clientes",
     "description": "Provisionnez Breeze AI for Office par organisation cliente : associez le locataire Entra, accordez le consentement administrateur, activez la politique et déployez les compléments.",
     "object": "organisations",
@@ -303,7 +307,8 @@
     },
     "manage": "Gérer",
     "setUp": "Mise en place",
-    "policy": "Politique",
+    "editPolicy": "Modifier la politique",
+    "viewPolicy": "Afficher la politique",
     "unmap": "Dissocier",
     "noOrganizations": "Aucune organisation",
     "removeMapping": {
@@ -509,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Toutes les applications",
-    "allOrgs": "À l’échelle du partenaire",
+    "allOrgs": "Toutes les organisations",
     "org": "Organisation",
     "errors": {
       "delete": "Impossible de supprimer le modèle",
@@ -544,7 +549,7 @@
     "linkFailed": "Impossible d’ouvrir le modèle de ce lien. Il n’existe peut-être plus ou vous n’y avez pas accès.",
     "categoryPlaceholder": "Par exemple, la finance",
     "promptBody": "Corps du prompt",
-    "partnerWide": "Toutes les organisations (à l’échelle des partenaires)",
+    "partnerWide": "Toutes les organisations",
     "scopeImmutable": "Le scope ne peut pas changer après création — supprimez et recréez pour le déplacer.",
     "appsHint": "Laissez tout non coché pour afficher ce modèle dans chaque application.",
     "saveChanges": "Enregistrer les modifications",
@@ -616,14 +621,14 @@
     "renameHint": "Double-cliquez pour renommer"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Nouvel onglet (Cmd+Shift+N)",
+    "newTabShortcut": "Nouvel onglet ({{keys}})",
     "new": "Nouveau"
   },
   "createTicketFromChatModal": {
     "title": "Créer un ticket à partir de la conversation",
     "subject": "Sujet",
     "problem": "Problème",
-    "open": "Ouvrir",
+    "open": "Ouvert",
     "resolved": "Résolu",
     "resolution": "Résolution",
     "resolutionRequired": "Une note de résolution est nécessaire pour résoudre le processus.",

@@ -94,7 +94,7 @@ describe('TrustActionPage', () => {
     expect(screen.getByText('Email domain, Billing card fingerprint')).toBeTruthy();
     expect(fetchWithAuth).toHaveBeenCalledWith('/admin/trust/act/preview?token=signed-token');
     // An older card without the source field still renders.
-    expect(screen.getByTestId('trust-action-ip-source').textContent).toBe('not recorded');
+    expect(screen.getByTestId('trust-action-ip-source').textContent).toBe('no source recorded');
   });
 
   it('shows which classifier produced the signup IP class (#11698)', async () => {
@@ -161,6 +161,8 @@ describe('TrustActionPage', () => {
     render(<TrustActionPage />);
 
     expect(await screen.findByText('Sign in as a platform admin')).toBeTruthy();
+    expect(screen.queryByText('Access denied')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Partner trust action');
   });
 
   it('labels a suspend action and accepts the suspension success body', async () => {

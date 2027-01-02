@@ -585,7 +585,9 @@ Choose **All organizations** when creating a partner-owned channel, routing row,
 
 Partner-wide channels do not automatically subscribe new alerts merely because they exist. Add them to a routing/default row or a monitor's explicit channel choice. Test sends on a shared channel require partner-wide management access. Delivery history, throttling, and send records remain scoped to the firing device's organization.
 
-Before a channel is deleted, Breeze names the routing rows that lose it and the escalation policies that use it, and counts those that you cannot see. Partner-wide rows lose the channel only if you may manage them; otherwise they keep it. A routing row that still names a channel after its deletion shows **Deleted channel**; a channel that Breeze cannot show you is **Unknown**.
+Before a channel is deleted, Breeze names the routing rows that lose it and the escalation policies that use it, and counts those that you cannot see. Partner-wide rows lose the channel only if you may manage them; otherwise they keep it. A routing row that still names a channel after its deletion shows **Deleted channel**; a channel that Breeze cannot show you is **Unknown**. The form of the routing row shows such a channel too, ticked; clear its box and save to take it out.
+
+Changing channels, routing rows and escalation policies, and sending a test, needs `alerts:write`. With `alerts:read` only, the page is for reading: the forms open locked and name the missing permission.
 
 ---
 

@@ -157,7 +157,8 @@
       "cron": "Calendrier de Cron",
       "cronValue": "Cron : {{cron}}",
       "daily": "Chaque jour à {{time}}",
-      "everyHours": "Toutes les {{count}} heures",
+      "everyHours_one": "Toutes les heures",
+      "everyHours_other": "Toutes les {{count}} heures",
       "everyMinutes": "Toutes les {{count}} min",
       "interval": "Calendrier des intervalles",
       "manual": "Manuel",
@@ -254,7 +255,8 @@
       "scanAgent": "Agent d'analyse"
     },
     "options": {
-      "everyHours": "Toutes les {{count}} heures",
+      "everyHours_one": "Toutes les heures",
+      "everyHours_other": "Toutes les {{count}} heures",
       "selectSite": "Sélectionnez un site...",
       "automaticAgent": "Automatique (privilégier un agent sur ces sous-réseaux)",
       "agentOffline": "{{name}} (hors ligne)",
@@ -578,7 +580,8 @@
       "loadProfileFilters": "Impossible de charger les filtres de profil",
       "loadMore": "Les événements suivants n’ont pas pu être chargés"
     },
-    "eventsLoaded": "{{count}} événements chargés",
+    "eventsLoaded_one": "{{count}} événement chargé",
+    "eventsLoaded_other": "{{count}} événements chargés",
     "pagerCountsLoaded": "Les numéros de page et les totaux ne comptent que les événements chargés.",
     "fields": {
       "baseline": "Base",
@@ -590,7 +593,8 @@
     "oneBaseline": "Changements d’une seule base",
     "beingRead": "Les événements de ce filtre sont en cours de chargement",
     "messages": {
-      "acknowledgedCount": "Événement(s) {{count}} reconnu(s).",
+      "acknowledgedCount_one": "{{count}} événement acquitté.",
+      "acknowledgedCount_other": "{{count}} événements acquittés.",
       "deviceLinked": "Appareil lié.",
       "eventAcknowledged": "Événement confirmé."
     },
@@ -644,7 +648,8 @@
     "adjacencyNote": "Les lignes de connexion n’apparaissent que lorsque l’adjacence réelle est mesurée (LLDP/CDP/SNMP). Aucun n’a encore été collecté, donc les actifs sont regroupés par sous-réseau sans liens inférés.",
     "allDevices": "Tous les appareils ({{count}})",
     "canvasAriaEmpty": "Carte topologique du réseau : aucun appareil encore découvert.",
-    "canvasAriaWithDevices": "Carte topologique du réseau : {{count}} appareil{{suffix}}. Utilisez la liste ci-dessous pour inspecter chaque appareil au clavier.",
+    "canvasAriaWithDevices_one": "Carte topologique du réseau : {{count}} appareil. Utilisez la liste ci-dessous pour l’inspecter au clavier.",
+    "canvasAriaWithDevices_other": "Carte topologique du réseau : {{count}} appareils. Utilisez la liste ci-dessous pour inspecter chaque appareil au clavier.",
     "confidence": "Confiance : {{confidence}}",
     "connectHint": "Touchez un autre nœud pour les relier",
     "connection": "Connexion",

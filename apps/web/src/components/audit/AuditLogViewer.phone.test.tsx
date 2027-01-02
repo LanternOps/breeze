@@ -66,6 +66,18 @@ describe('the audit trail as a table', () => {
   });
 });
 
+describe('the audit trail on a narrow window', () => {
+  it('has one "View details" for each row, in its first cell, and only the text under Details', async () => {
+    const table = await open();
+    const heads = within(table).getAllByRole('columnheader').map((th) => th.textContent);
+    for (const row of within(table).getAllByRole('row').slice(1)) {
+      const button = within(row).getByRole('button', { name: 'View details' });
+      expect(within(row).getAllByRole('cell')[0]).toContainElement(button);
+    }
+    expect(within(within(table).getAllByRole('row')[1]!).getAllByRole('cell')[heads.indexOf('Details')]).toHaveTextContent(LONG_DETAIL);
+  });
+});
+
 describe('the audit trail as cards on a phone', () => {
   const card = (id: string) => within(screen.getByTestId('audit-cards')).getByTestId(`audit-cards-card-${id}`);
 

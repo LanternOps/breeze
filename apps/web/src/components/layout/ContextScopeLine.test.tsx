@@ -49,6 +49,17 @@ describe('ContextScopeLine', () => {
     expect(line.textContent).toContain('Catalog — same for every organization');
   });
 
+  // One script can belong to one customer, and a new one is given to one in the form.
+  it.each(['/scripts/s-1', '/scripts/s-1/', '/scripts/new'])('does not call the page of one script (%s) the same for every organization', (path) => {
+    stubPathname(path);
+    for (const allOrgs of [false, true]) {
+      mockStoreState = { ...mockStoreState, allOrgs, currentOrgId: allOrgs ? null : 'org-1' };
+      const { container, unmount } = render(<ContextScopeLine />);
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
   it('renders nothing on the devices list in org view (its heading names the organization)', () => {
     stubPathname('/devices');
     render(<ContextScopeLine />);
@@ -174,6 +185,18 @@ describe('ContextScopeLine', () => {
 
     mockStoreState.currentOrgId = 'org-1';
     mockStoreState.allOrgs = false;
+    render(<ContextScopeLine />);
+    expect(screen.queryByTestId('context-scope-line')).toBeNull();
+  });
+
+  // The settings of one organization name it in their heading and take it from the address.
+  it.each([
+    ['All organizations', null, true],
+    ['another organization', 'org-1', false],
+  ])('renders nothing on the settings of one organization while the switcher shows %s', (_what, currentOrgId, allOrgs) => {
+    stubPathname('/settings/organizations/org-2');
+    mockStoreState.currentOrgId = currentOrgId;
+    mockStoreState.allOrgs = allOrgs;
     render(<ContextScopeLine />);
     expect(screen.queryByTestId('context-scope-line')).toBeNull();
   });

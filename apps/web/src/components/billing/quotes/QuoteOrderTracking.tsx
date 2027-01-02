@@ -11,12 +11,13 @@ import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
 import { fromCents, toCents } from '@breeze/shared';
 import { Dialog } from '../../shared/Dialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { handleActionError, runAction } from '../../../lib/runAction';
 import { createQuoteOrder, updateQuoteOrderLine } from '../../../lib/api/quotes';
-import { formatDate, formatQuantity, procurementSourceLabel, type QuoteOrderLine } from './quoteTypes';
+import { formatDate, quantityText, procurementSourceLabel, type QuoteOrderLine } from './quoteTypes';
 import { randomUuid } from '@/lib/randomUuid';
-import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatList } from '@/lib/i18n/format';
 
 /** A quote line the tech has selected to order, with the quantity that is not
  *  yet covered by an active (non-cancelled) allocation. */
@@ -89,12 +90,20 @@ export function QuoteOrderTrackingDialog({
   );
   // Prefilled from the selection's shared distributor; a mixed selection starts
   // blank rather than guessing a vendor onto a real purchase order.
-  const [vendorName, setVendorName] = useState(() => (source ? procurementSourceLabel(source) : ''));
+  const [openedVendor] = useState(() => (source ? procurementSourceLabel(source) : ''));
+  const [vendorName, setVendorName] = useState(openedVendor);
   const [orderRef, setOrderRef] = useState('');
   const [trackingNumber, setTrackingNumber] = useState('');
   const [eta, setEta] = useState('');
   const [notes, setNotes] = useState('');
   const [pending, setPending] = useState(false);
+  // What the dialog filled in itself (quantities, the shared distributor) is not lost: it is filled in again.
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && (rows.some((r) => qty[r.lineId] !== r.remainder)
+      || vendorName !== openedVendor || orderRef !== '' || trackingNumber !== '' || eta !== '' || notes !== ''),
+    busy: pending,
+    onClose,
+  });
   // A ref, not the `pending` state: a second click can land in the same tick as
   // the first, before React has re-rendered the disabled button.
   const pendingRef = useRef(false);
@@ -151,7 +160,8 @@ export function QuoteOrderTrackingDialog({
   if (!open) return null;
 
   return (
-    <Dialog open onClose={onClose} title={t('quotes.detail.orderBreakdown.fulfillment.dialog.title')} labelledBy={headingId} maxWidth="lg" className="p-4">
+    <>
+    <Dialog open onClose={requestClose} title={t('quotes.detail.orderBreakdown.fulfillment.dialog.title')} labelledBy={headingId} maxWidth="lg" className="p-4">
       <form
         data-testid="quote-order-tracking"
         onSubmit={(e) => { e.preventDefault(); void handleSubmit(); }}
@@ -254,8 +264,7 @@ export function QuoteOrderTrackingDialog({
         {rows.length > 0 && wrongQty.size > 0 && (
           <p id={offWhyId} className="mt-3 text-xs text-destructive" data-testid="quote-order-tracking-qty-wrong">
             {t('quotes.detail.orderBreakdown.fulfillment.dialog.qtyWrong', {
-              items: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' })
-                .format(rows.filter((r) => wrongQty.has(r.lineId)).map((r) => r.title)),
+              items: formatList(rows.filter((r) => wrongQty.has(r.lineId)).map((r) => r.title)),
             })}
           </p>
         )}
@@ -263,9 +272,10 @@ export function QuoteOrderTrackingDialog({
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
+            disabled={pending}
             data-testid="quote-order-tracking-cancel"
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {t('quotes.detail.orderBreakdown.fulfillment.dialog.cancel')}
           </button>
@@ -281,6 +291,8 @@ export function QuoteOrderTrackingDialog({
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
 
@@ -370,14 +382,14 @@ export function QuoteOrderAllocationRow({
         <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-xs ${cancelled ? 'text-muted-foreground line-through' : 'text-muted-foreground'}`}>
           <span className="font-medium text-foreground">
             {t('quotes.detail.orderBreakdown.fulfillment.allocation.ordered', {
-              qty: formatQuantity(allocation.orderedQty),
+              qty: quantityText(allocation.orderedQty),
             })}
           </span>
           {vendorLabel && <span>{vendorLabel}</span>}
           {orderRef && <span className="tabular-nums">{orderRef}</span>}
           <span className="tabular-nums">
             {t('quotes.detail.orderBreakdown.fulfillment.allocation.received', {
-              qty: formatQuantity(allocation.receivedQty),
+              qty: quantityText(allocation.receivedQty),
             })}
           </span>
           {allocation.trackingNumber && (
@@ -451,7 +463,7 @@ export function QuoteOrderAllocationRow({
           title={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.title')}
           message={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.message', {
             item: lineTitle,
-            qty: formatQuantity(allocation.orderedQty),
+            qty: quantityText(allocation.orderedQty),
           })}
           confirmLabel={t('quotes.detail.orderBreakdown.fulfillment.cancel')}
           cancelLabel={t('quotes.detail.orderBreakdown.fulfillment.cancelConfirm.keep')}

@@ -17,6 +17,7 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TicketApprovalRail from './TicketApprovalRail';
+import { AwaitingApprovalChip } from '../time/HeldEntryControls';
 import { notifyApprovalChanged, type ApprovalSummary } from '../../lib/ticketApproval';
 
 const eff = <T,>(value: T) => ({ value, source: 'org' as const });
@@ -107,5 +108,70 @@ describe('TicketApprovalRail scope gating (#13578)', () => {
     fetchWithAuth.mockResolvedValue(okRes());
     render(<TicketApprovalRail ticketId="tk-1" />);
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/tk-1/approval-summary'));
+  });
+});
+
+describe('TicketApprovalRail when the person comes back to the window', () => {
+  const back = () => act(async () => { window.dispatchEvent(new Event('focus')); });
+  const withMinutes = (minutes: number) =>
+    ({ ok: true, status: 200, json: async () => ({ data: { ...summary, ceiling: { minutes, amount: null } } }) }) as Response;
+  const ceiling = () => screen.getByTestId('ticket-budget-ceiling');
+
+  it('reads the approvals again, in one request with the held time of the ticket', async () => {
+    fetchWithAuth.mockResolvedValue(withMinutes(120));
+    render(<><TicketApprovalRail ticketId="tk-1" /><AwaitingApprovalChip entry={{ id: 'te-1', ticketId: 'tk-1', approvalRequestId: 'rq-1' }} /></>);
+    const before = (await screen.findByTestId('ticket-budget-ceiling')).textContent;
+    fetchWithAuth.mockClear();
+    fetchWithAuth.mockResolvedValue(withMinutes(600));
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await back();
+    await waitFor(() => expect(ceiling().textContent).not.toBe(before));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wait for a read from before the return: its answer can be old', async () => {
+    fetchWithAuth.mockResolvedValue(withMinutes(120));
+    render(<TicketApprovalRail ticketId="tk-1" />);
+    await screen.findByTestId('ticket-budget-ceiling');
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    fetchWithAuth.mockClear();
+    const answers: Array<(res: Response) => void> = [];
+    fetchWithAuth.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    act(() => notifyApprovalChanged());
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    await back();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    await act(async () => { answers.forEach((answer) => answer(okRes())); await new Promise((done) => setTimeout(done, 5)); });
+  });
+
+  it('says nothing when that read fails: nobody asked for it', async () => {
+    fetchWithAuth.mockResolvedValue(okRes());
+    render(<TicketApprovalRail ticketId="tk-1" />);
+    await screen.findByTestId('ticket-budget-ceiling');
+    fetchWithAuth.mockClear();
+    fetchWithAuth.mockResolvedValue(failRes(500));
+    await back();
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('ticket-approval-load-error')).toBeNull();
+    expect(ceiling()).toBeInTheDocument();
+  });
+
+  it('drops an answer that arrives after a newer one', async () => {
+    fetchWithAuth.mockResolvedValue(withMinutes(120));
+    render(<TicketApprovalRail ticketId="tk-1" />);
+    await screen.findByTestId('ticket-budget-ceiling');
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    const answers: Array<(res: Response) => void> = [];
+    fetchWithAuth.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    await back();
+    await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    act(() => notifyApprovalChanged());
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => { answers[1]!(withMinutes(600)); });
+    const newest = ceiling().textContent;
+    await act(async () => { answers[0]!(withMinutes(60)); });
+    expect(ceiling().textContent).toBe(newest);
   });
 });

@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
 import ReleaseTokenTab from './ReleaseTokenTab';
+import { useDeviceTimezone } from '../deviceTimezone';
 import '../../../lib/i18n';
 
 interface Codes { current: string; next: string; currentValidUntil: string }
@@ -12,6 +13,7 @@ interface Props { deviceId: string; isolationId: string; generation?: number; re
 /** Codes are deliberately fetched only by the explicit, audited view action. */
 export default function BreakGlassCodePopover({ deviceId, isolationId, generation, releaseTokenAvailable, codesDisabled }: Props) {
   const { t } = useTranslation('devices');
+  const timeZone = useDeviceTimezone();
   const [tab, setTab] = useState<'code' | 'token'>('code');
   const [codes, setCodes] = useState<Codes | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,7 +64,7 @@ export default function BreakGlassCodePopover({ deviceId, isolationId, generatio
         <dt>{t('networkIsolation.codeCurrent')}</dt><dd className="font-mono select-all">{codes.current}</dd>
         <dt>{t('networkIsolation.codeNext')}</dt><dd className="font-mono select-all">{codes.next}</dd>
       </dl>
-      <p className="text-xs text-muted-foreground">{t('networkIsolation.codeValidUntil', { date: formatDateTime(codes.currentValidUntil) })}</p>
+      <p className="text-xs text-muted-foreground">{t('networkIsolation.codeValidUntil', { date: formatDateTime(codes.currentValidUntil, { timeZone }) })}</p>
     </div>}
   </>;
   // An incident shows one strip per isolated device: their ids must differ.

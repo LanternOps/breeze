@@ -17,6 +17,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:14398', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1,
     screenshot: 'only-on-failure', trace: 'off',
+    // A control that never appears fails by its name, not with the test's 50 minutes.
+    actionTimeout: 60_000,
   },
   // Never reuse: a server left over from an earlier run silently serves a stale bundle.
   webServer: { command: 'node ../apps/web/dist/server/entry.mjs', url: 'http://127.0.0.1:14398/login', env: { HOST: '127.0.0.1', PORT: '14398' }, reuseExistingServer: false },

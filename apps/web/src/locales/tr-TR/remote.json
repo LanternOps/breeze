@@ -460,7 +460,6 @@
     "deleteKeyConfirm": "\"{{name}}\" anahtarını ve onun tüm alt anahtarlarını ve değerlerini silmek istediğinizden emin misiniz? Bu eylem geri alınamaz.",
     "deleteValue": "Değeri Sil",
     "deleteValueConfirm": "\"{{name}}\" değerini silmek istediğinizden emin misiniz? Bu eylem geri alınamaz.",
-    "device": "Cihaz: {{id}}",
     "editValue": "Değeri Düzenle",
     "enterDecimalValue": "Ondalık Değeri Girin",
     "enterHexBytes": "Onaltılık baytları boşlukla ayırarak girin (ör. 00 01 02 03)",
@@ -612,16 +611,7 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "Aradığınız cihaz mevcut değil veya erişiminiz yok.",
-    "deviceNotFoundTitle": "Cihaz bulunamadı",
-    "errorTitle": "Terminal açılamadı",
-    "errors": {
-      "deviceNotFound": "Cihaz bulunamadı",
-      "fetchDevice": "Cihaz getirilemedi",
-      "generic": "Bir hata oluştu"
-    },
-    "offlineWarning": "Cihaz durumu şu anda {{status}}. Yine de bağlanmaya çalışıyorum.",
-    "title": "Başlık"
+    "title": "Terminal"
   },
   "remoteToolsPage": {
     "agentRestartingDescription": "Breeze aracısı yeniden başlatılıyor. Cihaz otomatik olarak yeniden bağlanacaktır...",
@@ -694,7 +684,6 @@
     "adjustSearch": "Arama sorgunuzu değiştirmeyi deneyin",
     "arguments": "Tartışmalar",
     "author": "Yazar",
-    "deviceId": "Cihaz Kimliği: {{id}}",
     "inFolder": " {{folder}} klasöründe",
     "lastResult": "Son Sonuç",
     "lastRun": "Son Çalıştırma",

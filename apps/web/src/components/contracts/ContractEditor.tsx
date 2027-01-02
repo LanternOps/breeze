@@ -34,7 +34,7 @@ import {
 } from '../../lib/api/contracts';
 import { CONTRACT_DECIMAL_RE } from '@breeze/shared';
 import { contractQuantityIssue, type ContractQuantityIssue, isOnlyManualQuantityError, validationFieldErrors } from './manualQuantity';
-import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import CatalogItemPicker, { type CatalogItemPickerHandle } from '../catalog/CatalogItemPicker';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import ReadFailed from '../shared/ReadFailed';
 import CatalogDistributorDrawer from '../settings/CatalogDistributorDrawer';
@@ -237,10 +237,13 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const canWrite = can('contracts', 'write');
   const isCreate = !detail;
   const contract = detail?.contract;
+  // Activated, and the contract on screen is still the draft from before it.
+  const [activatedOn, setActivatedOn] = useState<typeof contract | null>(null);
+  const isActivated = activatedOn != null && activatedOn === contract;
   // Schedule fields (billingTiming, intervalMonths, startDate) drive next_billing_at
   // and are draft-only server-side (PATCH 409s on a non-draft). Only offer them as
   // editable while creating or on a draft; otherwise render read-only.
-  const scheduleEditable = isCreate || contract?.status === 'draft';
+  const scheduleEditable = isCreate || (contract?.status === 'draft' && !isActivated);
 
   const [busy, setBusy] = useState(false);
   // #9303: Activate confirms first when another live contract in the org bills
@@ -274,6 +277,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const [renewalTermMonths, setRenewalTermMonths] = useState<string>(contract?.renewalTermMonths != null ? String(contract.renewalTermMonths) : '');
   // Why the term was not taken, until it is changed or sent again.
   const [renewalTermError, setRenewalTermError] = useState<string | null>(null);
+  // The same for the notice.
+  const [renewalNoticeError, setRenewalNoticeError] = useState<string | null>(null);
   // Auto-renew went off only because the end date is empty: a date field is, too, while another date is typed.
   const renewCleared = useRef(false);
   const [renewalNoticeDays, setRenewalNoticeDays] = useState<string>(contract?.renewalNoticeDays != null ? String(contract.renewalNoticeDays) : '30');
@@ -283,6 +288,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   const [estimateFailed, setEstimateFailed] = useState(false);
 
   const inFlight = useRef<Set<string>>(new Set());
+  // Unticked while the term or the notice was bringing "on": sent once that is answered.
+  const [offWaiting, setOffWaiting] = useState(false);
   // Fields that were changed again while their save was under way: sent once it is answered.
   const again = useRef<Set<string>>(new Set());
 
@@ -314,7 +321,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   useEffect(() => { if (contract) setAutoIssue(contract.autoIssue); }, [contract?.autoIssue]);
   useEffect(() => {
     // The box belongs to the term that is typed under it.
-    if (contract && !renewalTermEdited.current && !inFlight.current.has('autoRenew') && !inFlight.current.has('renewalTerm')) setAutoRenew(contract.autoRenew);
+    if (contract && !renewalTermEdited.current && !offWaiting && !['autoRenew', 'renewalTerm', 'renewalNotice'].some((key) => inFlight.current.has(key))) setAutoRenew(contract.autoRenew);
   }, [contract?.autoRenew]);
   useEffect(() => { if (contract) setBillingTiming(contract.billingTiming); }, [contract?.billingTiming]);
   useEffect(() => {
@@ -404,7 +411,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
   // Where the add-line form goes on: the control that was pressed is gone or switched off.
   const [addFocus, setAddFocus] = useState<{ on: 'quantity' | 'search' } | null>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
-  const lineSearchRef = useRef<HTMLDivElement>(null);
+  const lineSearchRef = useRef<CatalogItemPickerHandle>(null);
   const lineDescRef = useRef<HTMLInputElement>(null);
   const linePriceRef = useRef<HTMLInputElement>(null);
   const lineQtyRef = useRef<HTMLInputElement>(null);
@@ -412,7 +419,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     // Not when the person went on elsewhere while the line was sent.
     if (!addFocus || !(focusLost() || document.activeElement === addButtonRef.current)) return;
     if (addFocus.on === 'search') {
-      (lineSearchRef.current?.querySelector('input') ?? lineDescRef.current)?.focus();
+      (lineSearchRef.current ?? lineDescRef.current)?.focus();
       return;
     }
     // Only a manual line has a quantity of its own; the others go on with the price that the product brought.
@@ -514,17 +521,23 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     }
   }, [stableT]);
 
+  const estimateSeq = useRef(0);
   const loadEstimate = useCallback(async () => {
     if (!contract) return;
+    // An older answer that comes late says nothing any more.
+    const seq = ++estimateSeq.current;
     let res: Response;
     try {
       res = await getContractEstimate(contract.id);
     } catch {
-      setEstimateFailed(true); return;
+      if (seq === estimateSeq.current) setEstimateFailed(true);
+      return;
     }
     if (res.status === 401) return UNAUTHORIZED();
+    if (seq !== estimateSeq.current) return;
     if (!res.ok) { setEstimateFailed(true); return; }
     const body = (await res.json().catch(() => null)) as { data?: ContractEstimate } | null;
+    if (seq !== estimateSeq.current) return;
     setEstimateFailed(false);
     setLiveEstimate(body?.data ?? null);
   }, [contract]);
@@ -846,7 +859,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     || (customMonthsDirty && !isPending('interval'))
     || (notesDirty && !isPending('notes'))
     || (termsDirty && !isPending('terms'))
-    || (autoRenew && !isPending('autoRenew') && !isPending('renewalTerm') && (String(autoRenew) !== stored('autoRenew') || renewalTermDirty))
+    || offWaiting
+    || (autoRenew && !isPending('autoRenew') && !isPending('renewalTerm') && !isPending('renewalNotice') && (String(autoRenew) !== stored('autoRenew') || renewalTermDirty))
     // The notice that the form proposes for a contract without one is nobody's text.
     || (autoRenew && renewalNoticeEdited.current && renewalNoticeDirty && !isPending('autoRenew') && !isPending('renewalNotice'))
   );
@@ -895,6 +909,13 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     void savePatch({ startDate }, 'startDate', () => { startEdited.current = true; });
   }, [canWrite, isCreate, scheduleEditable, startDate, contract, savePatch, t]);
 
+  // Auto-renew is stored as off: a notice that was not taken is given up with it.
+  const giveUpNotice = () => {
+    if (renewalNoticeEdited.current) setRenewalNoticeDays(stored('renewalNoticeDays'));
+    renewalNoticeEdited.current = false;
+    setRenewalNoticeError(null);
+  };
+
   const commitEnd = useCallback(() => {
     if (!canWrite || isCreate) return;
     if (sendAgain('endDate', endEdited)) return;
@@ -909,7 +930,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     void savePatch(norm === null ? { endDate: null, autoRenew: false } : { endDate: norm }, 'endDate', () => { endEdited.current = true; })
       .then((ok) => {
         if (norm !== null) return;
-        if (ok) { renewalTermEdited.current = false; setRenewalTermError(null); }
+        if (ok) { renewalTermEdited.current = false; setRenewalTermError(null); giveUpNotice(); }
         else setAutoRenew(renewed || stored('autoRenew') === 'true');
       });
   }, [canWrite, isCreate, endDate, contract, savePatch]);
@@ -925,11 +946,26 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
       .then((ok) => { if (!ok) setIntervalMonths(prevMonths); }); // custom input keeps its amber ring
   }, [canWrite, isCreate, scheduleEditable, intervalValid, effectiveMonths, intervalMonths, contract, savePatch]);
 
-  // A refused term stays as typed, and so does the box it stands under.
+  // A refused term or notice stays as typed, and so does the box it stands under.
+  const noticeRefused = useCallback((err: unknown) => {
+    renewalNoticeEdited.current = true;
+    setRenewalNoticeError(err instanceof ActionError ? err.message : t('contracts.contractEditor.errors.saveContract'));
+  }, [t]);
+  // Auto-renew goes with both: the reason stands under the field that the server names.
   const termRefused = useCallback((err: unknown) => {
+    if (err instanceof ActionError && validationFieldErrors(err.body)?.renewalNoticeDays) { noticeRefused(err); return; }
     renewalTermEdited.current = true;
     setRenewalTermError(err instanceof ActionError ? err.message : t('contracts.contractEditor.errors.saveContract'));
-  }, [t]);
+  }, [noticeRefused, t]);
+  // False: a notice that the server would refuse. It says so under the field.
+  const noticeFits = useCallback((): boolean => {
+    const n = Number(renewalNoticeDays);
+    if (Number.isInteger(n) && n >= 0 && n <= 365) return true;
+    renewalNoticeEdited.current = true;
+    setRenewalNoticeError(t('contracts.contractEditor.validation.advanceNoticeRange'));
+    handleActionError(new Error('invalid notice'), t('contracts.contractEditor.validation.advanceNoticeRange'));
+    return false;
+  }, [renewalNoticeDays, t]);
 
   const commitRenewalTerm = useCallback(() => {
     if (!canWrite || isCreate) return;
@@ -948,24 +984,44 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
       handleActionError(new Error('invalid term'), t('contracts.contractEditor.validation.renewalTermRange'));
       return;
     }
-    if (autoRenewPending && n === null) return; // still waiting for a term
+    if (autoRenewPending && (n === null || !noticeFits())) return; // still waiting for a term, or for a notice that fits
     renewalTermEdited.current = false;
     setRenewalTermError(null);
     void savePatch(autoRenewPending ? { autoRenew: true, renewalTermMonths: n } : { renewalTermMonths: n }, 'renewalTerm', termRefused);
-  }, [canWrite, isCreate, autoRenew, contract, renewalTermMonths, savePatch, termRefused, t]);
+  }, [canWrite, isCreate, autoRenew, contract, renewalTermMonths, savePatch, noticeFits, termRefused, t]);
 
   const commitRenewalNotice = useCallback(() => {
     if (!canWrite || isCreate) return;
     if (sendAgain('renewalNotice', renewalNoticeEdited)) return;
-    if (sameNumber(renewalNoticeDays, stored('renewalNoticeDays'))) { renewalNoticeEdited.current = false; return; }
-    const n = renewalNoticeDays === '' ? null : Number(renewalNoticeDays);
-    if (n !== null && (!Number.isInteger(n) || n < 0 || n > 365)) {
-      handleActionError(new Error('invalid notice'), t('contracts.contractEditor.validation.advanceNoticeRange'));
+    // As with the term: an auto-renew that is on here and not stored goes along,
+    // unless the term or the box itself is bringing it there.
+    const term = Number(renewalTermMonths);
+    const autoRenewPending = autoRenew && stored('autoRenew') !== 'true'
+      && Number.isInteger(term) && term >= 1 && term <= 120
+      && !inFlight.current.has('renewalTerm') && !inFlight.current.has('autoRenew');
+    if (sameNumber(renewalNoticeDays, stored('renewalNoticeDays')) && !autoRenewPending) {
+      renewalNoticeEdited.current = false;
+      setRenewalNoticeError(null);
       return;
     }
+    if (!noticeFits()) return;
+    const n = renewalNoticeDays === '' ? null : Number(renewalNoticeDays);
     renewalNoticeEdited.current = false;
-    void savePatch({ renewalNoticeDays: n }, 'renewalNotice', () => { renewalNoticeEdited.current = true; });
-  }, [canWrite, isCreate, renewalNoticeDays, contract, savePatch, t]);
+    setRenewalNoticeError(null);
+    if (!autoRenewPending) { void savePatch({ renewalNoticeDays: n }, 'renewalNotice', noticeRefused); return; }
+    void savePatch({ autoRenew: true, renewalTermMonths: term, renewalNoticeDays: n }, 'renewalNotice', (err) => {
+      renewalNoticeEdited.current = true;
+      termRefused(err);
+    }).then((ok) => { if (ok) { renewalTermEdited.current = false; setRenewalTermError(null); } });
+  }, [canWrite, isCreate, autoRenew, renewalTermMonths, renewalNoticeDays, contract, savePatch, noticeFits, noticeRefused, termRefused]);
+
+  const saveAutoRenewOff = () => void savePatch({ autoRenew: false }, 'autoRenew')
+    .then((ok) => { if (ok) { renewalTermEdited.current = false; giveUpNotice(); } else setAutoRenew(true); });
+  useEffect(() => {
+    if (!offWaiting || pending.has('renewalTerm') || pending.has('renewalNotice')) return;
+    setOffWaiting(false);
+    saveAutoRenewOff();
+  }, [offWaiting, pending]);
 
   const commitNotes = useCallback(() => {
     if (!canWrite || isCreate) return;
@@ -1103,10 +1159,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
     }, t('contracts.contractEditor.errors.updateLine')),
   [runScoped, contract, refresh, t]);
 
-  // Activated, and the contract on screen is still the draft from before it.
-  const [activatedOn, setActivatedOn] = useState<typeof contract | null>(null);
   const [activeUnread, setActiveUnread] = useState(false);
-  const isActivated = activatedOn != null && activatedOn === contract;
   const readActivated = useCallback(async () => {
     if (await refresh() !== true) setActiveUnread(true);
   }, [refresh]);
@@ -1371,13 +1424,13 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         setAutoRenew(checked);
                         setRenewalTermError(null);
                         if (isCreate) return;
-                        const settled = () => { renewalTermEdited.current = false; renewalNoticeEdited.current = false; };
                         // A checkbox has no dirty ring, so a failed PATCH rolls the
                         // optimistic flip back rather than showing unpersisted state.
                         // Taken: what was typed under the box was given up with it.
+                        const bringsOn = inFlight.current.has('renewalTerm') || inFlight.current.has('renewalNotice');
+                        setOffWaiting(!checked && bringsOn);
                         if (!checked) {
-                          void savePatch({ autoRenew: false }, 'autoRenew')
-                            .then((ok) => { if (ok) settled(); else setAutoRenew(true); });
+                          if (!bringsOn) saveAutoRenewOff();
                           return;
                         }
                         // The server requires a renewal term alongside autoRenew:true.
@@ -1385,12 +1438,17 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         // reveal the fields — commitRenewalTerm carries autoRenew:true
                         // once a term is typed (an immediate PATCH would 400).
                         const term = renewalTermMonths === '' ? null : Number(renewalTermMonths);
-                        if (term !== null && Number.isInteger(term) && term >= 1 && term <= 120) {
+                        if (term !== null && Number.isInteger(term) && term >= 1 && term <= 120 && noticeFits()) {
                           void savePatch({
                             autoRenew: true,
                             renewalTermMonths: term,
                             renewalNoticeDays: renewalNoticeDays === '' ? null : Number(renewalNoticeDays),
-                          }, 'autoRenew', termRefused).then((ok) => { if (ok) settled(); });
+                          }, 'autoRenew', termRefused).then((ok) => {
+                            if (!ok) return;
+                            renewalTermEdited.current = false;
+                            renewalNoticeEdited.current = false;
+                            setRenewalNoticeError(null);
+                          });
                         }
                       }}
                     />
@@ -1422,12 +1480,17 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         {t('contracts.contractEditor.renewal.advanceNoticeDays')}
                         <input
                           type="number" min={0} max={365} value={renewalNoticeDays}
-                          onChange={(e) => { setRenewalNoticeDays(e.target.value); renewalNoticeEdited.current = true; }}
+                          onChange={(e) => { setRenewalNoticeDays(e.target.value); renewalNoticeEdited.current = true; setRenewalNoticeError(null); }}
                           onBlur={commitRenewalNotice}
                           disabled={!canWrite}
+                          aria-invalid={renewalNoticeError ? true : undefined}
+                          aria-describedby={renewalNoticeError ? 'contract-renewal-notice-error' : undefined}
                           data-testid="contract-renewal-notice-days"
                           className={`${baseInput} ${fieldRing(renewalNoticeDirty, isSaved('renewalNotice'))}`}
                         />
+                        {renewalNoticeError && (
+                          <span id="contract-renewal-notice-error" className="text-destructive" data-testid="contract-renewal-notice-error">{renewalNoticeError}</span>
+                        )}
                       </label>
                     </div>
                   )}
@@ -1535,7 +1598,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                         <span data-testid={`line-edit-price-source-${idx}`}>{t('contracts.contractEditor.editLine.priceFromCatalog')}</span>
                                       )}
                                       {d.catalogItemId === null && l.catalogItemId !== null && (
-                                        <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.editLine.unlinkNeedsPrice')}</span>
+                                        <span className="text-warning-ink">{t('contracts.contractEditor.editLine.unlinkNeedsPrice')}</span>
                                       )}
                                     </label>
                                     {l.lineType === 'manual' && (
@@ -1699,7 +1762,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                               </label>
                                             )}
                                             {!allowanceFieldsValid(d.includedQuantity, d.overageMode, d.overageUnitPrice) && (
-                                              <span className="text-amber-600 dark:text-amber-500">
+                                              <span className="text-warning-ink">
                                                 {t('contracts.contractEditor.addLine.allowanceRequired')}
                                               </span>
                                             )}
@@ -1719,7 +1782,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                           {deviceGroupsList.map((g) => <option key={g.id} value={g.id} data-testid={`line-edit-group-option-${g.id}`}>{g.name}</option>)}
                                         </select>
                                         {deviceGroupsLoadFailed && <span className="text-destructive" data-testid={`line-edit-group-error-${idx}`}>{t('contracts.contractEditor.addLine.deviceGroupsLoadFailed')}</span>}
-                                        {!d.deviceGroupId && !deviceGroupsLoadFailed && <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
+                                        {!d.deviceGroupId && !deviceGroupsLoadFailed && <span className="text-warning-ink">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
                                       </label>
                                     )}
                                     {catalogItems.length > 0 && (
@@ -1772,7 +1835,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                         })}
                                       </div>
                                       {d.deviceRoles.length === 0 && (
-                                        <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceRolesRequired')}</span>
+                                        <span className="text-warning-ink">{t('contracts.contractEditor.addLine.deviceRolesRequired')}</span>
                                       )}
                                     </fieldset>
                                   )}
@@ -1870,6 +1933,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                           else editButtonRefs.current.delete(l.id);
                                         }}
                                         onClick={() => {
+                                          if (removedLines.current.has(l)) return;
                                           const snapshot: ContractLine = {
                                             ...l,
                                             deviceRoles: l.deviceRoles ? [...l.deviceRoles] : null,
@@ -1881,10 +1945,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                                           setEditingLineId(l.id);
                                         }}
                                         disabled={editingLineId !== null || isPending(`edit-${l.id}`)}
+                                        aria-disabled={removedLines.current.has(l) || undefined}
                                         aria-label={t('contracts.contractEditor.lines.editNamed', { item: l.description })}
                                         data-focus-first=""
                                         data-testid={`line-edit-${idx}`}
-                                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                                        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                       >
                                         {t('contracts.contractEditor.lines.edit')}
                                       </button>
@@ -2077,7 +2142,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         })}
                       </div>
                       {lineRoles.length === 0 && (
-                        <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceRolesRequired')}</span>
+                        <span className="text-warning-ink">{t('contracts.contractEditor.addLine.deviceRolesRequired')}</span>
                       )}
                     </fieldset>
                   )}
@@ -2098,7 +2163,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                       </select>
                       {deviceGroupsLoadFailed
                         ? <span className="text-destructive" data-testid="contract-line-groups-load-failed">{t('contracts.contractEditor.addLine.deviceGroupsLoadFailed')}</span>
-                        : !lineGroupId && <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
+                        : !lineGroupId && <span className="text-warning-ink">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
                     </label>
                   )}
                   {SITE_SCOPED_TYPES.has(lineType) && (
@@ -2122,7 +2187,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                     <fieldset className="flex flex-col gap-2 text-xs text-muted-foreground sm:col-span-2" data-testid="contract-line-block-fields">
                       <span data-testid="contract-line-block-firstperiod">{t('contracts.hourBlock.form.firstPeriod')}</span>
                       {liveBlockOnContract && (
-                        <span className="text-amber-600 dark:text-amber-500" data-testid="contract-line-block-exists">
+                        <span className="text-warning-ink" data-testid="contract-line-block-exists">
                           {t('contracts.hourBlock.form.onlyOne')}
                         </span>
                       )}
@@ -2172,7 +2237,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                           className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring" />
                       </label>
                       {blockIncomplete && (
-                        <span className="text-amber-600 dark:text-amber-500" data-testid="contract-line-block-required">{t('contracts.hourBlock.form.required')}</span>
+                        <span className="text-warning-ink" data-testid="contract-line-block-required">{t('contracts.hourBlock.form.required')}</span>
                       )}
                     </fieldset>
                   )}
@@ -2236,7 +2301,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                             </label>
                           )}
                           {allowanceIncomplete && (
-                            <span className="text-amber-600 dark:text-amber-500">
+                            <span className="text-warning-ink">
                               {t('contracts.contractEditor.addLine.allowanceRequired')}
                             </span>
                           )}
@@ -2245,7 +2310,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                     </fieldset>
                   )}
                   {catalogItems.length > 0 && (
-                    <div ref={lineSearchRef} className="flex flex-col gap-1 text-xs text-muted-foreground">
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
                       {t('contracts.contractEditor.addLine.linkCatalogItemOptional')}
                       {lineCatalogItem ? (
                         <span className="inline-flex h-9 items-center gap-1.5 self-start rounded-md border bg-muted/40 px-2.5 text-sm text-foreground" data-testid="contract-line-catalog-picked">
@@ -2254,6 +2319,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                         </span>
                       ) : (
                         <CatalogItemPicker
+                          ref={lineSearchRef}
                           items={catalogItems}
                           currencyCode={contractCurrency ?? ''}
                           includeBundles={false}
@@ -2261,7 +2327,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                             // No client-side price copy: the server resolves the
                             // contract-currency price (and taxable) from the catalog.
                             setLineCatalogItem(it);
-                            if (!lineDesc.trim()) { setLineDesc(it.name); filledDesc.current = it.name; }
+                            // The name of an item that was picked before is nobody's text.
+                            if (!lineDesc.trim() || lineDesc.trim() === filledDesc.current.trim()) { setLineDesc(it.name); filledDesc.current = it.name; }
                             setAddFocus({ on: 'quantity' });
                           }}
                           testId="contract-line-catalog-picker"
@@ -2348,7 +2415,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                 <DeviceCoverageNotice uncovered={liveEstimate?.uncoveredDevices} orgId={orgId || null} />
                 <OverageNotice overages={liveEstimate?.overages} />
                 {!liveEstimate && estimateFailed && (
-                  <p className="mt-1 text-xs text-amber-600 dark:text-amber-500" data-testid="contract-estimate-stale">
+                  <p className="mt-1 text-xs text-warning-ink" data-testid="contract-estimate-stale">
                     {estimate.hasAuto
                       ? t('contracts.contractEditor.estimate.loadLiveCountsFailedWithAuto')
                       : t('contracts.contractEditor.estimate.loadLiveCountsFailed')}{' '}
@@ -2382,7 +2449,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
                   <button
                     type="button"
                     onClick={() => { setActivateUnread(false); setActivateAsked(true); }}
-                    disabled={busy || activateAsked || isActivated || lines.length === 0}
+                    disabled={busy || activateAsked || isActivated || lines.every((l) => removedLines.current.has(l))}
                     data-testid="activate-contract-btn"
                     className="inline-flex w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                   >

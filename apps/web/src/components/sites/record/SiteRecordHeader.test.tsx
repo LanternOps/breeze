@@ -72,6 +72,7 @@ describe('SiteRecordHeader', () => {
   });
 
   it('a partner user gets a link to the organization record', () => {
+    granted.add('organizations:read');
     render(<SiteRecordHeader site={site} />);
     expect(screen.getByTestId('site-record-org-link')).toHaveAttribute('href', `/organizations/${ORG_ID}`);
   });

@@ -1,17 +1,18 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ScriptExecutionModal, { type Device } from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 
+const auth = vi.hoisted(() => ({ user: null, tokens: null as { accessToken: string } | null }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   getAmbientOrgId: () => null,
-  useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }),
+  useAuthStore: (selector: (s: typeof auth) => unknown) => selector(auth),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -52,6 +53,7 @@ function preview(init: RequestInit | undefined, executionOf: (groupId: string) =
 beforeEach(() => {
   vi.clearAllMocks();
   verdictStatus = 200;
+  auth.tokens = null;
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/scripts/group-target/preview') {
       // Where the verdicts cannot be read, the preview still answers, and takes the group.
@@ -215,7 +217,12 @@ describe('script run reviewed-group notice', () => {
     expect(confirm.textContent).toContain('offline devices run when they come back online');
   });
 
-  it('shows the counts without a review link for a partner-wide group', async () => {
+  it('links a partner-wide group to its review list, not for a person of one organization', async () => {
+    auth.tokens = { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.y` };
+    await choose('g-prev');
+    expect((await screen.findByTestId('group-execution-notice-g-prev')).querySelector('[data-testid="group-execution-review-link"]')).not.toBeNull();
+    cleanup();
+    auth.tokens = { accessToken: `x.${btoa(JSON.stringify({ scope: 'organization' }))}.y` };
     await choose('g-prev');
     const notice = await screen.findByTestId('group-execution-notice-g-prev');
     expect(notice.textContent).toContain('Runs on 2 admitted devices');

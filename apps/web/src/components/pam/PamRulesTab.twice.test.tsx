@@ -5,6 +5,9 @@ import PamRulesTab from './PamRulesTab';
 import type { PamRule } from './types';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -77,6 +80,27 @@ describe('A second press on a rule while the first one waits', () => {
     await user.keyboard('{Enter}');
     expect(patches().at(-1)).toBe('a {"enabled":true}');
     expect(await toggle('a')).toHaveFocus();
+  });
+
+  it('of its switch: it says that it waits, alone among the rules, until the list shows the change', async () => {
+    const user = userEvent.setup();
+    render(<PamRulesTab />);
+    expect(await toggle('a')).not.toHaveAttribute('aria-disabled');
+    await user.click(await toggle('a'));
+    expect(await toggle('a')).toHaveAttribute('aria-disabled', 'true');
+    expect(await toggle('a')).toBeEnabled();
+    expect(await toggle('a')).toHaveFocus();
+    expect(await toggle('b')).not.toHaveAttribute('aria-disabled');
+    holdReads = true;
+    await settle(answer({ success: true }));
+    expect(await toggle('a')).toHaveAttribute('aria-disabled', 'true');
+    await settle(answer({ rules: [rule('a', { enabled: false }), rule('b')] }));
+    expect(await toggle('a')).not.toHaveAttribute('aria-disabled');
+    // A refusal ends the waiting as well.
+    await user.click(await toggle('a'));
+    expect(await toggle('a')).toHaveAttribute('aria-disabled', 'true');
+    await settle(answer({ error: 'x' }, 500));
+    expect(await toggle('a')).not.toHaveAttribute('aria-disabled');
   });
 
   it('of its switch counts again after a failure', async () => {

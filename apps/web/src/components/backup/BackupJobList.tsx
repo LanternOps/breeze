@@ -29,6 +29,7 @@ import { Drawer } from '../shared/Drawer';
 import { markHistoryEntry, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { writeHashKeys } from '../../lib/hashParams';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { MissingValue } from '../shared/states/MissingValue';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
 import HashLink from '../shared/HashLink';
 import { useOrgScope } from '@/hooks/useOrgScope';
@@ -564,7 +565,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       locked: true,
       card: 'title',
       cell: (job) => (job.deviceId
-        ? <DeviceCell device={{ id: job.deviceId, name: job.deviceName, hostname: job.deviceHostname }} showOrg={false} />
+        ? <div className="sm:max-w-48"><DeviceCell device={{ id: job.deviceId, name: job.deviceName, hostname: job.deviceHostname }} showOrg={false} /></div>
         : job.deviceName),
     },
     {
@@ -699,7 +700,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                 )}
                 {percent != null && <span>{`${formatNumber(percent, { maximumFractionDigits: 0 })}%`}</span>}
                 {showFiles && (
-                  <span>{t('backupJobList.filesProgress', { done: job.fileCount, total: job.totalFiles })}</span>
+                  <span>{t('backupJobList.filesProgress', { done: formatNumber(job.fileCount ?? 0), total: formatNumber(job.totalFiles ?? 0) })}</span>
                 )}
                 {speedBps != null && <span>{t('backupJobList.speedValue', { value: formatBytes(speedBps) })}</span>}
                 {etaMs != null && (
@@ -873,7 +874,9 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                   </div>
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.files')}</p>
-                    <p className="mt-1 text-foreground">{details.fileCount ?? 0}</p>
+                    <p className="mt-1 text-foreground">
+                      {details.fileCount == null ? <MissingValue reason="notReported" /> : formatNumber(details.fileCount)}
+                    </p>
                   </div>
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.snapshot')}</p>

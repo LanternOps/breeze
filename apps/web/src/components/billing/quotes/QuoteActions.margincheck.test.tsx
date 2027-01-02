@@ -11,10 +11,11 @@ import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 // to users who can already see margin (quotes:read) AND currently have the
 // "show cost & margin" preference on (the toggle's contract is "no margin on
 // screen", and the send dialog is a screen too), never disabling Send.
-const state = vi.hoisted(() => ({ canSeeMargin: true }));
+const state = vi.hoisted(() => ({ canSeeMargin: true, canEditOrg: true }));
 vi.mock('../../../lib/permissions', () => ({
   usePermissions: () => ({ can: (resource: string, action: string) => {
     if (resource === 'quotes' && action === 'read') return state.canSeeMargin;
+    if (resource === 'organizations' && action === 'write') return state.canEditOrg;
     return true; // quotes:send / quotes:write etc. stay granted for these tests
   } }),
 }));
@@ -131,6 +132,19 @@ describe('QuoteActions — send-time incomplete-profit notice', () => {
 
     fireEvent.change(screen.getByTestId('quote-send-to'), { target: { value: 'ap@customer.example' } });
     expect(screen.queryByTestId('quote-send-to-no-contact')).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])('links the settings of the organization only for who may change them (%s)', async (mayEdit) => {
+    state.canEditOrg = mayEdit;
+    try {
+      vi.mocked(fetchWithAuth).mockImplementation(async () =>
+        ({ ok: true, json: async () => ({ billingContact: null }) }) as unknown as Response);
+      render(<QuoteActions detail={draft([lineWithCost])} onChanged={vi.fn()} variant="rail" />);
+      fireEvent.click(screen.getByTestId('quote-send'));
+      const hint = await screen.findByTestId('quote-send-to-no-contact');
+      expect(hint).toHaveTextContent('add one in the organization settings');
+      expect(hint.querySelector('a')?.getAttribute('href') ?? null).toBe(mayEdit ? '/settings/organizations/org-1#billing' : null);
+    } finally { state.canEditOrg = true; }
   });
 
   it('stays silent about billing contacts when the org lookup fails', async () => {

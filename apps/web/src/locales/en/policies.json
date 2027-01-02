@@ -1042,8 +1042,6 @@
         "newRing": "New ring",
         "hold": "Hold:",
         "deadline": "Deadline:",
-        "rebootGrace": "Reboot grace:",
-        "h": "h",
         "patchSources": "Patch Sources",
         "patchSourcesDescription": "OS updates (Windows, macOS, Linux) are always included. Enable third-party updates to also patch applications like Chrome, Firefox, and Zoom.",
         "includeThirdPartySoftwareUpdates": "Include third-party software updates",
@@ -1724,6 +1722,7 @@
     "appliesToStrip": {
       "heading": "Applies to",
       "unknownState": "Unknown",
+      "notAppliedReadOnly": "Not applied to any device.",
       "notAppliedWarning": "Not applied to any device. This policy applies to nothing until you choose where it applies.",
       "notAppliedNeutral": "Not applied yet",
       "inUseCount_one": "In use through {{count}} policy",

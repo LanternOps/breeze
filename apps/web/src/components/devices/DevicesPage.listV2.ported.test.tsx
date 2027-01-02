@@ -31,8 +31,8 @@ const flagState = vi.hoisted(() => ({
 vi.mock('@/lib/featureFlags', () => flagState);
 
 // ---------------------------------------------------------------------------
-// Mocks — keep DevicesPage's own logic (including the real useAdvancedFilterIds
-// hook) live; stub network, side-effectful children, and the filter-URL state.
+// Mocks — keep DevicesPage's own logic live; stub network, side-effectful
+// children, and the filter-URL state.
 // ---------------------------------------------------------------------------
 
 vi.mock('../../stores/auth', () => ({
@@ -198,7 +198,7 @@ vi.mock('./DeviceCard', () => ({
   default: ({ device, onAction, onClick }: { device: { id: string; hostname: string }; onAction?: (action: string, device: unknown) => void; onClick?: (device: unknown) => void }) => (
     <div data-testid={`device-card-${device.id}`}>
       {device.hostname}
-      {['reboot', 'decommission', 'run-script', 'edit-details', 'restore', 'permanent-delete'].map((action) => (
+      {['reboot', 'decommission', 'run-script', 'edit-details', 'restore', 'permanent-delete', 'maintenance'].map((action) => (
         <button
           key={action}
           type="button"
@@ -774,14 +774,16 @@ describe('preview port: bulk agent commands gated on removed only (#2465) and co
     expect(deviceIds).not.toContain(NET_1);
   });
 
-  it('a single row from the new list reboots only after the confirm, with that one id', async () => {
-    ok();
+  it('a single row from the new list reboots only after the confirm, which names it, with that one id', async () => {
+    vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'delivered' } as never);
     await mount(fleet());
-    await bulk('reboot', [alpha()]);
-    const confirm = await screen.findByTestId('confirm-bulk-command');
-    expect(sendBulkCommand).not.toHaveBeenCalled();
+    await bulk('reboot', [alpha({ displayName: 'Reception PC' })]);
+    const confirm = await screen.findByTestId('confirm-device-action');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Are you sure you want to reboot Reception PC (host-alpha)?');
+    expect(deviceActions.sendDeviceCommand).not.toHaveBeenCalled();
     fireEvent.click(confirm);
-    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'reboot'));
+    await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledWith(DEV_1, 'reboot'));
+    await waitFor(() => expect(toasts()).toEqual([{ type: 'success', message: 'Reboot: command sent to Reception PC (host-alpha)' }]));
   });
 
   it('bulk toast names the sent and the waiting devices apart, each once', async () => {
@@ -808,17 +810,26 @@ describe('preview port: bulk agent commands gated on removed only (#2465) and co
       await waitFor(() => expect(toasts()).toHaveLength(1));
       return toasts()[0];
     };
+    /** The same for one row: its own question, and the answer for one device. */
+    const toastOfOne = async (row: DeviceSummary) => {
+      vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'queued_offline', deliverBy: null } as never);
+      await mount([row]);
+      await bulk('reboot', [row]);
+      fireEvent.click(await screen.findByTestId('confirm-device-action'));
+      await waitFor(() => expect(toasts()).toHaveLength(1));
+      return toasts()[0];
+    };
     const away = { status: 'offline' } as const;
     const quarantined = { status: 'quarantined' } as Partial<DeviceSummary>;
 
     it('one device that waits: queued, not sent', async () => {
-      expect(await toastOf('reboot', [beta(away)], [DEV_2]))
-        .toEqual({ type: 'success', message: 'Reboot queued for 1 device. It runs when the device checks in.' });
+      expect(await toastOfOne(beta(away)))
+        .toEqual({ type: 'success', message: 'Reboot queued for host-beta. Runs when the device is online' });
     });
 
     it('one quarantined device: it waits for the approval, and is not called offline', async () => {
-      const toast = await toastOf('reboot', [beta(quarantined)], [DEV_2]);
-      expect(toast).toEqual({ type: 'success', message: 'Reboot queued for 1 quarantined device. It runs only after somebody approves the device.' });
+      const toast = await toastOfOne(beta(quarantined));
+      expect(toast).toEqual({ type: 'success', message: 'Reboot queued for host-beta. It runs only after somebody approves the device.' });
     });
 
     it('a device online, one offline and one quarantined: each in its own sentence', async () => {
@@ -1073,14 +1084,19 @@ describe('preview port: single-device command toast tells the truth about delive
     expect(success?.message).not.toMatch(/runs when the device is online/i);
   });
 
-  it.each(['offline', 'maintenance', 'quarantined', 'updating', 'pending'])(
+  it.each(['offline', 'maintenance', 'updating', 'pending'])(
     '%s device: reports the runs-when-online copy with its expiry, never a bare "sent"',
     async (status) => {
       const success = (await rebootCardWithStatus(status)).find((toast) => toast.type === 'success');
-      expect(success?.message).toMatch(/runs when the device is online/i);
+      expect(success?.message).toMatch(/^Reboot queued for host-alpha\. Runs when the device is online/);
       expect(success?.message).not.toMatch(/sent to/i);
     },
   );
+
+  it('quarantined device: says that it waits for the approval', async () => {
+    const success = (await rebootCardWithStatus('quarantined')).find((toast) => toast.type === 'success');
+    expect(success?.message).toMatch(/^Reboot queued for host-alpha\. It runs only after somebody approves the device\. It expires .*2026/);
+  });
 
   it('a queued_live result (device online, push missed) reports "sent", not "runs when online"', async () => {
     const success = (await rebootCardWithStatus('online', { delivery: 'queued_live', deliverBy: null })).find((toast) => toast.type === 'success');
@@ -1090,12 +1106,98 @@ describe('preview port: single-device command toast tells the truth about delive
 
   it('a queued command with no deliverBy omits the expiry clause', async () => {
     const success = (await rebootCardWithStatus('offline', { deliverBy: null })).find((toast) => toast.type === 'success');
-    expect(success?.message).toBe('Runs when the device is online');
+    expect(success?.message).toBe('Reboot queued for host-alpha. Runs when the device is online');
   });
 
   it('trusts the response delivery outcome over a stale device.status snapshot', async () => {
     const success = (await rebootCardWithStatus('offline', { delivered: true })).find((toast) => toast.type === 'success');
     expect(success?.message).toMatch(/sent to host-alpha/i);
+  });
+});
+
+// One device is asked about by its name, and answered with it, from the card, its row and the bulk bar.
+describe('one device: the same questions on the row, the card and the record', () => {
+  const NAME = 'Reception PC (host-alpha)';
+  const named = (over: Partial<DeviceSummary> = {}) => alpha({ displayName: 'Reception PC', ...over });
+  const inMaintenance = () => named({ status: 'maintenance', maintenanceUntil: new Date(Date.now() + 3_600_000).toISOString() } as Partial<DeviceSummary>);
+
+  it.each([
+    ['its row or one tick', async () => { await mount([inMaintenance()]); await bulk('maintenance-off', [inMaintenance()]); }],
+    ['its card', async () => {
+      await mount([inMaintenance()], { grid: true });
+      fireEvent.click(await screen.findByTestId(`card-maintenance-${DEV_1}`));
+    }],
+  ])('End maintenance asks with the name, then ends it: %s', async (_from, start) => {
+    vi.mocked(deviceActions.exitMaintenanceMode).mockResolvedValue(undefined as never);
+    await start();
+    expect(await screen.findByRole('dialog')).toHaveTextContent(NAME);
+    expect(deviceActions.exitMaintenanceMode).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('confirm-device-action'));
+    await waitFor(() => expect(deviceActions.exitMaintenanceMode).toHaveBeenCalledWith(DEV_1));
+    await waitFor(() => expect(toasts()).toEqual([{ type: 'success', message: `Maintenance ended on ${NAME}` }]));
+  });
+
+  it('several devices keep the question with the number', async () => {
+    await mount(fleet());
+    await bulk('maintenance-off', fleet());
+    expect(await screen.findByTestId('confirm-bulk-command')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toHaveTextContent('3');
+  });
+
+  it('Lock of a device that is not online names it and says how long it waits', async () => {
+    const away = named({ status: 'offline', os: 'windows', agentVersion: '0.140.0' });
+    await mount([away]);
+    await bulk('lock', [away]);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(NAME);
+    expect(screen.getByRole('dialog')).toHaveTextContent(/minutes/);
+  });
+
+  it('a quarantined device: the shutdown waits for the approval', async () => {
+    const held = named({ status: 'quarantined' } as Partial<DeviceSummary>);
+    await mount([held]);
+    await bulk('shutdown', [held]);
+    expect(await screen.findByRole('dialog')).toHaveTextContent(NAME);
+    expect(screen.getByRole('dialog')).toHaveTextContent('runs only after somebody approves the device');
+  });
+
+  it('a quarantined device: a queued Lock says when it expires, not that it waits for the approval', async () => {
+    const held = named({ status: 'quarantined', os: 'windows', agentVersion: '0.140.0' } as Partial<DeviceSummary>);
+    vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'queued_offline', deliverBy: '2026-09-08T00:00:00.000Z' } as never);
+    await mount([held]);
+    await bulk('lock', [held]);
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0].message).toMatch(/^Lock queued for Reception PC \(host-alpha\)\. Runs when the device is online — expires .*2026/);
+  });
+
+  it.each(['shutdown', 'reboot-safe-mode'])('a connected device in maintenance: the question of %s says that it runs at the next check-in', async (action) => {
+    const busy = named({ status: 'maintenance', lastSeenAt: new Date().toISOString() } as Partial<DeviceSummary>);
+    await mount([busy]);
+    await bulk(action, [busy]);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('The device is in maintenance: the command is queued and runs at its next check-in.');
+  });
+
+  it('a refusal names the device', async () => {
+    vi.mocked(deviceActions.sendDeviceCommand).mockRejectedValue(new Error('Agent refused'));
+    await mount([named()]);
+    await bulk('reboot', [named()]);
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
+    await waitFor(() => expect(toasts()).toEqual([{ type: 'error', message: `${NAME}: Agent refused` }]));
+  });
+
+  it('an open question closes when the organization changes', async () => {
+    await mount([named()]);
+    await bulk('reboot', [named()]);
+    await screen.findByTestId('confirm-device-action');
+    const before = orgStoreState.currentOrgId;
+    try {
+      orgStoreState.currentOrgId = 'org-other';
+      // The mocked store tells nobody: any redraw of the page reads it again.
+      fireEvent.click(screen.getByRole('button', { name: 'Grid view', hidden: true }));
+      await waitFor(() => expect(screen.queryByTestId('confirm-device-action')).toBeNull());
+    } finally {
+      orgStoreState.currentOrgId = before;
+    }
   });
 });
 
@@ -1748,7 +1850,6 @@ describe('preview port: wake refusals and outcomes (the new list sends one row f
     await mount([alpha()]);
     vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({ error: 'Unauthorized' }, 401));
     await bulk('wake', [alpha()]);
-    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
     await waitFor(() => expect(handleSessionExpired).toHaveBeenCalledTimes(1));
     expect(showToast).not.toHaveBeenCalled();
   });
@@ -1768,11 +1869,22 @@ describe('preview port: wake refusals and outcomes (the new list sends one row f
     expect(showToast).toHaveBeenCalledTimes(1);
   });
 
-  it('wakes only the one row it was handed', async () => {
-    await wake([alpha({ status: 'offline' })]);
-    await waitFor(() => expect(urlsFetched()).toContain('/devices/bulk/commands'));
-    const call = vi.mocked(fetchWithAuth).mock.calls.find(([url]) => String(url) === '/devices/bulk/commands')!;
-    expect(JSON.parse(String(call[1]?.body))).toEqual({ deviceIds: [DEV_1], type: 'wake' });
+  it('wakes one row at once, without a question, and names it', async () => {
+    const row = alpha({ status: 'offline', displayName: 'Reception PC' });
+    await mount([row]);
+    vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({ relay: { hostname: 'host-relay' }, broadcast: '192.0.2.255' }));
+    await bulk('wake', [row]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(toasts()[0]?.type).toBe('success'));
+    expect(toasts()[0].message).toContain('Reception PC (host-alpha)');
+    expect(urlsFetched()).not.toContain('/devices/bulk/commands');
+  });
+
+  it('asks before it wakes several', async () => {
+    await mount(fleet());
+    await bulk('wake', fleet());
+    expect(await screen.findByTestId('confirm-bulk-command')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toHaveTextContent('3');
   });
 });
 
@@ -1798,8 +1910,11 @@ describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)
     // The window that asks says it too, in the same words: the toast stands behind it.
     expect(await screen.findByRole('dialog')).toHaveTextContent(warning!.message);
 
-    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
-    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'lock'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('host-alpha');
+
+    vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'delivered' } as never);
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
+    await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledWith(DEV_1, 'lock'));
   });
 
   it('says nothing about skipped devices when every ticked device locks', async () => {
@@ -1857,7 +1972,7 @@ describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)
       failed: [],
       skipped: [{ deviceId: DEV_1, code: 'AGENT_UPGRADE_REQUIRED', message: 'x', minAgentVersion: '0.134.0' }],
     } as never);
-    const rows = [win()];
+    const rows = [win(), beta({ os: 'windows', agentVersion: '0.134.0' })];
     await mount(rows);
     await bulk('lock', rows);
     fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
@@ -2003,26 +2118,28 @@ describe('preview port: "Don\'t suspend BitLocker this time" on the bulk confirm
   const box = () => screen.queryByTestId('restart-bitlocker-none') as HTMLInputElement | null;
   const ok = () => vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
 
+  const sent = () => vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'delivered' } as never);
+
   it('safe mode on a Windows row: box unticked; ticked, the request carries bitLockerChoice none', async () => {
-    ok();
+    sent();
     await mount(fleet());
     await bulk('reboot-safe-mode', [alpha()]);
-    await screen.findByTestId('confirm-bulk-command');
+    await screen.findByTestId('confirm-device-action');
     expect(box()!.checked).toBe(false);
     fireEvent.click(box()!);
-    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+    fireEvent.click(screen.getByTestId('confirm-device-action'));
     await waitFor(() =>
-      expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'reboot_safe_mode', undefined, { bitLockerChoice: 'none' }),
+      expect(deviceActions.sendDeviceCommand).toHaveBeenCalledWith(DEV_1, 'reboot_safe_mode', undefined, { bitLockerChoice: 'none' }),
     );
   });
 
   it('unticked, safe mode is sent exactly as before', async () => {
-    ok();
+    sent();
     await mount(fleet());
     await bulk('reboot-safe-mode', [alpha()]);
-    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
-    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(sendBulkCommand).mock.calls[0]).toEqual([[DEV_1], 'reboot_safe_mode']);
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
+    await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(deviceActions.sendDeviceCommand).mock.calls[0]).toEqual([DEV_1, 'reboot_safe_mode']);
   });
 
   it('a mixed selection with one Windows row shows the box', async () => {
@@ -2053,8 +2170,9 @@ describe('preview port: "Don\'t suspend BitLocker this time" on the bulk confirm
     const away = alpha({ status: 'offline' });
     await mount([away]);
     await bulk('shutdown', [away]);
-    await screen.findByTestId('confirm-bulk-command');
-    expect(screen.getByRole('dialog')).toHaveTextContent(/queued/i);
+    await screen.findByTestId('confirm-device-action');
+    expect(screen.getByRole('dialog')).toHaveTextContent('shut down host-alpha?');
+    expect(screen.getByRole('dialog')).toHaveTextContent('The device is not online: the command is queued and runs when the device checks in again.');
   });
 
   it('Shutdown and Lock get no box', async () => {
@@ -2066,26 +2184,26 @@ describe('preview port: "Don\'t suspend BitLocker this time" on the bulk confirm
 
   it('after a ticked bulk confirm, the next bulk reboot starts unticked and sends no choice', async () => {
     ok();
-    await mount([alpha()]);
-    await bulk('reboot', [alpha()]);
+    await mount([alpha(), beta()]);
+    await bulk('reboot', [alpha(), beta()]);
     await screen.findByTestId('confirm-bulk-command');
     fireEvent.click(box()!);
     fireEvent.click(screen.getByTestId('confirm-bulk-command'));
     await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByTestId('confirm-bulk-command')).toBeNull());
 
-    await bulk('reboot', [alpha()]);
+    await bulk('reboot', [alpha(), beta()]);
     await screen.findByTestId('confirm-bulk-command');
     expect(box()!.checked).toBe(false);
     fireEvent.click(screen.getByTestId('confirm-bulk-command'));
     await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(sendBulkCommand).mock.calls[1]).toEqual([[DEV_1], 'reboot']);
+    expect(vi.mocked(sendBulkCommand).mock.calls[1]).toEqual([[DEV_1, DEV_2], 'reboot']);
   });
 
   it('bulk Wake has no box', async () => {
     vi.mocked(deviceActions.requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [], failed: [] }));
-    await mount([alpha({ status: 'offline' })]);
-    await bulk('wake', [alpha({ status: 'offline' })]);
+    await mount([alpha({ status: 'offline' }), beta({ status: 'offline' })]);
+    await bulk('wake', [alpha({ status: 'offline' }), beta({ status: 'offline' })]);
     await screen.findByTestId('confirm-bulk-command');
     expect(box()).toBeNull();
   });
@@ -2189,12 +2307,12 @@ describe('a reboot that waits for a device', () => {
   };
 
   it('from the row menu: the waiting question, and the same request', async () => {
-    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [], queuedOffline: [DEV_2] } as never);
+    vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'queued_offline', deliverBy: null } as never);
     await reboot([beta(offline)]);
     expect(dialog()).toHaveTextContent(`host-beta ${WAITS}`);
-    expect(screen.getByTestId('confirm-bulk-command')).toHaveTextContent('Reboot when online');
-    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
-    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([DEV_2], 'reboot'));
+    expect(screen.getByTestId('confirm-device-action')).toHaveTextContent('Reboot when online');
+    fireEvent.click(screen.getByTestId('confirm-device-action'));
+    await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledWith(DEV_2, 'reboot'));
   });
 
   it('in a mixed selection: how many wait', async () => {
@@ -2233,7 +2351,7 @@ describe('a reboot that waits for a device', () => {
     await reboot([alpha(seen())]);
     expect(dialog()).toHaveTextContent('The device is in maintenance: the reboot is queued and runs at its next check-in.');
     expect(dialog()).not.toHaveTextContent('not online');
-    expect(screen.getByTestId('confirm-bulk-command')).toHaveTextContent(/^Reboot$/);
+    expect(screen.getByTestId('confirm-device-action')).toHaveTextContent(/^Reboot$/);
   });
 
   it('says how many of the waiting devices are quarantined', async () => {
@@ -2279,9 +2397,13 @@ describe('a reboot that waits for a device', () => {
     });
 
     it('the row menu says so for its device', async () => {
-      answer(0, [DEV_2]);
+      vi.mocked(deviceActions.sendDeviceCommand).mockRejectedValue(
+        new deviceActions.DeviceActionError('A reboot is already waiting for this device', 409, 'ALREADY_PENDING'),
+      );
       await reboot([beta(offline)]);
-      expect(await confirm()).toEqual({
+      fireEvent.click(screen.getByTestId('confirm-device-action'));
+      await waitFor(() => expect(toasts()).toHaveLength(1));
+      expect(toasts()[0]).toEqual({
         type: 'warning',
         message: `A reboot is already waiting for host-beta. You can cancel it under Queued actions on the device's Overview tab.`,
       });

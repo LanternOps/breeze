@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { useDockStore } from '@/stores/dockStore';
 import { useTicketSessionStore, type CarriedTicket } from '@/stores/ticketSessionStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -34,6 +35,7 @@ export default function TicketReplyTool() {
 
 function Reply({ carried }: { carried: CarriedTicket }) {
   const { t } = useTranslation('tickets');
+  const { can } = usePermissions();
   const { ticketId: id, number, subject, deviceId, deviceHostname, osAccount } = carried;
   const { thread, claimed, live, leave, putAway, refresh, send, upload } = useTicketSessionStore();
   const { ticket, error, notice } = thread;
@@ -84,7 +86,7 @@ function Reply({ carried }: { carried: CarriedTicket }) {
             {[
               ticket?.orgName && <span key="org">{ticket.orgName}</span>,
               deviceId ? (
-                <EntityLink key="device" kind="device" id={deviceId} name={deviceHostname || deviceId} tone="muted" className="font-mono" />
+                <EntityLink key="device" kind="device" id={can('devices', 'read') ? deviceId : ''} name={deviceHostname || deviceId} tone="muted" className="font-mono" />
               ) : deviceHostname && <span key="device" className="font-mono">{deviceHostname}</span>,
               osAccount && (
                 <span key="account" data-testid="ticket-reply-os-account">

@@ -5,31 +5,6 @@
     "hoursAgo": "{{count}}h ago",
     "daysAgo": "{{count}}d ago"
   },
-  "alertCorrelationView": {
-    "tryAgain": "Try again",
-    "alertCorrelation": "Alert Correlation",
-    "visualizeRelatedAlertsAndConfirmRootCause": "Visualize related alerts and confirm root cause chains.",
-    "bulkAcknowledge": "Bulk acknowledge",
-    "alertSelection": "Alert selection",
-    "autoLoadFromContext": "Auto-load from context",
-    "correlationSummary": "Correlation summary",
-    "relatedAlerts": "Related alerts",
-    "rootCauseConfidence": "Root cause confidence",
-    "lastUpdate": "Last update",
-    "correlationDiagram": "Correlation diagram",
-    "rootCauseAlert": "Root cause alert",
-    "confidence": "% confidence",
-    "noCorrelationsFoundForThisAlert": "No correlations found for this alert.",
-    "correlationList": "Correlation list",
-    "relatedAlert": "Related alert",
-    "type": "Type",
-    "confidence2": "Confidence",
-    "noCorrelationsFound": "No correlations found.",
-    "timelineView": "Timeline view",
-    "noTimelineEventsAvailable": "No timeline events available.",
-    "noAlertSelected": "No alert selected",
-    "confidenceValue": "{{confidence}}% confidence"
-  },
   "alertDetailPage": {
     "externalTickets": "External tickets",
     "externalTicketsFailedToLoad": "External tickets could not be loaded.",
@@ -570,6 +545,7 @@
     "loading": "Loading delivery settings…",
     "loadFailed": "Could not load delivery settings.",
     "refreshFailed": "The delivery settings could not be read again. What you see may be out of date.",
+    "permissionMissing": "You can read this but not change it. Changing alert delivery needs the permission to write alerts (alerts:write).",
     "discardTitle": "Discard your changes to this channel?",
     "discardMessage": "What you entered has not been saved.",
     "discardConfirm": "Discard changes",
@@ -834,6 +810,7 @@
     "unknown": "Unknown"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Add alert to an existing ticket",
     "createTicketFromAlert": "Create ticket from alert",
     "close": "Close",
     "couldnTCheckForExistingTicketsOn": "Couldn't check for existing tickets on this alert — a duplicate may already be open.",
@@ -844,7 +821,18 @@
     "ticketCreated": "Ticket created",
     "openTicketWarning": "This alert already has open ticket {{ticket}}. Creating another is allowed but may duplicate work.",
     "creating": "Creating…",
-    "createTicket": "Create ticket"
+    "createTicket": "Create ticket",
+    "target": "Where the work goes",
+    "targetNew": "Create a new ticket",
+    "targetExisting": "Add to an existing ticket",
+    "ticketsLoading": "Loading the alert's organization…",
+    "ticketsFailed": "The alert's organization could not be loaded, so its tickets cannot be searched.",
+    "addToTicket": "Add to ticket",
+    "adding": "Adding…",
+    "added": "Alert added to ticket {{ticket}}",
+    "addFailed": "The alert could not be added to the ticket.",
+    "alreadyLinked": "The alert is already on this ticket.",
+    "chooseTicket": "Ticket the alert is added to"
   },
   "notificationChannelForm": {
     "channelName": "Channel name",

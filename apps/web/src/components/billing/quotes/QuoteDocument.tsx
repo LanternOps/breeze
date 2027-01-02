@@ -10,6 +10,7 @@ import {
 } from '@breeze/shared/documents';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useQuotePdfDownload } from './useQuoteImage';
+import { RemovalsNotShown, useAfterRemovals, type SendRemovals } from '../shared/pendingRemovals';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { webQuoteHostComponents } from '../documentHostComponents';
 
@@ -28,8 +29,17 @@ const SIGNABLE = new Set(['draft', 'sent', 'viewed']);
 export default function QuoteDocumentPreview({
   detail,
   components,
+  removalsWaiting = false,
+  sendRemovals,
+  onShowWithoutRemoved,
 }: {
   detail: QuoteDetailData;
+  /** The document still has something that was removed in the editor and can be brought back there. */
+  removalsWaiting?: boolean;
+  /** Sends those removals; a PDF waits for it. */
+  sendRemovals?: SendRemovals;
+  /** Sends them and reads the document again. */
+  onShowWithoutRemoved?: () => Promise<unknown>;
   /** Test seam: parity tests inject deterministic stand-ins. */
   components?: DocumentHostComponents;
 }) {
@@ -75,7 +85,8 @@ export default function QuoteDocumentPreview({
     else el.style.removeProperty('--doc-accent');
   }, [accent, ready]);
 
-  const { busy, downloadPdf } = useQuotePdfDownload(quote);
+  const pdf = useQuotePdfDownload(quote);
+  const { run: downloadPdf, busy } = useAfterRemovals(pdf.downloadPdf, sendRemovals);
 
   return (
     <div className="space-y-4" data-testid="quote-preview">
@@ -91,6 +102,7 @@ export default function QuoteDocumentPreview({
           {busy ? t('quotes.document.preview.preparing') : t('quotes.document.preview.downloadPdf')}
         </button>
       </div>
+      {onShowWithoutRemoved && <RemovalsNotShown waiting={removalsWaiting} onShowWithout={onShowWithoutRemoved} />}
       <div className="rounded-xl bg-muted/30 p-2 sm:p-8">
         {state.status === 'loading' && (
           <p className="py-12 text-center text-sm text-muted-foreground" data-testid="quote-preview-loading">
@@ -111,7 +123,7 @@ export default function QuoteDocumentPreview({
           </div>
         )}
         {ready && hostComponents && (
-          <div ref={accentRef} data-testid="quote-preview-paper" className="mx-auto max-w-3xl">
+          <div ref={accentRef} data-print-alone data-testid="quote-preview-paper" className="mx-auto max-w-3xl">
             <QuoteDocumentView
               model={ready.model}
               components={hostComponents}

@@ -23,6 +23,8 @@ import { useHashParam } from '@/lib/useHashParam';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { asList } from '@/lib/asList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
+import { SNAPSHOT_TIME } from './snapshotCards';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { readCheckpointTime, type VmAction, type VmActionKey, type VmActionRequest } from '@/lib/unansweredActions';
@@ -428,7 +430,7 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
               : t('hypervDashboard.manageVmsCheckpointsAndRestoreAsVm')}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {canExecute && <>
           {discoveryTargets.length > 0 ? (
             singleEligibleDiscoveryTarget ? (
@@ -438,7 +440,7 @@ function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivEle
             ) : (
               <select
                 aria-label={t('hypervDashboard.discoverHyperVHost')}
-                className="h-9 min-w-56 rounded-md border bg-background px-3 text-xs"
+                className="h-9 min-w-56 max-w-full rounded-md border bg-background px-3 text-xs"
                 value={discoverTargetDeviceId}
                 onChange={(event) => setDiscoverTargetDeviceId(event.target.value)}
               >
@@ -578,7 +580,7 @@ function VmStateNow({ vm, refreshing, running }: { vm: VmListRow; refreshing: bo
         {refreshing
           ? t('hypervDashboard.refreshingState')
           : vm.lastDiscoveredAt
-            ? t('hypervDashboard.stateFrom', { time: formatDateTime(vm.lastDiscoveredAt) })
+            ? t('hypervDashboard.stateFrom', { time: formatDateTime(vm.lastDiscoveredAt, SNAPSHOT_TIME) })
             : t('hypervDashboard.stateTimeUnknown')}
       </p>
       {running && (
@@ -615,7 +617,12 @@ function vmColumns({ t, isRefreshing, pendingAction }: {
     },
     {
       id: 'host', label: t('hypervDashboard.host'), sortKey: 'host', card: 'subtitle',
-      cell: (vm) => <EntityLink kind="device" id={vm.deviceId} name={vm.hostName} />,
+      // A long host name is cut, so that the state stays in view beside the action column.
+      cell: (vm) => (
+        <span className="block sm:max-w-48 2xl:max-w-80">
+          <EntityLink kind="device" id={vm.deviceId} name={vm.hostName} />
+        </span>
+      ),
       exportValue: (vm) => vm.hostName,
     },
     {
@@ -626,7 +633,7 @@ function vmColumns({ t, isRefreshing, pendingAction }: {
     { id: 'gen', label: t('hypervDashboard.gen'), sortKey: 'gen', card: 'field', cell: (vm) => plain(vm.generation), exportValue: (vm) => vm.generation ?? null },
     {
       id: 'memory', label: t('hypervDashboard.memory'), sortKey: 'memory', card: 'field',
-      cell: (vm) => plain(vm.memoryMb != null ? `${vm.memoryMb} MB` : null),
+      cell: (vm) => plain(vm.memoryMb != null ? `${formatNumber(vm.memoryMb)} MB` : null),
       exportValue: (vm) => vm.memoryMb ?? null,
     },
     { id: 'cpu', label: t('hypervDashboard.cpu'), sortKey: 'cpu', card: 'field', cell: (vm) => plain(cpus(vm)), exportValue: cpus },

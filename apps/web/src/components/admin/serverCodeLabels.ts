@@ -6,6 +6,7 @@ type T = TFunction<'admin'>;
 const WORDS = {
   trustState: 'trustQueue.trustStates',
   trustReason: 'trustQueue.autoReasons',
+  adminReason: 'trustQueue.adminReasons',
   accountState: 'trustQueue.accountStates',
   ipClass: 'trustQueue.ipClasses',
   blocker: 'trustQueue.blockers',
@@ -23,12 +24,17 @@ export const codeLabel = (t: T, kind: keyof typeof WORDS, code: string): string 
 export const domainStateLabel = (t: T, status: string, reason?: string | null): string =>
   codeLabel(t, 'domainStatus', status) + (reason ? ` (${codeLabel(t, 'domainStatusReason', reason)})` : '');
 
-const AUTOMATIC = 'auto:';
-/** Why a partner has its trust state: a code when the server decided, else the words that a person typed. */
+/** What the server keeps as the reason after a platform administrator's own action. What they typed is not in its answer. */
+export const ADMIN_REASON = { restrict: 'admin:restrict', restore: 'admin:fraud_flag_restore' } as const;
+
+/** Who decided, by the first part of a reason's code. */
+const DECIDED_BY = [['auto:', 'trustReason'], ['admin:', 'adminReason']] as const;
+/** Why a partner has its trust state. A code that is not known, and words without one, stay as they are. */
 export function trustReasonText(t: T, reason: string): string {
-  if (!reason.startsWith(AUTOMATIC)) return reason;
-  const code = reason.slice(AUTOMATIC.length);
-  const words = codeLabel(t, 'trustReason', code);
+  const by = DECIDED_BY.find(([prefix]) => reason.startsWith(prefix));
+  if (!by) return reason;
+  const code = reason.slice(by[0].length);
+  const words = codeLabel(t, by[1], code);
   return words === code ? reason : words;
 }
 

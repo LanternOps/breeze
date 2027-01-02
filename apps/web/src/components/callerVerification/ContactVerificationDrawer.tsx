@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { Drawer } from '@/components/shared/Drawer';
 import { showToast } from '@/components/shared/Toast';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { useAuthStore } from '@/stores/auth';
 import {
@@ -11,7 +13,6 @@ import {
 import { VerifyCallerModal } from './VerifyCallerModal';
 
 const REASON_MIN = 20;
-const fmt = (iso: string) => new Date(iso).toLocaleString();
 
 /** runAction already toasted ActionErrors (and 401 redirects); only the unexpected need one. */
 function reportUnexpected(err: unknown, fallback: string) {
@@ -33,6 +34,13 @@ export function ContactVerificationDrawer({ orgId, contactId, contactName, onClo
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  // Held here: a reload that fails hides the banner, and the text has to be there after the next one.
+  const [reason, setReason] = useState('');
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: !!data?.fencedUntil && reason.trim() !== '',
+    busy,
+    onClose,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -51,7 +59,8 @@ export function ContactVerificationDrawer({ orgId, contactId, contactName, onClo
 
   const activeEntra = data?.bindings.filter((b) => !b.revokedAt && b.entraOid) ?? [];
   return (
-    <Drawer open onClose={onClose} title={contactName ? `${t('drawer.title')} · ${contactName}` : t('drawer.title')} width="max-w-lg"
+    <>
+    <Drawer open onClose={requestClose} title={contactName ? `${t('drawer.title')} · ${contactName}` : t('drawer.title')} width="max-w-lg"
       dataTestId="cv-drawer" closeDisabled={busy}>
       <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4 text-sm">
         <div className="flex justify-end">
@@ -69,8 +78,8 @@ export function ContactVerificationDrawer({ orgId, contactId, contactName, onClo
             that was just revoked must not keep looking current. */}
         {data && !failed && (
           <>
-            {data.fencedUntil && <FenceBanner until={data.fencedUntil} busy={busy}
-              onSubmit={(reason) => run(() => fenceOverride(orgId, contactId, reason))} />}
+            {data.fencedUntil && <FenceBanner until={data.fencedUntil} busy={busy} reason={reason} setReason={setReason}
+              onSubmit={(typed) => run(() => fenceOverride(orgId, contactId, typed))} />}
 
             <section className="space-y-2">
               <h3 className="font-semibold">{t('drawer.history')}</h3>
@@ -89,7 +98,7 @@ export function ContactVerificationDrawer({ orgId, contactId, contactName, onClo
                         </span>
                         <span className="shrink-0 text-right text-xs text-muted-foreground">
                           <span className="block">{t('tier', { tier: r.tier })}</span>
-                          <span className="block">{fmt(r.createdAt)}</span>
+                          <span className="block">{formatDateTime(r.createdAt)}</span>
                         </span>
                       </li>
                     ))}
@@ -146,7 +155,7 @@ export function ContactVerificationDrawer({ orgId, contactId, contactName, onClo
                           <span className="block font-medium">{d.valueRedacted}</span>
                           <span className={`block text-xs ${d.established ? 'text-success' : 'text-warning'}`}>
                             {d.established ? t('drawer.established') : t('drawer.notEstablished')}
-                            {d.attestedAt ? ` · ${t('drawer.attested', { time: fmt(d.attestedAt) })}` : ''}
+                            {d.attestedAt ? ` · ${t('drawer.attested', { time: formatDateTime(d.attestedAt) })}` : ''}
                           </span>
                         </span>
                         {!d.attestedAt && (
@@ -168,16 +177,19 @@ export function ContactVerificationDrawer({ orgId, contactId, contactName, onClo
           onClose={() => { setVerifying(false); refresh(); }} />
       )}
     </Drawer>
+    {discardDialog}
+    </>
   );
 }
 
-function FenceBanner({ until, busy, onSubmit }: { until: string; busy: boolean; onSubmit: (reason: string) => Promise<boolean> }) {
+function FenceBanner({ until, busy, reason, setReason, onSubmit }: {
+  until: string; busy: boolean; reason: string; setReason: (reason: string) => void; onSubmit: (reason: string) => Promise<boolean>;
+}) {
   const { t } = useTranslation('callerVerificationTech');
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('');
+  const [open, setOpen] = useState(reason !== '');
   return (
     <div role="alert" className="space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3">
-      <p className="text-destructive">{t('drawer.fenced', { time: fmt(until) })}</p>
+      <p className="text-destructive">{t('drawer.fenced', { time: formatDateTime(until) })}</p>
       {!open
         ? <button type="button" data-testid="cv-fence-open" className="text-xs underline" onClick={() => setOpen(true)}>{t('drawer.fenceOverride')}</button>
         : (

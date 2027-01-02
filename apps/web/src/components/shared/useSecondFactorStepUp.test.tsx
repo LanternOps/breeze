@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { ActionError } from '../../lib/runAction';
 import {
@@ -80,6 +80,73 @@ it('Enter in the code field submits, and a wrong code is said in words', async (
   fireEvent.keyDown(code, { key: 'Enter' });
   expect(await screen.findByText(/^This code is wrong\./)).toBeInTheDocument();
   expect(h.mint).toHaveBeenCalledTimes(1);
+});
+
+describe('the code field while the server checks the code', () => {
+  const ask = async () => {
+    const submit = vi.fn(async (grant?: string) => { if (!grant) throw stepUpError(); return 'done'; });
+    render(<Harness submit={submit} />);
+    fireEvent.click(screen.getByTestId('go'));
+    const code = await screen.findByTestId<HTMLInputElement>('second-factor-stepup-code');
+    fireEvent.change(code, { target: { value: '123456' } });
+    return { code, submit };
+  };
+  const heldMint = () => {
+    let refuse!: () => void;
+    h.mint.mockImplementationOnce(() => new Promise((_, reject) => {
+      refuse = () => reject(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    }));
+    return () => act(async () => refuse());
+  };
+
+  it('stays a field that holds the focus, and is empty for the next code after a wrong one', async () => {
+    const refuse = heldMint();
+    const { code, submit } = await ask();
+    code.focus();
+    fireEvent.keyDown(code, { key: 'Enter' });
+    expect(code).toBeEnabled();
+    expect(code).toHaveAttribute('readonly');
+    await refuse();
+    expect(screen.getByText(/^This code is wrong\./)).toBeInTheDocument();
+    expect(code).toHaveFocus();
+    expect(code).not.toHaveAttribute('readonly');
+    expect(code).toHaveValue('');
+
+    fireEvent.change(code, { target: { value: '654321' } });
+    fireEvent.keyDown(code, { key: 'Enter' });
+    await waitFor(() => expect(submit).toHaveBeenLastCalledWith('grant-1'));
+    expect(h.mint).toHaveBeenLastCalledWith(expect.objectContaining({ reauth: { method: 'totp', code: '654321' } }));
+  });
+
+  it('Enter held down sends the code once, also over the answer', async () => {
+    const refuse = heldMint();
+    const { code } = await ask();
+    for (const repeat of [false, true, true]) fireEvent.keyDown(code, { key: 'Enter', repeat });
+    expect(h.mint).toHaveBeenCalledTimes(1);
+    await refuse();
+    for (const repeat of [true, true]) fireEvent.keyDown(code, { key: 'Enter', repeat });
+    expect(h.mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the focus after a wrong code that the button sent', async () => {
+    const refuse = heldMint();
+    const { code } = await ask();
+    const button = screen.getByTestId('second-factor-stepup-confirm');
+    button.focus();
+    fireEvent.click(button);
+    await refuse();
+    expect(code).toHaveFocus();
+  });
+
+  it('is empty too when the code was right and the server asks once more', async () => {
+    render(<Harness submit={async () => { throw stepUpError(); }} />);
+    fireEvent.click(screen.getByTestId('go'));
+    const code = await screen.findByTestId('second-factor-stepup-code');
+    fireEvent.change(code, { target: { value: '123456' } });
+    fireEvent.keyDown(code, { key: 'Enter' });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await waitFor(() => expect(code).toHaveValue(''));
+  });
 });
 
 it('succeeds on the first submit when no step-up is asked for', async () => {
@@ -411,4 +478,18 @@ it('a host close while the first submit is still running settles the caller unco
 
   await expect(outcome).resolves.toEqual({ confirmed: false });
   expect(screen.queryByTestId('second-factor-stepup')).toBeNull();
+});
+
+it('leaves the focus with a person who has gone on to another control while the code was checked', async () => {
+  let refuse!: (e: Error) => void;
+  h.mint.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+  render(<Harness submit={async (grant) => { if (!grant) throw stepUpError(); return 'done'; }} />);
+  fireEvent.click(screen.getByTestId('go'));
+  const code = await screen.findByTestId('second-factor-stepup-code');
+  fireEvent.change(code, { target: { value: '123456' } });
+  fireEvent.keyDown(code, { key: 'Enter' });
+  act(() => screen.getByTestId('host-cancel').focus());
+  await act(async () => refuse(new Error('no')));
+  expect(code).toHaveValue('');
+  expect(screen.getByTestId('host-cancel')).toHaveFocus();
 });

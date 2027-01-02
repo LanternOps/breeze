@@ -118,7 +118,8 @@ describe('derivePrinterState', () => {
   it.each([
     [{ ...base, hasEnrollment: false }, 'not_monitored', null],
     [{ ...base, collectionStatus: 'paused' }, 'not_reporting', 'paused'],
-    [{ ...base, collectionStatus: 'paused', hasPrinterData: false }, 'not_monitored', null],
+    [{ ...base, collectionStatus: 'paused', hasPrinterData: false }, 'not_monitored', 'paused'],
+    [{ ...base, hasEnrollment: false, collectionStatus: 'paused', hasPrinterData: false }, 'not_monitored', null],
     [{ ...base, collectionStatus: 'failing' }, 'not_reporting', 'failing'],
     [{ ...base, supplies: [] }, 'no_supply_data', null],
     [{ ...base, supplies: [{ percent: 10, runsOutInDays: null }] }, 'critical', null],

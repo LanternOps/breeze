@@ -124,22 +124,21 @@ describe('Send after a save', () => {
 });
 
 describe('Accept on behalf after a removal', () => {
-  it('waits out the undo time of the line, its deletion and the read after it', async () => {
+  it('sends a removal that waits for Undo, and opens after its deletion and the read after it', async () => {
     await open();
-    expect(screen.getByTestId('quote-accept-on-behalf')).toBeEnabled();
     fireEvent.click(screen.getByTestId('quote-line-actions-ql-1'));
     fireEvent.click(screen.getByTestId('quote-line-remove-ql-1'));
     fireEvent.click(screen.getByTestId('quote-line-remove-confirm'));
     await settle();
     const accept = screen.getByTestId('quote-accept-on-behalf');
-    expect(accept).toBeDisabled();
-    expect(accept).toHaveAccessibleDescription(screen.getByTestId('quote-send-saving-hint').textContent!);
-    fireEvent.click(accept);
-    expect(screen.queryByTestId('accept-on-behalf-submit')).toBeNull();
-    await settle(60_000);
-    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
-    expect(accept).toBeDisabled();
-    await act(async () => { reads[0]!.answer(json({ data: quote('draft', {}, { lines: [{ ...line, id: 'ql-2' }] }) })); });
     expect(accept).toBeEnabled();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+    fireEvent.click(accept);
+    await settle();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(true);
+    expect(screen.queryByTestId('accept-on-behalf-submit')).toBeNull();
+    await act(async () => { reads[0]!.answer(json({ data: quote('draft', {}, { lines: [{ ...line, id: 'ql-2' }] }) })); });
+    await settle();
+    expect(screen.getByTestId('accept-on-behalf-submit')).toBeInTheDocument();
   });
 });

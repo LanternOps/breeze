@@ -793,11 +793,12 @@
       "removedOutside_other": "{{count}} dispositivos selecionados fora dos filtros foram removidos da seleção.",
       "tooManyConditions": "Filtros avançados pode ter aqui no máximo {{left}} condições. Um filtro tem no máximo {{max}}, e a pesquisa, o status e o sistema operacional usam as demais. Remova algumas condições."
     },
-    "matchCount": "{{count}} correspondência",
+    "matchCount_one": "{{count}} correspondência",
+    "matchCount_other": "{{count}} correspondências",
     "empty": {
       "noCompatibleDevices": "Nenhum dispositivo compatível encontrado. Este script requer {{os}}.",
-      "offlineFiltered_one": "Nenhum dispositivo {{status}} corresponde. {{count}} dispositivo compatível está oculto pelo filtro de status — mostrar todos os dispositivos para incluí-lo.",
-      "offlineFiltered_other": "Nenhum dispositivo {{status}} corresponde. {{count}} dispositivos compatíveis estão ocultos pelo filtro de status — mostrar todos os dispositivos para incluí-los.",
+      "offlineFiltered_one": "Nenhum dispositivo com o status “{{status}}” corresponde. {{count}} dispositivo compatível está oculto pelo filtro de status — mostrar todos os dispositivos para incluí-lo.",
+      "offlineFiltered_other": "Nenhum dispositivo com o status “{{status}}” corresponde. {{count}} dispositivos compatíveis estão ocultos pelo filtro de status — mostrar todos os dispositivos para incluí-los.",
       "showAllDevices": "Mostrar todos os dispositivos"
     },
     "leftOut": {
@@ -807,9 +808,11 @@
     },
     "orSeparator": " ou ",
     "progress": {
-      "submitting": "Enviando para {{count}} dispositivos...",
+      "submitting_one": "Enviando para {{count}} dispositivo...",
+      "submitting_other": "Enviando para {{count}} dispositivos...",
       "submitted": "Enviado para {{count}} dispositivos",
-      "admitted": "{{admitted}} de {{count}} dispositivos admitidos na fila",
+      "admitted_one": "{{admitted}} de {{count}} dispositivo admitido na fila",
+      "admitted_other": "{{admitted}} de {{count}} dispositivos admitidos na fila",
       "submittingTarget": "Enviando"
     },
     "admission": {
@@ -851,10 +854,15 @@
     },
     "confirm": {
       "title": "Confirmar execução",
-      "description": "Executar “{{name}}” em {{count}} dispositivo(s) como {{runAs}}. Os scripts são enfileirados e começam a executar imediatamente.",
-      "descriptionOffline": "Executar “{{name}}” em {{count}} dispositivo(s) como {{runAs}}. Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{offline}} dispositivo(s) offline serão executados quando voltarem a ficar online."
+      "question_one": "Executar “{{name}}” em {{count}} dispositivo como {{runAs}}.",
+      "question_other": "Executar “{{name}}” em {{count}} dispositivos como {{runAs}}.",
+      "startsNow": "Os scripts são enfileirados e começam a executar imediatamente.",
+      "offlineLater_one": "Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{count}} dispositivo offline será executado quando voltar a ficar online.",
+      "offlineLater_other": "Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{count}} dispositivos offline serão executados quando voltarem a ficar online.",
+      "offlineUnknown": "Os scripts são enfileirados agora: dispositivos online começam imediatamente e dispositivos offline serão executados quando voltarem a ficar online."
     },
-    "selectedCount": "{{count}} dispositivo(s) selecionado(s)",
+    "selectedCount_one": "{{count}} dispositivo selecionado",
+    "selectedCount_other": "{{count}} dispositivos selecionados",
     "executeBlocked": "A execução não está disponível: um dispositivo selecionado não pode executar este script aqui (ele pode pertencer a uma organização diferente da exibida ou não estar mais acessível).",
     "languages": {
       "powershell": "PowerShell",
@@ -883,38 +891,54 @@
     "groups": {
       "title": "Selecionar grupos de dispositivos",
       "searchPlaceholder": "Pesquisar grupos",
-      "selectedCount": "{{count}} grupo(s) selecionado(s)",
+      "selectedCount_one": "{{count}} grupo selecionado",
+      "selectedCount_other": "{{count}} grupos selecionados",
       "dynamic": "Dinâmico",
-      "deviceCount": "{{count}} dispositivo(s)",
+      "deviceCount_one": "{{count}} dispositivo",
+      "deviceCount_other": "{{count}} dispositivos",
       "loading": "Carregando grupos de dispositivos...",
       "loadFailed": "Não foi possível carregar os grupos de dispositivos.",
       "retry": "Tentar novamente",
       "empty": "Nenhum grupo de dispositivos encontrado.",
+      "allOrganizationsHint": "Os grupos de todas as organizações aparecem quando o cabeçalho mostra Todas as organizações.",
       "tooManyGroups": "Uma execução pode ter no máximo {{max}} grupos como alvo.",
       "countingMembers": "Contando membros...",
       "countFailed": "Não foi possível contar os membros dos grupos selecionados. O servidor verifica o limite ao executar.",
       "detailsFailed": "Não foi possível ler quais destes dispositivos correspondem ao sistema operacional do script e quais estão offline.",
-      "summaryUnique": "{{count}} dispositivo(s) único(s) nos grupos selecionados",
-      "summaryCompatible": "{{count}} podem executar este script (sistema operacional compatível)",
-      "summaryOffline": "{{count}} deles estão offline e serão executados quando o dispositivo estiver online",
+      "summaryUnique_one": "{{count}} dispositivo único nos grupos selecionados",
+      "summaryUnique_other": "{{count}} dispositivos únicos nos grupos selecionados",
+      "summaryCompatible_one": "{{count}} pode executar este script (sistema operacional compatível)",
+      "summaryCompatible_other": "{{count}} podem executar este script (sistema operacional compatível)",
+      "summaryOffline_one": "{{count}} deles está offline e será executado quando o dispositivo estiver online",
+      "summaryOffline_other": "{{count}} deles estão offline e serão executados quando o dispositivo estiver online",
       "membershipNote": "A participação em grupos dinâmicos reflete a última avaliação e é lida novamente quando a execução começa.",
       "overCap": "Estes grupos contêm {{count}} dispositivos únicos, acima do limite de {{max}} por execução. Desmarque um grupo ou divida a execução.",
-      "submitting": "Enviando para {{count}} grupo(s)...",
+      "submitting_one": "Enviando para {{count}} grupo...",
+      "submitting_other": "Enviando para {{count}} grupos...",
       "warningsTitle": "Observações do servidor",
-      "confirmDescription": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts entram na fila e começam a ser executados imediatamente.",
-      "confirmDescriptionOffline": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts são enfileirados agora: dispositivos online começam imediatamente e {{offline}} dispositivo(s) offline serão executados quando voltarem a ficar online.",
-      "confirmDescriptionUnknown": "Executar “{{name}}” em {{groups}} grupo(s) de dispositivos como {{runAs}}. Os scripts são enfileirados agora: dispositivos online começam imediatamente e dispositivos offline serão executados quando voltarem a ficar online.",
-      "confirmMembers": "No momento, {{count}} dispositivo(s) único(s) fazem parte destes grupos; a participação é lida novamente ao confirmar.",
+      "question_one": "Executar “{{name}}” em {{count}} grupo de dispositivos como {{runAs}}.",
+      "question_other": "Executar “{{name}}” em {{count}} grupos de dispositivos como {{runAs}}.",
+      "confirmMembers_one": "No momento, {{count}} dispositivo único faz parte destes grupos; a participação é lida novamente ao confirmar.",
+      "confirmMembers_other": "No momento, {{count}} dispositivos únicos fazem parte destes grupos; a participação é lida novamente ao confirmar.",
       "confirmMembersUnknown": "A quantidade de dispositivos ainda não é conhecida; a participação é lida ao confirmar.",
+      "notReadAgain": "Não foi possível ler novamente os grupos selecionados, e eles podem ter mudado. O servidor decide em quais dispositivos o script é executado.",
       "errors": {
         "selectGroup": "Selecione pelo menos um grupo de dispositivos",
         "tooManyTargets": "Estes grupos resultam em {{count}} dispositivos, acima do limite de {{max}} por execução. Desmarque um grupo ou divida a execução.",
         "perGroup": "Dispositivos por grupo: {{groups}}.",
-        "groupNotFound": "{{count}} grupo(s) selecionado(s) não existem mais ou não estão acessíveis. Recarregue a lista e tente novamente.",
+        "groupNotFound_one": "{{count}} grupo selecionado não existe mais ou não está acessível. Verifique os grupos selecionados e tente novamente.",
+        "groupNotFound_other": "{{count}} grupos selecionados não existem mais ou não estão acessíveis. Verifique os grupos selecionados e tente novamente.",
+        "takenOut_one": "Este grupo não existe mais ou você não tem acesso a ele: {{groups}}. Ele foi retirado da sua seleção.",
+        "takenOut_other": "Estes grupos não existem mais ou você não tem acesso a eles: {{groups}}. Eles foram retirados da sua seleção.",
         "noTargets": "Os grupos selecionados não contêm dispositivos que esta execução possa atingir; nada foi executado.",
         "partnerGroupNeedsAllOrgs": "Para executar um script em um grupo de dispositivos de todo o parceiro, é necessário ter acesso a todas as organizações do parceiro.",
         "partnerGroupNotForThisRun": "Grupos de dispositivos de todo o parceiro não podem ser usados nesta execução."
-      }
+      },
+      "otherOrganizations": "Outras organizações",
+      "unknownGroup": "Grupo de dispositivos desconhecido",
+      "andMore_one": "e mais {{count}}",
+      "andMore_other": "e mais {{count}}",
+      "showFewer": "Mostrar menos"
     },
     "overDeviceCap": "{{count}} dispositivos estão selecionados, acima do limite de {{max}} por execução. Desmarque dispositivos ou divida a execução."
   },
@@ -984,6 +1008,10 @@
       "selectOrganization": "Selecione uma organização",
       "requiresFullPartnerAccess": "Requer acesso completo às organizações do parceiro. Procure um administrador do parceiro com acesso a todas as organizações.",
       "partnerWideReadOnly": "Este script se aplica a todas as suas organizações. Editá-lo requer acesso completo às organizações do parceiro."
+    },
+    "readOnly": {
+      "noWrite": "Somente leitura. Para fazer alterações aqui, você precisa de permissão para editar scripts.",
+      "provider": "Somente leitura. Seu provedor de serviços compartilha este script com a sua organização, portanto só ele pode alterá-lo."
     },
     "fields": {
       "name": "Nome do script",
@@ -1282,6 +1310,10 @@
       "tooLate_one": "Tarde demais para desfazer: “{{name}}” já está sendo excluído.",
       "tooLate_other": "Tarde demais para desfazer: os {{formatted}} scripts já estão sendo excluídos."
     },
+    "copy": {
+      "target": "Copiar para",
+      "message": "A cópia pertence a uma única organização. Escolha qual."
+    },
     "library": {
       "target": "Importar em",
       "allOrgs": "Todas as organizações do parceiro",
@@ -1305,6 +1337,9 @@
     "exportTitle": "Exportar pacote de scripts",
     "exportDescription": "Selecione scripts para baixar como um pacote JSON portátil.",
     "exportSelected": "Exportar {{count}} selecionados",
+    "exportSearch": "Pesquisar scripts",
+    "exportChosen": "Selecionados: {{chosen}} de {{total}}. Um pacote contém no máximo {{max}} scripts.",
+    "exportObjects": "scripts",
     "exportEmpty": "Nenhum script disponível para exportar.",
     "incomplete": "Esta lista não está completa: mostra {{shown}} scripts e há mais. “Selecionar tudo” inclui apenas os scripts mostrados.",
     "loadFailed": "Não foi possível carregar os scripts",

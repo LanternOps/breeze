@@ -157,8 +157,49 @@ describe('GET /devices/:id/events by category', () => {
     expect(seen).toEqual(expected);
   });
 
+  describe('searched in another language', () => {
+    const found = async (query: string) => (await read(query)).data.map((row) => row.action).sort();
+    const WORDS = `search=${encodeURIComponent('Gerät aktualisiert')}`;
+
+    it('finds the actions that the page names, also in a correction of one, and counts the same rows', async () => {
+      expect(await found(WORDS)).toEqual([]);
+      await getTestDb().insert(auditLogs).values([
+        audit(mine, 'audit.entry.corrected', { correctsEntryId: randomUUID(), correctsAction: 'device.update', outcome: 'not_saved', part: 'request' }),
+      ]);
+      const answer = await read(`${WORDS}&searchActions=device.update,device.maintenance.enable`);
+      expect(answer.data.map((row) => row.action).sort()).toEqual(['audit.entry.corrected', 'device.maintenance.enable', 'device.update']);
+      expect(answer.pagination.total).toBe(3);
+    });
+
+    it('still finds by the text, and keeps to the other filters', async () => {
+      expect(await found('search=update_ring&searchActions=device.update')).toEqual(['device.update', 'update_ring.update']);
+      expect(await found(`${WORDS}&searchActions=device.update,device.maintenance.enable&category=maintenance`)).toEqual(['device.maintenance.enable']);
+    });
+
+    it('passes over a code that it does not know, and codes without a search', async () => {
+      expect(await found(`${WORDS}&searchActions=deviceXupdate,user.update,%25,device.`)).toEqual([]);
+      expect(await found('searchActions=device.update')).toHaveLength(ROWS.length);
+    });
+
+    it('takes the queued commands as a whole', async () => {
+      await getTestDb().insert(auditLogs).values([
+        audit(mine, 'agent.command.result.submit'),
+        // A type that the search has no name for.
+        audit(mine, 'agent.command.registry_get'),
+      ]);
+      expect(await found(`search=Warteschlange&searchActions=${encodeURIComponent('agent.command.*')}`)).toEqual(['agent.command.install_patches', 'agent.command.registry_get']);
+    });
+
+    it('refuses more than 100 codes', async () => {
+      const codes = (count: number) => Array.from({ length: count }, () => 'device.update').join(',');
+      expect(await found(`${WORDS}&searchActions=${codes(250)}`)).toEqual(['device.update']);
+      expect((await call(mine, `/devices/${mine.deviceId}/events?${WORDS}&searchActions=${codes(251)}`)).status).toBe(400);
+    });
+  });
+
   it('another organization gets nothing of this device', async () => {
     expect((await call(theirs, `/devices/${mine.deviceId}/events?category=patch`)).status).toBe(404);
+    expect((await call(theirs, `/devices/${mine.deviceId}/events?search=x&searchActions=device.update`)).status).toBe(404);
   });
 });
 

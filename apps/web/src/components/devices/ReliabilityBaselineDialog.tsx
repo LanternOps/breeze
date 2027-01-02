@@ -3,9 +3,12 @@ import { AlertTriangle, Wrench } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
+import { browserTimezone } from '@/lib/defaultTimezone';
 import { ActionError, runAction } from '../../lib/runAction';
+import { DeviceZoneNote, isOtherZone, isoToZoneInput, useDeviceTimezone, zoneInputToIso } from './deviceTimezone';
 import type { ReliabilityBaselineReason } from './ReliabilityBaselineSection';
 
 export type ReliabilityBaselineDialogProps = {
@@ -21,13 +24,6 @@ const MAX_BACKDATE_DAYS = 30;
 const MINUTE_MS = 60 * 1000;
 const NOTE_MAX = 2000;
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** `YYYY-MM-DDTHH:mm` in the browser's local zone — what datetime-local reads and writes. */
-function toLocalInputValue(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
 type Bounds = { min: string; max: string };
 
 // `POST /reliability/:deviceId/baselines` — the new marker plus the device's
@@ -41,19 +37,20 @@ type CreateBaselineResponse = {
 
 const TITLE_ID = 'reliability-baseline-dialog-title';
 
-function computeBounds(now: Date): Bounds {
+function computeBounds(now: Date, zone: string): Bounds {
   // Round the floor UP to the next whole minute: a picker value equal to `min`
   // must still be inside the server's 30-day window when it arrives.
   const oldest = new Date(now.getTime() - MAX_BACKDATE_DAYS * 24 * 60 * MINUTE_MS);
   const oldestCeil = new Date(Math.ceil(oldest.getTime() / MINUTE_MS) * MINUTE_MS);
-  return { min: toLocalInputValue(oldestCeil), max: toLocalInputValue(now) };
+  return { min: isoToZoneInput(oldestCeil.toISOString(), zone), max: isoToZoneInput(now.toISOString(), zone) };
 }
 
 export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onSaved }: ReliabilityBaselineDialogProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
+  const zone = useDeviceTimezone() ?? browserTimezone();
   const [reason, setReason] = useState<ReliabilityBaselineReason>('remediated');
-  const [bounds, setBounds] = useState<Bounds>(() => computeBounds(new Date()));
+  const [bounds, setBounds] = useState<Bounds>(() => computeBounds(new Date(), zone));
   const [localValue, setLocalValue] = useState(() => bounds.max);
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -62,19 +59,25 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
   // Each open starts a fresh form whose window is anchored to "now".
   useEffect(() => {
     if (!open) return;
-    const next = computeBounds(new Date());
+    const next = computeBounds(new Date(), zone);
     setBounds(next);
     setLocalValue(next.max);
     setReason('remediated');
     setNote('');
     setError(null);
     setSubmitting(false);
-  }, [open]);
+  }, [open, zone]);
 
   const noteRequired = reason === 'remediated';
   const trimmedNote = note.trim();
-  const whenValid = localValue !== '' && !Number.isNaN(new Date(localValue).getTime());
-  const canSave = !submitting && whenValid && !(noteRequired && trimmedNote === '');
+  const baselineAt = zoneInputToIso(localValue, zone);
+  const canSave = !submitting && baselineAt !== '' && !(noteRequired && trimmedNote === '');
+  const { requestClose, discardDialog } = useDiscardGuard({
+    // `bounds.max` is the time that the dialog opened with.
+    dirty: open && (trimmedNote !== '' || localValue !== bounds.max),
+    busy: submitting,
+    onClose,
+  });
 
   const submit = async () => {
     if (!canSave) return;
@@ -87,7 +90,7 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
             method: 'POST',
             body: JSON.stringify({
               reason,
-              baselineAt: new Date(localValue).toISOString(),
+              baselineAt,
               note: trimmedNote || undefined,
             }),
           }),
@@ -128,7 +131,8 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
   const title = t('deviceReliabilityPanel.baseline.dialogTitle');
 
   return (
-    <Dialog open={open} onClose={() => { if (!submitting) onClose(); }} title={title} labelledBy={TITLE_ID} maxWidth="lg" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={title} labelledBy={TITLE_ID} maxWidth="lg" className="p-6">
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
           <Wrench className="h-5 w-5 text-primary" aria-hidden="true" />
@@ -171,10 +175,12 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
             value={localValue}
             min={bounds.min}
             max={bounds.max}
+            aria-describedby={isOtherZone(zone) ? 'baseline-at-zone' : undefined}
             onChange={(e) => { setLocalValue(e.target.value); setError(null); }}
             disabled={submitting}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           />
+          <DeviceZoneNote zone={zone} id="baseline-at-zone" />
         </div>
 
         <div className="space-y-2">
@@ -212,7 +218,7 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
       <div className="mt-6 flex justify-end gap-3">
         <button
           type="button"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={submitting}
           data-testid="baseline-cancel"
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
@@ -230,5 +236,7 @@ export default function ReliabilityBaselineDialog({ deviceId, open, onClose, onS
         </button>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

@@ -20,6 +20,7 @@ const metaDescription = tServer(Astro.locals.locale, 'layout.metaDescriptionSetu
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={metaDescription} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script is:inline src="/theme-bootstrap.js"></script>
     <!--
       Must be the first popstate listener on window, ahead of the client router
       below (see public/same-page-history.js). Every ClientRouter layout loads

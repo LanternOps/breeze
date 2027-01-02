@@ -187,6 +187,11 @@ const softwareTitle = (name: string, vendor: string, policyStatus: string, versi
   name, vendor, deviceCount: 1284, versions: [{ version, count: 1280 }, { version: '1.0.0', count: 4 }], firstSeen: EARLIER, lastSeen: NOW,
   policyStatus, allowedRequired: false,
 });
+/** How far the removal of one title is; `removalOf` keys it as softwareRemovalTitleKey in packages/shared does. */
+const removal = (over: Record<string, unknown> = {}) => ({
+  activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, refusal: null, keepRemoving: false, recentFailures: 0, ...over,
+});
+const removalOf = (name: string, vendor: string) => `${name.toLowerCase()}\u0001${vendor.toLowerCase()}`;
 const auditEntry = (n: number, action: string, type: string, targetName: string) => ({
   id: rowId(120 + n), orgId: ID.org, user: { id: ID.user, name: FOUR_WORDS, email: EMAIL, role: 'user' }, action, resourceType: type,
   targetName, resource: { type, id: type === 'device' ? ID.device : ID.script, name: targetName }, details: {}, timestamp: hoursAgo(n),
@@ -256,6 +261,13 @@ export const deviceAnswers: Answers = {
     truncated: false, retryStateAvailable: true, nextCursor: null,
   },
 
+  'GET /configuration-policies/assignments/target': {
+    data: [
+      { assignment: { configPolicyId: ID.policy }, policyName: WORD, policyStatus: 'active' },
+      { assignment: { configPolicyId: rowId(134) }, policyName: COMPOUND, policyStatus: 'active' },
+    ],
+  },
+
   // Patches and software
   'GET /update-rings': { data: [ring(rowId(140), COMPOUND, 0), ring(rowId(141), WORD, 1), ring(rowId(142), FOUR_WORDS, 2)] },
   'GET /update-rings/held-indefinitely': { data: [{ ringId: rowId(140), patchCount: 12, deviceCount: 1284 }] },
@@ -269,6 +281,13 @@ export const deviceAnswers: Answers = {
       softwareTitle(COMPOUND, FOUR_WORDS, 'no_policy', '3.2.0'),
     ],
     pagination: { total: 3, limit: 50, offset: 0 },
+  },
+  'POST /software-inventory/removals/summary': {
+    data: {
+      [removalOf(WORD, COMPOUND)]: removal({ activeRunIds: [rowId(142)], counts: { queued: 1280, running: 4 } }),
+      [removalOf(FOUR_WORDS, EMAIL)]: removal(), [removalOf(COMPOUND, FOUR_WORDS)]: removal({ recentFailures: 12 }),
+    },
+    keepRemovingAllowed: true,
   },
 
   // Record: the frame and the overview
@@ -401,6 +420,23 @@ export const deviceAnswers: Answers = {
       ],
       installed: [devicePatch(3, COMPOUND, { installedAt: EARLIER, approvalStatus: 'approved' })],
     },
+  },
+  'GET /devices/:id/patches/history': {
+    history: [{
+      id: rowId(94), type: 'install_patches', status: 'completed', createdAt: EARLIER, completedAt: NOW, createdBy: ID.user, createdByEmail: EMAIL,
+      result: { status: 'completed', installedCount: 1, failedCount: 0, results: [{ name: `${WORD} ${COMPOUND}`, kb: 'KB5099999', status: 'installed' }] },
+    }],
+    total: 1,
+  },
+  'GET /devices/:id/broken-installs': {
+    data: [{
+      id: rowId(95), provider: 'winget', packageId: 'Northwind.HarbourEndpointGuard', displayName: COMPOUND, status: 'open', fromVersion: '12.4.1', failedVersion: '12.5.0',
+      restoreResult: 'failed', openedAt: EARLIER, closedAt: null, lastVerifiedAt: NOW, nextVerifyAt: LATER, alertId: null,
+    }],
+  },
+  'GET /configuration-policies/effective/:id': {
+    deviceId: ID.device, policyOwners: { [ID.policy]: 'partner' }, restrictions: [],
+    features: { patch: { featureType: 'patch', sourceLevel: 'organization', sourceTargetId: ID.org, sourcePolicyId: ID.policy, sourcePolicyName: WORD } },
   },
   'GET /devices/:id/oem-updates/status': { displayState: 'overdue', lane: 'dell', observe: false, status: null, gates: {}, policyName: WORD },
   'GET /devices/:id/oem-updates/history': { runs: [], total: 0 },

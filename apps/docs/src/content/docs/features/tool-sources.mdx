@@ -31,7 +31,7 @@ Every tool is addressed as `<slug>__<name>`, where the slug is yours (`hudu__get
 
 5. Set **Calls per minute** (default 120, at most 6,000), choose the availability (see below), then save. Discovery is queued immediately and the source's page opens. It says **Looking for tools…** and shows the tools as soon as the discovery finishes. If that takes longer than a few minutes, it says **Not finished yet** and offers **Look again**.
 
-6. Enable the tools you want. Each new tool is marked **Review needed** and stays off until you set its tier and save it (see [Enabling tools](#enabling-tools)).
+6. Enable the tools you want. Each new tool is marked **Review needed** and stays off until you save its tier, or press **Confirm tier** to keep the one that is shown (see [Enabling tools](#enabling-tools)).
 
 </Steps>
 
@@ -61,8 +61,8 @@ A Tier-3 external call is **pinned to the tool definition the approver saw**. If
 
 On a source's detail page each tool shows its proposed tier, its effective tier, an enable switch, and any flags:
 
-- **Review needed** — the upstream definition changed since you last looked. An enabled tool keeps working, and the flag clears when you save its tier again (confirming the definition is still worth that approval bar). Toggling it off and on does not clear it. Every newly discovered tool starts with this flag too, and cannot be enabled until you save its tier. To keep the tier that is already shown, pick another tier, pick the first one again and press **Save**.
-- **Name not usable** — the tool's name cannot be addressed as `<slug>__<name>` (too long, or characters Breeze cannot route). It can never resolve, so it cannot be enabled.
+- **Review needed** — the upstream definition changed since you last looked. An enabled tool keeps working, and the flag clears when you save its tier again (confirming the definition is still worth that approval bar). Toggling it off and on does not clear it. Every newly discovered tool starts with this flag too, and cannot be enabled until you save its tier. To keep the tier that is already shown, press **Confirm tier** beside it.
+- **Name not usable** — the tool's name cannot be addressed as `<slug>__<name>` because it has characters Breeze cannot route. It can never resolve, so it cannot be enabled. A tool whose full name is longer than 64 characters is not in this list: it is named under **Skipped operations**, and the server's other tools arrive as usual.
 
 A tool the server stops listing leaves the list and is turned off. If the server offers it again, it comes back turned off. If the tool was enabled, the source stays **Active** with the mark **Tool missing** in the list, its page names the tool, and the source's other tools go on working.
 

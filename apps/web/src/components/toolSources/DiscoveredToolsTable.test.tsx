@@ -7,14 +7,16 @@
  * tool offers the test call — the API rejects a test on anything else with a
  * 403, and an offered-then-refused button is a worse lie than no button.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const patchSourceTool = vi.hoisted(() => vi.fn());
 const bulkTools = vi.hoisted(() => vi.fn());
-vi.mock('./api', () => ({ patchSourceTool, bulkTools }));
+// Before a tier is saved the tools are read again: the server has what the page shows.
+const listSourceTools = vi.hoisted(() => vi.fn());
+vi.mock('./api', () => ({ patchSourceTool, bulkTools, listSourceTools }));
 vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { DiscoveredToolsTable } from './DiscoveredToolsTable';
@@ -64,6 +66,7 @@ describe('DiscoveredToolsTable', () => {
 
   it('saving a changed risk tier PATCHes { tier }', async () => {
     const user = userEvent.setup();
+    listSourceTools.mockResolvedValue([tool()]);
     renderTable([tool()]);
     await user.selectOptions(screen.getByTestId('tool-row-t-1-tier'), '2');
     expect(patchSourceTool).not.toHaveBeenCalled();
@@ -72,10 +75,44 @@ describe('DiscoveredToolsTable', () => {
     expect(patchSourceTool.mock.calls[0]!.slice(1)).toEqual(['s-1', 't-1', { tier: 2 }]);
   });
 
+  it.each([
+    ['a tool that is off', { enabled: false }, true, 'Only an enabled tool can be tested'],
+    ['a tool of a source that is not active', { enabled: true }, false, 'The source is not active, so its tools cannot be tested'],
+  ])('Test of %s can be reached, says why it is off, and opens nothing', async (_what, overrides, sourceActive, reason) => {
+    const user = userEvent.setup();
+    const onTest = vi.fn();
+    const table = (row: ToolSourceToolDto, active: boolean) => (
+      <DiscoveredToolsTable sourceId="s-1" tools={[row]} sourceActive={active} onChanged={vi.fn()} onTest={onTest} />
+    );
+    const { rerender } = render(table(tool(overrides), sourceActive));
+    for (const surface of ['row', 'card']) {
+      const button = screen.getByTestId(`tool-${surface}-t-1-test`);
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAccessibleName('Test: hudu__get_asset');
+      expect(button).toHaveAccessibleDescription(reason);
+      button.focus();
+      expect(button).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await user.click(button);
+    }
+    expect(onTest).not.toHaveBeenCalled();
+    // A phone shows no title: the card says the reason in words.
+    expect(screen.getByTestId('tool-card-t-1-test-off')).toHaveTextContent(reason);
+
+    rerender(table(tool({ enabled: true }), true));
+    expect(screen.queryByTestId('tool-card-t-1-test-off')).toBeNull();
+    const button = screen.getByTestId('tool-row-t-1-test');
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).not.toHaveAttribute('title');
+    await user.click(button);
+    expect(onTest).toHaveBeenCalledTimes(1);
+  });
+
   it('offers the test call for a Tier-1 tool only', () => {
     renderTable([tool(), tool({ id: 't-2', qualifiedName: 'hudu__create_asset', tier: 3 })]);
     expect(screen.getByTestId('tool-row-t-1-test')).toBeTruthy();
     expect(screen.queryByTestId('tool-row-t-2-test')).toBeNull();
+    expect(screen.queryByTestId('tool-card-t-2-test-off')).toBeNull();
   });
 
   it('a tool removed upstream cannot be enabled or re-tiered', () => {
@@ -176,7 +213,7 @@ describe('DiscoveredToolsTable', () => {
   it('clicking Test hands the tool to the drawer instead of calling the API itself', async () => {
     const user = userEvent.setup();
     const onTest = vi.fn();
-    render(<DiscoveredToolsTable sourceId="s-1" tools={[tool()]} onChanged={vi.fn()} onTest={onTest} />);
+    render(<DiscoveredToolsTable sourceId="s-1" tools={[tool({ enabled: true })]} onChanged={vi.fn()} onTest={onTest} />);
     await user.click(screen.getByTestId('tool-row-t-1-test'));
     expect(onTest).toHaveBeenCalledWith(expect.objectContaining({ id: 't-1' }));
     expect(patchSourceTool).not.toHaveBeenCalled();
@@ -262,6 +299,63 @@ describe('DiscoveredToolsTable — openapi columns (#5217)', () => {
     expect(screen.queryByText('Method')).toBeNull();
     expect(screen.queryByTestId('tool-row-t-1-method')).toBeNull();
     expect(screen.queryByTestId('tool-row-t-1-path')).toBeNull();
+  });
+
+  // jsdom measures nothing: these hold what lets a narrow window fit the controls.
+  describe('a narrow window', () => {
+    it('lets the list of tiers shrink, and its row and the buttons above the list wrap', () => {
+      renderTable([tool()]);
+      const select = screen.getByTestId('tool-card-t-1-tier');
+      expect(select).toHaveClass('min-w-0', 'max-w-full');
+      expect(select.parentElement).toHaveClass('min-w-0', 'max-w-full', 'flex-wrap');
+      expect(select.parentElement!.parentElement).toHaveClass('flex-wrap');
+      expect(screen.getByTestId('tools-enable-reads').parentElement).toHaveClass('flex-wrap');
+    });
+
+    it('keeps the switch and the actions of the table in view at its right edge, and the name wraps', () => {
+      renderTable([tool()]);
+      const row = screen.getByTestId('tool-row-t-1');
+      const [flags, enabled, actions] = within(row).getAllByRole('cell').slice(-3);
+      const [flagsHead, enabledHead, actionsHead] = screen.getAllByRole('columnheader').slice(-3);
+      expect(flags).not.toHaveClass('sticky');
+      expect(flagsHead).toHaveTextContent('Flags');
+      expect(enabled).toContainElement(screen.getByTestId('tool-row-t-1-enabled'));
+      expect(enabledHead).toHaveTextContent('Enabled');
+      expect(actions).toContainElement(screen.getByTestId('tool-row-t-1-test'));
+      expect(actionsHead).toHaveTextContent('Actions');
+      // The switch stands beside the actions: as far from the edge as these are wide.
+      for (const cell of [actions, actionsHead]) expect(cell).toHaveClass('sticky', 'right-0', 'w-24', 'min-w-24', 'bg-card');
+      for (const cell of [enabled, enabledHead]) expect(cell).toHaveClass('sticky', 'right-24', 'bg-card');
+      expect(within(row).getByText('hudu__get_asset')).toHaveClass('break-all');
+    });
+
+    it('pans a button beside the tier out from under the columns that stay, for the keyboard only', async () => {
+      const user = userEvent.setup();
+      renderTable([tool()]);
+      await user.selectOptions(screen.getByTestId('tool-row-t-1-tier'), '2');
+      const save = screen.getByTestId('tool-row-t-1-tier-save');
+      const discard = screen.getByTestId('tool-row-t-1-tier-discard');
+      const scroller = screen.getByTestId('responsive-table-desktop');
+      // "Discard" ends 30 px after the switch begins; "Save" is clear of it.
+      const at = (el: Element, left: number, right: number) => vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ left, right } as DOMRect);
+      at(screen.getByTestId('tool-row-t-1-enabled').closest('td')!, 100, 180);
+      at(save, 20, 60);
+      at(discard, 70, 130);
+      const byKeyboard = vi.spyOn(Element.prototype, 'matches');
+      try {
+        // A button that moves while it is pressed gets no click.
+        byKeyboard.mockReturnValue(false);
+        act(() => discard.focus());
+        expect(scroller.scrollLeft).toBe(0);
+        byKeyboard.mockReturnValue(true);
+        act(() => save.focus());
+        expect(scroller.scrollLeft).toBe(0);
+        act(() => discard.focus());
+        expect(scroller.scrollLeft).toBe(38);
+      } finally {
+        byKeyboard.mockRestore();
+      }
+    });
   });
 
   describe('sorting and pages', () => {

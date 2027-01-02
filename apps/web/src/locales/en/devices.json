@@ -516,6 +516,9 @@
         "message": "Are you sure you want to reboot {{hostname}} into Safe Mode with Networking? The device will boot into a minimal Windows environment with network access. The agent will automatically clear the safe mode flag so the next reboot returns to normal mode.",
         "confirm": "Reboot to Safe Mode"
       },
+      "commandNextCheckIn": "The device is in maintenance: the command is queued and runs at its next check-in.",
+      "commandWaits": "The device is not online: the command is queued and runs when the device checks in again. If it stays away too long, the command does not run.",
+      "commandWaitsForApproval": "The device is quarantined: the command is queued and runs only after somebody approves the device and it checks in again.",
       "shutdown": {
         "title": "Shut down device",
         "message": "Are you sure you want to shut down {{hostname}}? The device will go offline and will need to be manually powered on again.",
@@ -682,6 +685,15 @@
     "text": "→"
   },
   "deviceAnomaliesPanel": {
+    "kind": {
+      "spike": "spike",
+      "drop": "drop",
+      "trend": "trend",
+      "memory_growth": "memory growth",
+      "disk_growth": "disk growth",
+      "network_egress": "network egress",
+      "process_runaway": "process runaway"
+    },
     "all": "all",
     "open": "open",
     "failedToLoadMetricAnomalies": "Failed to load metric anomalies",
@@ -1586,6 +1598,7 @@
       "runningWhole": "The whole of {{volume}} is read.",
       "runningFolders": "Only the largest folders of {{volume}} are read.",
       "runningOther": "A scan of {{volume}} was running already, so no new one was started.",
+      "otherFinished": "The scan of {{volume}} that was running already has finished. {{chosen}} was not scanned.",
       "pictureWhole": "Scanned {{when}}: the whole of {{volume}}.",
       "pictureIncomplete": "Scanned {{when}}: {{volume}}, but not everything could be read.",
       "pictureFolders": "Scanned {{when}}: only the largest folders of {{volume}}, not the whole volume. Cleanup Preview covers only these folders.",
@@ -1596,19 +1609,6 @@
   },
   "deviceFilterToolbar": {
     "searchDevices": "Search devices"
-  },
-  "deviceFilters": {
-    "status": "Status",
-    "osType": "OS Type",
-    "deviceRole": "Device Role",
-    "allSites": "All Sites",
-    "tags": "Tags",
-    "clearFilters": "Clear filters",
-    "filters": "Filters",
-    "clearAll": "Clear all",
-    "operatingSystem": "Operating System",
-    "site": "Site",
-    "activeFilters": "Active filters:"
   },
   "deviceGroupsPage": {
     "dashboard": {
@@ -1750,7 +1750,9 @@
       "assigned_other": "Configuration policies:",
       "othersNotRead": "Other configuration policies of this group could not be read.",
       "choicesFailed": "The configuration policies could not be loaded",
-      "noneActive": "There is no active configuration policy to apply."
+      "noneActive": "There is no active configuration policy to apply.",
+      "noneFits": "None of the active configuration policies fits all of these groups. Groups of all organizations, or of more than one organization, take a policy for all organizations.",
+      "priorityNote": "This policy gets priority 0. Among policies with the same number, the one assigned first wins."
     },
     "selectAPolicy": "Select a configuration policy",
     "applying": "Applying...",
@@ -1990,6 +1992,10 @@
     "hardwareSummary": "Hardware Summary",
     "cpuModel": "CPU Model",
     "coresThreads": "Cores / Threads",
+    "coreCount_one": "{{count}} core",
+    "coreCount_other": "{{count}} cores",
+    "threadCount_one": "{{count}} thread",
+    "threadCount_other": "{{count}} threads",
     "ramTotal": "RAM Total",
     "diskTotal": "Disk Total",
     "motherboard": "Motherboard",
@@ -2163,6 +2169,11 @@
     }
   },
   "deviceList": {
+    "source": {
+      "scan": "Scan",
+      "unifi": "UniFi",
+      "manual": "Manual"
+    },
     "diskUsage": "Disk Usage",
     "osDiskUsageUnavailable": "The agent has not identified the system disk yet.",
     "agentOnlyBulkAction": "Applies to agent devices only",
@@ -2185,7 +2196,30 @@
       "hardwareModel": "Model",
       "assetTag": "Asset Tag",
       "location": "Location",
-      "source": "Source"
+      "source": "Source",
+      "osVersion": "OS Version",
+      "osBuild": "OS Build",
+      "architecture": "Architecture",
+      "isHeadless": "Headless",
+      "pendingReboot": "Pending Reboot",
+      "power": "Power",
+      "cpuModel": "CPU Model",
+      "cores": "Cores",
+      "ramTotal": "RAM",
+      "diskTotal": "Disk",
+      "agentVersion": "Agent Version",
+      "watchdogVersion": "Watchdog Version",
+      "helperVersion": "Assist version",
+      "wanIp": "WAN IP",
+      "lanIp": "LAN IP",
+      "tags": "Tags",
+      "lastUser": "Last User",
+      "uptime": "Uptime",
+      "enrolled": "Enrolled",
+      "desktopAccess": "Desktop Access",
+      "reliability": "Reliability",
+      "vpn": "VPN",
+      "warranty": "Warranty Ends"
     },
     "statuses": {
       "full": {
@@ -2234,7 +2268,6 @@
     "vpnDisconnected": "disconnected",
     "vpnClientRunning": "client running",
     "on": "on",
-    "view": "View",
     "remoteTerminal": "Remote Terminal",
     "reboot": "Reboot",
     "editDetails": "Edit details",
@@ -2340,12 +2373,9 @@
     "identityDetectionUnsupportedHint": "Breeze does not yet check directory or Intune/Entra enrollment on this device's operating system, so its join status is unknown — it has not been confirmed as unjoined.",
     "flagUnknown": "{{label}}: Unknown",
     "detectedManagementTools": "Detected Management Tools",
-    "tool": "tool",
-    "s": "s",
-    "detectedAcross": "detected across",
-    "categor": "categor",
-    "ies": "ies",
-    "y": "y",
+    "toolsDetected_one": "{{count}} tool detected · Categories: {{categories}}",
+    "toolsDetected_many": "{{count}} tools detected · Categories: {{categories}}",
+    "toolsDetected_other": "{{count}} tools detected · Categories: {{categories}}",
     "noManagementToolsDetectedOnThis": "No management tools detected on this device.",
     "scanWarnings": "Scan Warnings",
     "lastScanned": "Last scanned:",
@@ -2355,15 +2385,6 @@
       "installed": "Installed",
       "unknown": "Unknown"
     }
-  },
-  "deviceMetricsChart": {
-    "failedToLoadMetrics": "Failed to load metrics",
-    "tryAgain": "Try again",
-    "performance": "Performance",
-    "performanceMetrics": "Performance Metrics",
-    "realTimeSystemResourceUtilization": "Real-time system resource utilization",
-    "disk": "Disk",
-    "current": "current"
   },
   "deviceMonitoringTab": {
     "autoRestarted": "auto-restarted",
@@ -2769,6 +2790,13 @@
       "malformedDetail": "Reliability detail response was malformed"
     },
     "factorTitle": "{{label}} — {{earned}} of {{weight}} pts (health {{score}}/100)",
+    "factors": {
+      "crashes": "Crashes",
+      "hangs": "Application hangs",
+      "hardwareErrors": "Hardware errors",
+      "serviceFailures": "Service failures",
+      "uptime": "Uptime"
+    },
     "hideOffenders": "Hide offending services & components",
     "issueLabels": {
       "crashes": "Crashes",
@@ -3180,6 +3208,7 @@
     "emptyDescription": "Get started by adding your first device. The installer and enrollment key are generated automatically.",
     "emptyNoAccess": "No devices you can see yet. Ask an administrator to add one.",
     "addDeviceNoAccess": "You don't have permission to add a device. Ask an administrator to add one.",
+    "addAgentNoAccess": "You don't have permission to install an agent. Ask an administrator to install it. You can add other assets with “{{add}}”.",
     "filterChoices": {
       "failed": "These filter choices could not be loaded: {{names}}.",
       "denied": "You don't have permission to view these filter choices: {{names}}.",
@@ -3227,19 +3256,15 @@
       "bulkPurgeSkipOther_other": "{{count}} skipped: {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} skipped because its agent never confirmed the uninstall. Delete it on its own from the device page.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} skipped because their agents never confirmed the uninstall. Delete them one at a time from the device page.",
-      "commandSent": "{{action}} sent to {{hostname}}",
       "commandCancelled": "{{action}} was not sent to {{hostname}}: the command was cancelled ({{reason}})",
       "compareNeedsTwo": "Comparison needs at least 2 agent devices.",
       "deleteFailed": "Failed to delete {{hostname}}",
       "deviceOnline": "{{hostname}} is now online.",
       "inventoryRefreshRequested": "Inventory refresh requested for {{hostname}}. Fresh data in 1–2 minutes.",
-      "maintenanceOff": "Maintenance Off",
-      "maintenanceOn": "Maintenance started",
       "multibootLinked": "Linked {{count}} devices as multi-boot profiles.",
       "networkSkipped_one": "1 network device skipped — this action applies to agent devices only.",
       "networkSkipped_other": "{{count}} network devices skipped — this action applies to agent devices only.",
       "networkSkipped": "{{count}} network devices skipped — this action applies to agent devices only.",
-      "restored": "Restored",
       "runsWhenOnline": "Runs when the device is online — expires {{date}}",
       "runsWhenOnlineNoExpiry": "Runs when the device is online",
       "scriptQueueFailed": "Failed to queue script",
@@ -3755,8 +3780,10 @@
       },
       "title": "{{name}} settings",
       "subtitle": "Manage each section independently.",
+      "readOnly": "You can view these settings. Changing them needs the permission to edit devices.",
       "navLabel": "Asset settings sections",
       "unsavedChanges": "Unsaved changes",
+      "discardMessage": "What you entered in this section has not been saved. If you go on, it is lost.",
       "refreshFailed": "Saved, but the page could not refresh. Reload to see the change.",
       "sections": {
         "identity": "Identity",
@@ -3801,6 +3828,7 @@
         "addCheck": "Add check",
         "never": "never",
         "leaveBlankToKeep": "Stored — leave blank to keep the current value",
+        "stored": "Stored",
         "snmpVersion": "SNMP version",
         "pollingInterval": "Polling interval (seconds)",
         "community": "Community string",
@@ -3942,6 +3970,9 @@
       "unchecked": "This asset was not checked for web pages yet",
       "notConfirmed": "The scan did not check whether a web page answers on this port.",
       "notVerified": "The certificate of this asset could not be verified for this address. To connect, tick the box below.",
+      "tabBlocked": "Your browser blocked the new tab. The web page can be opened by hand for about 10 minutes.",
+      "openByHand": "Open Web UI in a new tab",
+      "linkExpired": "The link has expired. Press Connect for a new one.",
       "otherPort": "Other port",
       "otherPortHint": "Open a web page on a port that the scan does not cover"
     },
@@ -4028,6 +4059,7 @@
     "unlink": "Unlink",
     "unlinking": "Unlinking…",
     "autoLinkSuppressed": "Auto-linking is off for this asset because someone unlinked it. Link it manually to turn it back on.",
+    "autoLinkSuppressedRead": "Auto-linking is off for this asset because someone unlinked it.",
     "linkManually": "Link manually…",
     "linkManuallySelectDevice": "Select a device",
     "linkManuallyLinking": "Linking…",
@@ -4060,6 +4092,7 @@
       "empty": {
         "title": "Nothing is being monitored yet",
         "titleWithCheck": "No SNMP health data",
+        "checkActive": "A network check is active for this asset, so reachability is still tracked.",
         "descriptionWithCheck": "A network check is active for this asset, so reachability is still tracked. Turn on SNMP to also collect health data.",
         "action": "Set up monitoring",
         "benefit": {
@@ -4210,6 +4243,9 @@
     "cancelled": "Queued action cancelled",
     "cancelFailed": "Failed to cancel queued action",
     "loadFailed": "Couldn't load queued actions.",
+    "showAll": "Show all ({{number}})",
+    "showAllOrMore": "Show all ({{number}} or more)",
+    "showFewer": "Show fewer",
     "empty": "No queued actions",
     "powerHold": {
       "title": "{{action}} is waiting for a running command",
@@ -4274,6 +4310,7 @@
     "decommissionOldDevice": "Remove old device",
     "decommissionSucceeded": "Old device removed",
     "message": "This device may replace {{hostname}} — review and remove the old row.",
+    "messageNoAction": "This device may replace {{hostname}}.",
     "oldDeviceDecommissioned": "Old device removed — nothing left to review.",
     "oldDeviceUnavailable": "The old device record is no longer available.",
     "title": "Possible duplicate enrollment",
@@ -4544,7 +4581,7 @@
     "linkSearchDevices": "Search devices",
     "linkSearchAssets": "Search network assets",
     "linkMoreMatches": "Shows {{shown}} of {{total}}. Search to narrow the list.",
-    "linkNoneFound": "No match in this organization.",
+    "linkNoneFound": "No match at this asset’s site.",
     "linkReadFailed": "The list could not be read.",
     "linkToDevice": "Link",
     "linkToAsset": "Link",
@@ -5257,6 +5294,7 @@
       "loadFailed": "Could not load messages.",
       "retry": "Try again",
       "loadMore": "Load more",
+      "backToList": "Back to the list",
       "selectPrompt": "Select a message to see its delivery details.",
       "detailLoadFailed": "Could not load this message.",
       "notFound": "This message was not found.",
@@ -5940,6 +5978,8 @@
     },
     "partnerRefusedReason": "Not available: the rule uses an organization or device group condition, which a partner-wide group cannot use.",
     "lagHint": "This rule's time window is shorter than {{minutes}} minutes. Rules that depend on time are re-evaluated every {{minutes}} minutes, so membership can be up to {{minutes}} minutes late.",
+    "reviewHint": "Scripts, automations and software deployments run on a device of this group only after it is admitted in the group's review list: the rule uses {{fields}}, which the device reports itself.",
+    "reviewHintReferenced": "Scripts, automations and software deployments run on a device of this group only after it is admitted in the group's review list: the rule refers to a reviewed group ({{groups}}).",
     "notSavedTitle": "Not saved with the group",
     "nameRequired": "Group name is required.",
     "conditionRequired": "Add at least one filter condition to a dynamic group.",
@@ -6332,6 +6372,9 @@
     },
     "toasts": {
       "commandSent": "{{action}}: command sent to {{hostname}}",
+      "commandQueued": "{{action}} queued for {{hostname}}.",
+      "commandNeedsApproval": "{{action}} queued for {{hostname}}. It runs only after somebody approves the device.",
+      "commandExpires": "It expires {{date}}.",
       "homebrewFailed": "Failed to queue Homebrew install for {{hostname}}",
       "homebrewQueued": "Homebrew install queued for {{hostname}}. It runs as the signed-in console user.",
       "sessionsCleared_one": "Cleared {{count}} session for {{hostname}}",
@@ -6546,7 +6589,13 @@
       "folder": "Startup Folder",
       "service": "Service",
       "scheduled_task": "Scheduled Task",
-      "login_item": "Login Item"
+      "login_item": "Login Item",
+      "run_key": "Registry",
+      "startup_folder": "Startup Folder",
+      "launch_agent": "Launch Agent",
+      "launch_daemon": "Launch Daemon",
+      "cron": "Cron Job",
+      "init_d": "init.d Script"
     },
     "totalBootTime": "Total Boot Time",
     "join": {

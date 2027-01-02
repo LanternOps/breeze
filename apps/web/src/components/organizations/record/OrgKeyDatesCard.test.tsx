@@ -364,4 +364,12 @@ describe('OrgKeyDatesCard with the keyboard', () => {
     expect(screen.getByLabelText('Label')).toHaveValue('Lease ends');
     expect(screen.getByLabelText('Label')).toHaveFocus();
   });
+
+  it('breaks a long label into a second line', async () => {
+    const label = 'Renewal of the insurance of every branch office in the harbour';
+    render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={fetchFor([keyDate({ label })]).orgFetch} />);
+    const shown = await screen.findByText(label);
+    expect(shown).not.toHaveClass('truncate');
+    expect(shown).toHaveClass('[overflow-wrap:anywhere]');
+  });
 });

@@ -10,11 +10,11 @@ import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { SearchBox } from '../shared/filter/SearchBox';
 import type { RequestFilters } from './requestsHash';
-import { FLOW_LABELS, STATUS_LABELS, type ElevationFlowType, type ElevationStatus } from './types';
+import { FLOW_KEYS, STATUS_KEYS, type ElevationFlowType, type ElevationStatus } from './types';
 import { selectClass } from './ui';
 
-const STATUS_OPTIONS = ['', ...Object.keys(STATUS_LABELS)] as (ElevationStatus | '')[];
-const FLOW_OPTIONS = ['', ...Object.keys(FLOW_LABELS)] as (ElevationFlowType | '')[];
+const STATUS_OPTIONS = ['', ...Object.keys(STATUS_KEYS)] as (ElevationStatus | '')[];
+const FLOW_OPTIONS = ['', ...Object.keys(FLOW_KEYS)] as (ElevationFlowType | '')[];
 const labelClass = 'flex min-w-0 max-w-full items-center gap-2 text-sm';
 
 /** The filter bar of the Requests tab. `organizations` is empty when there is nothing to choose between. */
@@ -66,7 +66,7 @@ export default function PamRequestFilters({ filters, onChange, organizations, co
           >
             {STATUS_OPTIONS.map((s) => (
               <option key={s || 'all'} value={s}>
-                {s ? STATUS_LABELS[s] : t('pamPamRequestsTab.filters.allStatuses', { defaultValue: 'All statuses' })}
+                {s ? t(/* i18n-dynamic */ STATUS_KEYS[s]) : t('pamPamRequestsTab.filters.allStatuses', { defaultValue: 'All statuses' })}
               </option>
             ))}
           </select>
@@ -81,7 +81,7 @@ export default function PamRequestFilters({ filters, onChange, organizations, co
           >
             {FLOW_OPTIONS.map((f) => (
               <option key={f || 'all'} value={f}>
-                {f ? FLOW_LABELS[f] : t('pamPamRequestsTab.filters.allFlows', { defaultValue: 'All flows' })}
+                {f ? t(/* i18n-dynamic */ FLOW_KEYS[f]) : t('pamPamRequestsTab.filters.allFlows', { defaultValue: 'All flows' })}
               </option>
             ))}
           </select>

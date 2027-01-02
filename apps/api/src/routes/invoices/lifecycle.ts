@@ -17,6 +17,7 @@ import { sendInvoiceEmail, resendInvoiceEmail, type SendInvoiceEmailOptions } fr
 import { writeRouteAudit } from '../../services/auditEvents';
 import { assertInvoiceBillingEnabled, assertInvoiceBillingEnabledById } from '../../services/invoiceBillingGate';
 import { invoiceActorFrom, handleServiceError } from './invoices';
+import { sourceChangesAnswer } from '../../services/invoiceSourceChangesSchema';
 import { sendInsteadOfPass } from '../../services/invoiceStaffSend';
 
 export const invoiceLifecycleRoutes = new Hono();
@@ -37,16 +38,22 @@ function composerOptions(body: Partial<z.infer<typeof sendComposerSchema>>): Sen
   };
 }
 
+// The body is optional: without the answer to the question, the draft is issued as it stands.
+const issueSchema = z.object({ sourceChanges: sourceChangesAnswer.optional() });
 invoiceLifecycleRoutes.post('/:id/issue', scopes, sendPerm, zValidator('param', idParam), async (c) => {
-  try { return c.json({ data: await issueInvoice(c.req.valid('param').id, invoiceActorFrom(c)) }); }
+  const parsed = await parseComposerBody(c, issueSchema);
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+  const { sourceChanges } = parsed.data;
+  try { return c.json({ data: await issueInvoice(c.req.valid('param').id, invoiceActorFrom(c), ...(sourceChanges ? [{ sourceChanges }] : [])) }); }
   catch (err) { return handleServiceError(c, err); }
 });
 
+const issueAndSendSchema = sendComposerSchema.extend({ sourceChanges: sourceChangesAnswer.optional() });
 // POST /:id/send — issue (if still a draft) + email. The composer body is
 // optional and shared with /resend: bulk-send, the MCP tools and the contract
 // worker POST nothing and get the classic billing-contact send unchanged.
 invoiceLifecycleRoutes.post('/:id/send', scopes, sendPerm, zValidator('param', idParam), async (c) => {
-  const parsed = await parseComposerBody(c, sendComposerSchema);
+  const parsed = await parseComposerBody(c, issueAndSendSchema);
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const id = c.req.valid('param').id;
   try {
@@ -56,7 +63,7 @@ invoiceLifecycleRoutes.post('/:id/send', scopes, sendPerm, zValidator('param', i
     // connection, and this request's transaction would still hold it.
     const actor = invoiceActorFrom(c);
     return c.json({ data: await sendInsteadOfPass(id, actor, () => sendInvoiceEmail(id, actor, composerOptions(parsed.data), {
-      deviceAppendix: parsed.data.includeDeviceAppendix,
+      deviceAppendix: parsed.data.includeDeviceAppendix, sourceChanges: parsed.data.sourceChanges,
     })) });
   } catch (err) { return handleServiceError(c, err); }
 });

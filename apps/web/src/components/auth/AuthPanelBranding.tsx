@@ -87,7 +87,7 @@ export default function AuthPanelBranding({
       <div className="space-y-10">
         <div>
           {/* Not a heading: it stands before the h1 of the page. */}
-          <p className="text-2xl font-bold leading-snug tracking-tight lg:text-3xl">
+          <p className="text-2xl font-bold leading-snug tracking-tight [overflow-wrap:anywhere] lg:text-3xl">
             {branding?.headline ?? (
               <>
                 {t('branding.headlineLine1', { defaultValue: 'Effortless endpoint' })}

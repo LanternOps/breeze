@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { dateInputValue, dateTimeInputValue, heldDateTimeFromInput } from '../../lib/filterDateTime';
 import { filterValueLabel, titleCaseValue, yesNoValue } from './filterValueLabels';
 import { fieldBaseKey } from './fieldBaseKey';
+import { SoftwareNameInput } from './SoftwareNameInput';
 
 interface ValueInputProps {
   value: FilterValue;
@@ -40,13 +41,13 @@ export function ValueInput({
       <div className={`flex flex-wrap gap-2 ${className}`}>
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
           {t('filters.value.softwareName')}
-          <input
+          <SoftwareNameInput
             type="text"
             data-testid="software-version-name-input"
             value={software.name}
             maxLength={500}
             onChange={e => onChange({ ...software, name: e.target.value })}
-            placeholder={t('filters.value.softwareExample')}
+            placeholder={t('filters.value.softwareFullNameExample')}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </label>
@@ -55,6 +56,7 @@ export function ValueInput({
           <input
             type="text"
             data-testid="software-version-value-input"
+            data-enter-applies=""
             value={software.version}
             maxLength={100}
             onChange={e => onChange({ ...software, version: e.target.value })}

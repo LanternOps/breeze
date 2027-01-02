@@ -2,16 +2,18 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useState, useMemo, useEffect } from "react";
 import { ChevronDown, ChevronRight, Clock, Loader2, Search } from "lucide-react";
-import { formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import AccessDenied from "../shared/AccessDenied";
+import { CHIP_TONE } from "../shared/chipTones";
 import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
 import { RATE_LIMIT_CONFIGS, TOOL_CATEGORY_LABEL_KEYS, groupByCategory } from "./tierConfig";
 import type { ToolCategory } from "./tierConfig";
+import { useToolName } from "./useToolName";
+
 const TIER_BADGE: Record<number, string> = {
-  1: "bg-green-500/15 text-green-700 border-green-500/30",
-  2: "bg-blue-500/15 text-blue-700 border-blue-500/30",
-  3: "bg-amber-500/15 text-amber-700 border-amber-500/30",
+  1: CHIP_TONE.success,
+  2: CHIP_TONE.info,
+  3: CHIP_TONE.warning,
 };
 /** One row of GET /ai/tool-rate-limits (#6476). */
 interface EffectiveToolRateLimit {
@@ -79,6 +81,7 @@ export function RateLimitStatus() {
   }, []);
   const toggle = (key: string) =>
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toolName = useToolName();
   const q = search.toLowerCase().trim();
   // Tools of hidden features the server does not preview are not listed.
   const previewFeatures = usePreviewFeatures();
@@ -91,10 +94,11 @@ export function RateLimitStatus() {
     return rows.filter(
       (row) =>
         row.toolName.toLowerCase().includes(q) ||
+        toolName(row.toolName).toLowerCase().includes(q) ||
         (row.permission ?? "").toLowerCase().includes(q) ||
         t(/* i18n-dynamic */ TOOL_CATEGORY_LABEL_KEYS[row.category]).toLowerCase().includes(q),
     );
-  }, [q, rows, t]);
+  }, [q, rows, t, toolName]);
   const groups = useMemo(() => groupByCategory(filtered), [filtered]);
   if (loading) {
     return (
@@ -183,6 +187,7 @@ function RateLimitCategoryGroup({
   onToggle: () => void;
 }) {
   const { t } = useTranslation("security");
+  const toolName = useToolName();
   return (
     <div className="border-b last:border-b-0">
       <button
@@ -229,7 +234,7 @@ function RateLimitCategoryGroup({
                     className="border-t border-dashed border-muted hover:bg-muted/20"
                   >
                     <td className="py-2 pl-6 font-medium">
-                      {formatToolName(cfg.toolName)}
+                      {toolName(cfg.toolName)}
                     </td>
                     <td className="py-2">
                       <span className="inline-flex items-center gap-1" data-testid="rate-limit-effective">

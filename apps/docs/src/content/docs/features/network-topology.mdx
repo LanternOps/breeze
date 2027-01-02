@@ -58,6 +58,8 @@ Physical links come from two sources. You need at least one of them at the site:
 | Turn monitoring policies or port measurement on and off, and change diagnostic targets or policies | `topology:write`, `topology:execute`, `devices:write` and `devices:execute` |
 | Start an **Explain this** investigation | `topology:read`, `devices:read` and `ai_sessions:use` |
 
+Without `topology:read` the **Topology** tab is not listed in Discovery or on a network device.
+
 By default, **Org Admin** and **Org Technician** hold `topology:read`, `topology:write` and `topology:execute`. **Partner Admin** holds every permission. **Partner Technician** and **Org Viewer** can view the map but can't change or run anything. Actions that run or schedule work also need an MFA-verified session when 2FA is enabled on your deployment.
 
 ---

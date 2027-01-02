@@ -27,4 +27,13 @@ describe('EmptyHealth (#9646)', () => {
     expect(screen.getByText('No SNMP health data')).toBeInTheDocument();
     expect(screen.getByTestId('network-detail-health-empty')).toHaveTextContent(/network check/i);
   });
+
+  it('tells a person who may not set it up that a check runs, and not what to turn on', () => {
+    const { rerender } = render(<EmptyHealth {...props} hasNetworkCheck onSetUpMonitoring={undefined} />);
+    expect(screen.getByTestId('network-detail-health-empty')).toHaveTextContent(/network check is active/i);
+    expect(screen.queryByText(/turn on/i)).toBeNull();
+    rerender(<EmptyHealth {...props} hasNetworkCheck={false} onSetUpMonitoring={undefined} />);
+    expect(screen.queryByText(/turn on|SNMP/i)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });

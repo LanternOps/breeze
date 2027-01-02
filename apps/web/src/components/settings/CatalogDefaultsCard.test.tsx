@@ -29,6 +29,14 @@ it('loads and renders the three catalog defaults', async () => {
   expect(screen.getByTestId('catalog-defaults-auto-tax-hardware')).toBeChecked();
 });
 
+it('puts the label of the markup above its field, like the help text below it', async () => {
+  renderCard();
+  const field = await screen.findByTestId('catalog-defaults-markup');
+  // The field is narrower than the card from `sm` on, so an inline label would stand against it.
+  expect(field.previousElementSibling).toHaveAttribute('for', field.id);
+  expect(field.previousElementSibling).toHaveClass('block');
+});
+
 it('PATCHes the three required base fields alongside the three catalog fields', async () => {
   fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) }); // the PATCH response
   // save() reloads on success, so a third GET follows the PATCH.

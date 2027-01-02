@@ -3,9 +3,12 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({}), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: 'alerts', action: 'write' }] } }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
+vi.mock('../../stores/orgStore', () => {
+  const state = { currentOrgId: 'org-1' };
+  return { useOrgStore: Object.assign((select?: (s: typeof state) => unknown) => (select ? select(state) : state), { getState: () => state }) };
+});
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({ useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }) }));
 vi.mock('./AlertsTabStrip', () => ({ default: () => null }));
 import { fetchWithAuth } from '../../stores/auth';

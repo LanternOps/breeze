@@ -712,7 +712,7 @@
       "autoApprove": "Approbation automatique",
       "manual": "Manuel"
     },
-    "holdAfterRelease": "Arrêter après la libération",
+    "holdAfterRelease": "Délai après la publication",
     "days": "Jours",
     "fields": {
       "name": "Nom",
@@ -726,14 +726,16 @@
     "placeholders": {
       "name": "par exemple Pilot, Broad",
       "description": "Facultatif — indiquez l’objectif de cet anneau",
-      "noDeadline": "Pas de date limite"
+      "noDeadline": "À la fin du délai après la publication"
     },
     "help": {
-      "rolloutOrder": "Les chiffres les plus bas sont déployés en premier."
+      "rolloutOrder": "Définit uniquement la place de l’anneau dans la liste. Pour qu’un anneau attende plus longtemps qu’un autre, activez « Approbation automatique » et donnez-lui plus de jours sous « Délai après la publication ».",
+      "deadlineDays": "Jours après la fin du « Délai après la publication » ou, sans délai, après la publication. Ensuite, un correctif approuvé qui manque encore compte comme en retard dans la conformité des correctifs. Sans valeur, il compte dès la fin du délai. Sans date de publication (par exemple Linux, winget, Homebrew), le jour où l’appareil a eu le correctif en attente pour la première fois compte comme publication. Rien ne s’installe tout seul une fois les jours écoulés.",
+      "rebootGraceHours": "Enregistré avec l’anneau, mais pas encore utilisé. La durée pendant laquelle un utilisateur peut reporter un redémarrage se règle dans les paramètres des correctifs de la politique de configuration."
     },
     "installEnforcement": {
       "title": "Installation forcée",
-      "description": "Combien de temps les appareils ont pour installer les correctifs approuvés, et combien de temps un utilisateur peut reporter le redémarrage. Le comportement du redémarrage lui-même est défini par la politique sur l’onglet Correctif."
+      "description": "À partir de quand les correctifs approuvés comptent comme en retard, et quelles versions sont retenues. Le moment où les correctifs s’installent et où les appareils redémarrent se règle dans les paramètres des correctifs de la politique de configuration."
     },
     "featureUpdates": {
       "title": "Mises à jour de fonctionnalités Windows",
@@ -840,7 +842,7 @@
     "searching": "Cherche...",
     "catalog": "Catalogue",
     "couldnTLoadApplicationsYouCanStill": "Impossible de charger les applications — vous pouvez toujours ajouter par paquet ID ci-dessous.",
-    "noMatches": "Pas d’allumettes.",
+    "noMatches": "Aucune correspondance.",
     "orEnterAPackageIDManually": "Ou entrer un colis ID manuellement",
     "removeRuleFor": "Supprimer la règle pour {{application}}",
     "ruleAdded": "Règle ajoutée pour {{application}}. Enregistrez l’anneau pour l’appliquer.",

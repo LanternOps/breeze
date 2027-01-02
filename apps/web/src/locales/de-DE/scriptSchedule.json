@@ -11,6 +11,19 @@
     "elevated": "Ein Zeitplan kann kein Skript mit erhöhten Rechten ausführen. Wählen Sie eine andere Identität.",
     "identity": "Sie können die Identität nicht mehr auswählen. Nehmen Sie die des Skripts."
   },
+  "osMismatch": {
+    "title": "Einige Geräte können dieses Skript nicht ausführen",
+    "question_one": "{{count}} ausgewähltes Gerät hat ein System, das {{script}} nicht unterstützt:",
+    "question_other": "{{count}} ausgewählte Geräte haben ein System, das {{script}} nicht unterstützt:",
+    "more_one": "und {{count}} weiteres",
+    "more_other": "und {{count}} weitere",
+    "unknown_one": "Das System von {{count}} anderen Gerät ist hier nicht bekannt. Es bleibt im Zeitplan und kann ebenfalls fehlschlagen.",
+    "unknown_other": "Das System von {{count}} anderen Geräten ist hier nicht bekannt. Sie bleiben im Zeitplan und können ebenfalls fehlschlagen.",
+    "result": "Wenn Sie sie behalten, wird jede Ausführung des Zeitplans für diese Geräte als fehlgeschlagen markiert.",
+    "leaveOut": "Aus dem Zeitplan weglassen",
+    "keep": "Behalten",
+    "notice": "Jede Ausführung eines Zeitplans wird für Geräte, deren System das Skript nicht unterstützt, als fehlgeschlagen markiert."
+  },
   "limitPerOrganization": "Die Grenze von 500 gilt bei der Ausführung für jede Organisation einzeln.",
   "checking": "Die Organisation der Geräte wird gelesen…",
   "checkFailed": "Die Organisation der Geräte konnte nicht gelesen werden. Versuchen Sie es erneut.",

@@ -11,6 +11,19 @@
     "elevated": "A schedule cannot run a script elevated. Choose another identity.",
     "identity": "You can no longer choose the identity. Take the script's own."
   },
+  "osMismatch": {
+    "title": "Some devices cannot run this script",
+    "question_one": "{{count}} chosen device has a system that {{script}} does not support:",
+    "question_other": "{{count}} chosen devices have a system that {{script}} does not support:",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "unknown_one": "The system of {{count}} other device is not known here. It stays in the schedule and can fail as well.",
+    "unknown_other": "The system of {{count}} other devices is not known here. They stay in the schedule and can fail as well.",
+    "result": "If you keep them, each run of the schedule is marked as failed for these devices.",
+    "leaveOut": "Leave them out of the schedule",
+    "keep": "Keep them",
+    "notice": "Each run of a schedule is marked as failed for devices whose system the script does not support."
+  },
   "limitPerOrganization": "The limit of 500 counts for each organization when it runs.",
   "checking": "Reading the organization of the devices…",
   "checkFailed": "The organization of the devices could not be read. Try again.",

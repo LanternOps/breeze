@@ -19,6 +19,7 @@ import type { WispAcknowledgeAttempt, WispAcknowledgeResponse } from '@breeze/sh
 import type { ParsedWispAttempt } from '@/lib/wispTrustReport';
 import { Dialog } from '@/components/shared/Dialog';
 import type { ReauthTier } from '@/components/settings/StepUpPrompt';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '@/lib/mfaStepUp';
 import { submitOnEnter } from '@/lib/submitOnEnter';
 import { discoverReauthTier, ReauthDiscoveryError } from '@/lib/reauthTier';
@@ -107,6 +108,9 @@ export default function WispTrustAcknowledgeDialog({
   const factorReady = tier === 'passkey' || (tier === 'totp' && code.length === 6);
   const canConfirm = !busy && problem !== 'changed' && attempts.length > 0 && reasonLength > 0 && reasonLength <= REASON_MAX && factorReady;
 
+  // The code is not counted: it is typed again in a moment, and only once valid.
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && trimmedReason !== '', busy, onClose });
+
   const problemText: Record<Problem, string> = {
     stepUp: t('aiAgentsPage.wispTrust.ack.stepUp'),
     changed: t('aiAgentsPage.wispTrust.ack.changed'),
@@ -180,7 +184,8 @@ export default function WispTrustAcknowledgeDialog({
 
   const title = t('aiAgentsPage.wispTrust.ack.title');
   return (
-    <Dialog open={open} onClose={busy ? () => {} : onClose} title={title} maxWidth="md" className="p-5" dismissOnBackdrop={false}>
+    <>
+    <Dialog open={open} onClose={requestClose} title={title} maxWidth="md" className="p-5">
       <div data-testid="wisp-trust-ack-dialog" className="space-y-4">
         <h2 className="text-base font-semibold">{title}</h2>
         <p className="text-sm font-medium">{opLabel}</p>
@@ -257,7 +262,7 @@ export default function WispTrustAcknowledgeDialog({
         )}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="rounded-md border px-3 py-2 text-sm" disabled={busy} onClick={onClose} data-testid="wisp-trust-ack-cancel">
+          <button type="button" className="rounded-md border px-3 py-2 text-sm" disabled={busy} onClick={requestClose} data-testid="wisp-trust-ack-cancel">
             {t('aiAgentsPage.wispTrust.ack.cancel')}
           </button>
           {problem === 'changed' ? (
@@ -278,5 +283,7 @@ export default function WispTrustAcknowledgeDialog({
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

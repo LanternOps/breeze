@@ -46,7 +46,7 @@ function CommentTime({ comment }: { comment: TicketComment }) {
     : channel === 'portal' ? t('ticketFeed.channel.portal') : null;
   const time = formatDateTime(createdAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   return (
-    <span className="ml-auto" title={formatDateTime(createdAt)}>
+    <span className="ml-auto whitespace-nowrap" title={formatDateTime(createdAt)}>
       {label ? `${label} · ${time}` : time}
     </span>
   );
@@ -114,8 +114,8 @@ function SystemRun({ items }: { items: TicketComment[] }) {
     <div className="space-y-1">
       {items.map((c) => (
         <div key={c.id} className="flex items-baseline gap-2 px-1 text-xs text-muted-foreground">
-          <span>{systemLine(c, t)}</span>
-          <span title={formatDateTime(c.createdAt)}>{formatTime(c.createdAt, { hour: '2-digit', minute: '2-digit' })}</span>
+          <span className="[overflow-wrap:anywhere]">{systemLine(c, t)}</span>
+          <span className="max-sm:shrink-0 max-sm:whitespace-nowrap" title={formatDateTime(c.createdAt)}>{formatTime(c.createdAt, { hour: '2-digit', minute: '2-digit' })}</span>
         </div>
       ))}
     </div>
@@ -218,7 +218,7 @@ function CommentEditor({ session, onCancel, onSave }: { session: EditSession; on
         <button
           type="button"
           onClick={() => onSave(draft)}
-          className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white"
+          className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
           data-testid={`ticket-comment-edit-save-${session.id}`}
         >
           {t('common:actions.save')}
@@ -287,7 +287,7 @@ function FeedRows({
           ) : b.item.deleted ? (
             <div
               key={b.item.id}
-              className="rounded-lg border border-dashed p-3 text-sm italic text-muted-foreground"
+              className="rounded-lg border border-dashed p-3 text-sm italic text-muted-foreground [overflow-wrap:anywhere]"
               data-testid={`ticket-comment-deleted-${b.item.id}`}
             >
               {t('ticketFeed.commentDeleted', { author: b.item.authorName ?? t('ticketFeed.commentFallback') })}
@@ -305,8 +305,8 @@ function FeedRows({
               )}
               data-testid={`ticket-comment-${b.item.id}`}
             >
-              <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{b.item.authorName ?? (isCustomerSide(b.item) ? t('ticketFeed.requester') : t('ticketFeed.technician'))}</span>
+              <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">{b.item.authorName ?? (isCustomerSide(b.item) ? t('ticketFeed.requester') : t('ticketFeed.technician'))}</span>
                 {isCustomerSide(b.item) && b.item.authorRole !== 'participant' && b.item.authorName && (
                   // Same tag as message 1 (the description): who is speaking.
                   <span data-testid={`ticket-comment-requester-${b.item.id}`}>{t('ticketFeed.requester')}</span>
@@ -319,7 +319,7 @@ function FeedRows({
                   </span>
                 )}
                 {b.item.originPrincipalKind === 'ai_agent' && b.item.isPublic && b.item.replyApprovedByName && (
-                  <span data-testid="ticket-feed-ai-reply-badge">
+                  <span className="[overflow-wrap:anywhere]" data-testid="ticket-feed-ai-reply-badge">
                     {t('ticketFeed.aiReplyBadge')} · {t('ticketFeed.aiReplyApprovedBy', { name: b.item.replyApprovedByName })}
                   </span>
                 )}
@@ -356,7 +356,7 @@ function FeedRows({
                   onSave={(draft) => saveEdit(b.item.id, b.item.content, draft)}
                 />
               ) : (
-                <p className="max-w-[72ch] whitespace-pre-wrap text-sm">{b.item.content}</p>
+                <p className="max-w-[72ch] whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{b.item.content}</p>
               )}
               {/* W08 #3902. A soft-deleted comment renders through the branch
                   above and therefore never reaches this line — its photos go

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { createCancellableRequest } from '@/lib/cancellableRequest';
 import { useHashState } from '@/lib/useHashState';
 import { applyOrgSwitch, consumeSwitchToast, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { navigateTo } from '@/lib/navigation';
@@ -149,13 +150,13 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
       keptByUserSwitch = null;
       setDecided(hashSite);
     }
-    const controller = new AbortController();
+    const request = createCancellableRequest();
     setLookup({ siteId: hashSite, result: 'loading' });
     const settle = (result: Lookup['result']) => {
-      if (!controller.signal.aborted) setLookup({ siteId: hashSite, result });
+      if (!request.cancelled) setLookup({ siteId: hashSite, result });
     };
     // Never scoped to the header's organization: the site names its own.
-    fetchWithAuth(`/orgs/sites/${hashSite}`, { orgIdOverride: null, signal: controller.signal })
+    fetchWithAuth(`/orgs/sites/${hashSite}`, { orgIdOverride: null, signal: request.signal })
       .then(async (res) => {
         if (res.status === 403) return settle('forbidden');
         if (res.status === 404) return settle('notFound');
@@ -171,12 +172,13 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
         settle(site);
       })
       .catch((err) => {
-        if (controller.signal.aborted) return;
+        if (request.cancelled) return;
         console.error('[useSiteFromHash] site lookup failed', err);
         settle('error');
-      });
+      })
+      .finally(request.settle);
     return () => {
-      controller.abort();
+      request.cancel();
       // A later return to this key (Back) resolves it again rather than reusing this answer.
       setLookup(null);
     };

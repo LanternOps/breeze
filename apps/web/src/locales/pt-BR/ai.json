@@ -178,7 +178,7 @@
     "unflagConversation": "Remover sinalização da conversa",
     "flagConversation": "Sinalizar conversa para revisão",
     "flaggedLocked": "Sinalizada para revisão. Só o seu provedor de serviços pode remover a sinalização.",
-    "closeShortcut": "Fechar (Cmd+Shift+A)",
+    "closeShortcut": "Fechar ({{keys}})",
     "searchPlaceholder": "Pesquisar conversas...",
     "noResults": "Nenhum resultado encontrado",
     "untitledConversation": "Conversa sem título",
@@ -291,6 +291,10 @@
       "title": "A IA para Office do Breeze não está habilitada nesta instância.",
       "description": "Defina <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (o registro do aplicativo de suplemento do Entra) na API e recarregue."
     },
+    "notEnabledForPartner": {
+      "title": "A IA para Office do Breeze está desativada para o seu parceiro.",
+      "description": "O operador deste servidor do Breeze a ativa individualmente para cada parceiro. Peça a ele que a ative e recarregue esta página."
+    },
     "title": "Organizações clientes",
     "description": "Provisione o Breeze AI for Office por organização cliente: mapeie o locatário do Entra, conceda consentimento de administrador, habilite a política e implante os suplementos.",
     "object": "organizações",
@@ -303,7 +307,8 @@
     },
     "manage": "Gerenciar",
     "setUp": "Configurar",
-    "policy": "Política",
+    "editPolicy": "Editar política",
+    "viewPolicy": "Ver política",
     "unmap": "Desmapear",
     "noOrganizations": "Nenhuma organização",
     "removeMapping": {
@@ -509,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Todos os aplicativos",
-    "allOrgs": "Todo o parceiro",
+    "allOrgs": "Todas as organizações",
     "org": "Organização",
     "errors": {
       "delete": "Falha ao excluir o modelo",
@@ -544,7 +549,7 @@
     "linkFailed": "Não foi possível abrir o modelo deste link. Ele pode não existir mais ou você pode não ter acesso a ele.",
     "categoryPlaceholder": "ex.: finanças",
     "promptBody": "Corpo do prompt",
-    "partnerWide": "Todas as organizações (todo o parceiro)",
+    "partnerWide": "Todas as organizações",
     "scopeImmutable": "O escopo não pode mudar após a criação — exclua e recrie para movê-lo.",
     "appsHint": "Deixe todos desmarcados para exibir este modelo em todos os aplicativos.",
     "saveChanges": "Salvar alterações",
@@ -616,7 +621,7 @@
     "renameHint": "Clique duas vezes para renomear"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Nova guia (Cmd+Shift+N)",
+    "newTabShortcut": "Nova guia ({{keys}})",
     "new": "Nova"
   },
   "createTicketFromChatModal": {

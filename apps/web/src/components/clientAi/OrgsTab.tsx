@@ -18,6 +18,7 @@ import { FilterBar } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from "../shared/list";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { EmptyState, MissingValue, readBody } from "../shared/states";
+import { loadErrorFromStatus } from "../shared/states/loadError";
 import { showToast } from "../shared/Toast";
 import { Dialog } from "../shared/Dialog";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -79,6 +80,38 @@ const STATUS_CHIP: Record<OrgStatus, { tone: string; icon: LucideIcon; testId: s
   notProvisioned: { tone: CHIP_TONE.neutral, icon: Unplug, testId: "ai-office-status-unprovisioned" },
 };
 
+/** The 404 of the admin group's gate while AI for Office is off for the partner; the other one is the server's setting. */
+export const PARTNER_OFF = "client_ai_partner_not_enabled";
+/** A 404 that says AI for Office is off on this server. One of another kind is a failure: an older server does not know the address. */
+export const isServerOff = (body: { code?: unknown; error?: unknown } | null) =>
+  body?.code === "client_ai_not_configured"
+  // What a server says that sends no code yet.
+  || (body?.code === undefined && body?.error === "Breeze AI for Office is not enabled");
+
+/** Says which switch is off, the partner's or the server's, and who turns it on. */
+export function NotEnabledNotice({ partnerOff }: { partnerOff: boolean }) {
+  const { t } = useTranslation("ai");
+  return (
+    <div
+      className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
+      data-testid="ai-office-not-enabled"
+    >
+      <p className="font-medium text-foreground">
+        {partnerOff ? t("orgsTab.notEnabledForPartner.title") : t("orgsTab.notEnabled.title")}
+      </p>
+      <p className="mt-1">
+        {partnerOff ? t("orgsTab.notEnabledForPartner.description") : (
+          <Trans
+            i18nKey="orgsTab.notEnabled.description"
+            ns="ai"
+            components={{ code: <code className="rounded bg-muted px-1" /> }}
+          />
+        )}
+      </p>
+    </div>
+  );
+}
+
 const COLUMNS = ["organization", "status", "aiEnabled", "entraTenant", "cost", "messages"];
 
 export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
@@ -94,6 +127,12 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   const list = useWholeList<OrgStatusRow>("/client-ai/admin/orgs", async () => {
     const res = await fetchWithAuth("/client-ai/admin/orgs");
     if (res.status === 401) void navigateTo("/login", { replace: true });
+    if (res.status === 404) {
+      const body: unknown = await res.json().catch(() => null);
+      // What is off travels with the error, so a late answer for another organization cannot leave it behind.
+      const answer = body as { code?: unknown; error?: unknown } | null;
+      throw { ...loadErrorFromStatus(404, body), off: answer?.code === PARTNER_OFF ? "partnerOff" : isServerOff(answer) ? "serverOff" : undefined };
+    }
     return (await readBody<{ data?: OrgStatusRow[] }>(res)).data ?? [];
   });
   const { rows } = list.source;
@@ -193,7 +232,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       visibleFor: (row) => canWrite || row.mapped,
       primary: true,
     },
-    action("policy", t("orgsTab.policy"), (row) => onOpenPolicy(row.orgId)),
+    action("policy", canWrite ? t("orgsTab.editPolicy") : t("orgsTab.viewPolicy"), (row) => onOpenPolicy(row.orgId)),
     {
       ...action("unmap", t("orgsTab.unmap"), setUnmapOrg),
       permission: "organizations:write",
@@ -206,27 +245,11 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
     return [row.orgName, row.entraTenantId ?? ""].some((text) => text.toLowerCase().includes(needle));
   }, []);
 
-  // CLIENT_AI_ENTRA_CLIENT_ID dark-gate (Plan 1): the whole /client-ai/admin
-  // group 404s until the add-in app registration is configured on the API.
-  if (list.source.error?.kind === "notFound") {
-    return (
-      <div
-        className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
-        data-testid="ai-office-not-enabled"
-      >
-        <p className="font-medium text-foreground">
-          {t("orgsTab.notEnabled.title")}
-        </p>
-        <p className="mt-1">
-          <Trans
-            i18nKey="orgsTab.notEnabled.description"
-            ns="ai"
-            components={{ code: <code className="rounded bg-muted px-1" /> }}
-          />
-        </p>
-      </div>
-    );
-  }
+  // The whole /client-ai/admin group 404s until the add-in app registration is
+  // configured on the API (CLIENT_AI_ENTRA_CLIENT_ID), and while AI for Office is
+  // off for the partner. An older API sends no code: then it is said as before.
+  const off = (list.source.error as { off?: "partnerOff" | "serverOff" } | null)?.off;
+  if (off) return <NotEnabledNotice partnerOff={off === "partnerOff"} />;
 
   const wizardRow = wizardOrgId
     ? (rows.find((r) => r.orgId === wizardOrgId) ?? null)
@@ -451,14 +474,14 @@ function OnboardingWizard({
         {t("orgsTab.wizard.title", { orgName: row.orgName })}
       </h2>
       <div
-        className="mt-3 flex items-center gap-2"
+        className="mt-3 flex flex-wrap items-center gap-2"
         data-testid="ai-office-wizard-steps"
       >
         {steps.map((s, i) => (
           <div key={s.n} className="flex items-center gap-2">
             {i > 0 && <div className="h-px w-6 bg-border" />}
             <span
-              className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ${
+              className={`inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-medium ${
                 step === s.n
                   ? "bg-primary text-primary-foreground"
                   : step > s.n

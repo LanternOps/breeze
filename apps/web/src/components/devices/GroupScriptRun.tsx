@@ -148,7 +148,10 @@ export function useGroupScriptRun({
 
   /** The reason of a refusal in plain words, with the names of the groups it is about. */
   const describe = (err: unknown, groups: ScriptRunGroup[], fallback: string): string => {
-    const names = new Map(groups.map((group) => [group.id, group.name]));
+    // Two groups with the same name are told apart by their owner.
+    const label = ({ name, owner }: ScriptRunGroup) =>
+      owner && groups.filter((group) => group.name === name).length > 1 ? `${name} · ${owner}` : name;
+    const names = new Map(groups.map((group) => [group.id, label(group)]));
     const ids = err instanceof ActionError ? (err.body as { groupIds?: unknown } | null | undefined)?.groupIds : undefined;
     const named = (Array.isArray(ids) ? ids : []).flatMap((id) => names.get(String(id)) ?? []);
     if (err instanceof ActionError && err.code === "GROUP_NOT_FOUND" && named.length > 0) {

@@ -1,12 +1,24 @@
 // Selecting findings and dismissing several at once, with the real service and
 // runAction: only the requests are answered here.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
-import FindingsFeed from './FindingsFeed';
+import Feed from './FindingsFeed';
+
+/** As on the page, whose Refresh reads the findings too. */
+function FindingsFeed() {
+  const [refreshes, setRefreshes] = useState(0);
+  return (
+    <>
+      <button type="button" data-testid="findings-refresh" onClick={() => setRefreshes((n) => n + 1)}>Refresh</button>
+      <Feed refreshes={refreshes} />
+    </>
+  );
+}
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -211,7 +223,7 @@ describe('dismissing several findings', () => {
     confirm();
     await screen.findByTestId('findings-empty');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Fleet Findings' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByTestId('findings-feed')).toHaveFocus());
   });
 
   it.each([
@@ -446,7 +458,7 @@ describe('the ticks and the question belong to the list on screen', () => {
       { type: 'warning', message: 'Nothing was dismissed: every selected finding left the list or was closed meanwhile.' },
     ]]);
     expect(patched).toEqual([]);
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Fleet Findings' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByTestId('findings-feed')).toHaveFocus());
   });
 
   it('a read that answers while the findings are dismissed changes nothing in the question', async () => {

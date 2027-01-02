@@ -165,7 +165,7 @@ describe('FleetDesignPage', () => {
     expect(screen.getByText('Loading design…')).toBeInTheDocument();
 
     await act(async () => answer(other));
-    expect(await screen.findByText('1 devices · 80% confidence')).toBeInTheDocument();
+    expect(await screen.findByText('1 device · 80% confidence')).toBeInTheDocument();
     // The list of the former design's role is not open here.
     expect(screen.queryByTestId('fleet-design-devices-shared_workstation')).not.toBeInTheDocument();
   });

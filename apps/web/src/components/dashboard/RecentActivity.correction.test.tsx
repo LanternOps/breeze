@@ -37,7 +37,8 @@ describe('RecentActivity: corrected and correcting audit entries', () => {
     ['unknown', 'request', 'Request outcome unknown', 'It is not known whether the request that recorded this saved its database changes.'],
   ] as const)('marks a corrected entry (%s, %s) and keeps its action', (outcome, part, label, sentence) => {
     show(ordinary, corrected(outcome, part));
-    expect(screen.getAllByTestId('audit-correction-mark')).toHaveLength(1);
+    // One in the table, one in the cards of a phone.
+    expect(screen.getAllByTestId('audit-correction-mark')).toHaveLength(2);
     const cell = actionCell(1);
     expect(within(cell).getByText('Turned on maintenance mode')).toBeInTheDocument();
     const mark = within(cell).getByTestId('audit-correction-mark');
@@ -66,5 +67,21 @@ describe('RecentActivity: corrected and correcting audit entries', () => {
     expect(actionCell().innerHTML).toBe('Turned off maintenance mode');
     expect(screen.queryByTestId('audit-correction-mark')).toBeNull();
     expect(screen.queryByTestId('audit-corrects-note')).toBeNull();
+  });
+});
+
+describe('RecentActivity: how an entry ended', () => {
+  it.each([['failure', 'Failed'], ['denied', 'Denied'], ['dispatched', 'Sent']] as const)('says so for %s', (result, word) => {
+    show({ ...ordinary, result });
+    const cell = actionCell();
+    expect(within(cell).getByText('Turned off maintenance mode')).toBeInTheDocument();
+    expect(within(cell).getByTestId('audit-result')).toHaveTextContent(new RegExp(`^${word}$`));
+  });
+
+  it('draws nothing for a success, for an entry without a result, and for a correcting entry', () => {
+    // The stored failure of a correcting entry is about the entry it corrects.
+    show({ ...ordinary, result: 'success' }, ordinary, { ...correcting, result: 'failure' });
+    expect(screen.queryByTestId('audit-result')).toBeNull();
+    expect(actionCell().innerHTML).toBe('Turned off maintenance mode');
   });
 });

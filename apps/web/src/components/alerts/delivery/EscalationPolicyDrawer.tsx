@@ -6,6 +6,7 @@ import { useDeliveryResource } from './useDeliveryResource';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import { Drawer } from '../../shared/Drawer';
+import PermissionMissing from './PermissionMissing';
 import type { ChannelChoice } from './useDeliveryResource';
 import type { UnlistedChannel } from './useUnlistedChannels';
 import type { EditableEscalationPolicy } from './deliveryActions';
@@ -52,10 +53,12 @@ function normalizeSteps(raw: unknown): { steps: Step[]; repaired: boolean } {
   return { steps, repaired };
 }
 
-export default function EscalationPolicyDrawer({ open, readOnly = false, policy, channels, unlisted = () => 'unknown', orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
+export default function EscalationPolicyDrawer({ open, readOnly = false, permissionMissing = false, policy, channels, unlisted = () => 'unknown', orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
   /** To read only: every field is locked, and there is no Save. */
   readOnly?: boolean;
+  /** It is locked because the person lacks the permission, and says so. */
+  permissionMissing?: boolean;
   policy: EditableEscalationPolicy | null; channels: ChannelChoice[]; orgId: string | null;
   /** What a channel of a step is that `channels` does not hold. */
   unlisted?: (id: string) => UnlistedChannel;
@@ -112,6 +115,7 @@ export default function EscalationPolicyDrawer({ open, readOnly = false, policy,
   return (
     <Drawer open={open} onClose={onCancel} title={readOnly ? t('deliveryPage.escalation.view') : policy ? t('deliveryPage.escalation.edit') : t('deliveryPage.escalation.new')} width="max-w-lg" dataTestId="escalation-policy-drawer" closeDisabled={saving}>
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4" data-testid="escalation-policy-drawer-body">
+        {permissionMissing && <PermissionMissing />}
         {initial.repaired && <p data-testid="escalation-legacy-repaired" className="text-sm text-muted-foreground">{t('deliveryPage.escalation.legacyRepaired')}</p>}
         {!policy && showOwnerScope && (
           <fieldset className="space-y-2 rounded-md border p-3" data-testid="escalation-owner">

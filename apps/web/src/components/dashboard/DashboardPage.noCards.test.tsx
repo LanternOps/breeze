@@ -2,13 +2,13 @@ import '@/lib/i18n';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (orig) => ({ ...(await orig<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn(), fetchAndApplyPreferences: vi.fn() }));
 
 const navigation = vi.hoisted(() => ({ links: [] as Array<{ name: string; href: string }> }));
 vi.mock('../extensions/useExtensionNavigation', () => ({ useExtensionNavigation: () => navigation.links }));
 
 import DashboardPage from './DashboardPage';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useRecentsStore } from '../../stores/recentsStore';
@@ -36,6 +36,11 @@ const noCards = () => screen.queryByTestId('dashboard-no-cards');
 
 beforeEach(() => {
   fetchMock.mockReset();
+  // The account still holds what the sign-in stored.
+  vi.mocked(fetchAndApplyPreferences).mockImplementation(async () => {
+    const { user, updateUser } = useAuthStore.getState();
+    if (user?.permissions) updateUser({ permissions: [...user.permissions] });
+  });
   navigation.links = [];
   useAuthStore.setState({ tokens: null });
   localStorage.clear();
@@ -138,7 +143,8 @@ describe('the dashboard of a person whose role opens none of its cards (#14905)'
   it('has the entries of the menu that a switch of the partner or an extension adds', async () => {
     navigation.links = [{ name: 'Field notes', href: '/extensions/field-notes/list' }];
     serve({ '/orgs/partners/me': () => answer({ aiForOfficeEnabled: true }) });
-    signIn(BILLING);
+    // The entry also asks for the right to read organizations.
+    signIn([...BILLING, ...grant('organizations:read')]);
     useAuthStore.setState({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } as never });
     render(<DashboardPage />);
     const state = within(await screen.findByTestId('dashboard-no-cards'));
@@ -146,14 +152,17 @@ describe('the dashboard of a person whose role opens none of its cards (#14905)'
     expect(state.getByRole('link', { name: 'Field notes' })).toHaveAttribute('href', '/extensions/field-notes/list');
   });
 
-  it('stays away while the recently viewed card is there', async () => {
+  it('keeps its links under the recently viewed card, and says that there is nothing else', async () => {
     useRecentsStore.getState().hydrate('u1');
     useRecentsStore.getState().recordDevice({ id: 'd1', name: 'host-1' });
     signIn(BILLING);
     render(<DashboardPage />);
-    await screen.findByTestId('dashboard-recently-viewed');
-    await settle();
-    expect(noCards()).toBeNull();
+    const state = within(await screen.findByTestId('dashboard-no-cards'));
+    const recent = screen.getByTestId('dashboard-recently-viewed');
+    expect(recent).toHaveTextContent('host-1');
+    expect(recent.compareDocumentPosition(noCards()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(state.getByRole('heading', { level: 2 })).toHaveTextContent('Nothing else on the dashboard for your role');
+    expect(state.getByRole('link', { name: 'Quotes' })).toHaveAttribute('href', '/billing/quotes');
   });
 
   describe('the service desk, whose role reads tickets and time alone', () => {

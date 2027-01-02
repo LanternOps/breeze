@@ -7,11 +7,13 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 Fleet Hygiene turns per-device noise into fleet-wide signal. Instead of raising one alert per device, Breeze groups related device signals into a single **finding** — "CPU spike pattern on 7 devices", "Low reliability: 12 devices below 50" — and lets you fix the whole population with **one remediation run**, tracking the outcome on every device individually.
 
-The **Fleet Findings** feed is on the **Findings** page (`/fleet`), under the fleet stat cards. In the sidebar, open **AI** and choose **Findings** under **Workers**. The sidebar entry needs the permission to view AI agents (`ai_agents:read`): *"Cross-device patterns worth one action instead of many."*
+The findings are listed on the **Findings** page (`/fleet`), under the fleet stat cards: one row for each finding, with the number of devices it affects. Open a row to see the evidence and what can be done. In the sidebar, open **AI** and choose **Findings** under **Workers**. The sidebar entry needs the permission to view AI agents (`ai_agents:read`).
 
 The feed shows open and acknowledged findings. Use **Add filter** to narrow it by finding type, severity or status, and by organization while **All organizations** is selected at the top of the page. The filter is part of the page address, so a copied link opens the same list.
 
 To dismiss several findings at once, tick them and choose **Dismiss** in the bar above the list. You need the permission to change devices (`devices:write`) to see the checkboxes. You must give a reason, as you do when you dismiss a single finding. It is stored on every finding that is dismissed. When the ticked findings belong to several organizations, do not name one of them in it. Findings that could not be dismissed stay ticked, and the message says why.
+
+Acknowledging, dismissing and reopening a finding needs the permission to change devices (`devices:write`). Without it, and without the device-execute permission, the drawer shows the finding without the buttons that change it.
 
 Resolved findings are listed on their own, not together with another status, and only the newest 500 are shown.
 
@@ -45,7 +47,7 @@ While a finding is open, each scan keeps it current: devices join and leave the 
 Remediation requires the device-execute permission and a fresh **MFA check** — it is the one action in this feature that re-prompts for MFA. A fix that runs a saved script also requires the script-execute permission, the same permission running that script directly needs. Only open and acknowledged findings can be remediated.
 
 <Steps>
-1. **Open the finding** from the Fleet Findings feed. The drawer shows the **Summary**, **Evidence**, **Affected devices**, and **Remediation history**.
+1. **Open the finding** from the list on the Findings page. The drawer shows the **Summary**, **Evidence**, **Affected devices**, and **Remediation history**.
 
 2. **Choose "Remediate across N devices"** ("Remediate on 1 device" for a single one), pick one of three fixes, and choose **Next**:
    - **Run a script** — choose a script from your library and fill its parameters. Scripts with parameters filled from variables, secrets, or device fields cannot be used here. Devices whose OS can't run the script are automatically excluded.

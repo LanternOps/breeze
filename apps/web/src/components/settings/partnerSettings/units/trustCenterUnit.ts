@@ -2,6 +2,7 @@ import { TRUST_INTRO_MAX_CHARS, type TrustTemplateSettings as TemplateSettings }
 import { fetchWithAuth } from '@/stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { i18n } from '@/lib/i18n';
+import { isEmptyHtml } from '@/lib/isEmptyHtml';
 import { navigateTo } from '@/lib/navigation';
 import { getTrustPageTemplate, updateTrustPageTemplate, type TrustTemplateState } from '@/lib/api/trustPageTemplate';
 import { VALID_TAB, type TabValidity } from '../saveUnits';
@@ -18,11 +19,6 @@ export type TrustCenterValue = {
   draft: TemplateSettings;
   intro: string;
 };
-
-/** The editor emits `<p></p>` for an empty document; on the template that is "no template intro" (null). */
-export function isEmptyHtml(html: string): boolean {
-  return html.replace(/<[^>]*>/g, '').trim() === '' && !/<(img|table|hr)\b/i.test(html);
-}
 
 const tr = (key: string) => i18n.t(/* i18n-dynamic */ `organizations:orgRecord.trust.${key}`);
 const toLogin = () => { void navigateTo('/login', { replace: true }); };

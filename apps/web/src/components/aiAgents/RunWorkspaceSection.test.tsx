@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -86,4 +87,18 @@ describe('RunWorkspaceSection wording', () => {
     rerender(<RunWorkspaceSection workspace={{ ...workspace, status: 'paused' }} />);
     expect(getByTestId('run-workspace-status')).toHaveTextContent(/^paused$/);
   });
+});
+
+it('writes its seconds in the language of the person, and as before in English', () => {
+  const text = () => {
+    const { container, unmount } = render(<RunWorkspaceSection workspace={workspace} />);
+    const all = container.textContent;
+    unmount();
+    return all;
+  };
+  const english = text();
+  expect(english).toContain('41.0s');
+  expect(english).toContain('1.8s');
+  formatsIn('fr-FR');
+  expect(text()).toContain('1,8s');
 });

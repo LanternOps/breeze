@@ -54,10 +54,8 @@ const ADMIN_EMAIL = 'admin@breeze.local';
 
 /**
  * The stack's seeded admin is not a platform admin; the page and its routes are for platform
- * admins only. Returns the value to put back, so the spec leaves the stack as it found it.
+ * admins only. Specs go through `claimPlatformAdmin`, which keeps two of them apart.
  */
-export function setPlatformAdmin(on: boolean): boolean {
-  const before = psql(`SELECT is_platform_admin FROM users WHERE email = '${ADMIN_EMAIL}'`) === 't';
+export function setPlatformAdmin(on: boolean): void {
   psql(`UPDATE users SET is_platform_admin = ${on} WHERE email = '${ADMIN_EMAIL}'`);
-  return before;
 }

@@ -675,15 +675,15 @@
   },
   "scriptAiMessages": {
     "tool": {
-      "applyFailed": "Editöre başvuru yapılamadı",
-      "applied": "Editöre uygulandı",
+      "applyFailed": "Düzenleyiciye uygulanamadı",
+      "applied": "Düzenleyiciye uygulandı",
       "call": "Araç çağrısı"
     },
     "approval": {
       "title": "Onay Gerekli",
       "approve": "Onayla",
       "reject": "Reddet",
-      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
+      "policyRefused": "Kuruluşunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
       "openInApprovals": "Eylem Onayları'nda aç"
     },
     "empty": {
@@ -793,11 +793,12 @@
       "removedOutside_other": "Filtrelerin dışındaki {{count}} seçili cihaz seçimden kaldırıldı.",
       "tooManyConditions": "Gelişmiş Filtreler burada en fazla {{left}} koşul içerebilir. Bir filtrede en fazla {{max}} koşul olur; kalanını arama, durum ve işletim sistemi kullanır. Bazı koşulları kaldırın."
     },
-    "matchCount": "{{count}} eşleşmesi",
+    "matchCount_one": "{{count}} eşleşme",
+    "matchCount_other": "{{count}} eşleşme",
     "empty": {
       "noCompatibleDevices": "Uyumlu cihaz bulunamadı. Bu komut dosyası {{os}} gerektirir.",
-      "offlineFiltered_one": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
-      "offlineFiltered_other": "Hiçbir {{status}} cihaz eşleşmiyor. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_one": "“{{status}}” durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
+      "offlineFiltered_other": "“{{status}}” durumunda eşleşen cihaz yok. {{count}} uyumlu cihaz durum filtresi tarafından gizleniyor — dahil etmek için tüm cihazları göster.",
       "showAllDevices": "Tüm cihazları göster"
     },
     "leftOut": {
@@ -805,11 +806,13 @@
       "counted_one": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir.",
       "counted_other": "Yalnızca “{{status}}” durumundaki cihazlar listeleniyor. {{formatted}} cihaz daha bu komut dosyasını çalıştırabilir."
     },
-    "orSeparator": "veya ",
+    "orSeparator": " veya ",
     "progress": {
-      "submitting": "{{count}} cihazlara gönderiliyor...",
+      "submitting_one": "{{count}} cihaza gönderiliyor...",
+      "submitting_other": "{{count}} cihaza gönderiliyor...",
       "submitted": "{{count}} cihazlara gönderildi",
-      "admitted": "{{count}} cihazdan {{admitted}} tanesi kuyruğa kabul edildi",
+      "admitted_one": "{{count}} cihazdan {{admitted}} tanesi kuyruğa kabul edildi",
+      "admitted_other": "{{count}} cihazdan {{admitted}} tanesi kuyruğa kabul edildi",
       "submittingTarget": "Gönderiliyor"
     },
     "admission": {
@@ -851,10 +854,15 @@
     },
     "confirm": {
       "title": "Yürütmeyi Onayla",
-      "description": "{{count}} cihaz(lar)ında {{runAs}} olarak “{{name}}” komutunu çalıştırın. Komut dosyaları sıraya alınır ve hemen yürütülmeye başlar.",
-      "descriptionOffline": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır."
+      "question_one": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın.",
+      "question_other": "“{{name}}” betiğini {{count}} cihazda {{runAs}} olarak çalıştırın.",
+      "startsNow": "Betikler sıraya alınır ve hemen çalışmaya başlar.",
+      "offlineLater_one": "Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{count}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
+      "offlineLater_other": "Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{count}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
+      "offlineUnknown": "Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, çevrimdışı cihazlar tekrar çevrimiçi olduğunda çalışır."
     },
-    "selectedCount": "{{count}} cihaz seçildi",
+    "selectedCount_one": "{{count}} cihaz seçildi",
+    "selectedCount_other": "{{count}} cihaz seçildi",
     "executeBlocked": "Çalıştırma kullanılamıyor: seçili bir cihaz bu betiği burada çalıştıramıyor (gösterilenden farklı bir kuruluşa ait olabilir veya artık erişilebilir değil).",
     "languages": {
       "powershell": "PowerShell",
@@ -883,38 +891,54 @@
     "groups": {
       "title": "Cihaz gruplarını seçin",
       "searchPlaceholder": "Gruplarda ara",
-      "selectedCount": "{{count}} grup seçildi",
+      "selectedCount_one": "{{count}} grup seçildi",
+      "selectedCount_other": "{{count}} grup seçildi",
       "dynamic": "Dinamik",
-      "deviceCount": "{{count}} cihaz",
+      "deviceCount_one": "{{count}} cihaz",
+      "deviceCount_other": "{{count}} cihaz",
       "loading": "Cihaz grupları yükleniyor...",
       "loadFailed": "Cihaz grupları yüklenemedi.",
       "retry": "Yeniden dene",
       "empty": "Cihaz grubu bulunamadı.",
+      "allOrganizationsHint": "Tüm kuruluşların grupları, üst bilgide Tüm kuruluşlar gösterildiğinde görünür.",
       "tooManyGroups": "Bir çalıştırma en fazla {{max}} grubu hedefleyebilir.",
       "countingMembers": "Üyeler sayılıyor...",
       "countFailed": "Seçilen grupların üyeleri sayılamadı. Sunucu, çalıştırma sırasında sınırı denetler.",
       "detailsFailed": "Bu cihazlardan hangilerinin betiğin işletim sistemiyle uyumlu, hangilerinin çevrimdışı olduğu okunamadı.",
-      "summaryUnique": "Seçilen gruplarda {{count}} benzersiz cihaz",
-      "summaryCompatible": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
-      "summaryOffline": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
+      "summaryUnique_one": "Seçilen gruplarda {{count}} benzersiz cihaz",
+      "summaryUnique_other": "Seçilen gruplarda {{count}} benzersiz cihaz",
+      "summaryCompatible_one": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
+      "summaryCompatible_other": "{{count}} cihaz bu betiği çalıştırabilir (uyumlu işletim sistemi)",
+      "summaryOffline_one": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
+      "summaryOffline_other": "Bunlardan {{count}} tanesi çevrimdışı ve cihaz çevrimiçi olduğunda çalışacak",
       "membershipNote": "Dinamik grup üyeliği son değerlendirmeye göredir ve çalıştırma başlarken yeniden okunur.",
       "overCap": "Bu gruplar {{count}} benzersiz cihaz içeriyor; bu, çalıştırma başına {{max}} sınırını aşıyor. Bir grubun seçimini kaldırın veya çalıştırmayı bölün.",
-      "submitting": "{{count}} gruba gönderiliyor...",
+      "submitting_one": "{{count}} gruba gönderiliyor...",
+      "submitting_other": "{{count}} gruba gönderiliyor...",
       "warningsTitle": "Sunucudan notlar",
-      "confirmDescription": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler sıraya alınır ve hemen çalışmaya başlar.",
-      "confirmDescriptionOffline": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, {{offline}} çevrimdışı cihaz tekrar çevrimiçi olduğunda çalışır.",
-      "confirmDescriptionUnknown": "“{{name}}” betiğini {{groups}} cihaz grubunda {{runAs}} olarak çalıştırın. Betikler şimdi sıraya alınır: çevrimiçi cihazlar hemen başlar, çevrimdışı cihazlar tekrar çevrimiçi olduğunda çalışır.",
-      "confirmMembers": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
+      "question_one": "“{{name}}” betiğini {{count}} cihaz grubunda {{runAs}} olarak çalıştırın.",
+      "question_other": "“{{name}}” betiğini {{count}} cihaz grubunda {{runAs}} olarak çalıştırın.",
+      "confirmMembers_one": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
+      "confirmMembers_other": "Şu anda bu gruplarda {{count}} benzersiz cihaz var; üyelik onayladığınızda yeniden okunur.",
       "confirmMembersUnknown": "Cihaz sayısı henüz bilinmiyor; üyelik onayladığınızda okunur.",
+      "notReadAgain": "Seçilen gruplar yeniden okunamadı ve değişmiş olabilir. Betiğin hangi cihazlarda çalışacağına sunucu karar verir.",
       "errors": {
         "selectGroup": "Lütfen en az bir cihaz grubu seçin",
         "tooManyTargets": "Bu gruplar {{count}} cihaza karşılık geliyor; bu, çalıştırma başına {{max}} sınırını aşıyor. Bir grubun seçimini kaldırın veya çalıştırmayı bölün.",
         "perGroup": "Grup başına cihazlar: {{groups}}.",
-        "groupNotFound": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Listeyi yeniden yükleyip tekrar deneyin.",
+        "groupNotFound_one": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Seçilen grupları kontrol edip tekrar deneyin.",
+        "groupNotFound_other": "Seçilen {{count}} grup artık mevcut değil veya erişilemiyor. Seçilen grupları kontrol edip tekrar deneyin.",
+        "takenOut_one": "Bu grup artık yok veya ona erişiminiz yok: {{groups}}. Seçiminizden çıkarıldı.",
+        "takenOut_other": "Bu gruplar artık yok veya onlara erişiminiz yok: {{groups}}. Seçiminizden çıkarıldılar.",
         "noTargets": "Seçilen gruplar bu çalıştırmanın hedefleyebileceği hiçbir cihaz içermiyor; hiçbir şey çalıştırılmadı.",
         "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
         "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."
-      }
+      },
+      "otherOrganizations": "Diğer kuruluşlar",
+      "unknownGroup": "Bilinmeyen cihaz grubu",
+      "andMore_one": "ve {{count}} tane daha",
+      "andMore_other": "ve {{count}} tane daha",
+      "showFewer": "Daha az göster"
     },
     "overDeviceCap": "{{count}} cihaz seçildi; bu, çalıştırma başına {{max}} sınırını aşıyor. Bazı cihazların seçimini kaldırın veya çalıştırmayı bölün."
   },
@@ -984,6 +1008,10 @@
       "selectOrganization": "Bir kuruluş seçin",
       "requiresFullPartnerAccess": "Tam iş ortağı kuruluş erişimi gerektirir. Tüm kuruluşlara erişimi olan bir iş ortağı yöneticisine sorun.",
       "partnerWideReadOnly": "Bu komut dosyası tüm kuruluşlarınız için geçerlidir. Düzenlemek için tam iş ortağı kuruluşu erişimi gerekir."
+    },
+    "readOnly": {
+      "noWrite": "Yalnızca görüntüleme. Burada değişiklik yapmak için komut dosyalarını düzenleme izniniz olmalıdır.",
+      "provider": "Yalnızca görüntüleme. Hizmet sağlayıcınız bu komut dosyasını kuruluşunuzla paylaşıyor; bu nedenle onu yalnızca hizmet sağlayıcınız değiştirebilir."
     },
     "fields": {
       "name": "Komut dosyası adı",
@@ -1076,7 +1104,7 @@
       "emptyPrefix": "Çıkış kodlarını uyarı önem derecelerine eşleyin. Gözetimsiz bir çalıştırma (zamanlanmış, otomasyon, ilke veya uyarı tetiklemeli) bu kodlardan birini döndürdüğünde, yapılandırılan önem derecesinde bir uyarı oluşturulur; el ile çalıştırmalar hiçbir zaman uyarı oluşturmaz. Daha sonra başarıyla biten bir çalıştırma uyarıyı çözer. Bir kodu bilgi amaçlı işaretlemek için",
       "suppressAlert": "Uyarıyı bastır",
       "emptySuffix": "seçeneğini seçin (uyarı oluşturulmaz). Listelemediğiniz sıfır dışı bir kod, listelenen en yakın düşük kodun önem derecesini veya orta derecesini kullanır.",
-      "suppressHint": "Uyarıyı gizle — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
+      "suppressHint": "Uyarıyı bastır — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
     },
     "keyboardSave": "{{shortcut}} kaydetmek için",
     "savedWithMore": "Kaydedildi. Kaydetme sırasında yaptığınız değişiklikler henüz kaydedilmedi.",
@@ -1102,9 +1130,9 @@
     },
     "parameterTypes": {
       "string": "Metin",
-      "number": "Numara",
+      "number": "Sayı",
       "boolean": "Boolean",
-      "select": "Seç"
+      "select": "Seçim"
     },
     "severity": {
       "critical": "Kritik",
@@ -1145,7 +1173,7 @@
     "category": "Komut dosyası ayrıntıları",
     "search": "Komut dosyalarında ara",
     "builtIn": "Yerleşik komut dosyaları",
-    "unknownOrganization": "Bilinmeyen organizasyon",
+    "unknownOrganization": "Bilinmeyen kuruluş",
     "includesNeverRun": "Hiç çalıştırılmamış komut dosyalarını içerir",
     "orNever": "{{condition}} veya hiçbir zaman",
     "wholeMonths": "Aylar için yalnızca tam sayılar kullanılabilir",
@@ -1282,6 +1310,10 @@
       "tooLate_one": "Geri almak için çok geç: “{{name}}” zaten siliniyor.",
       "tooLate_other": "Geri almak için çok geç: {{formatted}} komut dosyası zaten siliniyor."
     },
+    "copy": {
+      "target": "Kopyalama hedefi",
+      "message": "Kopya tek bir kuruluşa ait olur. Hangisi olacağını seçin."
+    },
     "library": {
       "target": "İçe aktarma hedefi",
       "allOrgs": "Tüm kuruluşlar (iş ortağı genelinde)",
@@ -1305,6 +1337,9 @@
     "exportTitle": "Komut dosyası paketini dışa aktar",
     "exportDescription": "Taşınabilir bir JSON paketi olarak indirilecek komut dosyalarını seçin.",
     "exportSelected": "Dışa aktarma {{count}} seçildi",
+    "exportSearch": "Komut dosyası ara",
+    "exportChosen": "{{total}} komut dosyasından {{chosen}} tanesi seçildi. Bir paket en fazla {{max}} komut dosyası içerir.",
+    "exportObjects": "komut dosyaları",
     "exportEmpty": "Dışa aktarılacak komut dosyası yok.",
     "incomplete": "Bu liste eksik: {{shown}} komut dosyası gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen komut dosyalarını alır.",
     "loadFailed": "Komut dosyaları yüklenemedi",
@@ -1487,7 +1522,7 @@
     "loadError": "Bu öneri yüklenemedi.",
     "object": "komut dosyası önerisi",
     "pageName": "Komut dosyası önerisi",
-    "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak organizasyon birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
+    "evidenceErased": "Bu önerinin inceleme kanıtları silindi (kaynak kuruluş birleştirildi veya veri saklama süresi doldu). Bu öneriden doğan komut dosyası çalıştırması cihaz geçmişinde görünmeye devam ediyor.",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
     "savedScript": "Kitaplığa kaydedildi",

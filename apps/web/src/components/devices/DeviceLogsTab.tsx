@@ -20,9 +20,11 @@ import { EVENTLOG_TAB_HASH, MAX_EVENT_LOG_LINK_SOURCES, type EventLogFilter } fr
 import { seedRouterHistoryState } from "@/lib/replaceUrl";
 import { pageToHash } from "@/lib/useHashParam";
 import { SearchBox } from "../shared/filter/SearchBox";
+import { PAGER_BUTTON_OFF, pagerButton } from "../shared/pagerButton";
 import { tabPageWanted, useTabFilters } from "./useTabFilters";
+import { DeviceZoneNote, LAST_INPUT_MOMENT, isoToZoneInput, zoneInputToIso } from "./deviceTimezone";
 import { useTranslation } from "react-i18next";
-import { canonicalizeTimezone, wallClockIn } from "@breeze/shared";
+import { canonicalizeTimezone } from "@breeze/shared";
 import "../../lib/i18n";
 
 type LogLevel = "info" | "warning" | "error" | "critical";
@@ -129,44 +131,6 @@ const osSourcePresets: Record<OSType, ({ value: string } & ({ word: string } | {
 const PAGE_SIZE = 50;
 const LEVELS = Object.keys(levelConfig) as LogLevel[];
 const CATEGORIES = Object.keys(categoryConfig) as LogCategory[];
-
-/** What the clock of a zone shows at a moment, as the UTC moment with the same digits. */
-function wallTime(at: number, timeZone: string): number {
-  const { y, m, d, hh, mm } = wallClockIn(new Date(at), timeZone);
-  // Not `Date.UTC`, which takes the years 0 to 99 for 1900 to 1999 while one is typed.
-  const wall = new Date(0);
-  wall.setUTCFullYear(y, m - 1, d);
-  return wall.setUTCHours(hh, mm);
-}
-
-/** The `YYYY-MM-DDTHH:mm` a datetime-local input shows for a moment: the clock of the zone the rows are written in. */
-function isoToZoneInput(iso: string, timeZone: string): string {
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return "";
-  const wall = new Date(wallTime(at, timeZone));
-  return `${String(wall.getUTCFullYear()).padStart(4, "0")}-${wall.toISOString().slice(-19, -8)}`;
-}
-
-/** Keeps the year at four digits while it is typed. */
-const LAST_INPUT_MOMENT = "9999-12-31T23:59";
-
-const DAY_MS = 86_400_000;
-
-/**
- * The moment a datetime-local input names on the clock of a zone; empty while
- * it names none. As `new Date(value)` does for the browser's zone: of an hour
- * that comes twice the first one, and an hour that is skipped counts on from before it.
- */
-function zoneInputToIso(value: string, timeZone: string): string {
-  const wall = Date.parse(`${value}Z`);
-  if (Number.isNaN(wall)) return "";
-  // With the clock as it stands a day before or a day after: they differ only around a clock change.
-  const withClockOf = (at: number) => wall - (wallTime(at, timeZone) - at);
-  const before = withClockOf(wall - DAY_MS);
-  const after = withClockOf(wall + DAY_MS);
-  const moment = [before, after].find((at) => wallTime(at, timeZone) === wall) ?? before;
-  return new Date(moment).toISOString();
-}
 
 const ZONE_NOTE_ID = "device-logs-time-zone-note";
 
@@ -328,12 +292,13 @@ export default function DeviceLogsTab({
             </button>
           )}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">
+            <label htmlFor="device-logs-level" className="mb-1 block text-xs text-muted-foreground">
               {t("deviceLogsTab.level")}
             </label>
             <select
+              id="device-logs-level"
               data-testid="device-logs-level-select"
               value={levelFilter}
               onChange={(e) => edit({ logLevel: e.target.value })}
@@ -348,10 +313,11 @@ export default function DeviceLogsTab({
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs text-muted-foreground">
+            <label htmlFor="device-logs-category" className="mb-1 block text-xs text-muted-foreground">
               {t("deviceLogsTab.category")}
             </label>
             <select
+              id="device-logs-category"
               data-testid="device-logs-category-select"
               value={categoryFilter}
               onChange={(e) => edit({ logCategory: e.target.value })}
@@ -431,11 +397,7 @@ export default function DeviceLogsTab({
             />
           </div>
         </div>
-        {otherZone && (
-          <p id={ZONE_NOTE_ID} data-testid="device-logs-time-zone" className="mt-3 text-xs text-muted-foreground">
-            {t("deviceLogsTab.timeZoneOfDevice", { zone: effectiveTimezone })}
-          </p>
-        )}
+        <DeviceZoneNote zone={effectiveTimezone} id={ZONE_NOTE_ID} testId="device-logs-time-zone" className="mt-3" />
       </div>
 
       {/* Results header */}
@@ -458,10 +420,9 @@ export default function DeviceLogsTab({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={page <= 1}
               aria-label={t("common:actions.previousPage")}
-              onClick={() => setPage(Math.min(page - 1, totalPages))}
-              className="rounded-md border p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-40"
+              {...pagerButton(page <= 1, () => setPage(Math.min(page - 1, totalPages)))}
+              className={`rounded-md border p-1.5 text-muted-foreground hover:text-foreground ${PAGER_BUTTON_OFF}`}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -470,10 +431,9 @@ export default function DeviceLogsTab({
             </span>
             <button
               type="button"
-              disabled={page >= totalPages}
               aria-label={t("common:actions.nextPage")}
-              onClick={() => setPage(page + 1)}
-              className="rounded-md border p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-40"
+              {...pagerButton(page >= totalPages, () => setPage(page + 1))}
+              className={`rounded-md border p-1.5 text-muted-foreground hover:text-foreground ${PAGER_BUTTON_OFF}`}
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -524,8 +484,8 @@ export default function DeviceLogsTab({
                 onClick={() => setExpandedId(isExpanded ? null : log.id)}
                 className="w-full text-left px-4 py-3 hover:bg-muted/50 transition"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
+                <div className="flex items-start justify-between gap-3 max-sm:flex-col max-sm:gap-2">
+                  <div className="flex items-start gap-3 min-w-0 max-sm:w-full">
                     <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                     <div className="min-w-0">
                       <p
@@ -541,7 +501,7 @@ export default function DeviceLogsTab({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 max-sm:w-full max-sm:flex-wrap max-sm:pl-7">
                     <span
                       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${cc.color}`}
                     >
@@ -554,7 +514,7 @@ export default function DeviceLogsTab({
                     </span>
                     <ChevronDown
                       aria-hidden="true"
-                      className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                      className={`h-4 w-4 text-muted-foreground transition-transform max-sm:ml-auto ${isExpanded ? "rotate-180" : ""}`}
                     />
                   </div>
                 </div>

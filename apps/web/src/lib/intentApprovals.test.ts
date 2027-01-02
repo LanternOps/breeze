@@ -1186,6 +1186,20 @@ describe('decideIntentApproval — critical re-auth password (#13133)', () => {
     expect(toasted.message).not.toMatch(/each code works once/i);
   });
 
+  it('a reauth_required refusal is not toasted over the field of a surface that asks for it in place', async () => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'reauth_required' }), { status: 401 }));
+    const rejection = await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthRequiredMessage: 'Type it here' })
+      .catch((e: unknown) => e);
+    expect(rejection).toMatchObject({ status: 401, message: 'Type it here', body: { error: 'reauth_required' } });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('any other refusal is still toasted on a surface with the field', async () => {
+    fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'assertion_failed' }), { status: 401 }));
+    await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes', { reauthRequiredMessage: 'Type it here' }).catch(() => undefined);
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
   it('a reauth_required refusal on a surface that collects nothing says where to approve, not "try again"', async () => {
     fetchWithAuth.mockResolvedValue(new Response(JSON.stringify({ error: 'reauth_required' }), { status: 401 }));
     const rejection = await decideIntentApproval('ap-1', 'approve', undefined, 'four_eyes').catch((e: unknown) => e);

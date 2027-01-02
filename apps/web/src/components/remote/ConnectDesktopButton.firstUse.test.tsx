@@ -347,3 +347,34 @@ describe('Connect Desktop a second time', () => {
     expect(download()).toBeInTheDocument();
   });
 });
+
+describe('the card beside the edge of a narrow pane', () => {
+  const PANE = 16;
+  /** A pane that cuts what stands out of it, and the card where its button puts it. */
+  const layout = (cardLeft: number) =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.testid === 'pane') return new DOMRect(PANE, 0, 328, 700);
+      const moved = -Number.parseFloat(this.style.right || '0');
+      return new DOMRect(cardLeft + moved, 0, 288, 300);
+    });
+  const showInPane = async () => {
+    render(<div data-testid="pane" style={{ overflowX: 'hidden' }}><ConnectDesktopButton deviceId="d-1" /></div>);
+    fireEvent.click(main());
+    await pass(8_000);
+    return title()!.closest<HTMLElement>('.absolute')!;
+  };
+
+  it('moves to the right until nothing of it is cut, and again when the window changes', async () => {
+    layout(3);
+    const card = await showInPane();
+    expect(card.getBoundingClientRect().left).toBe(PANE + 8);
+    layout(-20);
+    fireEvent(window, new Event('resize'));
+    expect(card.getBoundingClientRect().left).toBe(PANE + 8);
+  });
+
+  it('stays under its button where it has room', async () => {
+    layout(200);
+    expect((await showInPane()).style.right).toBe('');
+  });
+});

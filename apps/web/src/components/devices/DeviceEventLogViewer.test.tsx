@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -81,14 +81,14 @@ describe('DeviceEventLogViewer — capped total (#4834)', () => {
     render(<DeviceEventLogViewer deviceId="dev-1" />);
     await screen.findByTestId('event-log-total');
     const next = screen.getByTestId('event-log-next-page');
-    expect(next).not.toBeDisabled();
+    expect(next).not.toHaveAttribute('aria-disabled');
 
     await userEvent.click(next);
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(2));
     // page is now 2 === totalPages (ceil(100/50)); a plain page<totalPages
     // check would disable Next here. It must stay enabled because the
     // just-fetched page 2 came back full and totalIsLowerBound is true.
-    await waitFor(() => expect(screen.getByTestId('event-log-next-page')).not.toBeDisabled());
+    await waitFor(() => expect(screen.getByTestId('event-log-next-page')).not.toHaveAttribute('aria-disabled'));
   });
 
   it('disables Next once a page comes back partial, even when totalIsLowerBound is true', async () => {
@@ -106,7 +106,7 @@ describe('DeviceEventLogViewer — capped total (#4834)', () => {
     await screen.findByTestId('event-log-total');
     await userEvent.click(screen.getByTestId('event-log-next-page'));
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByTestId('event-log-next-page')).toBeDisabled());
+    await waitFor(() => expect(screen.getByTestId('event-log-next-page')).toHaveAttribute('aria-disabled', 'true'));
   });
 
   it('handles an empty page past the cap without an inverted range, and disables Next', async () => {
@@ -133,7 +133,55 @@ describe('DeviceEventLogViewer — capped total (#4834)', () => {
     // No inverted "10051–10050 of 10,000+" range on the empty page.
     await waitFor(() => expect(status).toHaveTextContent('No more activity'));
     expect(status).not.toHaveTextContent('–');
-    await waitFor(() => expect(screen.getByTestId('event-log-next-page')).toBeDisabled());
+    await waitFor(() => expect(screen.getByTestId('event-log-next-page')).toHaveAttribute('aria-disabled', 'true'));
+  });
+});
+
+describe('DeviceEventLogViewer: the focus while the pages are turned', () => {
+  // The page is kept in the address.
+  beforeEach(() => { vi.clearAllMocks(); window.location.hash = '#activities'; });
+
+  it('Next keeps the focus while the page is read and on the last page, where it does nothing', async () => {
+    let answer!: () => void;
+    fetchWithAuthMock.mockImplementation((url: string) => {
+      const page = pageFromUrl(url);
+      const response = jsonResponse({
+        data: Array.from({ length: page === 1 ? 50 : 20 }, (_, i) => activity(`p${page}-${i}`)),
+        pagination: { page, limit: 50, total: 70, totalIsLowerBound: false },
+      });
+      return page === 1 ? Promise.resolve(response) : new Promise((resolve) => { answer = () => resolve(response); });
+    });
+    render(<DeviceEventLogViewer deviceId="dev-1" />);
+    const next = await screen.findByTestId('event-log-next-page');
+    await userEvent.click(next);
+    expect(await screen.findByTestId('device-activities-loading')).toBeInTheDocument();
+    expect(next).toHaveFocus();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    // A second press while the page is read asks for no other one.
+    await userEvent.click(next);
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => answer());
+    expect(screen.getByTestId('event-log-pagination-status')).toHaveTextContent(/51–70 of 70/);
+    expect(next).toHaveFocus();
+    expect(next).toBeEnabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(next);
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('another filter takes the pages of the one before away while it is read', async () => {
+    fetchWithAuthMock.mockImplementation((url: string) => (url.includes('category=')
+      ? new Promise(() => {})
+      : Promise.resolve(jsonResponse({
+        data: Array.from({ length: 50 }, (_, i) => activity(`e${i}`)),
+        pagination: { page: 1, limit: 50, total: 70, totalIsLowerBound: false },
+      }))));
+    render(<DeviceEventLogViewer deviceId="dev-1" />);
+    await screen.findByTestId('event-log-next-page');
+    await act(async () => { window.location.hash = '#activities&actCategory=device'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(await screen.findByTestId('device-activities-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('event-log-next-page')).toBeNull();
   });
 });
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
+import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { usePermissions } from '../../lib/permissions';
 import { ActionError, handleActionError } from '../../lib/runAction';
@@ -10,10 +12,12 @@ import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import { CHIP_TONE } from '../shared/chipTones';
+import { useReadOnReturn } from './useReadOnReturn';
 import ReadFailed from '../shared/ReadFailed';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
-import { formatMoney } from '../billing/shared/format';
+import { formatMoney, quantityText } from '../billing/shared/format';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 interface PartRow {
@@ -52,6 +56,20 @@ interface Props {
   canWrite?: boolean;
 }
 
+/**
+ * Brings the organizations that the switcher knows up to date. Its own
+ * `fetchOrganizations` would also choose another organization for the whole
+ * page when the chosen one is gone. A failure leaves what is known.
+ */
+async function readOrganizationsAgain(): Promise<void> {
+  const { currentPartnerId } = useOrgStore.getState();
+  const rows = await fetchAllOrganizationsFrom<Organization>(
+    `/orgs/organizations${currentPartnerId ? `?partnerId=${currentPartnerId}` : ''}`,
+  ).catch(() => []);
+  const fresh = new Map(rows.map((o) => [o.id, o]));
+  useOrgStore.setState((s) => ({ organizations: s.organizations.map((o) => fresh.get(o.id) ?? o) }));
+}
+
 export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merged = false, canWrite = true, embedded = false, onCountChange }: Props) {
   const readOnly = merged || !canWrite;
   const { t } = useTranslation('tickets');
@@ -76,7 +94,10 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setPartsLoaded(false);
     setLoadFailed(false);
   }
+  /** When this ticket's list was last read; 0 while it was not. */
+  const readAt = useRef(0);
   const latestTicketId = useRef(ticketId);
+  if (latestTicketId.current !== ticketId) readAt.current = 0;
   latestTicketId.current = ticketId;
   const loadSeq = useRef(0);
   const onCountRef = useRef(onCountChange);
@@ -108,15 +129,19 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   // The picker searches the whole catalog, so a pick need not be in `catalog`.
   const [pickedItem, setPickedItem] = useState<CatalogItem | null>(null);
 
-  const refresh = useCallback(async () => {
+  /** `quiet`: nobody asked for the read, so a failure changes nothing and a later read goes before it. */
+  const refresh = useCallback(async (quiet = false) => {
     // A mutation started on an earlier ticket asks for that ticket's list.
     if (orgScope || ticketId !== latestTicketId.current) return;
-    const seq = ++loadSeq.current;
+    const seq = quiet ? loadSeq.current : ++loadSeq.current;
+    // If this read fails, the next return to the window reads at once.
+    if (!quiet) readAt.current = 0;
     const res = await fetchWithAuth(`/tickets/${ticketId}/parts`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (seq !== loadSeq.current || ticketId !== latestTicketId.current) return;
-    if (!Array.isArray(res?.data)) { setLoadFailed(true); return; }
+    if (!Array.isArray(res?.data)) { if (!quiet) setLoadFailed(true); return; }
+    readAt.current = Date.now();
     setParts(res.data as PartRow[]);
     setPartsLoaded(true);
     setLoadFailed(false);
@@ -125,30 +150,43 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  // The items the picker offers before a search. The link is optional, so a
-  // failed read is said in the form and leaves parts free-text.
-  const [catalogFailed, setCatalogFailed] = useState(false);
-  const loadCatalog = useCallback(async () => {
-    const body = await listCatalog({ isActive: true, isBundle: false, limit: 200 })
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-    if (!Array.isArray(body?.data)) { setCatalogFailed(true); return; }
-    setCatalog(body.data as CatalogItem[]);
-    setCatalogFailed(false);
-  }, []);
-  useEffect(() => { if (!orgScope && mayReadCatalog) void loadCatalog(); }, [orgScope, mayReadCatalog, loadCatalog]);
+  useReadOnReturn(() => refresh(true), readAt);
 
   // A form left open when the ticket turns read-only (merged while editing)
   // stops rendering; nothing on it could save.
   const showForm = formOpen && !readOnly;
+  const locked = Boolean(editingId) && editingBilled;
+
+  // The items the picker offers before a search, read when the form first offers
+  // the choice. The link is optional, so a failed read is said in the form and
+  // leaves parts free-text.
+  const [catalogRead, setCatalogRead] = useState<'not yet' | 'reading' | 'read' | 'failed'>('not yet');
+  const loadCatalog = useCallback(async () => {
+    const [body] = await Promise.all([
+      listCatalog({ isActive: true, isBundle: false, limit: 200 })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      // A pick takes its price by `currencyCode`, which the host has from the list of the
+      // organization switcher. That one can be from before the currency was changed.
+      readOrganizationsAgain(),
+    ]);
+    if (!Array.isArray(body?.data)) { setCatalogRead('failed'); return; }
+    setCatalog(body.data as CatalogItem[]);
+    setCatalogRead('read');
+  }, []);
+  const mayChoose = showForm && !orgScope && mayReadCatalog && !catalogItemId && !locked;
+  useEffect(() => {
+    if (!mayChoose || catalogRead !== 'not yet') return;
+    setCatalogRead('reading');
+    void loadCatalog();
+  }, [mayChoose, catalogRead, loadCatalog]);
 
   const linkedItem = catalogItemId
     ? (pickedItem?.id === catalogItemId ? pickedItem : catalog.find((c) => c.id === catalogItemId) ?? null)
     : null;
-  // A stored link beyond the loaded items: read its name. The link is shown, and
+  // A stored link beyond what was read: read its name. The link is shown, and
   // can be removed, also while the name is unknown.
-  const unnamedLink = showForm && mayReadCatalog && catalogItemId && !linkedItem ? catalogItemId : null;
+  const unnamedLink = showForm && !locked && mayReadCatalog && catalogItemId && !linkedItem ? catalogItemId : null;
   useEffect(() => {
     if (!unnamedLink) return;
     let current = true;
@@ -212,7 +250,6 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setFormOpen(true);
   };
 
-  const locked = Boolean(editingId) && editingBilled;
   const qty = Number(quantity);
   const price = Number(unitPrice);
   const cost = Number(costBasis);
@@ -386,7 +423,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                 </div>
                 <div className="flex items-center justify-between gap-1 text-muted-foreground">
                   <span>
-                    {qty} × {formatMoney(price, part.currencyCode)}
+                    {quantityText(qty)} × {formatMoney(price, part.currencyCode)}
                     {!part.isBillable && t('ticketPartsCard.nonBillableSuffix')}
                   </span>
                   {margin != null && (
@@ -398,6 +435,14 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                     </span>
                   )}
                 </div>
+                {part.billingStatus === 'billed' && (
+                  <span
+                    className={`mt-0.5 inline-block rounded-full border px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}
+                    data-testid={`ticket-part-invoiced-${part.id}`}
+                  >
+                    {t('ticketTimeBilling.invoiced')}
+                  </span>
+                )}
                 {readOnly ? null : (
                   <div className="mt-0.5 flex gap-1">
                     <button
@@ -408,14 +453,17 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                     >
                       {t('common:actions.edit')}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete(part)}
-                      className="rounded px-1 py-0.5 text-xs text-destructive hover:bg-muted"
-                      data-testid={`ticket-part-delete-${part.id}`}
-                    >
-                      {t('common:actions.delete')}
-                    </button>
+                    {/* The API refuses to delete a part that is on an invoice. */}
+                    {part.billingStatus !== 'billed' && (
+                      <button
+                        type="button"
+                        onClick={() => setPendingDelete(part)}
+                        className="rounded px-1 py-0.5 text-xs text-destructive-ink hover:bg-muted"
+                        data-testid={`ticket-part-delete-${part.id}`}
+                      >
+                        {t('common:actions.delete')}
+                      </button>
+                    )}
                   </div>
                 )}
               </li>
@@ -438,8 +486,16 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
 
       {showForm && (
         <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="ticket-parts-form">
+          {/* Mounted before it has words, so that they are announced. As high as the field that follows. */}
+          <p
+            role="status"
+            className={catalogRead === 'reading' && mayChoose ? 'flex h-9 items-center text-xs text-muted-foreground' : 'sr-only'}
+            data-testid="ticket-parts-catalog-reading"
+          >
+            {catalogRead === 'reading' && mayChoose ? t('common:states.loading') : null}
+          </p>
           {/* Optional: pull a part from the catalog to prefill + link it (#1368). */}
-          {!(editingId != null && editingBilled) && (
+          {!locked && (
             catalogItemId ? (
               <div className="flex items-center justify-between gap-2 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-parts-form-linked">
                 <span className="min-w-0 truncate">
@@ -455,7 +511,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
                   {t('ticketPartsCard.unlink')}
                 </button>
               </div>
-            ) : !mayReadCatalog ? null : catalogFailed ? (
+            ) : !mayReadCatalog ? null : catalogRead === 'failed' ? (
               <ReadFailed testId="ticket-parts-catalog-error" message={t('ticketPartsCard.catalogUnread')} onRetry={() => loadCatalog()} />
             ) : catalog.length > 0 && (
               <CatalogItemPicker
@@ -564,7 +620,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
         message={pendingDelete
           ? t('ticketPartsCard.deleteConfirmMessage', {
               description: pendingDelete.description,
-              quantity: Number(pendingDelete.quantity),
+              quantity: quantityText(pendingDelete.quantity),
               price: formatMoney(Number(pendingDelete.unitPrice), pendingDelete.currencyCode),
             })
           : ''}

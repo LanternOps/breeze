@@ -52,6 +52,7 @@ import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { cn } from '@/lib/utils';
 import { ObjectList, type ListSelectionStore, type ListToolbarApi } from '../../shared/list/ObjectList';
+import { RowActions, visibleRowActions } from '../../shared/list/RowActions';
 import { TICKED_CARD_CLASS, type BodyRowSelection } from '../../shared/list/parts';
 import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
@@ -92,6 +93,8 @@ import { buildDeviceActions, devicePageActionPermission, type DeviceAction, type
 import { DEVICE_LIST_DEFAULT_COLUMNS, useDeviceColumns } from './deviceColumns';
 import { DEVICE_LIST_EXPORT_MAX_ROWS, downloadDeviceListCsv, exportPlan } from './deviceListExport';
 import { isMatchingBulkAction, preflightMatchingTargets, resolveMatchingTargets } from './deviceListTargets';
+import { NetworkAssetRowActions } from '../networkDevice/NetworkAssetRowActions';
+import { knownWebPages } from './networkRowFacts';
 import { MatchingConfirmDialog } from './MatchingConfirmDialog';
 import { adoptLegacyDeviceHash } from './legacyHash';
 import { DEVICES_LIST_ID, ORG_DEVICES_LIST_ID, takeLegacyDeviceListPreferences } from './legacyStorage';
@@ -293,6 +296,8 @@ export interface DeviceListViewProps {
    * instead of moving rows under the pointer.
    */
   liveEvents?: DeviceLiveSource;
+  /** Gives a network asset the menu it has in Discovery, in place of the page's actions. */
+  networkAssetActions?: boolean;
   /** Draws each row of the page as a card instead of the table (the grid view). */
   gridCard?: (row: DeviceRow) => ReactNode;
   /**
@@ -500,6 +505,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     onMatchingTargets,
     matchingNote,
     gridCard,
+    networkAssetActions = false,
     onOpenManualRow,
     multibootGroups = false,
     liveEvents,
@@ -580,6 +586,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   }, [livePatches]);
   // A live event that can move rows: offer a refresh rather than reflowing.
   const [listChanged, setListChanged] = useState(false);
+  const [hasSelection, setHasSelection] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshAfterChange = () => {
     setListChanged(false);
@@ -1189,7 +1196,10 @@ export function DeviceListView(props: DeviceListViewProps) {
   };
   const filterToolbar = (api: ListToolbarApi) => (
     <>
-      {onSelectionChange && <SelectionReport selection={api.selection} onChange={onSelectionChange} />}
+      <SelectionReport
+        selection={api.selection}
+        onChange={(selection) => { setHasSelection(selection !== null && (selection.mode === 'matching' || selection.rowIds.length > 0)); onSelectionChange?.(selection); }}
+      />
       {showClassSegment && classCounts && !api.held && (
         <DeviceClassSegment
           value={listClass}
@@ -1250,6 +1260,38 @@ export function DeviceListView(props: DeviceListViewProps) {
   );
 
   if (!ready) return null;
+
+  const permits = (permission: string) => {
+    const [resource, action] = permission.split(':') as [PermissionResource, PermissionAction];
+    return can(resource, action);
+  };
+  // Without a network asset on the page the list decides as ever whether it has a column for actions.
+  const hasOwnRowActions = networkAssetActions && (shownPage?.rowIds.some((id) => id.startsWith('network:')) ?? false);
+  /** The end of a row where network assets have their own menu; every other row keeps the list's. */
+  const rowActions = (row: DeviceRow): ReactNode => {
+    const name = row.displayName || row.hostname;
+    if (row.class === 'network') {
+      return (
+        <NetworkAssetRowActions
+          asset={{ id: row.id, name, ipAddress: row.lanIp }}
+          webPages={knownWebPages(row)}
+          onChanged={refreshAfterChange}
+        />
+      );
+    }
+    if (visibleRowActions(actions, row, permits).length === 0) return null;
+    return (
+      <RowActions
+        row={row}
+        rowId={deviceRowId(row)}
+        rowLabel={name}
+        actions={actions}
+        permits={permits}
+        getRowFacts={review.factsOf}
+        testId={testId}
+      />
+    );
+  };
 
   const renderGrid = (rows: DeviceRow[], selection?: BodyRowSelection<DeviceRow>) => {
     if (!gridCard) return null;
@@ -1324,11 +1366,13 @@ export function DeviceListView(props: DeviceListViewProps) {
       // The fold is drawn here, so "all matching" (the server's) includes folded rows; "select page" does not.
       hiddenMatchingNote={foldedNote}
       renderBody={gridCard ? renderGrid : undefined}
+      renderRowActions={hasOwnRowActions ? rowActions : undefined}
       testId={testId}
     />
     {listChanged && (
       // Below the list and sticky to the viewport bottom, so the rows above never move.
-      <div className="pointer-events-none sticky bottom-4 z-20 mt-3 flex justify-center">
+      // On a phone the bar of a selection lies at the lower edge: it then stands above that bar.
+      <div className={`pointer-events-none sticky bottom-4 z-10 mt-3 flex justify-center ${hasSelection ? 'max-sm:bottom-40' : ''}`}>
         <div
           role="status"
           className="pointer-events-auto inline-flex items-center gap-3 rounded-full border bg-card px-4 py-2 text-sm shadow-lg"

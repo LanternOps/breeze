@@ -2170,6 +2170,7 @@
       "unlinkedToast": "Provider device unlinked",
       "errorUnlink": "Could not unlink the provider device",
       "error": "Could not load external backup status",
+      "denied": "You don't have permission to view the external backup status.",
       "alsoCheck": "Also check third-party backup connections under Integrations."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",

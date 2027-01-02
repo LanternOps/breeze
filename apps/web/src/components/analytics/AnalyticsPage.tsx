@@ -513,7 +513,7 @@ function KpiTileCard({ tile }: { tile: KpiTile }) {
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span id={`${id}-label`} className="truncate text-xs font-medium text-muted-foreground">{tile.label}</span>
+        <span id={`${id}-label`} className="min-w-0 wrap-break-word text-xs font-medium text-muted-foreground">{tile.label}</span>
         <tile.icon className={cn('h-4 w-4 shrink-0', tile.iconTone)} aria-hidden="true" />
       </div>
       <div className="mt-1 flex items-baseline gap-1.5">
@@ -1492,7 +1492,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
               role="tabpanel"
               aria-labelledby={overflowTabId('capacity', TAB_PREFIX)}
               tabIndex={0}
-              className="grid items-start gap-6 lg:grid-cols-3"
+              className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3"
             >
               <div className="lg:col-span-3">
                 <StorageRunway refreshToken={runwayRefreshToken} />

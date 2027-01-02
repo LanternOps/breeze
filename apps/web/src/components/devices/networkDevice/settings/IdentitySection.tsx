@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { typeConfig, type DiscoveredAsset, type DiscoveredAssetType } from '@/components/networkAssets/assetTypes';
 import ChangeSiteModal from '@/components/devices/ChangeSiteModal';
+import PermissionFieldset, { useMayChange } from '@/components/settings/PermissionFieldset';
+import { useUnsavedForm } from '@/components/settings/unsavedForms';
 import { showToast } from '@/components/shared/Toast';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import type { NetworkAssetExtras } from '../types';
+import { SettingsRequestContext } from './settingsRequest';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { ASSET_TYPE_GROUPS, isPatchableAssetType } from './assetTypeGroups';
 import { useNetworkAssetMutations, type IdentityPatch } from './useNetworkAssetMutations';
@@ -25,13 +29,17 @@ const fieldClass = 'w-full rounded-md border bg-background px-3 py-2 text-sm foc
 export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }: IdentitySectionProps) {
   const { t } = useTranslation('devices');
   const { patchIdentity, changeSite } = useNetworkAssetMutations();
+  const countRequest = useContext(SettingsRequestContext);
+  // PATCH /discovery/assets/:id. Without it the fields are there to read.
+  const unlocked = useMayChange('devices', 'write');
+  const mayChange = usePermissions().can('devices', 'write');
 
   // Site moves are their own dialog rather than a field in this form: the
   // server may also drop a cross-site device link and disable topology
   // policies, which the operator must be told about (spec: site-move summary).
   const [changeSiteOpen, setChangeSiteOpen] = useState(false);
   const siteMoveSummary = useRef<string | null>(null);
-  const changeSiteSubject = extras?.orgId && extras.siteId
+  const changeSiteSubject = mayChange && extras?.orgId && extras.siteId
     ? {
       id: assetId,
       name: asset.label || asset.hostname || asset.ip,
@@ -59,6 +67,8 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
   }), [asset.label, tags, asset.notes, asset.type]);
 
   const [draft, setDraft] = useState(baseline);
+  // The draft the server took. It still differs from the asset while that is read again, or when the read fails.
+  const [savedDraft, setSavedDraft] = useState<typeof draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const previousBaseline = useRef(baseline);
@@ -81,11 +91,14 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     else setDraft(baseline);
   }, [baseline, draft, saving]);
 
+  // Typed before it was known that it may not be saved: locked fields show what is stored.
+  const shown = unlocked ? draft : baseline;
   const dirty =
     draft.label.trim() !== baseline.label.trim()
     || draft.notes !== baseline.notes
     || draft.tags !== baseline.tags
     || draft.type !== baseline.type;
+  useUnsavedForm(unlocked && dirty && draft !== savedDraft);
 
   const handleSave = async () => {
     const patch: IdentityPatch = {};
@@ -100,7 +113,8 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     setSaving(true);
     setConflict(false);
     try {
-      await patchIdentity(assetId, patch);
+      await countRequest(patchIdentity(assetId, patch));
+      setSavedDraft(draft);
       if (await onSaved() === false) {
         showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
       }
@@ -131,7 +145,7 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     try {
       // Reset discards any pending type edit too — throwing away manual
       // overrides is its whole point, so a pending one must not survive it.
-      await patchIdentity(assetId, { resetTypeToAuto: true });
+      await countRequest(patchIdentity(assetId, { resetTypeToAuto: true }));
       setDraft((d) => ({ ...d, type: baseline.type }));
       if (await onSaved() === false) {
         showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
@@ -151,54 +165,58 @@ export function IdentitySection({ asset, assetId, extras, onSaved, onAnnounce }:
     <SettingsSectionShell
       section="identity"
       title={t('networkDeviceDetailPage.settings.sections.identity')}
-      description={t('networkDeviceDetailPage.settings.identity.description')}
+      description={mayChange ? t('networkDeviceDetailPage.settings.identity.description') : undefined}
       dirty={dirty}
       saving={saving}
-      onSave={() => void handleSave()}
+      onSave={mayChange ? () => void handleSave() : undefined}
       onCancel={() => { setDraft(baseline); setConflict(false); }}
     >
-      <fieldset disabled={saving} className="space-y-4">
-        <div className="space-y-1">
-          <label htmlFor="network-settings-identity-name" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.displayName')}</label>
-          <input id="network-settings-identity-name" data-testid="network-settings-identity-name" maxLength={255} className={fieldClass}
-            value={draft.label} onChange={(event) => setDraft((d) => ({ ...d, label: event.target.value }))} />
-        </div>
-        <div className="space-y-1">
-          <label htmlFor="network-settings-identity-type" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.type')}</label>
-          <select id="network-settings-identity-type" data-testid="network-settings-identity-type" className={fieldClass}
-            value={draft.type} onChange={(event) => setDraft((d) => ({ ...d, type: event.target.value as DiscoveredAssetType }))}>
-            {!isPatchableAssetType(asset.type) && <option value={asset.type} disabled>{t(/* i18n-dynamic */ typeConfig[asset.type].labelKey)}</option>}
-            {ASSET_TYPE_GROUPS.map((group) => (
-              <optgroup key={group.labelKey} label={t(/* i18n-dynamic */ group.labelKey)}>
-                {group.types.map((type) => <option key={type} value={type}>{t(/* i18n-dynamic */ typeConfig[type].labelKey)}</option>)}
-              </optgroup>
-            ))}
-          </select>
-          {!isPatchableAssetType(asset.type) && <p data-testid="network-settings-identity-type-fixed" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeFixed')}</p>}
-          {asset.typeSource === 'manual' && asset.detectedType && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span data-testid="network-settings-identity-type-detected" className="text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeDetected', { type: t(/* i18n-dynamic */ typeConfig[asset.detectedType].labelKey) })}</span>
-              <button type="button" data-testid="network-settings-identity-type-reset" onClick={() => void handleResetType()}
-                className="rounded-md border px-2 py-1 hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
-                {t('networkDeviceDetailPage.settings.identity.resetToDetected')}
-              </button>
-            </div>
-          )}
-          {draft.type !== baseline.type && <p data-testid="network-settings-identity-type-consequence" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeConsequence')}</p>}
-        </div>
-        <div className="space-y-1">
-          <label htmlFor="network-settings-identity-tags" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.tags')}</label>
-          <input id="network-settings-identity-tags" data-testid="network-settings-identity-tags" aria-describedby="network-settings-identity-tags-hint" className={fieldClass}
-            value={draft.tags} onChange={(event) => setDraft((d) => ({ ...d, tags: event.target.value }))} />
-          <p id="network-settings-identity-tags-hint" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.tagsHint')}</p>
-        </div>
-        <div className="space-y-1">
-          <label htmlFor="network-settings-identity-notes" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.notes')}</label>
-          <textarea id="network-settings-identity-notes" data-testid="network-settings-identity-notes" rows={4} className={fieldClass}
-            value={draft.notes} onChange={(event) => setDraft((d) => ({ ...d, notes: event.target.value }))} />
-        </div>
-        {conflict && <p role="alert" data-testid="network-settings-identity-conflict" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">{t('networkDeviceDetailPage.settings.identity.conflict')}</p>}
-      </fieldset>
+      <PermissionFieldset allowed={unlocked} note={false}>
+        <fieldset disabled={saving} className="space-y-4">
+          <div className="space-y-1">
+            <label htmlFor="network-settings-identity-name" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.displayName')}</label>
+            <input id="network-settings-identity-name" data-testid="network-settings-identity-name" maxLength={255} className={fieldClass}
+              value={shown.label} onChange={(event) => setDraft((d) => ({ ...d, label: event.target.value }))} />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="network-settings-identity-type" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.type')}</label>
+            <select id="network-settings-identity-type" data-testid="network-settings-identity-type" className={fieldClass}
+              value={shown.type} onChange={(event) => setDraft((d) => ({ ...d, type: event.target.value as DiscoveredAssetType }))}>
+              {!isPatchableAssetType(asset.type) && <option value={asset.type} disabled>{t(/* i18n-dynamic */ typeConfig[asset.type].labelKey)}</option>}
+              {ASSET_TYPE_GROUPS.map((group) => (
+                <optgroup key={group.labelKey} label={t(/* i18n-dynamic */ group.labelKey)}>
+                  {group.types.map((type) => <option key={type} value={type}>{t(/* i18n-dynamic */ typeConfig[type].labelKey)}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            {mayChange && !isPatchableAssetType(asset.type) && <p data-testid="network-settings-identity-type-fixed" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeFixed')}</p>}
+            {asset.typeSource === 'manual' && asset.detectedType && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span data-testid="network-settings-identity-type-detected" className="text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeDetected', { type: t(/* i18n-dynamic */ typeConfig[asset.detectedType].labelKey) })}</span>
+                {mayChange && (
+                  <button type="button" data-testid="network-settings-identity-type-reset" onClick={() => void handleResetType()}
+                    className="rounded-md border px-2 py-1 hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+                    {t('networkDeviceDetailPage.settings.identity.resetToDetected')}
+                  </button>
+                )}
+              </div>
+            )}
+            {shown.type !== baseline.type && <p data-testid="network-settings-identity-type-consequence" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.typeConsequence')}</p>}
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="network-settings-identity-tags" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.tags')}</label>
+            <input id="network-settings-identity-tags" data-testid="network-settings-identity-tags" aria-describedby={mayChange ? 'network-settings-identity-tags-hint' : undefined} className={fieldClass}
+              value={shown.tags} onChange={(event) => setDraft((d) => ({ ...d, tags: event.target.value }))} />
+            {mayChange && <p id="network-settings-identity-tags-hint" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.identity.tagsHint')}</p>}
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="network-settings-identity-notes" className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.notes')}</label>
+            <textarea id="network-settings-identity-notes" data-testid="network-settings-identity-notes" rows={4} className={fieldClass}
+              value={shown.notes} onChange={(event) => setDraft((d) => ({ ...d, notes: event.target.value }))} />
+          </div>
+          {conflict && <p role="alert" data-testid="network-settings-identity-conflict" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">{t('networkDeviceDetailPage.settings.identity.conflict')}</p>}
+        </fieldset>
+      </PermissionFieldset>
       <div className="mt-4 space-y-1 border-t pt-4">
         <span className="text-sm font-medium">{t('networkDeviceDetailPage.settings.identity.site')}</span>
         <div className="flex flex-wrap items-center gap-3 text-sm">

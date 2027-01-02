@@ -482,11 +482,11 @@ describe('PatchesPage', () => {
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     const approve = await screen.findByRole('button', { name: 'Approve 1' });
-    expect(approve).toBeDisabled();
+    expect(approve).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(approve);
 
     // Said above the list, before anybody presses.
-    expect(screen.getByText(/patch approvals are managed at the partner level/i)).toBeInTheDocument();
+    expect(screen.getByTestId('patches-partner-level-notice')).toHaveTextContent(/patch approvals are managed at the partner level/i);
     expect(screen.queryByTestId('confirm-bulk-approve')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalledWith('/patches/bulk-approve', expect.anything());
   });

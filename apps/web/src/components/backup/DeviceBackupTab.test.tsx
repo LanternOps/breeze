@@ -18,7 +18,7 @@ vi.mock('../shared/Toast', () => ({
 }));
 
 vi.mock('./BackupVerificationTab', () => ({
-  default: () => <div>Verification stub</div>,
+  default: ({ timezone }: { timezone?: string }) => <div data-testid="verification-stub" data-zone={timezone}>Verification stub</div>,
 }));
 
 vi.mock('./DeviceVaultStatus', () => ({
@@ -873,6 +873,7 @@ describe('DeviceBackupTab', () => {
     // 2026-03-30T01:00:00Z renders in US Eastern (EDT during DST).
     const easternLabels = await screen.findAllByText(/EDT/);
     expect(easternLabels.length).toBeGreaterThan(0);
+    expect(screen.getByTestId('verification-stub')).toHaveAttribute('data-zone', 'America/New_York');
   });
 
   it('prefers status.timezone over the prop when both are present', async () => {
@@ -908,6 +909,7 @@ describe('DeviceBackupTab', () => {
     // status.timezone (Pacific) wins over the Eastern prop.
     const pacificLabels = await screen.findAllByText(/PDT/);
     expect(pacificLabels.length).toBeGreaterThan(0);
+    expect(screen.getByTestId('verification-stub')).toHaveAttribute('data-zone', 'America/Los_Angeles');
     expect(screen.queryByText(/EDT/)).toBeNull();
   });
 

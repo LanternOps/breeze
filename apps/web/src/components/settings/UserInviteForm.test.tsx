@@ -223,3 +223,43 @@ describe('UserInviteForm — site access', () => {
     expect(onRetrySites).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('UserInviteForm — a refused invite says why', () => {
+  const field = (id: string) => screen.getByTestId(id);
+
+  it('ties each reason to its field, reads it out and goes to the first', async () => {
+    const onSubmit = vi.fn();
+    render(<UserInviteForm roles={ROLES} onSubmit={onSubmit} />);
+    fireEvent.click(field('invite-submit'));
+    await waitFor(() => expect(field('invite-name-input')).toHaveFocus());
+    const reasons = screen.getAllByRole('alert');
+    for (const [id, reason] of [
+      ['invite-name-input', 'Name is required'],
+      ['invite-email-input', 'Enter a valid email address'],
+      ['invite-role-select', 'Select a role'],
+    ] as const) {
+      expect(field(id)).toHaveAttribute('aria-invalid', 'true');
+      expect(field(id)).toHaveAccessibleDescription(reason);
+      expect(reasons.map((alert) => alert.textContent)).toContain(reason);
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(field('invite-name-input'), { target: { value: 'Tessa' } });
+    await waitFor(() => expect(field('invite-name-input')).not.toHaveAttribute('aria-invalid'));
+    expect(field('invite-name-input')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('keeps what a role is for beside the reason of another field', async () => {
+    render(<UserInviteForm roles={[{ id: 'r-1', name: 'Technician', scope: 'partner', description: 'Runs scripts' }]} />);
+    chooseRole('r-1');
+    fireEvent.click(field('invite-submit'));
+    await waitFor(() => expect(field('invite-name-input')).toHaveFocus());
+    expect(field('invite-role-select')).toHaveAccessibleDescription('Runs scripts');
+    expect(field('invite-role-select')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('leaves the reasons to the form, not to the browser', () => {
+    render(<UserInviteForm roles={ROLES} />);
+    expect(field('invite-submit').closest('form')).toHaveAttribute('novalidate');
+  });
+});

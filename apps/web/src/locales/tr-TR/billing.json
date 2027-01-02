@@ -352,7 +352,8 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} sözleşme, kuruluşunun para biriminden farklı bir para biriminde faturalandırılıyor.",
+        "count_one": "{{count}} sözleşme, kuruluşunun para biriminden farklı bir para biriminde faturalandırılıyor.",
+        "count_other": "{{count}} sözleşme, kuruluşunun para biriminden farklı bir para biriminde faturalandırılıyor.",
         "countPlus": "{{count}}+ sözleşme, kuruluşunun para biriminden farklı bir para biriminde faturalandırılıyor.",
         "review": "İncele"
       },
@@ -543,7 +544,6 @@
         "descriptionPlaceholder": "Bu şablonun isteğe bağlı özeti",
         "scope": "Mülkiyet",
         "allOrganizations": "Tüm kuruluşlar",
-        "partnerWide": "İş ortağı çapında şablon",
         "thisOrgOnly": "Yalnızca bu kuruluş",
         "organization": "Organizasyon",
         "selectOrg": "Bir kuruluş seçin",
@@ -1233,7 +1233,8 @@
         "lineAddedListStale": "Satır eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "saveExpiry": "Son geçerlilik tarihi kaydedilemedi.",
         "saveIntroNotes": "Giriş notları kaydedilemedi.",
-        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
+        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın.",
+        "lineGone": "Bu satırı bu arada başka biri sildi."
       },
       "image": {
         "alt": "Alıntı görseli",
@@ -1632,7 +1633,9 @@
         "error": "Ret kaydedilemedi."
       },
       "staleHint": "Bu teklif yeniden okunana kadar beklemede: müşterisi veya durumu değişmiş ya da zaten gönderilmiş olabilir.",
-      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi."
+      "sentMeanwhile": "Bu teklif zaten gönderiliyor veya gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
+      "stoppedSaveFailed": "Bir değişiklik kaydedilemediği için başka işlem yapılmadı. Değişikliği kontrol edip tekrar deneyin.",
+      "stoppedStillSaving": "Değişiklikleriniz hâlâ kaydediliyor, bu yüzden başka işlem yapılmadı. Her şey kaydedildiğinde tekrar deneyin."
     },
     "detail": {
       "addContentInEditor": "Editör'e içerik ekleyin",
@@ -1787,7 +1790,9 @@
         "draftHint_other": "{{count}} taslak etkinleştirilene kadar fatura kesmez. Faturalandırmayı başlatmak için inceleyip etkinleştirin.",
         "ready": "Etkinleştirmeye hazır",
         "unavailable": "Bu teklifin oluşturduğu sözleşmeler yüklenemedi. Tekrar denemek için sayfayı yenileyin."
-      }
+      },
+      "viewInvoiceNumber": "{{number}} numaralı faturayı görüntüle",
+      "viewInvoiceDraft": "Fatura taslağını görüntüle"
     },
     "currency": {
       "actions": {
@@ -1856,6 +1861,7 @@
       },
       "additionalItems": "Ek öğeler",
       "contract": {
+        "attachedOnPaper": "“{{name}}” belgesi ayrı bir dosya olarak eklenmiştir.",
         "unavailable": "Anlaşma dosyası mevcut değil",
         "versionFooter": "{{name}} — v{{version}}"
       },
@@ -2230,7 +2236,10 @@
     "copyingPaymentLink": "Kopyalanıyor…",
     "deleteConfirm": {
       "message": "Bu, taslak faturayı kalıcı olarak siler. Bu geri alınamaz.",
-      "title": "Taslak faturayı sil"
+      "title": "Taslak faturayı sil",
+      "contractMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak bir sözleşmeyi faturalandırır: sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz.",
+      "quoteMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak, kabul edilmiş bir teklifin faturasının yerini almıştı. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Bunları faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz.",
+      "quoteContractMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak, kabul edilmiş bir teklifin faturasının yerini almıştı. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Taslak ayrıca bir sözleşmeyi faturalandırır: sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Satırları ve dönemi faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz."
     },
     "deleteDraft": "Taslağı sil",
     "deleteError": "Taslak silinemedi.",
@@ -2282,19 +2291,32 @@
     "staleHint": "Bu fatura yeniden okunana kadar beklemede: zaten düzenlenmiş veya gönderilmiş ya da değişmiş olabilir.",
     "sentMeanwhile": "Bu fatura bu sırada gönderildi. Mesaj kapatıldı ve hiçbir şey yeniden gönderilmedi.",
     "timeChanges": {
-      "title": "Bu taslak oluşturulduktan sonra zaman kayıtları değişti",
-      "intro": "Bu satırlar, zaman çizelgesinin şimdi gösterdiğinden farklı saat faturalıyor. Zaman çizelgesi düzeltildi ya da miktar burada değiştirildi. Zaman çizelgesindeki saatleri alacak satırları işaretleyin.",
+      "title": "Bu taslak oluşturulduktan sonra süreler veya parçalar değişti",
+      "intro": "Bu satırlar, zaman çizelgesinin veya parçanın şimdi gösterdiğinden farklı bir şey faturalıyor: orada sonradan değişiklik yapıldı ya da satır burada düzenlendi. Güncellenecek satırları işaretleyin.",
       "line": "Satır",
       "onInvoice": "Faturada",
-      "onTimesheet": "Zaman çizelgesinde",
+      "onTimesheet": "Şimdi zaman çizelgesinde veya parçada",
       "hours": "{{hours}} sa ({{amount}})",
-      "takeOver": "Zaman çizelgesindeki saatleri kullan",
-      "keep": "Faturadaki saatleri koru",
-      "takenOver_one": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
-      "takenOver": "{{count}} satır artık zaman çizelgesindeki saatleri faturalıyor",
-      "error": "Saatler alınamadı",
-      "changedAgain": "Bir zaman kaydı yine değişti. Şu anki saatler bunlar.",
-      "notChecked": "Bu taslak oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi."
+      "takeOver": "İşaretli satırları güncelle",
+      "keep": "Faturayı olduğu gibi bırak",
+      "takenOver_one": "{{count}} satır güncellendi",
+      "takenOver": "{{count}} satır güncellendi",
+      "error": "Satırlar güncellenemedi",
+      "changedAgain": "Süreler veya parçalar yine değişti. Şimdi neyin farklı olduğunu kontrol edin.",
+      "notChecked": "Bu taslak oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol edilemedi.",
+      "price": "Fiyat: {{price}}",
+      "notBillable": "Artık faturalanmıyor",
+      "noRate": "Artık saatlik ücreti yok",
+      "gone": "Silindi veya başka bir kuruluşa taşındı",
+      "comesOff": "Güncelleme bu satırı kaldırır.",
+      "mustComeOff": "Güncelleme bu satırı kaldırır. Fatura bu satırla düzenlenemez.",
+      "needsEditor": "Önce faturaları düzenleyebilen birinin bu satırları kaldırması gerekir.",
+      "nothingLeft": "Bu faturada hiçbir şey kalmaz. Bunun yerine taslağı silin."
+    },
+    "refused": {
+      "title": "Fatura düzenlenmedi",
+      "alreadyBilled": "Bu taslaktaki işin bir kısmı başka bir faturada zaten faturalandı ya da bir sözleşme kapsamında. Bu satırları taslaktan kaldırın, ardından yeniden düzenleyin.",
+      "notFound": "Bu taslaktaki işin bir kısmı silindi veya başka bir kuruluşa taşındı. Bu satırları taslaktan kaldırın, ardından yeniden düzenleyin."
     }
   },
   "invoiceDetail": {
@@ -2330,7 +2352,9 @@
       "aria": "Son tarih",
       "display": "Vadesi {{date}}",
       "updateError": "Son tarih güncellenemedi.",
-      "updateSuccess": "Son tarih güncellendi"
+      "updateSuccess": "Son tarih güncellendi",
+      "books": "Yeni tarih {{provider}} uygulamasına gönderilmez. Tarihi {{provider}} içinde de değiştirin.",
+      "updateSuccessBooks": "Son tarih güncellendi. {{provider}} içinde de değiştirin."
     },
     "from": "Gönderen",
     "lines": {
@@ -2445,7 +2469,9 @@
       "reissue": "Yeni taslak olarak yeniden yayınlayın",
       "reissuedSuccess": "Fatura geçersiz kılındı ve taslak olarak yeniden düzenlendi",
       "success": "Fatura geçersiz kılındı",
-      "title": "Geçersiz fatura"
+      "title": "Geçersiz fatura",
+      "quoteDescription": "Bu fatura kabul edilmiş bir tekliften oluşturuldu ve teklif yeniden kabul edilemez. Geçersiz kılma, teklifin satırlarını serbest bırakmaz. Bunları yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz.",
+      "quoteContractDescription": "Bu fatura kabul edilmiş bir tekliften oluşturuldu ve teklif yeniden kabul edilemez. Ayrıca bir sözleşmeyi faturalandırır. Geçersiz kılma, içindeki süreleri ve parçaları serbest bırakır, ancak teklifin satırlarını serbest bırakmaz; sözleşmenin fatura dönemi de faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Satırları ve dönemi yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz."
     },
     "empty": "Bu faturada henüz satır yok.",
     "addContentInEditor": "Editör'e satır ekleme",
@@ -2503,6 +2529,11 @@
         "fixCustomerHint": "Müşteriyi {{provider}} içinde düzeltin veya bu kuruluşu Breeze içinde o müşteriye bağlayın. Ardından yeniden arayın.",
         "lookAgain": "Yeniden ara"
       }
+    },
+    "reissue": {
+      "replaces": "{{number}} numaralı faturanın yerine geçer",
+      "replacedBy": "Yerine {{number}} numaralı fatura geçti",
+      "replacedByDraft": "Yerine yeni bir taslak geçti"
     }
   },
   "invoiceDocument": {
@@ -2614,8 +2645,10 @@
     "bulkDelete": {
       "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
       "title": "Taslak faturaları sil",
-      "contractNote": "Bu taslaklar bir sözleşmeyi faturalandırıyor: {{names}}. Silmek sözleşmenin fatura dönemini serbest bırakmaz: dönem faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için taslağı silmek yerine düzeltin.",
-      "contractUnknown": "Bu taslaklardan birinin bir sözleşmeyi faturalandırıp faturalandırmadığı denetlenemedi. Öyleyse, silme işleminden sonra sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz."
+      "contractNote": "Bu taslaklar bir sözleşmeyle ilgili: {{names}}. Bunlardan biri sözleşmenin fatura dönemini faturalandırdıysa, onu silmek bu dönemi serbest bırakmaz: dönem faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için o taslağı silmek yerine düzeltin.",
+      "contractUnknown": "Bu taslaklardan birinin bir sözleşmeyi faturalandırıp faturalandırmadığı denetlenemedi. Öyleyse, silme işleminden sonra sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz.",
+      "quoteNote": "Bu taslaklar, kabul edilmiş bir teklifin faturasının yerini aldı: {{names}}. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Bunları faturalandırmak için o taslağı silmek yerine düzeltin.",
+      "quoteUnknown": "Bu taslaklardan birinin kabul edilmiş bir teklifin faturasının yerini alıp almadığı denetlenemedi. Öyleyse, silme işleminden sonra teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz."
     },
     "bulkIssue": {
       "title": "Seçilen faturalar düzenlensin mi?",
@@ -2624,19 +2657,19 @@
       "confirm": "Faturaları kes",
       "notIssuedNamed": "Düzenlenmedi: {{names}}",
       "hours": {
-        "title_one": "{{count}} taslağın saatleri, taslak oluşturulduktan sonra düzeltildi",
-        "title_other": "{{count}} taslağın saatleri, taslaklar oluşturulduktan sonra düzeltildi",
-        "intro": "Her taslak için hangi saatlerin faturalanacağını seçin. Seçim yapılmayan taslak dışarıda bırakılır ve taslak olarak kalır.",
+        "title_one": "{{count}} taslağın süreleri veya parçaları, taslak oluşturulduktan sonra değişti",
+        "title_other": "{{count}} taslağın süreleri veya parçaları, taslaklar oluşturulduktan sonra değişti",
+        "intro": "Her taslak için neyin faturalanacağını seçin. Seçim yapılmayan taslak dışarıda bırakılır ve taslak olarak kalır.",
         "forAll": "Tümü için:",
-        "choiceFor": "{{name}} için saatler",
+        "choiceFor": "{{name}} için seçim",
         "leaveOut": "Dışarıda bırak, şimdi düzenleme",
-        "tickHint": "İşaretli satırlar zaman çizelgesindeki saatleri alır. Diğerleri faturadaki saatleri korur.",
-        "checking": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol ediliyor…",
+        "tickHint": "İşaretli satırlar güncellenir. Diğerleri faturada olduğu gibi kalır.",
+        "checking": "Bu taslaklar oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol ediliyor…",
         "leftOut_one": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
         "leftOut_other": "{{count}} taslak dışarıda bırakılıyor ve düzenlenmiyor.",
-        "notChecked": "Bu taslaklar oluşturulduktan sonra zaman kayıtlarının değişip değişmediği kontrol edilemedi. Bu kontrol yapılmadan hiçbir şey düzenlenemez.",
-        "takenNotIssued": "Bu taslaklar artık zaman çizelgesindeki saatleri faturalıyor, ancak düzenlenemedi: {{names}}",
-        "leftOutNamed": "Saatler düzeltildiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
+        "notChecked": "Bu taslaklar oluşturulduktan sonra sürelerin veya parçaların değişip değişmediği kontrol edilemedi. Bu kontrol yapılmadan hiçbir şey düzenlenemez.",
+        "takenNotIssued": "Bu taslaklar güncellendi, ancak düzenlenemedi: {{names}}",
+        "leftOutNamed": "Süreler veya parçalar değiştiği için dışarıda bırakıldı ve düzenlenmedi: {{names}}"
       }
     },
     "bulkVoid": {
@@ -2644,7 +2677,8 @@
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "reason": "Sebep",
       "submit": "Faturaların geçersiz olması",
-      "title": "Faturaların geçersiz olması"
+      "title": "Faturaların geçersiz olması",
+      "quoteNote": "Bir teklifin satırları serbest bırakılmaz. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın."
     },
     "deposit": {
       "paid": "Depozito ödendi",
@@ -3323,5 +3357,9 @@
     "loadFailed": "Hatırlatma ayarları yüklenemedi",
     "retry": "Yeniden dene",
     "loading": "Ödeme ayarları yükleniyor…"
+  },
+  "draftRemovals": {
+    "stillShown": "Az önce kaldırdığınız öğe bu belgede hâlâ görünüyor.",
+    "showWithout": "Kaldırılan olmadan göster"
   }
 }

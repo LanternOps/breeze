@@ -6,6 +6,7 @@ import { FilterSelect } from '../shared/FilterSelect';
 import { ListPager } from '../shared/list/ListPager';
 import { SortableTh } from '../shared/SortableTh';
 import { useSortedPages } from './useSortedPages';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 export type SsoProvider = {
   id: string;
@@ -151,7 +152,7 @@ export default function SsoProviderList({
               <SortableTh {...list.column('status', t('ssoProviderList.status'))} className="px-4 py-3 font-semibold" />
               <SortableTh {...list.column('enforced', t('ssoProviderList.enforceSSO'))} className="px-4 py-3 font-semibold" />
               <SortableTh {...list.column('created', t('ssoProviderList.created'))} className="px-4 py-3 font-semibold" />
-              <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('ssoProviderList.actions')}</th>
+              <th className={`sticky right-0 ${STICKY_HEAD_SHADE} px-4 py-3 text-right`}>{t('ssoProviderList.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">

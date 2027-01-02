@@ -60,11 +60,11 @@ describe('the partner trust queue', () => {
     expect(partnersShown()).toEqual(['Beta IT', 'Acme MSP', 'Gamma IT']);
   });
 
-  it('shows nine facts of a partner in this order', async () => {
+  it('shows nine facts of a partner in this order, what decides before the date of the change and the devices', async () => {
     render(<TrustQueue />);
     await adminRow('Acme MSP');
     expect(columnNames().filter((name) => name !== 'Evidence'))
-      .toEqual(['Partner', 'Plan', 'Trust state', 'Reason', 'Changed', 'Signup IP', 'Promotion blockers', 'Devices', 'Review requested']);
+      .toEqual(['Partner', 'Plan', 'Trust state', 'Reason', 'Review requested', 'Promotion blockers', 'Signup IP', 'Changed', 'Devices']);
   });
 
   it('offers Approve, Restrict and Suspend for every partner, and Restore only for a billing fraud flag that it can undo', async () => {
@@ -88,11 +88,16 @@ describe('the partner trust queue', () => {
     expect(writesOf(fetchMock)).toEqual([]);
   });
 
-  it.each([401, 403])('tells a person who is no platform administrator (%i) to sign in as one, and shows nothing else', async (status) => {
+  it.each([
+    [401, 'who is signed out to sign in', 'Sign in as a platform admin'],
+    [403, 'who is no platform administrator that the page is for those', 'Only platform administrators can open this page.'],
+  ])('tells a person (%i) %s, under the title of the page, and shows nothing else', async (status, _what, words) => {
     fetchMock.mockImplementation(async () => answer({ error: 'platform admin access required' }, status));
     render(<TrustQueue />);
-    expect(await screen.findByTestId('trust-queue-requires-platform-admin')).toHaveTextContent('Sign in as a platform admin');
-    expect(screen.queryByRole('heading')).toBeNull();
+    expect(await screen.findByTestId('trust-queue-requires-platform-admin')).toHaveTextContent(words);
+    expect(screen.getByRole('alert')).toHaveTextContent(words);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Partner trust queue');
+    expect(screen.queryByText('Access denied') !== null).toBe(status === 403);
     expect(screen.queryByRole('table')).toBeNull();
   });
 

@@ -18,7 +18,8 @@ let mockCanWriteAgents = true;
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
     permissions: [],
-    can: (resource: string, action: string) => resource === 'ai_agents' && action === 'write' && mockCanWriteAgents,
+    can: (resource: string, action: string) => (resource === 'organizations' && action === 'read')
+      || (resource === 'ai_agents' && action === 'write' && mockCanWriteAgents),
   }),
 }));
 vi.mock('../shared/Toast', async (importOriginal) => ({

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import { isManualLink } from '@/components/discovery/networkTypes';
@@ -33,6 +34,8 @@ export function LinkSection({
 }) {
   const { t } = useTranslation('devices');
   const { unlink } = useNetworkAssetMutations();
+  // POST and DELETE …/assets/:id/link.
+  const mayChange = usePermissions().can('devices', 'write');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
 
@@ -63,7 +66,7 @@ export function LinkSection({
       title={t('networkDeviceDetailPage.settings.sections.link')}
       description={asset.linkSource === 'agent_report'
         ? t('hardwareHealth.bmcAssociation')
-        : t('networkDeviceDetailPage.settings.link.description')}
+        : mayChange ? t('networkDeviceDetailPage.settings.link.description') : undefined}
     >
       {asset.linkedDeviceId ? (
         <div className="space-y-4 text-sm">
@@ -87,32 +90,34 @@ export function LinkSection({
                   : t('networkDeviceDetailPage.provenance.auto')}
             </span>
           </p>
-          <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.link.unlinkHint')}</p>
-          <button
-            type="button"
-            data-testid="network-settings-link-unlink"
-            onClick={() => setConfirmOpen(true)}
-            disabled={unlinking}
-            className="h-8 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {unlinking ? t('networkDeviceDetailPage.unlinking') : t('networkDeviceDetailPage.unlink')}
-          </button>
+          {mayChange && <>
+            <p className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.link.unlinkHint')}</p>
+            <button
+              type="button"
+              data-testid="network-settings-link-unlink"
+              onClick={() => setConfirmOpen(true)}
+              disabled={unlinking}
+              className="h-8 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {unlinking ? t('networkDeviceDetailPage.unlinking') : t('networkDeviceDetailPage.unlink')}
+            </button>
+          </>}
         </div>
       ) : (
         <div className="space-y-3 text-sm">
           <p>{t('networkDeviceDetailPage.notLinked')}</p>
           {extras.autoLinkSuppressedAt && (
             <p className="text-xs text-muted-foreground" data-testid="network-settings-link-suppressed">
-              {t('networkDeviceDetailPage.autoLinkSuppressed')}
+              {mayChange ? t('networkDeviceDetailPage.autoLinkSuppressed') : t('networkDeviceDetailPage.autoLinkSuppressedRead')}
             </p>
           )}
           {/* Site-scoped on purpose: the link route requires same-org AND
               same-site, so an unscoped list would offer guaranteed 403s. */}
-          <LinkManuallyControl assetId={assetId} siteId={extras.siteId ?? null} onLinked={async () => {
+          {mayChange && <LinkManuallyControl assetId={assetId} siteId={extras.siteId ?? null} onLinked={async () => {
             if (await onSaved() === false) {
               showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
             }
-          }} />
+          }} />}
         </div>
       )}
 

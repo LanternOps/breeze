@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { LIST_PAGE_SIZES } from '@breeze/shared';
+import { withRequestLimit } from '../../../hooks/requestLimit';
 import { loadErrorFromThrown } from '../states/loadError';
 import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './types';
 
@@ -7,6 +8,11 @@ import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './ty
 export const QUERY_DEBOUNCE_MS = 300;
 /** A total is reused across page turns of the same query for this long. */
 export const TOTAL_REUSE_MS = 30_000;
+/**
+ * A page without an answer fails after this long. `fetchWithAuth` sets no limit of its own once it is
+ * given a signal; a minute is what the server allows one database query, and some lists send several.
+ */
+export const LIST_READ_LIMIT_MS = 60_000;
 
 export interface ListData<Row, Q> {
   rows: Row[];
@@ -192,7 +198,7 @@ export function useListData<Row, Q>({
     readChange.current = refreshToken;
     setLoading(true);
     setFailure(null);
-    current.load(query, controller.signal).then(
+    withRequestLimit(controller.signal, (signal) => current.load(query, signal), LIST_READ_LIMIT_MS).then(
       (page) => {
         if (controller.signal.aborted) return;
         let total = page.total;
@@ -233,7 +239,7 @@ export function useListData<Row, Q>({
     const query = current.toServerQuery({ ...settled, includeTotal: true });
     const controller = new AbortController();
     setRefreshing(true);
-    current.load(query, controller.signal).then(
+    withRequestLimit(controller.signal, (signal) => current.load(query, signal), LIST_READ_LIMIT_MS).then(
       (page) => {
         if (controller.signal.aborted) return;
         setRefreshing(false);

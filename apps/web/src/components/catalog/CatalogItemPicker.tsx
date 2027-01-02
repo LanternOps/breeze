@@ -236,7 +236,8 @@ export default function CatalogItemPicker({
         aria-label={resolvedPlaceholder}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
         onFocus={() => { if (!quiet.current) setOpen(true); }}
-        onClick={() => { if (quiet.current) { quiet.current = false; setOpen(true); } }}
+        // The field keeps the focus after a pick, so no focus event opens it again.
+        onClick={() => { if (disabled) return; quiet.current = false; setOpen(true); }}
         onBlur={onBlur}
         onKeyDown={onKeyDown}
         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring aria-disabled:opacity-50"

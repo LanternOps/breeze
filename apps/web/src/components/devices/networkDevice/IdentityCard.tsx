@@ -38,7 +38,8 @@ export function IdentityCard({
   extras: NetworkAssetExtras;
   timezone: string;
   onAnnounce: (message: string) => void;
-  onEditIdentity: () => void;
+  /** Left out for a person who may not change the asset: no Edit then. */
+  onEditIdentity?: () => void;
 }) {
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
@@ -225,14 +226,14 @@ export function IdentityCard({
         </dl>
       </details>
 
-      <button
+      {onEditIdentity && <button
         type="button"
         data-testid="network-detail-edit-identity"
         onClick={onEditIdentity}
         className="mt-3 text-xs text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         {t('networkDeviceDetailPage.editInSettings')}
-      </button>
+      </button>}
     </Section>
   );
 }

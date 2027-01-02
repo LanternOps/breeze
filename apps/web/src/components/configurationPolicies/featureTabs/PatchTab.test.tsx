@@ -12,8 +12,14 @@ const removeMock = vi.fn();
 const clearErrorMock = vi.fn();
 const hookState: { error?: string; errorDetail?: { status: number; code?: string } } = {};
 
+// Who looks: null is a session whose token is not there yet.
+const session = vi.hoisted(() => ({
+  tokens: null as { accessToken: string } | null,
+  user: null as { permissions?: { resource: string; action: string }[] } | null,
+}));
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: typeof session) => unknown) => select(session),
   registerOrgIdProvider: vi.fn(),
 }));
 
@@ -29,6 +35,10 @@ vi.mock('./useFeatureLink', () => ({
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
+const asPersonOf = (scope: string, ...actions: string[]) => {
+  session.tokens = { accessToken: `x.${btoa(JSON.stringify({ scope }))}.x` };
+  session.user = { permissions: actions.map((action) => ({ resource: 'devices', action })) };
+};
 
 const baseProps = {
   policyId: 'policy-1',
@@ -41,6 +51,8 @@ const baseProps = {
 describe('PatchTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    session.tokens = null;
+    session.user = null;
     hookState.error = undefined;
     hookState.errorDetail = undefined;
     fetchMock.mockResolvedValue({
@@ -196,6 +208,22 @@ describe('PatchTab', () => {
     expect(screen.queryByTestId('app-rules-add')).toBeNull();
   });
 
+  it('a ring that the server refuses says so as an alert outside the part that scrolls', async () => {
+    fetchMock.mockImplementation(async (_url, init) => ((init as RequestInit | undefined)?.method === 'POST'
+      ? { ok: false, status: 409, json: async () => ({ error: 'A ring with this name exists already.' }) }
+      : { ok: true, status: 200, json: async () => ({ data: [] }) }) as unknown as Response);
+    render(<PatchTab {...baseProps} />);
+    fireEvent.click(await screen.findByTestId('patch-new-ring'));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getAllByRole('textbox')[0]!, { target: { value: 'Pilot' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^create ring$/i }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('A ring with this name exists already.');
+    const scrolls = dialog.querySelector('form')!.closest('.overflow-y-auto')!;
+    expect(scrolls).not.toContainElement(alert);
+    expect(alert.nextElementSibling).toBe(scrolls);
+  });
+
   // #9565: the dropdown rendered "[2] Broad — Production (7d hold)" — an
   // unexplained bracketed rollout order and a label unlike the ring's name
   // everywhere else. Options are now the ring's name; the order and hold are
@@ -258,6 +286,55 @@ describe('PatchTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalled());
     expect(saveMock.mock.calls[0][1].featurePolicyId).toBe('ring-1');
+  });
+
+  it.each([
+    ['a person of an organization', 'organization', ['read', 'write']],
+    ['a person of the partner who may not read devices', 'partner', []],
+  ])('does not ask for the rings as %s, and says that access is missing', async (_who, scope, actions) => {
+    asPersonOf(scope, ...actions);
+    render(
+      <PatchTab
+        {...baseProps}
+        existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: STORED_LEGACY_INLINE }}
+      />,
+    );
+    const denied = await screen.findByTestId('patch-rings-denied');
+    expect(denied).toHaveTextContent('You don\'t have access to the update rings');
+    expect(denied).toHaveTextContent('The ring linked to this policy is kept.');
+    expect(screen.queryByText('No ring (manual approvals only)')).toBeNull();
+    expect(screen.queryByTestId('patch-new-ring')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0][1].featurePolicyId).toBe('ring-1');
+  });
+
+  it('claims nothing about a ring to a person who may not see the rings, when the policy links none', async () => {
+    asPersonOf('organization', 'read');
+    render(<PatchTab {...baseProps} />);
+    expect(screen.getByTestId('patch-rings-denied')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/No ring/);
+  });
+
+  it('says that access is missing also when the token comes after the page, whatever the first question brings', async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const { rerender } = render(<PatchTab {...baseProps} />);
+    asPersonOf('organization', 'read');
+    rerender(<PatchTab {...baseProps} policyId="policy-2" />);
+    expect(await screen.findByTestId('patch-rings-denied')).toBeInTheDocument();
+    answer({ ok: false, status: 503, json: vi.fn() } as unknown as Response);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.getByTestId('patch-rings-denied')).toBeInTheDocument();
+  });
+
+  it('asks for the rings as a person of the partner who may read devices', async () => {
+    asPersonOf('partner', 'read');
+    render(<PatchTab {...baseProps} />);
+    expect(await screen.findByTestId('approval-ring-select')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/update-rings')).toHaveLength(1);
   });
 
   it('shows an error with Retry, never "No ring", when the rings cannot be read, and keeps the stored ring', async () => {
@@ -679,6 +756,23 @@ describe('PatchTab', () => {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(discardDialog()).not.toBeInTheDocument();
       });
+    });
+
+    it('shows the hold and the deadline of the ring, not a restart value that nothing uses', async () => {
+      const ring = { id: 'ring-1', name: 'Pilot', description: null, enabled: true, ringOrder: 1, deferralDays: 3, deadlineDays: 7, gracePeriodHours: 4, categoryRules: [] };
+      fetchMock.mockResolvedValue({
+        ok: true, status: 200, json: vi.fn().mockResolvedValue({ data: [ring] }),
+      } as unknown as Response);
+      render(
+        <PatchTab
+          {...baseProps}
+          existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: { sources: ['os'] } }}
+        />
+      );
+      const summary = (await screen.findByText(/^Hold:/)).parentElement!;
+      expect(summary).toHaveTextContent('3d');
+      expect(summary).toHaveTextContent('7d');
+      expect(summary).not.toHaveTextContent(/reboot/i);
     });
 
     it('surfaces an error when inline ring create fails', async () => {

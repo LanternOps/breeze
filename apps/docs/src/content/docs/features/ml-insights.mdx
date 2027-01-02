@@ -124,7 +124,9 @@ Open any device, then select the **Anomalies** tab. Each open anomaly is shown a
 | **Resolve** | Marks the underlying issue as handled |
 | **Promote to alert** | Turns the anomaly into a standard alert so it flows through your normal alert and notification process |
 
-If Remediation Suggestions is enabled, each open anomaly also shows a **Suggested Fixes** panel (see [below](#remediation-suggestions)).
+These actions need `alerts:write`. Without it you see the anomaly but not the actions. The link to the alert an anomaly was promoted to needs `alerts:read`.
+
+If Remediation Suggestions is enabled, each open anomaly also shows a **Suggested Fixes** panel (see [below](#remediation-suggestions)). Seeing and generating suggestions needs `devices:read`; the other permissions are listed there.
 
 <Aside>
   When the **Anomalies** tab shows "Anomaly detection is disabled for this organization," turn on **Detect anomalies** in the organization's settings under **AI**, as described in [Availability and enabling](#availability-and-enabling).
@@ -192,6 +194,8 @@ Remediation Suggestions (shown as **Suggested Fixes**) recommends concrete actio
 2. **Accept**, **Edit**, or **Deny** it. Editing lets you adjust the title, risk, rationale, or expected action before acting.
 3. For a script suggestion on a selected device, **Execute** runs it directly. A built-in action has a **Run** button that names the action. High- and critical-risk actions route through [PAM approval](/features/pam/) first and show **Request approval** / **Approval pending** until an approver signs off.
 </Steps>
+
+You see only the buttons that your role allows. Accepting, editing, denying and running a suggestion need `scripts:execute`, and running a built-in action also needs `devices:execute`. Drafting a script needs `scripts:write`. Research needs `ai_sessions:use`.
 
 An approval covers the suggestion as it was when approval was requested: its device, its risk tier, its parameters, and its script (body, language, run-as account, timeout, parameter definitions and the version of each tenant variable it reads) or built-in action. The approver sees these on the request in [PAM](/features/pam/) (variable values are never shown). It also covers the value of every parameter the script receives, whatever its source: the suggestion's own values, defaults, device custom fields and built-in device facts are shown to the approver; a value that comes from a tenant variable is covered but shown only as set by its variable. Approval cannot be requested while a parameter has no value for the device. If any of them changes afterwards (for example the parameters are edited, the risk tier is raised, the script is updated, a variable it reads gets a new value, or a device custom field it reads changes, including one a script writes back from the device), **Execute** is refused with "request approval again", the old request is cancelled so it can no longer be approved, and the suggestion shows **Request approval** again. The check runs on the exact script, variables and device values that are sent to the device, and PAM marks a pending request that no longer matches. A request that was denied or has expired does not block a new one. An edit that would cancel an approval needs the same second factor as requesting one (and permission to execute on devices for a built-in action), and the cancellation names the user who made the edit.
 

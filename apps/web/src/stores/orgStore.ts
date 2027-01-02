@@ -3,6 +3,7 @@ import type { ResolvedEnrollmentDefaults } from '@breeze/shared';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { fetchWithAuth, registerOrgIdProvider } from './auth';
+import { isRefused } from '../lib/refusedRead';
 import { isGlobalScopeRoute } from '../lib/routeScope';
 import { orgScopeChanged } from '../lib/orgScopeStamp';
 import { fetchAllOrganizations } from '../lib/fetchAllOrganizations';
@@ -350,6 +351,9 @@ export const useOrgStore = create<OrgState>()(
 
         set({ isLoading: true, error: null });
         try {
+          // The route asks for sites:read: without it the same outcome as a refusal, without asking.
+          const refused = isRefused('sites', 'read');
+          if (refused && await refused) throw new Error(i18n.t('common:listReadErrors.sites'));
           // `includeEnrollmentDefaults=1` opts this ONE caller into the extra
           // org⋈partner settings read (#2776). It is opt-in because that read
           // takes a second pooled connection while this request holds the

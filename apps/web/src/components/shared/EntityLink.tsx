@@ -1,4 +1,4 @@
-import type { JSX, MouseEvent } from 'react';
+import type { JSX, MouseEvent, PointerEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { titleWhileCut } from './titleWhileCut';
@@ -60,6 +60,31 @@ export const ENTITY_LINK_CLASS =
   'hover:decoration-current focus-visible:decoration-current focus-visible:outline-none ' +
   'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
 
+/**
+ * `truncate` makes a box that is as wide as its words (a pill, a grid) as wide as
+ * the whole name, so the page with it was wider than a phone. Below `sm` the name
+ * is cut by a clamp of one line, which looks the same and lets that box shrink.
+ * Not in a table: it scrolls sideways there, and the column would shrink to a letter.
+ */
+const NAME_CLASS =
+  'min-w-0 truncate max-sm:not-in-[td]:line-clamp-1 max-sm:not-in-[td]:break-all max-sm:not-in-[td]:whitespace-normal ' +
+  // At the right edge, as in the cards of a list, the clamp would lose a part of its dots.
+  'max-sm:not-in-[td]:text-left';
+
+/** As `className` of a link whose name has to be read whole: it wraps, also on a phone. */
+export const WHOLE_ENTITY_NAME = '[&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>span]:[word-break:normal]';
+
+/** The name in a link with `ENTITY_LINK_CLASS`: one line, with its full text as the title while it is cut. */
+export function EntityName({ name }: { name: string }): JSX.Element {
+  const onPointerEnter = (event: PointerEvent<HTMLElement>) => {
+    titleWhileCut(event);
+    const text = event.currentTarget;
+    // A clamp cuts below the line, not beside it.
+    if (text.scrollHeight > text.clientHeight + 1 && !text.parentElement?.closest('[title]')) text.title = name;
+  };
+  return <span className={NAME_CLASS} onPointerEnter={onPointerEnter}>{name}</span>;
+}
+
 export interface EntityLinkProps {
   kind: EntityKind;
   id: string;
@@ -111,7 +136,7 @@ export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, c
       className={cn(ENTITY_LINK_CLASS, TONE_CLASS[tone], className)}
       onClick={handleClick}
     >
-      <span className="min-w-0 truncate" onPointerEnter={titleWhileCut}>{name}</span>
+      <EntityName name={name} />
     </a>
   );
 }

@@ -1,6 +1,6 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import '@/lib/i18n';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertTriangle, Bot, Check, CheckCheck, Layers, Loader2, Search, ShieldCheck, X } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import {
@@ -51,6 +51,7 @@ import ApprovalParameters from '../ai/ApprovalParameters';
 import ScriptProposalApprovalCard from '../ai/ScriptProposalApprovalCard';
 import RecentApprovals from './RecentApprovals';
 import { ApproverAssuranceNotice } from './ApproverAssuranceNotice';
+import { useApproverDeviceState } from './useApproverDeviceState';
 import { ApprovalMfaCodeField } from './ApprovalMfaCodeField';
 import { ApprovalReauthEntry, type ApprovalReauthMode } from './ApprovalReauthField';
 import {
@@ -85,6 +86,7 @@ import {
 } from './approvalGrouping';
 import { approvalWispHandled } from './WispHandledLine';
 import { DeviceName, OrganizationName, TicketName } from './ApprovalNames';
+import { approvalToolName } from './approvalToolName';
 import {
   dropRequestFromAddress,
   loadedBefore,
@@ -451,7 +453,7 @@ export default function ApprovalsInbox() {
   // Requester-visible status for a hashed intent that is not in the loaded
   // rows (e.g. an MCP-originated intent the requester cannot decide).
   const [intentStatus, setIntentStatus] = useState<IntentStatusView | null>(null);
-  const { t } = useTranslation('approvals');
+  const { t, i18n } = useTranslation('approvals');
   // A code field is offered only to an account the server takes an
   // authenticator-app code from (`totpEnrolled`, from GET /users/me). Others,
   // and an account not yet known, get copy that says how to get a second
@@ -1150,6 +1152,11 @@ export default function ApprovalsInbox() {
     return approval.riskTier === 'critical' && knownApprovalScope(approval.approvalScope) !== 'supervised';
   };
 
+  /** An approve that stops without an approver device, after the password was typed for it. */
+  const needsDeviceFirst = (approval: PendingApproval): boolean =>
+    takesReauth(approval) && knownApprovalScope(approval.approvalScope) !== 'supervised';
+  const approverDevice = useApproverDeviceState(approvals.some(needsDeviceFirst));
+
   const reauthModeFor = (id: string): ApprovalReauthMode => {
     const picked = reauthModes[id];
     if (picked && reauthModesAvailable.includes(picked)) return picked;
@@ -1369,6 +1376,12 @@ export default function ApprovalsInbox() {
       return;
     }
 
+    // Also for the Approve of the open script proposal, which does not know of the device.
+    if (decision === 'approve' && needsDeviceFirst(approval) && approverDevice !== 'present') {
+      if (approverDevice === 'missing') setDecisionError(approval.id, 'noApproverDevice');
+      return;
+    }
+
     // A card that takes a code or the critical re-auth sends it with this
     // approve only; a deny never carries one.
     const secret = decision === 'approve' ? takeSecret(approval) : undefined;
@@ -1442,7 +1455,7 @@ export default function ApprovalsInbox() {
       // Genuine session expiry — send the user to login the same way
       // loadApprovals does.
       if (kind === null) UNAUTHORIZED();
-      else setDecisionError(approval.id, kind, err instanceof ActionError);
+      else setDecisionError(approval.id, kind, err instanceof ActionError && kind !== 'reauthRequired');
       if (kind !== null && STALE_LIST_KINDS.has(kind)) await loadApprovals({ silent: true, withCount: true });
     } finally {
       setDecidingIds(new Set());
@@ -1549,7 +1562,7 @@ export default function ApprovalsInbox() {
       if (secret && !codeSent) restoreCode(target.approval.id, secret.value);
       const kind = approveErrorKind(target.approval.id, err, codeSent, secret?.kind);
       if (kind === null) UNAUTHORIZED();
-      else setDecisionError(target.approval.id, kind, err instanceof ActionError);
+      else setDecisionError(target.approval.id, kind, err instanceof ActionError && kind !== 'reauthRequired');
       if (kind !== null && STALE_LIST_KINDS.has(kind)) {
         // The card says what happened, and its buttons wait for the read; the question does not.
         setAlwaysAllowBusy(false);
@@ -1785,8 +1798,13 @@ export default function ApprovalsInbox() {
     // #13133: the critical re-auth field (or, for an account with nothing to
     // re-authenticate with, the notice that says how to get a factor).
     const reauthEntry = takesReauth(approval);
+    // A person without an approver device is told so before a password is asked for.
+    const deviceState = needsDeviceFirst(approval) ? approverDevice : 'present';
+    // After a press the same sentence stands there as the error, once.
+    const deviceMissingId = deviceState === 'missing' && rowError !== 'noApproverDevice' ? `approval-device-missing-${approval.id}` : undefined;
     const approveDisabled =
       actionsDisabled ||
+      deviceState !== 'present' ||
       ((takesCode || reauthEntry) && !codeValues[approval.id]?.trim()) ||
       (isOperatorPlanApproval(approval.actionToolName) && !isOperatorPlanReadable(approval.actionArguments));
     // W03 (#5612): only a run_script row fanned out from a proposal carries
@@ -1795,6 +1813,14 @@ export default function ApprovalsInbox() {
       approval.actionToolName === 'run_script' && typeof approval.actionArguments?.proposalId === 'string'
         ? (approval.actionArguments.proposalId as string)
         : null;
+    // Enter in the password or code field is the row's Approve: not where that one is
+    // left out for the ticks of the open proposal, and not again for a key held down.
+    const approveOnEnter = (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== 'Enter' || event.repeat || !(event.target instanceof HTMLInputElement)) return;
+      // The Enter that confirms a text being composed (Safari: key code 229 only).
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (!approveDisabled && reviewOpenId !== approval.id) void decide(approval, 'approve');
+    };
     // Sweep G2-4: the anchor a `#intent-<uuid>` deep link (RunDetailPage's
     // "View approval" trace link) targets, and the transient ring-highlight
     // once it's scrolled into view.
@@ -2026,8 +2052,10 @@ export default function ApprovalsInbox() {
                     type="button"
                     onClick={() => {
                       if (isDeciding) return;
-                      // This form goes; the button that opened it stays.
-                      document.getElementById(`approval-deny-button-${approval.id}`)?.focus();
+                      // This form goes; the button that opened it stays. With the script
+                      // proposal open that one is in the proposal, under its heading button.
+                      (document.getElementById(`approval-deny-button-${approval.id}`)
+                        ?? document.getElementById(`approval-script-review-${approval.id}`))?.focus();
                       setDenyingId(null);
                     }}
                     aria-disabled={isDeciding}
@@ -2069,94 +2097,104 @@ export default function ApprovalsInbox() {
                 )}
               </div>
             )}
-            {takesCode && (
-              <ApprovalMfaCodeField
-                approvalId={approval.id}
-                value={codeValues[approval.id] ?? ''}
-                spent={codeSpentIds.has(approval.id)}
-                disabled={actionsDisabled}
-                onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
-              />
+            {deviceMissingId && (
+              <p id={deviceMissingId} className="mt-3 text-sm text-muted-foreground" data-testid={deviceMissingId}>
+                {t('errors.noApproverDevice')} <RegisterApproverDeviceLink />
+              </p>
             )}
-            {reauthEntry && (
-              <ApprovalReauthEntry
-                approvalId={approval.id}
-                mode={reauthModeFor(approval.id)}
-                modes={reauthModesAvailable}
-                value={codeValues[approval.id] ?? ''}
-                disabled={actionsDisabled}
-                onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
-                onModeChange={(mode) => {
-                  setReauthModes((current) => ({ ...current, [approval.id]: mode }));
-                  // A password must never land in the code field, or the reverse.
-                  setCodeValues((current) => {
-                    if (!(approval.id in current)) return current;
-                    const next = { ...current };
-                    delete next[approval.id];
-                    return next;
-                  });
-                }}
-              />
-            )}
+            <div onKeyDown={approveOnEnter}>
+              {takesCode && (
+                <ApprovalMfaCodeField
+                  approvalId={approval.id}
+                  value={codeValues[approval.id] ?? ''}
+                  spent={codeSpentIds.has(approval.id)}
+                  disabled={actionsDisabled}
+                  onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
+                />
+              )}
+              {reauthEntry && (deviceState === 'present' || reauthUnavailable) && (
+                <ApprovalReauthEntry
+                  approvalId={approval.id}
+                  mode={reauthModeFor(approval.id)}
+                  modes={reauthModesAvailable}
+                  value={codeValues[approval.id] ?? ''}
+                  disabled={actionsDisabled}
+                  onChange={(value) => setCodeValues((current) => ({ ...current, [approval.id]: value }))}
+                  onModeChange={(mode) => {
+                    setReauthModes((current) => ({ ...current, [approval.id]: mode }));
+                    // A password must never land in the code field, or the reverse.
+                    setCodeValues((current) => {
+                      if (!(approval.id in current)) return current;
+                      const next = { ...current };
+                      delete next[approval.id];
+                      return next;
+                    });
+                  }}
+                />
+              )}
+            </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 md:pt-0.5">
-            <button
-              type="button"
-              id={`approval-deny-button-${approval.id}`}
-              onClick={() => {
-                if (!actionsDisabled) openDenyForm(approval.id);
-              }}
-              aria-disabled={actionsDisabled}
-              aria-label={t('denyNamed', { title })}
-              aria-expanded={denyingId === approval.id}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              data-testid={`approval-deny-${approval.id}`}
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-              {t('deny')}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!approveDisabled) void decide(approval, 'approve');
-              }}
-              // Not `disabled`: that would drop the focus while it decides, and
-              // after a refusal that asks for a code first.
-              aria-disabled={approveDisabled}
-              aria-busy={isDeciding}
-              aria-label={t('approveNamed', { title })}
-              aria-describedby={rowErrorId}
-              // emerald-600 + white text is only ~3.8:1 (fails AA); emerald-700
-              // clears 4.5:1 in both themes (this button carries no dark:
-              // override — it is a solid fill, unaffected by page theme).
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              data-testid={`approval-approve-${approval.id}`}
-            >
-              {isDeciding ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Check className="h-4 w-4" aria-hidden="true" />
-              )}
-              {isDeciding ? t('deciding') : t('approve')}
-            </button>
-            {alwaysAllow && (
+          {/* While the script proposal is open its own buttons decide: they ask for the ticks. */}
+          {reviewOpenId !== approval.id && (
+            <div className="flex shrink-0 items-center gap-2 md:pt-0.5">
+              <button
+                type="button"
+                id={`approval-deny-button-${approval.id}`}
+                onClick={() => {
+                  if (!actionsDisabled) openDenyForm(approval.id);
+                }}
+                aria-disabled={actionsDisabled}
+                aria-label={t('denyNamed', { title })}
+                aria-expanded={denyingId === approval.id}
+                className="inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                data-testid={`approval-deny-${approval.id}`}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+                {t('deny')}
+              </button>
               <button
                 type="button"
                 onClick={() => {
-                  if (approveDisabled) return;
-                  openAlwaysAllow(approval, alwaysAllow.opKey, alwaysAllow.kind, document.getElementById(`approval-title-${approval.id}`));
+                  if (!approveDisabled) void decide(approval, 'approve');
                 }}
+                // Not `disabled`: that would drop the focus while it decides, and
+                // after a refusal that asks for a code first.
                 aria-disabled={approveDisabled}
-                aria-label={t('alwaysAllow.buttonNamed', { title })}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-600 px-3 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
-                data-testid={`approval-always-allow-${approval.id}`}
+                aria-busy={isDeciding}
+                aria-label={t('approveNamed', { title })}
+                aria-describedby={deviceMissingId ?? rowErrorId}
+                // emerald-600 + white text is only ~3.8:1 (fails AA); emerald-700
+                // clears 4.5:1 in both themes (this button carries no dark:
+                // override — it is a solid fill, unaffected by page theme).
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                data-testid={`approval-approve-${approval.id}`}
               >
-                <CheckCheck className="h-4 w-4" aria-hidden="true" />
-                {t('alwaysAllow.button')}
+                {isDeciding ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                )}
+                {isDeciding ? t('deciding') : t('approve')}
               </button>
-            )}
-          </div>
+              {alwaysAllow && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (approveDisabled) return;
+                    openAlwaysAllow(approval, alwaysAllow.opKey, alwaysAllow.kind, document.getElementById(`approval-title-${approval.id}`));
+                  }}
+                  aria-disabled={approveDisabled}
+                  aria-label={t('alwaysAllow.buttonNamed', { title })}
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-600 px-3 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                  data-testid={`approval-always-allow-${approval.id}`}
+                >
+                  <CheckCheck className="h-4 w-4" aria-hidden="true" />
+                  {t('alwaysAllow.button')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </article>
     );
@@ -2196,12 +2234,17 @@ export default function ApprovalsInbox() {
   const moreWaiting = nextCursor !== null;
   const loadedCount = formatNumber(approvals.length);
   const groupTitle = (group: ApprovalGroup) =>
-    [group.tool, group.members[0]?.orgName ?? t('unknownOrganization')].join(', ');
+    [approvalToolName(t, i18n, group), group.members[0]?.orgName ?? t('unknownOrganization')].join(', ');
   const groupErrorId = (group: ApprovalGroup) =>
     groupErrors[group.identity] ? `approval-group-error-${group.testKey}` : undefined;
   const headerOrg = orgScope.scope === 'org' ? orgScope.org : null;
+  /** Only the filters go: the request that the address names was not followed again. */
   const clearFilters = () => {
+    const intent = hashIntentHandledRef.current;
+    const approval = hashApprovalHandledRef.current;
     setHashParams({ org: '', q: '' });
+    hashIntentHandledRef.current = intent;
+    hashApprovalHandledRef.current = approval;
   };
 
   return (
@@ -2546,7 +2589,7 @@ export default function ApprovalsInbox() {
                           <span className="truncate">
                             {t('batch.groupTitle', {
                               count: section.group.members.length,
-                              tool: section.group.tool,
+                              tool: approvalToolName(t, i18n, section.group),
                             })}
                           </span>
                         </p>

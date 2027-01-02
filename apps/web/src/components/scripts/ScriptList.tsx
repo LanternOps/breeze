@@ -14,6 +14,7 @@ import type { LoadError } from '../shared/states';
 import ScriptFilterBar from './ScriptFilterBar';
 import { matchesScriptList, SCRIPT_LEGACY_KEYS, scriptFilterSupports } from './scriptFilterQuery';
 import { useScriptListActions } from './scriptListActions';
+import { scriptLockText, useScriptOwnerLock } from './useScriptLock';
 import { ScriptScope } from './ScriptScope';
 import { CHIP_TONE } from '../shared/chipTones';
 
@@ -125,7 +126,7 @@ function formatLastRun(dateString: string | null | undefined, t: ScriptsT, timez
 /** False for a row that says nothing of its owner. */
 const hasOwner = (s: Script) => s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined;
 
-const DEFAULT_COLUMNS = ['name', 'organization', 'language', 'category', 'origin', 'os', 'lastRun', 'status'];
+const DEFAULT_COLUMNS = ['name', 'organization', 'status', 'language', 'category', 'origin', 'os', 'lastRun'];
 
 export default function ScriptList({
   scripts,
@@ -225,6 +226,22 @@ export default function ScriptList({
           />
         ),
       },
+      // Early: what does not fit in the window lies under the actions at the end.
+      {
+        id: 'status',
+        label: t('common:labels.status'),
+        sortKey: 'status',
+        card: 'field',
+        exportValue: (s) => s.status ?? 'active',
+        cell: (s) => {
+          const cfg = statusConfig[s.status ?? 'active'];
+          return (
+            <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', cfg.color)}>
+              {t(/* i18n-dynamic */ `scriptList.${cfg.label}`)}
+            </span>
+          );
+        },
+      },
       {
         id: 'language',
         label: t('scriptList.headers.language'),
@@ -319,31 +336,19 @@ export default function ScriptList({
           </span>
         ),
       },
-      {
-        id: 'status',
-        label: t('common:labels.status'),
-        sortKey: 'status',
-        card: 'field',
-        exportValue: (s) => s.status ?? 'active',
-        cell: (s) => {
-          const cfg = statusConfig[s.status ?? 'active'];
-          return (
-            <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', cfg.color)}>
-              {t(/* i18n-dynamic */ `scriptList.${cfg.label}`)}
-            </span>
-          );
-        },
-      },
     ],
     // `t` changes with the language, so the labels are rebuilt then.
     [t, organizations, ownerName, oneOrg, timezone],
   );
 
+  const ownerLock = useScriptOwnerLock();
+  // No bulk action takes a script that is read-only here. A built-in one is that in this list for everybody.
   const isSelectable = useCallback(
-    (script: Script): true | { reason: string } =>
-      // System scripts are read-only on the server, so no bulk action takes them.
-      script.isSystem ? { reason: t('scriptList.bulk.codes.SYSTEM_SCRIPT_READ_ONLY') } : true,
-    [t],
+    (script: Script): true | { reason: string } => {
+      const lock = script.isSystem ? 'builtIn' : ownerLock(script);
+      return lock ? { reason: scriptLockText(t, lock) } : true;
+    },
+    [t, ownerLock],
   );
 
   return (

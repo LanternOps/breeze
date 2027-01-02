@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import type {
   FilterCondition,
   FilterConditionGroup,
+  FilterFieldDefinition,
   GroupExecutionSummary,
   GroupReviewChange,
   GroupReviewChangeConfirmation,
@@ -33,12 +34,16 @@ import { extractApiError } from "@/lib/apiError";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { Dialog } from "../shared/Dialog";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
 import { ErrorState } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { FilterBuilder } from "../filters/FilterBuilder";
+import { ListOptionsOrgContext } from "./listOptionsOrg";
 import { FilterPreview } from "../filters/FilterPreview";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
-import { firstIncompleteRuleEntry } from "@/lib/filterConditionCompleteness";
+import { fieldLabel } from "../filters/filterFields";
+import { conditionIsComplete, firstIncompleteRuleEntry } from "@/lib/filterConditionCompleteness";
+import { executionRefusedFieldsUsed } from "@/lib/executionRefusedFields";
 import { useFilterPreview } from "../../hooks/useFilterPreview";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
@@ -79,7 +84,7 @@ export interface DeviceGroupFormGroup {
   filterFieldsUsed?: string[];
   /** Server-computed, read-only. */
   deviceCount?: number;
-  /** Server-computed, read-only: on an update answer, what jobs on the group run on. */
+  /** Server-computed, read-only: what jobs on the group run on, in the list and on an update answer. */
   execution?: GroupExecutionSummary | null;
 }
 
@@ -162,6 +167,21 @@ export function filterWindowShorterThanLag(filter: FilterConditionGroup | Filter
   return perUnit !== undefined && value.amount * perUnit < TIME_RELATIVE_LAG_MINUTES;
 }
 
+/** The fields a rule decides on, each once: a condition without its value says nothing yet. */
+function completeRuleFields(rule: FilterConditionGroup, fields: readonly FilterFieldDefinition[]): string[] {
+  const used = rule.conditions.flatMap((entry) => "conditions" in entry
+    ? completeRuleFields(entry, fields)
+    : conditionIsComplete(entry, fields.find((field) => field.key === entry.field)) ? [entry.field] : []);
+  return [...new Set(used)];
+}
+
+/** The groups a rule's complete conditions refer to. */
+function referencedGroupIds(rule: FilterConditionGroup): string[] {
+  return rule.conditions.flatMap((entry) => "conditions" in entry
+    ? referencedGroupIds(entry)
+    : entry.field === "groupId" ? [entry.value].flat().filter((id): id is string => typeof id === "string" && id !== "") : []);
+}
+
 function initialForm(
   props: Pick<DeviceGroupFormDialogProps, "mode" | "group" | "initialFilter">,
   owner: GroupOwnerScope,
@@ -226,6 +246,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
 
   const [ownerScope, setOwnerScope] = useState<GroupOwnerScope>(startOwner);
   const [form, setForm] = useState<GroupFormState>(() => initialForm(props, startOwner()));
+  // What the form opened with, and whether what it holds has been saved since.
+  const [opened, setOpened] = useState(form);
+  const [settled, setSettled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string>();
   const [orgGroups, setOrgGroups] = useState<DeviceGroupFormGroup[]>([]);
@@ -366,7 +389,10 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     if (!open) return;
     const owner = startOwner();
     setOwnerScope(owner);
-    setForm(initialForm({ mode, group, initialFilter }, owner));
+    const start = initialForm({ mode, group, initialFilter }, owner);
+    setForm(start);
+    setOpened(start);
+    setSettled(false);
     setFormError(undefined);
     setMembershipError(undefined);
     setReviewPrompt(null);
@@ -439,6 +465,14 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     (membershipLoading || baselineDeviceIds === undefined || Boolean(membershipError));
 
   const showLagHint = form.type === "dynamic" && filterWindowShorterThanLag(form.filterConditions);
+  // What the device reports about itself and the rule decides on: each device is admitted by a person first.
+  const reviewedFields = form.type === "dynamic"
+    ? executionRefusedFieldsUsed(completeRuleFields(form.filterConditions, ruleFields))
+    : [];
+  // A rule that refers to a reviewed group needs a review too. Its state came
+  // with the groups the rule can name.
+  const referenced = form.type === "dynamic" ? new Set(referencedGroupIds(form.filterConditions)) : null;
+  const reviewedReferences = orgGroups.filter((g) => referenced?.has(g.id) && g.execution?.source === "admissions");
 
   // A partner-only create cannot fall back to an organization group: a rule
   // that names a field a partner-wide group refuses blocks Save until removed.
@@ -484,10 +518,19 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     }
   };
 
-  const handleClose = () => {
-    if (submitting || removalOffer) return;
-    onClose();
-  };
+  // The members are compared with what the server answered; until then nobody can tick one.
+  const membersChanged = baselineDeviceIds !== undefined
+    && (form.deviceIds.length !== baselineDeviceIds.length || form.deviceIds.some((id) => !baselineDeviceIds.includes(id)));
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && !settled && (
+      form.name.trim() !== opened.name.trim()
+      || form.description.trim() !== opened.description.trim()
+      || JSON.stringify(form.filterConditions) !== JSON.stringify(opened.filterConditions)
+      || membersChanged
+    ),
+    busy: submitting || Boolean(removalOffer),
+    onClose,
+  });
 
   // The rule an edited dynamic group opened with, including one seeded from
   // legacy `rules`: saving it back unchanged is not authoring a new rule.
@@ -658,10 +701,12 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         }
       }
 
+      // All of it is saved. The page reads its list before it closes this, and asks nothing meanwhile.
+      setSettled(true);
       const result = saved?.data ?? { ...(group as DeviceGroupFormGroup), name: trimmedName };
       // Admitted devices the narrowed rule no longer matches: organization
-      // groups only (a partner-wide group is not reviewed from the web yet),
-      // and only for someone who may decide admissions.
+      // groups only, and only for someone who may decide admissions. After a
+      // change to a partner-wide group its review list shows them.
       const execution = saved?.data?.execution;
       const removalProposed = execution?.source === "admissions" ? execution.removalProposed ?? 0 : 0;
       if (isEdit && !isPartnerForm && (saved?.data?.orgId ?? group?.orgId) && removalProposed > 0
@@ -691,7 +736,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     <>
     <Dialog
       open={open}
-      onClose={handleClose}
+      onClose={requestClose}
       title={mode === "create" ? t("deviceGroupsPage.createDeviceGroup") : t("deviceGroupsPage.editDeviceGroup")}
       labelledBy={titleId}
       maxWidth="3xl"
@@ -837,15 +882,26 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                   {t("deviceGroupsPage.devicesMatchingTheseConditionsWillAutomatically")}
                 </p>
               </div>
-              <FilterBuilder
-                value={form.filterConditions}
-                onChange={(conditions) => setForm((prev) => ({ ...prev, filterConditions: conditions }))}
-                filterFields={ruleFields}
-                showPreview={false}
-              />
+              <ListOptionsOrgContext.Provider value={readOrgId ?? null}>
+                <FilterBuilder
+                  value={form.filterConditions}
+                  onChange={(conditions) => setForm((prev) => ({ ...prev, filterConditions: conditions }))}
+                  filterFields={ruleFields}
+                  showPreview={false}
+                />
+              </ListOptionsOrgContext.Provider>
               {showLagHint && (
                 <p data-testid="group-rule-lag-hint" className="text-xs text-muted-foreground">
                   {t("deviceGroupForm.lagHint", { minutes: TIME_RELATIVE_LAG_MINUTES })}
+                </p>
+              )}
+              {(reviewedFields.length > 0 || reviewedReferences.length > 0) && (
+                <p data-testid="group-rule-review-hint" className="text-xs text-muted-foreground">
+                  {reviewedFields.length > 0
+                    ? t("deviceGroupForm.reviewHint", {
+                      fields: reviewedFields.map((key) => ruleFields.find((field) => field.key === key)?.label ?? fieldLabel(key)).join(", "),
+                    })
+                    : t("deviceGroupForm.reviewHintReferenced", { groups: reviewedReferences.map((g) => g.name).join(", ") })}
                 </p>
               )}
               <FilterPreview
@@ -931,7 +987,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <button
               type="button"
-              onClick={handleClose}
+              onClick={requestClose}
               className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               {t("deviceGroupsPage.cancel")}
@@ -953,7 +1009,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
             first field; shown at the top right. */}
         <button
           type="button"
-          onClick={handleClose}
+          onClick={requestClose}
           aria-label={t("common:actions.close")}
           className="absolute right-0 top-0 rounded-md p-2 text-muted-foreground transition hover:bg-muted"
         >
@@ -961,6 +1017,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         </button>
       </div>
     </Dialog>
+    {discardDialog}
     <ReviewChangeConfirm
       changes={open ? reviewPrompt?.changes ?? null : null}
       changedAgain={reviewPrompt?.again}

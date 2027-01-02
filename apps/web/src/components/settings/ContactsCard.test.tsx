@@ -22,6 +22,8 @@ vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: (fn: () => void) => {
 
 const canMock = vi.fn((_resource: string, _action: string) => true);
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: canMock }) }));
+// The start form of a recipe asks for it.
+vi.mock('@/lib/siteLimit', () => ({ useSiteLimit: () => 'none' }));
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const SITE_HQ = '22222222-2222-4222-8222-222222222222';
@@ -188,6 +190,10 @@ describe('ContactsCard filters', () => {
   it('sends siteId=none for the organization-level filter', async () => {
     mockApi();
     await renderCard();
+    // The words of a filter stand apart from its select.
+    for (const filter of ['site', 'role']) {
+      expect(screen.getByTestId(`org-contacts-filter-${filter}`).closest('label')).toHaveClass('flex', 'gap-x-2');
+    }
     fireEvent.change(screen.getByTestId('org-contacts-filter-site'), { target: { value: 'none' } });
     await waitFor(() => expect(listCalls().at(-1)).toContain('siteId=none'));
   });

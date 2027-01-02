@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ResolvedEnrollmentDefaults } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization, type Site } from '../../stores/orgStore';
@@ -13,6 +13,14 @@ interface PickedOrgSites {
   status: 'loading' | 'ready' | 'failed';
   sites: Site[];
   enrollmentDefaults: ResolvedEnrollmentDefaults | null;
+}
+
+/** This window's own read through the store, whose `isLoading` and `error` are also those of its other reads. */
+interface StoreRead {
+  orgId: string;
+  /** The store's list when the read began: a read that succeeds puts another in its place, a failed one leaves it. */
+  before: Site[];
+  settled: boolean;
 }
 
 const NO_SITES: Site[] = [];
@@ -45,6 +53,7 @@ export function useAddDeviceTarget(isOpen: boolean) {
   const [pickedOrgId, setPickedOrgId] = useState('');
   const [picked, setPicked] = useState<PickedOrgSites | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [storeRead, setStoreRead] = useState<StoreRead | null>(null);
 
   const options = useMemo(
     () => (organizations ?? []).filter((org) => ENROLLABLE_STATUSES.has(org.status)),
@@ -62,10 +71,21 @@ export function useAddDeviceTarget(isOpen: boolean) {
   }, [isOpen]);
 
   // Sites are fetched lazily (the switcher does not preload them).
-  const storeSiteCount = store.sites.length;
+  const storeSites = store.sites;
+  const storeSiteCount = storeSites.length;
+  const latestStoreSites = useRef(storeSites);
+  latestStoreSites.current = storeSites;
+  const readStoreSites = useCallback(async () => {
+    if (!currentOrgId) return;
+    const read: StoreRead = { orgId: currentOrgId, before: latestStoreSites.current, settled: false };
+    setStoreRead(read);
+    await fetchSites();
+    // Only for the read that is still the last one: a retry or another organization may have begun its own.
+    setStoreRead((last) => (last === read ? { ...read, settled: true } : last));
+  }, [currentOrgId, fetchSites]);
   useEffect(() => {
-    if (isOpen && currentOrgId && storeSiteCount === 0) void fetchSites();
-  }, [isOpen, currentOrgId, storeSiteCount, fetchSites]);
+    if (isOpen && currentOrgId && storeSiteCount === 0) void readStoreSites();
+  }, [isOpen, currentOrgId, storeSiteCount, readStoreSites]);
 
   useEffect(() => {
     if (!isOpen || !ownOrgId) return;
@@ -82,6 +102,8 @@ export function useAddDeviceTarget(isOpen: boolean) {
     return () => controller.abort();
   }, [isOpen, ownOrgId, attempt]);
 
+  const answered = storeSiteCount > 0 || (storeRead?.orgId === currentOrgId && storeRead?.before !== storeSites);
+  const storeFailed = !answered && storeRead?.orgId === currentOrgId && !!storeRead?.settled;
   const own = picked && picked.orgId === ownOrgId ? picked : null;
   const listedSites = currentOrgId ? store.sites : (own?.sites ?? NO_SITES);
   const sites = useMemo(() => listedSites.filter((site) => site.orgId === orgId), [listedSites, orgId]);
@@ -93,9 +115,9 @@ export function useAddDeviceTarget(isOpen: boolean) {
 
   const retry = useCallback(() => {
     if (organizationsFailed) void fetchOrganizations();
-    else if (currentOrgId) void fetchSites();
+    else if (currentOrgId) void readStoreSites();
     else setAttempt((n) => n + 1);
-  }, [organizationsFailed, currentOrgId, fetchOrganizations, fetchSites]);
+  }, [organizationsFailed, currentOrgId, fetchOrganizations, readStoreSites]);
 
   return {
     orgId,
@@ -105,8 +127,8 @@ export function useAddDeviceTarget(isOpen: boolean) {
     options,
     pickOrg: setPickedOrgId,
     sites,
-    loading: currentOrgId ? store.isLoading : organizationsPending || (!!ownOrgId && (!own || own.status === 'loading')),
-    failed: currentOrgId ? !!store.error : own?.status === 'failed',
+    loading: currentOrgId ? !answered && !storeFailed : organizationsPending || (!!ownOrgId && (!own || own.status === 'loading')),
+    failed: currentOrgId ? storeFailed : own?.status === 'failed',
     organizationsFailed,
     /** Read, and none of them can take a device. */
     noOrganizations: !orgId && !asks && !organizationsFailed && !organizationsPending,

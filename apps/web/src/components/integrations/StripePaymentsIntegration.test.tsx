@@ -8,6 +8,8 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import StripePaymentsIntegration from './StripePaymentsIntegration';
 import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
@@ -284,5 +286,22 @@ describe('StripePaymentsIntegration: the keyboard keeps its place', () => {
     await act(async () => change.answer(json({})));
     await screen.findByTestId('stripe-disconnect-button');
     await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
+  });
+});
+
+describe('StripePaymentsIntegration — the link to the Stripe dashboard', () => {
+  it('ends its sentence with a full stop right behind the link', async () => {
+    fetchWithAuth.mockImplementation(async () => json({ status: 'disconnected' }));
+    render(<StripePaymentsIntegration />);
+    const link = await screen.findByRole('link', { name: 'Stripe dashboard' });
+    expect(link.parentElement!.textContent).toMatch(/in your Stripe dashboard\.$/);
+  });
+
+  it('has no space at the end of the link in any language', () => {
+    const locales = join(__dirname, '../../locales');
+    const languages = readdirSync(locales, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name);
+    expect(languages).toHaveLength(8);
+    const names = languages.map((language) => [language, JSON.parse(readFileSync(join(locales, language, 'integrations.json'), 'utf8')).stripePaymentsIntegration.stripeDashboard as string]);
+    expect(names.filter(([, name]) => name !== name!.trim())).toEqual([]);
   });
 });

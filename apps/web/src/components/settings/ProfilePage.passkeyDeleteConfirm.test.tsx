@@ -149,6 +149,7 @@ describe('ProfilePage passkey delete confirmation (#5314)', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent('MacBook Touch ID');
     expect(dialog.contains(screen.getByLabelText(/Current password/i, { selector: '#passkey-password' }))).toBe(true);
+    expect(screen.getByLabelText(/Current password/i, { selector: '#passkey-password' })).toHaveAttribute('data-testid', 'passkey-password');
     expect(dialog.contains(screen.getByTestId('passkey-factor-code'))).toBe(true);
     expect(screen.getByTestId('passkey-delete-confirm')).toHaveAttribute('aria-disabled', 'true');
     expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);

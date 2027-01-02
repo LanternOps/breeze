@@ -11,6 +11,7 @@ import { strippedTagsFrom } from '../../lib/richTextWarnings';
 import { showToast } from '../shared/Toast';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { CHIP_TONE } from '../shared/chipTones';
 import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { ScopeBadge } from '../shared/ScopeBadge';
@@ -45,6 +46,7 @@ import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
+import { isEmptyHtml } from '../../lib/isEmptyHtml';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -282,7 +284,7 @@ function TemplateEditorBody({ templateId }: Props) {
   // in the editor, so none of these may be published.
   const stale = error !== undefined;
   // An empty editor holds no text to lose, and the archive dialog has already asked.
-  const hasText = body.replace(/<[^>]*>|&nbsp;|\s/g, '') !== '';
+  const hasText = useMemo(() => !isEmptyHtml(body), [body]);
   const losesText = dirty && hasText;
   // A link can ask for the preview of a template without a text; a reader has nothing to go back to then.
   const previewing = showPreview && (canWrite || hasText);
@@ -449,15 +451,21 @@ function TemplateEditorBody({ templateId }: Props) {
           description={
             <span className="flex flex-wrap items-center gap-2">
               <span className="inline-flex flex-wrap items-center gap-1.5 text-xs" data-testid="agreement-template-owner">
-                <ScopeBadge
-                  orgId={detail.orgId}
-                  partnerId={detail.partnerId}
-                  isSystem={false}
-                  orgName={t('agreements.templateEditor.oneOrganization')}
-                />
-                {detail.orgId === null
-                  ? <span className="text-muted-foreground">{t('contracts.templatesTab.createDialog.allOrganizations')}</span>
-                  : ownerName && <EntityLink kind="org" id={detail.orgId} name={ownerName} tone="muted" />}
+                {detail.orgId === null ? (
+                  <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-medium ${CHIP_TONE.info}`}>
+                    {t('contracts.templatesTab.allOrgs')}
+                  </span>
+                ) : (
+                  <>
+                    <ScopeBadge
+                      orgId={detail.orgId}
+                      partnerId={detail.partnerId}
+                      isSystem={false}
+                      orgName={t('agreements.templateEditor.oneOrganization')}
+                    />
+                    {ownerName && <EntityLink kind="org" id={detail.orgId} name={ownerName} tone="muted" />}
+                  </>
+                )}
               </span>
               {usage && (
                 <span className="text-xs text-muted-foreground" data-testid="agreement-template-usage">

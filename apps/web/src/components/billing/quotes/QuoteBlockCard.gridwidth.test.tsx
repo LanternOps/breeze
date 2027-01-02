@@ -123,4 +123,11 @@ describe('QuoteBlockCard pricing table — column-priority width contract (#4668
     expect(itemCell).not.toBeNull();
     expect(itemCell!.className).not.toMatch(/min-w-\[12rem\]/);
   });
+
+  it('gives the name a readable width on a phone, in the header and in the row alike', async () => {
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    const cell = (await screen.findByTestId('quote-line-name-line-1')).closest('td')!;
+    const header = within(screen.getByTestId('quote-block-lines-blk-1')).getAllByRole('columnheader')[0]!;
+    for (const el of [header, cell]) expect(el).toHaveClass('min-w-[14rem]', 'sm:min-w-[8rem]');
+  });
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { getRouteScope, isGlobalScopeRoute, isScopeInHeadingRoute, isSingleDocumentRoute, ROUTE_SCOPES } from './routeScope';
+import { getRouteScope, isCatalogRecordRoute, isGlobalScopeRoute, isScopeInHeadingRoute, isSingleDocumentRoute, ROUTE_SCOPES } from './routeScope';
 
 // #9035: pages whose own heading names the scope, so the layout's scope line
 // would be a third confirmation of the same thing.
@@ -37,6 +37,17 @@ describe('isSingleDocumentRoute', () => {
   });
   it('leaves the org-or-all classification untouched (orgId injection must not change)', () => {
     expect(getRouteScope('/billing/quotes/q-1')).toBe('org-or-all');
+  });
+});
+
+describe('isCatalogRecordRoute', () => {
+  it('matches the page of one script only, and leaves its classification (no orgId is injected)', () => {
+    expect(isCatalogRecordRoute('/scripts/s-1')).toBe(true);
+    expect(isCatalogRecordRoute('/scripts/new')).toBe(true);
+    expect(isCatalogRecordRoute('/scripts')).toBe(false);
+    expect(isCatalogRecordRoute('/scripts/')).toBe(false);
+    expect(isCatalogRecordRoute('/scripts/s-1/executions')).toBe(false);
+    expect(getRouteScope('/scripts/s-1')).toBe('catalog');
   });
 });
 
@@ -80,7 +91,8 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/scripts')).toBe('catalog');
     expect(getRouteScope('/backup')).toBe('org-required');
     expect(getRouteScope('/settings/organizations')).toBe('partner-settings');
-    expect(getRouteScope('/settings/organizations/abc-123')).toBe('org-required');
+    // The organization is in the address: the line that asks to choose one would contradict the page.
+    expect(getRouteScope('/settings/organizations/abc-123')).toBe('org-record');
     // #9794: the Sites list and a site's detail work fleet-wide or in one org,
     // not as MSP-level settings (which would hide the fleet scope line).
     expect(getRouteScope('/sites')).toBe('org-or-all');
@@ -88,6 +100,8 @@ describe('getRouteScope', () => {
     expect(getRouteScope('/sites/abc/')).toBe('org-or-all');
     expect(getRouteScope('/settings/users')).toBe('partner-settings');
     expect(getRouteScope('/integrations')).toBe('partner-settings');
+    expect(getRouteScope('/remote')).toBe('org-or-all');
+    expect(getRouteScope('/remote/quick-support')).toBe('device');
     expect(getRouteScope('/remote/terminal/dev-1')).toBe('device');
     expect(getRouteScope('/settings/profile')).toBe('self');
     expect(getRouteScope('/approvals')).toBe('self');

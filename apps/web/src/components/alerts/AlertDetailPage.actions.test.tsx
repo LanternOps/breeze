@@ -174,6 +174,7 @@ describe('AlertDetailPage: the same actions as in the list', () => {
 
 describe('AlertDetailPage: whose alert, and its tickets', () => {
   it('names the organization and the site as links', async () => {
+    h.granted = new Set(['organizations:read', 'sites:read']);
     stored = { ...ALERT, orgName: 'Acme', siteId: 'site-1', siteName: 'Main office' };
     await open();
     expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');

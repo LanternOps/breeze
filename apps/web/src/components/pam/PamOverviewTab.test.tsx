@@ -5,6 +5,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { pamTabOf } from './pamTabs';
 import { parseRequestsHash } from './requestsHash';
 import type { ElevationRequest } from './types';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),

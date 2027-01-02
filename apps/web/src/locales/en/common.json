@@ -321,6 +321,7 @@
       "promptTemplates": "Your access is limited to some sites. Prompt templates hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
       "aiAgents": "Your access is limited to some sites. AI agents hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
       "scriptAuthoring": "Your access is limited to some sites. The script authoring settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "identityRecipes": "Your access is limited to some sites. Recipes that onboard or offboard a person act on accounts of the whole organization, so you cannot start them. Somebody whose access is not limited to sites can start them.",
       "aiDataPolicy": "Your access is limited to some sites. The settings for AI data and privacy hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
       "googleWorkspace": "Your access is limited to some sites. The Google Workspace connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
       "microsoft365": "Your access is limited to some sites. The Microsoft 365 connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
@@ -624,6 +625,7 @@
       "macExample": "e.g., AA:BB:CC",
       "hostnameExample": "e.g., srv-web-01",
       "softwareExample": "e.g., Chrome",
+      "softwareFullNameExample": "e.g., Google Chrome",
       "enterValue": "Enter value",
       "selectValue": "Select a value",
       "unknownGroup": "Unknown group",
@@ -672,6 +674,7 @@
         "runsOn_one": "Runs on {{count}} admitted device.",
         "runsOn_other": "Runs on {{count}} admitted devices.",
         "runsOnNone": "Runs on 0 devices until members are admitted.",
+        "runsOnFiltered": "Runs on the admitted devices that match the assignment's filters.",
         "policyRunsOn_one": "Scripts and automations from this policy run on {{count}} admitted device.",
         "policyRunsOn_other": "Scripts and automations from this policy run on {{count}} admitted devices.",
         "policyRunsOnNone": "Scripts and automations from this policy run on 0 devices until members are admitted.",
@@ -815,7 +818,7 @@
     },
     "org": {
       "allOrganizations": "All organizations",
-      "selectTitle": "Select Organization (Cmd+O)",
+      "selectTitle": "Select Organization ({{shortcut}})",
       "switching": "Switching…",
       "organizations": "Organizations",
       "noneAvailable": "No organizations available",
@@ -859,10 +862,10 @@
       "menu": "Menu",
       "openMenu": "Open navigation menu",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Help and docs",
       "ticketReply": "Ticket reply",
-      "helpTitle": "Help & Docs (Cmd+Shift+H)",
+      "helpTitle": "Help & Docs ({{keys}})",
       "theme": "Theme",
       "themeOptions": {
         "light": "Light",
@@ -1006,6 +1009,7 @@
       "collapseSections": "Collapse all sections",
       "closeMenu": "Close menu",
       "recent": "Recent",
+      "recentHistory": "History: {{name}}",
       "hideRecent": "Hide recent",
       "showRecent": "Show recent",
       "pinned": "Pinned",
@@ -1022,7 +1026,7 @@
     "orgRequired": {
       "title": "Select an organization",
       "description": "This page shows one organization at a time.",
-      "moreHint": "Looking for another organization? Use the switcher above (⌘O)."
+      "moreHint": "Looking for another organization? Use the switcher above ({{shortcut}})."
     },
     "orgLoadFailed": {
       "title": "Couldn't load your organizations",
@@ -1079,6 +1083,18 @@
     "cta": "How to migrate"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "US Social Security number",
+        "email": "Email address",
+        "cardNumber": "Payment card number",
+        "medicalRecord": "Medical record or diagnosis",
+        "awsAccessKey": "AWS access key",
+        "privateKey": "Private key",
+        "secretInText": "Password, token or key in text",
+        "bankAccount": "Bank account or routing number"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "AI estimate: {{guidance}}{{suffix}}",
@@ -2133,6 +2149,7 @@
         "ticketFallback": "ticket",
         "running": "Timer running, {{duration}}",
         "stopTimer": "Stop timer",
+        "alreadyStopped": "This timer has already been stopped.",
         "stoppedElsewhere": "This timer has already been stopped, so this text was not saved. Copy it if you need it for the time entry.",
         "stoppedUnanswered": "The timer has stopped. This text may already be saved: check the time entry first, and copy the text if it is missing there.",
         "longTimer": "Time entry saved. The timer ran for {{duration}}. If you stopped working earlier, correct the end.",
@@ -2151,7 +2168,10 @@
           "entryDrawnByBlock": "This entry was taken from a block of prepaid hours. Only its description can still be changed.",
           "notOwnEntryDelete": "You can only delete your own time entries.",
           "entryDeleteLost": "The entry changed while it was being deleted. Reload and try again.",
-          "entryNotFound": "This entry no longer exists."
+          "entryNotFound": "This entry no longer exists.",
+          "ticketCurrency": "The customer of this ticket is billed in another currency, so the time cannot be moved there.",
+          "ticketMerged": "This ticket was merged into another one. Choose the ticket it was merged into.",
+          "workTypeArchived": "This work type is archived. Choose another one."
         },
         "errors": {
           "bulkApprovalFailed": "Bulk approval failed. Retry.",
@@ -2247,7 +2267,9 @@
         "deleteConfirmTitle": "Delete time entry?",
         "deleteConfirmMessage": "This permanently removes the {{duration}} entry on ticket {{ticket}}. It can't be undone.",
         "deleteConfirmMessageNoTicket": "This permanently removes the {{duration}} entry. It can't be undone.",
-        "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes."
+        "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes.",
+        "ticketStays": "No other ticket is chosen: the time stays on {{ticket}}.",
+        "ticketRecalculated": "Billable and the rate are recalculated for this ticket when saved."
       },
       "sourceBadge": {
         "timer": "Timer",
@@ -2442,7 +2464,6 @@
       },
       "FindingsFeed": {
         "title": "Fleet Findings",
-        "description": "Cross-device patterns worth one action instead of many",
         "kinds": {
           "metricAnomalyPattern": "Metric anomaly",
           "logCorrelation": "Log correlation",
@@ -2624,7 +2645,7 @@
       "HelpPanel": {
         "documentation": "Documentation",
         "openInNewTab": "Open in new tab",
-        "closeShortcut": "Close (Cmd+Shift+H)",
+        "closeShortcut": "Close ({{keys}})",
         "loadError": "Could not load documentation in the side panel.",
         "embedBlocked": "Embedded docs are blocked on this app origin. Open the page in a new tab instead."
       }
@@ -2963,7 +2984,7 @@
           },
           "search": {
             "title": "Search anything",
-            "description": "Press Cmd+K to instantly find devices, tickets, scripts, alerts, or settings."
+            "description": "Press {{keys}} to instantly find devices, tickets, scripts, alerts, or settings."
           },
           "switchOrgs": {
             "title": "Switch organizations",
@@ -2971,7 +2992,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Ask about your fleet in plain language, troubleshoot issues, or generate reports. Press ⌘⇧A anywhere."
+            "description": "Ask about your fleet in plain language, troubleshoot issues, or generate reports. Press {{keys}} anywhere."
           }
         },
         "skipTour": "Skip tour",
@@ -3044,8 +3065,8 @@
         },
         "targetDevices": {
           "none": "No target device in this suggestion",
-          "one": "device {{id}}",
-          "many": "{{count}} devices: {{ids}}"
+          "one": "One device",
+          "many": "{{count}} devices"
         },
         "errors": {
           "loadFailed": "Failed to load suggested fixes",
@@ -3187,6 +3208,18 @@
           "saved": "Saved as reviewed steps",
           "failed": "Could not save reviewed steps",
           "stepsLabel": "Steps (one per line)"
+        },
+        "builtinActions": {
+          "reboot": "Restart the device",
+          "restart_service": "Restart a service",
+          "kill_process": "End a process",
+          "disk_cleanup": "Disk cleanup"
+        },
+        "sources": {
+          "alert": "This alert",
+          "anomaly": "This anomaly",
+          "correlation": "This group of alerts",
+          "rca": "This root cause analysis"
         }
       }
     },
@@ -3613,13 +3646,18 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "{{name}} could not be loaded",
+      "loadFailedHint": "Breeze may have been updated since this page was opened. If it fails again, reload the page."
+    },
     "loading": "Loading…",
     "error": {
       "title": "This could not be loaded",
       "timeoutTitle": "This took too long to load",
       "timeoutHint": "Try again in a moment.",
       "retry": "Retry",
-      "refreshFailed": "This could not be refreshed. What is shown may be out of date."
+      "refreshFailed": "This could not be refreshed. What is shown may be out of date.",
+      "permissions": "Your permissions could not be loaded"
     },
     "noMatch": {
       "titleFor": "No {{object}} match",
@@ -3788,6 +3826,9 @@
     "none": "No devices match",
     "failed": "Devices could not be loaded",
     "label": "Device"
+  },
+  "openAfterRead": {
+    "readFirst": "The data could not be read again after your change, so this does not open with values that may be old. Choose Retry first, then open it again."
   },
   "loadErrors": {
     "unexpected": "An unexpected error occurred. Please try again.",

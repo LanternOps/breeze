@@ -39,7 +39,13 @@ export type VersionRow = typeof contractTemplateVersions.$inferSelect;
 // original TemplateRow & { latestVersion: VersionRow | null } shape to keep
 // list responses lean.
 export type VersionSummary = Omit<VersionRow, 'fileData'>;
-export type TemplateWithLatest = TemplateRow & { latestVersion: VersionSummary | null };
+/** Without the text either: a list row needs its number and variables, and `latestVersion` often carries the same text. */
+export type PublishedVersionSummary = Omit<VersionSummary, 'bodyHtml'>;
+export type TemplateWithLatest = TemplateRow & {
+  latestVersion: VersionSummary | null;
+  /** The newest version with the status `published`: a later draft does not take it away. */
+  latestPublishedVersion: PublishedVersionSummary | null;
+};
 
 // ---------------------------------------------------------------------------
 // Read-side ownership DTOs
@@ -59,7 +65,11 @@ export type TemplateWithLatest = TemplateRow & { latestVersion: VersionSummary |
 export type TemplateDTO = Omit<TemplateRow, 'orgId' | 'partnerId'> & ContractTemplateOwnership;
 /** A version row (already stripped of the binary fileData column) as it goes out over the API. */
 export type VersionSummaryDTO = Omit<VersionSummary, 'orgId' | 'partnerId'> & ContractTemplateOwnership;
-export type TemplateWithLatestDTO = TemplateDTO & { latestVersion: VersionSummaryDTO | null };
+export type PublishedVersionSummaryDTO = Omit<PublishedVersionSummary, 'orgId' | 'partnerId'> & ContractTemplateOwnership;
+export type TemplateWithLatestDTO = TemplateDTO & {
+  latestVersion: VersionSummaryDTO | null;
+  latestPublishedVersion: PublishedVersionSummaryDTO | null;
+};
 export type TemplateDetailDTO = TemplateDTO & { versions: VersionSummaryDTO[] };
 
 /**
@@ -275,11 +285,20 @@ export async function listTemplates(auth: AuthContext, opts?: { includeArchived?
     .where(inArray(contractTemplateVersions.templateId, ids))
     .orderBy(desc(contractTemplateVersions.versionNumber));
   const latestByTemplate = new Map<string, VersionSummary>();
+  const publishedByTemplate = new Map<string, PublishedVersionSummary>();
   for (const v of versions) {
     if (!latestByTemplate.has(v.templateId)) latestByTemplate.set(v.templateId, v);
+    if (v.status === 'published' && !publishedByTemplate.has(v.templateId)) {
+      const { bodyHtml: _bodyHtml, ...summary } = v;
+      publishedByTemplate.set(v.templateId, summary);
+    }
   }
 
-  return templates.map((t) => ({ ...t, latestVersion: latestByTemplate.get(t.id) ?? null }));
+  return templates.map((t) => ({
+    ...t,
+    latestVersion: latestByTemplate.get(t.id) ?? null,
+    latestPublishedVersion: publishedByTemplate.get(t.id) ?? null,
+  }));
 }
 
 /**

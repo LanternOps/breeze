@@ -30,7 +30,9 @@ import { DEVICE_RECORD_ONLY_ACTION_IDS, type DeviceRecordFacts } from "./list/de
 import { deviceMenuItems, POWER_IDS } from "./deviceRecordMenu";
 import { MenuSlot } from "./MenuSlot";
 import { LOCK_OFFLINE_WAIT_MINUTES } from "./lockEligibility";
+import { commandWaitsSentence } from "./commandQueuedMessage";
 import { REBOOT_QUESTION, rebootTiming } from "./rebootQuestion";
+import { useDeviceTimezone } from "./deviceTimezone";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { DelegateToOperatorButton } from "../aiOperator/DelegateToOperatorButton";
 import { isInMaintenance } from "../../lib/maintenanceResource";
@@ -145,12 +147,12 @@ const { wake: WakeIcon, "run-script": ScriptIcon } = DEVICE_ACTION_ICONS;
 const WATCHDOG_STALE_MS = 10 * 60 * 1000;
 
 /** What the confirm for "Restart agent" says about the watchdog (#9234). */
-function watchdogStateSentence(device: Device, t: DeviceTranslation): string {
+function watchdogStateSentence(device: Device, t: DeviceTranslation, timeZone: string | undefined): string {
   if (!device.watchdogLastSeen) {
     return t("deviceActions.confirm.restartAgent.watchdogNeverSeen");
   }
   const seenAt = new Date(device.watchdogLastSeen).getTime();
-  const date = formatDateTime(device.watchdogLastSeen);
+  const date = formatDateTime(device.watchdogLastSeen, { timeZone });
   if (Number.isNaN(seenAt) || Date.now() - seenAt > WATCHDOG_STALE_MS) {
     return t("deviceActions.confirm.restartAgent.watchdogStale", { date });
   }
@@ -234,7 +236,9 @@ function getModalConfig(
   device: Device,
   hostname: string,
   t: DeviceTranslation,
+  timezone: string | undefined,
 ): ModalConfigEntry {
+  const withWait = (question: string) => [question, commandWaitsSentence(t, rebootTiming(device))].filter(Boolean).join(" ");
   switch (type) {
     case "reboot": {
       const question = REBOOT_QUESTION[rebootTiming(device)];
@@ -248,14 +252,14 @@ function getModalConfig(
     case "reboot_safe_mode":
       return {
         title: t("deviceActions.confirm.rebootSafeMode.title"),
-        message: t("deviceActions.confirm.rebootSafeMode.message", { hostname }),
+        message: withWait(t("deviceActions.confirm.rebootSafeMode.message", { hostname })),
         confirmLabel: t("deviceActions.confirm.rebootSafeMode.confirm"),
         variant: "warning",
       };
     case "shutdown":
       return {
         title: t("deviceActions.confirm.shutdown.title"),
-        message: t("deviceActions.confirm.shutdown.message", { hostname }),
+        message: withWait(t("deviceActions.confirm.shutdown.message", { hostname })),
         confirmLabel: t("deviceActions.confirm.shutdown.confirm"),
         variant: "destructive",
       };
@@ -295,7 +299,7 @@ function getModalConfig(
       // tech knows before confirming whether anything is there to take it.
       return {
         title: t("deviceActions.confirm.restartAgent.title"),
-        message: `${t("deviceActions.confirm.restartAgent.message", { hostname })} ${watchdogStateSentence(device, t)}`,
+        message: `${t("deviceActions.confirm.restartAgent.message", { hostname })} ${watchdogStateSentence(device, t, timezone)}`,
         confirmLabel: t("deviceActions.confirm.restartAgent.confirm"),
         variant: "warning",
       };
@@ -333,6 +337,7 @@ function DeviceRecordActions({
   onActed,
 }: DeviceActionsProps) {
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
   const { can, permissions } = usePermissions();
   const canMoveOrg = useCanMoveDeviceOrg();
   // `can` is rebuilt every render; `permissions` is what it reads.
@@ -600,7 +605,7 @@ function DeviceRecordActions({
   const modalCfg =
     modalType === "none" || modalType === "decommission"
       ? null
-      : getModalConfig(modalType, device, deviceName, t);
+      : getModalConfig(modalType, device, deviceName, t, timezone);
 
   // What a wide screen draws as a button or in the Power menu is left out of its
   // More actions. Its Power menu opens when an item in it can be used. It does not
@@ -728,7 +733,7 @@ function DeviceRecordActions({
     <DelegateToOperatorButton
       orgId={device.orgId}
       deviceId={device.id}
-      deviceLabel={device.displayName || device.hostname}
+      deviceLabel={deviceName}
       orgLabel={device.orgName}
       source={{ kind: "device", id: device.id }}
       className={OUTLINE_BUTTON}

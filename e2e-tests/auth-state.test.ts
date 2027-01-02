@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   hasRefreshCookie,
   persistStorageState,
+  renewSession,
   REFRESH_COOKIE_NAME,
   snapshotAfterMountRefresh,
   trackRefreshes,
@@ -29,6 +30,30 @@ describe('hasRefreshCookie', () => {
     expect(hasRefreshCookie({ cookies: [{ name: 'other', value: 'x' }] })).toBe(false);
     expect(hasRefreshCookie({ cookies: [] })).toBe(false);
     expect(hasRefreshCookie({})).toBe(false);
+  });
+});
+
+describe('renewSession', () => {
+  const context = (status: number, cookies = [{ name: 'breeze_csrf_token', value: 'a%3Db' }]) => {
+    const post = vi.fn(async (_url: string, _options: { headers: Record<string, string> }) => ({ status: () => status }));
+    return { ctx: { cookies: async () => cookies, request: { post } } as never, post };
+  };
+
+  it('renews with the CSRF value of the saved session, from the address of the app', async () => {
+    const { ctx, post } = context(200);
+    await expect(renewSession(ctx, 'http://x.test:18080')).resolves.toBe(true);
+    expect(post).toHaveBeenCalledWith('http://x.test:18080/api/v1/auth/refresh', {
+      headers: { origin: 'http://x.test:18080', 'x-breeze-csrf': 'a=b' },
+    });
+  });
+
+  it('reports a cookie the API refuses, and only that', async () => {
+    for (const status of [401, 403, 409]) {
+      await expect(renewSession(context(status).ctx, 'http://x.test')).resolves.toBe(false);
+    }
+    await expect(renewSession(context(503).ctx, 'http://x.test')).resolves.toBe(true);
+    const unreachable = { cookies: async () => [], request: { post: async () => { throw new Error('getaddrinfo ENOTFOUND'); } } };
+    await expect(renewSession(unreachable as never, 'http://app.localhost')).resolves.toBe(true);
   });
 });
 
@@ -221,6 +246,13 @@ describe('persistStorageState (#12618)', () => {
     expect(saved(p)).toBe('post-rotation');
   });
 
+  it('finds the tracker of the context by itself', async () => {
+    const ctx = fakeContext();
+    trackRefreshes(ctx);
+    ctx.emit('request', refreshReq());
+    expect(await persistStorageState(ctx as never, statePath(), undefined, 50)).toBe(false);
+  });
+
   it('holds a refresh that starts after teardown begins instead of waiting on it', async () => {
     const ctx = fakeContext();
     const tracker = trackRefreshes(ctx);
@@ -230,6 +262,15 @@ describe('persistStorageState (#12618)', () => {
     expect(await saving).toBe(true);
     expect(ctx.route).toHaveBeenCalledWith('**/auth/refresh', expect.any(Function));
     expect(saved(p)).toBe('pre-rotation');
+  });
+
+  it('saves the cookies only: what a test left in the storage of the page does not reach the next one', async () => {
+    const p = statePath();
+    writeFileSync(p, JSON.stringify({ cookies: [], origins: ['as the login left it'] }));
+    const ctx = { ...fakeContext(), storageState: async () => ({ cookies: [{ name: REFRESH_COOKIE_NAME, value: 'new' }], origins: ['another organization in view'] }) };
+    expect(await persistStorageState(ctx as never, p)).toBe(true);
+    expect(saved(p)).toBe('new');
+    expect(JSON.parse(readFileSync(p, 'utf8')).origins).toEqual(['as the login left it']);
   });
 
   it('does not save when a refresh is still in flight at the deadline', async () => {

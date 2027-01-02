@@ -19,6 +19,7 @@ const FILES = [
   'devices/DeviceOverviewState.tsx',
   'devices/filesystem/CleanupRunHistory.tsx',
   'billing/shared/statusPillRoles.ts',
+  'billing/AccountingSyncCard.tsx',
 ];
 
 const files = [

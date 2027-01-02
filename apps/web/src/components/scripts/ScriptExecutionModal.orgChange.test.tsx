@@ -77,7 +77,7 @@ describe('the organization changes while the dialog is open', () => {
       await tick('g-a');
       expect((await screen.findByTestId('group-summary')).textContent).toContain('1 unique device');
       fireEvent.click(execute());
-      expect(screen.getByTestId('group-confirm-text')).toBeTruthy();
+      expect(await screen.findByTestId('group-confirm-text')).toBeTruthy();
 
       setOrg('org-b');
 

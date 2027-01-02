@@ -62,7 +62,7 @@ beforeEach(() => {
   agreements.mounts = 0;
   window.location.hash = '';
   useOrgStore.setState({ currentOrgId: null });
-  state.permissions = [{ resource: 'contracts', action: 'write' }];
+  state.permissions = [{ resource: 'contracts', action: 'write' }, { resource: 'organizations', action: 'read' }];
   vi.mocked(api.getContractEstimate).mockResolvedValue(resp({ data: { currencyCode: 'USD', periodTotal: '0.00', lines: [], uncoveredDevices: null, overages: [] } }));
   vi.mocked(listContractDocuments).mockResolvedValue(resp({ data: [{ id: 'd1', templateName: 'MSA', templateVersionNumber: 2, createdAt: '2026-06-01T00:00:00Z' }] }));
   vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>

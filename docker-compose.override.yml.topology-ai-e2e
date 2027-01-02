@@ -5,6 +5,8 @@
 services:
   api:
     environment:
+      # Not a key: with it the pages that need a platform model do not say that none is set.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-sk-ant-placeholder-e2e-not-a-key}
       MCP_LLM_PROVIDER: ${MCP_LLM_PROVIDER:-anthropic}
       MCP_LLM_BASE_URL: ${MCP_LLM_BASE_URL:-}
       MCP_LLM_API_KEY: ${MCP_LLM_API_KEY:-}

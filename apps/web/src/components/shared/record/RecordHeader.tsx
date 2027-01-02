@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'rea
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { useOrgScope } from '@/hooks/useOrgScope';
-import { useJwtClaims } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { handleActionError } from '@/lib/runAction';
 import { useOrgStore } from '@/stores/orgStore';
@@ -337,7 +337,7 @@ const useOrgName = (orgId: string | null): string | undefined =>
 
 /** Whose record this is: its organization (and site), or the partner-wide badge. */
 function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scope: Scope; slot: SlotTestId }): JSX.Element | null {
-  const claims = useJwtClaims();
+  const opens = useOpensRecords();
   const storeName = useOrgName(scope.orgId);
   // Not every record says: without an organization and without the flag there is nothing to claim.
   if (scope.orgId === null && !scope.partnerWide) return null;
@@ -360,8 +360,7 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
     </span>
   );
   if (scope.partnerWide || scope.orgId === null) return wrapped(badge);
-  // An organization user cannot open the organization record (it refuses them): plain text for them.
-  const linksToOrg = claims.status === 'resolved' && claims.claims.scope !== 'organization';
+  const linksToOrg = opens.org;
   return wrapped(
     <>
       {linksToOrg ? (
@@ -377,7 +376,7 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
       )}
       {scope.siteId && scope.siteName && (
         <span className="min-w-0 text-sm">
-          <EntityLink kind="site" id={scope.siteId} name={scope.siteName} tone="muted" />
+          <EntityLink kind="site" id={opens.site ? scope.siteId : ''} name={scope.siteName} tone="muted" />
         </span>
       )}
     </>,

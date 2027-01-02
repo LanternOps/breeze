@@ -40,6 +40,7 @@ export function SnmpConfigForm({
   hasStoredAuthPassword,
   hasStoredPrivPassword,
   disabled,
+  readOnly = false,
 }: {
   draft: SnmpDraft;
   onChange: (patch: Partial<SnmpDraft>) => void;
@@ -51,13 +52,15 @@ export function SnmpConfigForm({
   hasStoredAuthPassword: boolean;
   hasStoredPrivPassword: boolean;
   disabled: boolean;
+  /** Locked for this person: a stored secret is named, not how to keep it. */
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation('devices');
 
   const storedHint = (testId: string, stored: boolean) =>
     stored ? (
       <span className="ml-1 text-muted-foreground/70" data-testid={testId}>
-        {t('networkDeviceDetailPage.settings.monitoring.leaveBlankToKeep')}
+        {readOnly ? t('networkDeviceDetailPage.settings.monitoring.stored') : t('networkDeviceDetailPage.settings.monitoring.leaveBlankToKeep')}
       </span>
     ) : null;
 

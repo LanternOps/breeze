@@ -352,7 +352,8 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} Verträge werden in einer anderen Währung als der ihrer Organisation abgerechnet.",
+        "count_one": "{{count}} Vertrag wird in einer anderen Währung als der seiner Organisation abgerechnet.",
+        "count_other": "{{count}} Verträge werden in einer anderen Währung als der ihrer Organisation abgerechnet.",
         "countPlus": "{{count}}+ Verträge werden in einer anderen Währung als der ihrer Organisation abgerechnet.",
         "review": "Prüfen"
       },
@@ -508,7 +509,7 @@
       "includeArchived": "Archivierte anzeigen",
       "object": "Vereinbarungsvorlagen",
       "search": "Vorlagen nach Name, Beschreibung oder Eigentümer suchen",
-      "allOrgs": "Alle Orgs",
+      "allOrgs": "Alle Organisationen",
       "ownerOrg": "Organisation",
       "noVersions": "Noch keine Versionen",
       "versionLabel": "v{{number}} · {{status}}",
@@ -543,7 +544,6 @@
         "descriptionPlaceholder": "Optionale Zusammenfassung dieser Vorlage",
         "scope": "Eigentum",
         "allOrganizations": "Alle Organisationen",
-        "partnerWide": "Partnerweite Vorlage",
         "thisOrgOnly": "Nur diese Organisation",
         "organization": "Organisation",
         "selectOrg": "Organisation auswählen",
@@ -1225,7 +1225,8 @@
         "lineAddedListStale": "Position hinzugefügt, aber die Liste konnte nicht aktualisiert werden. Laden Sie die Seite neu, um sie zu sehen.",
         "saveExpiry": "Das Ablaufdatum konnte nicht gespeichert werden.",
         "saveIntroNotes": "Die Einleitung konnte nicht gespeichert werden.",
-        "atMostTwoDecimals": "Verwenden Sie höchstens 2 Dezimalstellen."
+        "atMostTwoDecimals": "Verwenden Sie höchstens 2 Dezimalstellen.",
+        "lineGone": "Diese Position wurde inzwischen von jemand anderem gelöscht."
       },
       "image": {
         "alt": "Angebotsbild",
@@ -1632,7 +1633,9 @@
         "error": "Die Ablehnung konnte nicht erfasst werden."
       },
       "staleHint": "Angehalten, bis dieses Angebot erneut gelesen werden kann: Kunde oder Status haben sich möglicherweise geändert, oder es wurde bereits gesendet.",
-      "sentMeanwhile": "Dieses Angebot wird bereits gesendet oder wurde gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet."
+      "sentMeanwhile": "Dieses Angebot wird bereits gesendet oder wurde gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet.",
+      "stoppedSaveFailed": "Eine Änderung konnte nicht gespeichert werden, daher wurde nichts weiter ausgeführt. Prüfen Sie sie und versuchen Sie es erneut.",
+      "stoppedStillSaving": "Ihre Änderungen werden noch gespeichert, daher wurde nichts weiter ausgeführt. Versuchen Sie es erneut, sobald alles gespeichert ist."
     },
     "detail": {
       "addContentInEditor": "Fügen Sie Inhalte im Editor hinzu",
@@ -1787,7 +1790,9 @@
         "draftHint_other": "{{count}} Entwürfe rechnen nichts ab, bis sie aktiviert werden. Prüfen und aktivieren Sie sie, um die Abrechnung zu starten.",
         "ready": "Bereit zur Aktivierung",
         "unavailable": "Die aus diesem Angebot erstellten Verträge konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen."
-      }
+      },
+      "viewInvoiceNumber": "Rechnung {{number}} ansehen",
+      "viewInvoiceDraft": "Rechnungsentwurf ansehen"
     },
     "currency": {
       "actions": {
@@ -1856,6 +1861,7 @@
       },
       "additionalItems": "Zusätzliche Artikel",
       "contract": {
+        "attachedOnPaper": "Das Dokument „{{name}}“ ist als eigene Datei beigefügt.",
         "unavailable": "Vereinbarungsdatei nicht verfügbar",
         "versionFooter": "{{name}} — Version {{version}}"
       },
@@ -2230,7 +2236,10 @@
     "copyingPaymentLink": "Wird kopiert…",
     "deleteConfirm": {
       "message": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.",
-      "title": "Rechnungsentwurf löschen"
+      "title": "Rechnungsentwurf löschen",
+      "contractMessage": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Er rechnet einen Vertrag ab: Der Abrechnungszeitraum des Vertrags bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um den Zeitraum abzurechnen, korrigieren Sie stattdessen diesen Entwurf. Dies kann nicht rückgängig gemacht werden.",
+      "quoteMessage": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Er hat die Rechnung eines angenommenen Angebots ersetzt. Diese Rechnung ist storniert, daher können die Positionen des Angebots nicht mehr mit „{{reissue}}“ abgerechnet werden. Um sie abzurechnen, korrigieren Sie stattdessen diesen Entwurf. Dies kann nicht rückgängig gemacht werden.",
+      "quoteContractMessage": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Er hat die Rechnung eines angenommenen Angebots ersetzt. Diese Rechnung ist storniert, daher können die Positionen des Angebots nicht mehr mit „{{reissue}}“ abgerechnet werden. Er rechnet außerdem einen Vertrag ab: Der Abrechnungszeitraum des Vertrags bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um die Positionen und den Zeitraum abzurechnen, korrigieren Sie stattdessen diesen Entwurf. Dies kann nicht rückgängig gemacht werden."
     },
     "deleteDraft": "Entwurf löschen",
     "deleteError": "Der Entwurf konnte nicht gelöscht werden.",
@@ -2282,19 +2291,32 @@
     "staleHint": "Angehalten, bis diese Rechnung erneut gelesen werden kann: Sie wurde möglicherweise bereits ausgestellt, gesendet oder geändert.",
     "sentMeanwhile": "Diese Rechnung wurde inzwischen gesendet. Die Nachricht wurde geschlossen und nichts erneut gesendet.",
     "timeChanges": {
-      "title": "Zeiteinträge wurden seit der Erstellung dieses Entwurfs geändert",
-      "intro": "Diese Zeilen berechnen andere Stunden, als die Zeiterfassung jetzt zeigt. Die Zeiterfassung wurde korrigiert oder die Menge hier geändert. Haken Sie die Zeilen an, die die Stunden der Zeiterfassung übernehmen.",
+      "title": "Zeiten oder Teile wurden seit der Erstellung dieses Entwurfs geändert",
+      "intro": "Diese Zeilen berechnen etwas anderes, als die Zeiterfassung oder das Teil jetzt angibt: Dort wurde später etwas geändert, oder die Zeile wurde hier bearbeitet. Haken Sie die Zeilen an, die aktualisiert werden sollen.",
       "line": "Zeile",
       "onInvoice": "Auf der Rechnung",
-      "onTimesheet": "In der Zeiterfassung",
+      "onTimesheet": "Jetzt in der Zeiterfassung oder am Teil",
       "hours": "{{hours}} Std. ({{amount}})",
-      "takeOver": "Stunden der Zeiterfassung übernehmen",
-      "keep": "Stunden der Rechnung behalten",
-      "takenOver_one": "{{count}} Zeile berechnet jetzt die Stunden der Zeiterfassung",
-      "takenOver": "{{count}} Zeilen berechnen jetzt die Stunden der Zeiterfassung",
-      "error": "Die Stunden konnten nicht übernommen werden",
-      "changedAgain": "Ein Zeiteintrag wurde erneut geändert. Das sind die Stunden jetzt.",
-      "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieses Entwurfs geändert wurden."
+      "takeOver": "Angehakte Zeilen aktualisieren",
+      "keep": "Rechnung unverändert lassen",
+      "takenOver_one": "{{count}} Zeile aktualisiert",
+      "takenOver": "{{count}} Zeilen aktualisiert",
+      "error": "Die Zeilen konnten nicht aktualisiert werden",
+      "changedAgain": "Zeiten oder Teile wurden erneut geändert. Prüfen Sie, was jetzt abweicht.",
+      "notChecked": "Es konnte nicht geprüft werden, ob Zeiten oder Teile seit der Erstellung dieses Entwurfs geändert wurden.",
+      "price": "Preis: {{price}}",
+      "notBillable": "Wird nicht mehr abgerechnet",
+      "noRate": "Hat keinen Stundensatz mehr",
+      "gone": "Gelöscht oder zu einer anderen Organisation verschoben",
+      "comesOff": "Beim Aktualisieren wird diese Zeile entfernt.",
+      "mustComeOff": "Beim Aktualisieren wird diese Zeile entfernt. Mit ihr kann die Rechnung nicht ausgestellt werden.",
+      "needsEditor": "Jemand mit dem Recht, Rechnungen zu bearbeiten, muss diese Zeilen zuerst entfernen.",
+      "nothingLeft": "Auf dieser Rechnung bliebe nichts übrig. Löschen Sie stattdessen den Entwurf."
+    },
+    "refused": {
+      "title": "Die Rechnung wurde nicht ausgestellt",
+      "alreadyBilled": "Arbeit auf diesem Entwurf wurde bereits auf einer anderen Rechnung abgerechnet oder ist durch einen Vertrag abgedeckt. Entfernen Sie diese Zeilen aus dem Entwurf und stellen Sie ihn dann erneut aus.",
+      "notFound": "Arbeit auf diesem Entwurf wurde gelöscht oder zu einer anderen Organisation verschoben. Entfernen Sie diese Zeilen aus dem Entwurf und stellen Sie ihn dann erneut aus."
     }
   },
   "invoiceDetail": {
@@ -2330,7 +2352,9 @@
       "aria": "Fälligkeitsdatum",
       "display": "Fällig {{date}}",
       "updateError": "Das Fälligkeitsdatum konnte nicht aktualisiert werden.",
-      "updateSuccess": "Fälligkeitsdatum aktualisiert"
+      "updateSuccess": "Fälligkeitsdatum aktualisiert",
+      "books": "Das neue Datum wird nicht an {{provider}} gesendet. Ändern Sie es auch in {{provider}}.",
+      "updateSuccessBooks": "Fälligkeitsdatum aktualisiert. Ändern Sie es auch in {{provider}}."
     },
     "from": "Von",
     "lines": {
@@ -2445,7 +2469,9 @@
       "reissue": "Als neuen Entwurf neu ausstellen",
       "reissuedSuccess": "Rechnung storniert und als Entwurf neu ausgestellt",
       "success": "Rechnung storniert",
-      "title": "Rechnung stornieren"
+      "title": "Rechnung stornieren",
+      "quoteDescription": "Diese Rechnung ist aus einem angenommenen Angebot entstanden, und das Angebot kann nicht erneut angenommen werden. Beim Stornieren werden die Positionen des Angebots nicht freigegeben. Um sie erneut abzurechnen, wählen Sie unten „{{reissue}}“. Dies kann nicht rückgängig gemacht werden.",
+      "quoteContractDescription": "Diese Rechnung ist aus einem angenommenen Angebot entstanden, und das Angebot kann nicht erneut angenommen werden. Sie rechnet außerdem einen Vertrag ab. Beim Stornieren werden die enthaltenen Zeiten und Teile freigegeben, nicht aber die Positionen des Angebots, und der Abrechnungszeitraum des Vertrags bleibt abgerechnet: Es wird keine neue Rechnung dafür erstellt. Um die Positionen und den Zeitraum erneut abzurechnen, wählen Sie unten „{{reissue}}“. Dies kann nicht rückgängig gemacht werden."
     },
     "empty": "Diese Rechnung hat noch keine Positionen.",
     "addContentInEditor": "Positionen im Editor hinzufügen",
@@ -2503,6 +2529,11 @@
         "fixCustomerHint": "Korrigieren Sie den Kunden in {{provider}}, oder verknüpfen Sie diese Organisation in Breeze mit jenem Kunden. Suchen Sie dann erneut.",
         "lookAgain": "Erneut suchen"
       }
+    },
+    "reissue": {
+      "replaces": "Ersetzt Rechnung {{number}}",
+      "replacedBy": "Ersetzt durch Rechnung {{number}}",
+      "replacedByDraft": "Ersetzt durch einen neuen Entwurf"
     }
   },
   "invoiceDocument": {
@@ -2614,8 +2645,10 @@
     "bulkDelete": {
       "message": "{{count}} ausgewählte Rechnung(en) löschen? Es werden nur DRAFT-Rechnungen gelöscht; Dies kann nicht rückgängig gemacht werden.",
       "title": "Rechnungsentwürfe löschen",
-      "contractNote": "Diese Entwürfe rechnen einen Vertrag ab: {{names}}. Das Löschen gibt den Abrechnungszeitraum des Vertrags nicht frei: Er bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um den Zeitraum abzurechnen, korrigieren Sie den Entwurf, statt ihn zu löschen.",
-      "contractUnknown": "Es konnte nicht geprüft werden, ob einer dieser Entwürfe einen Vertrag abrechnet. Falls ja, bleibt der Abrechnungszeitraum des Vertrags nach dem Löschen abgerechnet und es wird keine neue Rechnung dafür erstellt."
+      "contractNote": "Diese Entwürfe betreffen einen Vertrag: {{names}}. Falls einer davon den Abrechnungszeitraum des Vertrags abgerechnet hat, gibt das Löschen diesen Zeitraum nicht frei: Er bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um den Zeitraum abzurechnen, korrigieren Sie diesen Entwurf, statt ihn zu löschen.",
+      "contractUnknown": "Es konnte nicht geprüft werden, ob einer dieser Entwürfe einen Vertrag abrechnet. Falls ja, bleibt der Abrechnungszeitraum des Vertrags nach dem Löschen abgerechnet und es wird keine neue Rechnung dafür erstellt.",
+      "quoteNote": "Diese Entwürfe haben die Rechnung eines angenommenen Angebots ersetzt: {{names}}. Diese Rechnung ist storniert, daher können die Positionen des Angebots nicht mehr mit „{{reissue}}“ abgerechnet werden. Um sie abzurechnen, korrigieren Sie diesen Entwurf, statt ihn zu löschen.",
+      "quoteUnknown": "Es konnte nicht geprüft werden, ob einer dieser Entwürfe die Rechnung eines angenommenen Angebots ersetzt hat. Falls ja, können die Positionen des Angebots nach dem Löschen nicht mehr mit „{{reissue}}“ abgerechnet werden."
     },
     "bulkIssue": {
       "title": "Ausgewählte Rechnungen ausstellen?",
@@ -2624,19 +2657,19 @@
       "confirm": "Rechnungen ausstellen",
       "notIssuedNamed": "Nicht ausgestellt: {{names}}",
       "hours": {
-        "title_one": "Die Stunden von {{count}} Entwurf wurden seit der Erstellung korrigiert",
-        "title_other": "Die Stunden von {{count}} Entwürfen wurden seit der Erstellung korrigiert",
-        "intro": "Wählen Sie für jeden Entwurf, welche Stunden er berechnet. Ein Entwurf ohne Auswahl wird ausgelassen und bleibt ein Entwurf.",
+        "title_one": "Zeiten oder Teile von {{count}} Entwurf wurden seit der Erstellung geändert",
+        "title_other": "Zeiten oder Teile von {{count}} Entwürfen wurden seit der Erstellung geändert",
+        "intro": "Wählen Sie für jeden Entwurf, was er berechnet. Ein Entwurf ohne Auswahl wird ausgelassen und bleibt ein Entwurf.",
         "forAll": "Für alle:",
-        "choiceFor": "Stunden für {{name}}",
+        "choiceFor": "Auswahl für {{name}}",
         "leaveOut": "Auslassen, jetzt nicht ausstellen",
-        "tickHint": "Angehakte Zeilen übernehmen die Stunden der Zeiterfassung. Die anderen behalten die Stunden der Rechnung.",
-        "checking": "Es wird geprüft, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden …",
+        "tickHint": "Angehakte Zeilen werden aktualisiert. Die anderen bleiben, wie sie auf der Rechnung stehen.",
+        "checking": "Es wird geprüft, ob Zeiten oder Teile seit der Erstellung dieser Entwürfe geändert wurden …",
         "leftOut_one": "{{count}} Entwurf wird ausgelassen und nicht ausgestellt.",
         "leftOut_other": "{{count}} Entwürfe werden ausgelassen und nicht ausgestellt.",
-        "notChecked": "Es konnte nicht geprüft werden, ob Zeiteinträge seit der Erstellung dieser Entwürfe geändert wurden. Ohne diese Prüfung kann nichts ausgestellt werden.",
-        "takenNotIssued": "Diese Entwürfe berechnen jetzt die Stunden der Zeiterfassung, konnten aber nicht ausgestellt werden: {{names}}",
-        "leftOutNamed": "Ausgelassen und nicht ausgestellt, weil die Stunden korrigiert wurden: {{names}}"
+        "notChecked": "Es konnte nicht geprüft werden, ob Zeiten oder Teile seit der Erstellung dieser Entwürfe geändert wurden. Ohne diese Prüfung kann nichts ausgestellt werden.",
+        "takenNotIssued": "Diese Entwürfe wurden aktualisiert, konnten aber nicht ausgestellt werden: {{names}}",
+        "leftOutNamed": "Ausgelassen und nicht ausgestellt, weil Zeiten oder Teile geändert wurden: {{names}}"
       }
     },
     "bulkVoid": {
@@ -2644,7 +2677,8 @@
       "description": "Durch das Stornieren werden abgerechnete Leistungen wieder freigegeben, sodass sie erneut in Rechnung gestellt werden können. Dies kann nicht rückgängig gemacht werden.",
       "reason": "Grund",
       "submit": "Rechnungen stornieren",
-      "title": "Rechnungen stornieren"
+      "title": "Rechnungen stornieren",
+      "quoteNote": "Die Positionen eines Angebots werden nicht freigegeben. Um sie erneut abzurechnen, öffnen Sie die Rechnung und stornieren Sie sie dort mit „{{reissue}}“."
     },
     "deposit": {
       "paid": "Anzahlung geleistet",
@@ -2672,7 +2706,7 @@
       "siteOnInvoice": "Standort auf der Rechnung",
       "sourceAria": "Rechnungsquelle",
       "title": "Neue Rechnung",
-      "to": "Zu",
+      "to": "Bis",
       "working": "Arbeiten…",
       "heldForHourBlock_one": "{{count}} Zeiteintrag ({{hours}} Stunden) wird für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist.",
       "heldForHourBlock_other": "{{count}} Zeiteinträge ({{hours}} Stunden) werden für das Stundenkontingent dieser Organisation zurückgehalten und abgerechnet, sobald der Kontingentzeitraum abgeschlossen ist."
@@ -3323,5 +3357,9 @@
     "loadFailed": "Erinnerungseinstellungen konnten nicht geladen werden",
     "retry": "Erneut versuchen",
     "loading": "Zahlungseinstellungen werden geladen…"
+  },
+  "draftRemovals": {
+    "stillShown": "Was Sie gerade entfernt haben, steht noch in diesem Dokument.",
+    "showWithout": "Ohne das Entfernte anzeigen"
   }
 }

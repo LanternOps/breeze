@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
-import { encodeAlertsHash } from '../alerts/alertsHash';
+import { encodeAlertsHash } from '../alerts/alertsLink';
 import { hashFor } from '../tickets/ticketsPageHash';
 
 /** What the number on Alerts counts (`GET /nav/counts`): the active alerts. */

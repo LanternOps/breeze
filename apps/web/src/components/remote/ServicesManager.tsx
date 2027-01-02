@@ -298,17 +298,16 @@ export default function ServicesManager({
           <Monitor className="h-5 w-5 text-muted-foreground" />
           <div>
             <h2 className="text-lg font-semibold">{t('servicesManager.title')}</h2>
-            <p className="text-sm text-muted-foreground">
-              {/* A failed fetch must not report counts that were never
-                  actually fetched (same fix as ProcessManager's tiles, #4935). */}
-              {cut && !unknown
-                ? t('servicesManager.summaryCut', { shown: filteredServices.length, device })
-                : t('servicesManager.summary', {
-                    shown: unknown ? '-' : filteredServices.length,
-                    total: unknown ? '-' : services.length,
-                    device
-                  })}
-            </p>
+            {/* A failed fetch must not report counts that were never
+                actually fetched (same fix as ProcessManager's tiles, #4935):
+                the table says what is the matter. */}
+            {!unknown && (
+              <p className="text-sm text-muted-foreground">
+                {cut
+                  ? t('servicesManager.summaryCut', { shown: filteredServices.length, device })
+                  : t('servicesManager.summary', { shown: filteredServices.length, total: services.length, device })}
+              </p>
+            )}
             {cut && !unknown && (
               <p className="text-sm text-muted-foreground" data-testid="services-coverage">
                 {t('servicesManager.listCut', { listed: services.length })}
@@ -376,7 +375,7 @@ export default function ServicesManager({
               <SortableTh label={t('common:labels.status')} sortKey="status" {...sortHead} />
               <SortableTh label={t('servicesManager.startup')} sortKey="startupType" {...sortHead} />
               <SortableTh label={t('servicesManager.account')} sortKey="account" {...sortHead} />
-              <th className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-muted">{t('common:labels.actions')}</th>
+              <th className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-[color-mix(in_srgb,var(--color-muted)_40%,var(--color-card))]">{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -456,7 +455,7 @@ export default function ServicesManager({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">{service.account}</td>
-                    <td className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-card" onClick={e => e.stopPropagation()}>
+                    <td className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-card" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center gap-1">
                         <a
                           href={`/alerts/monitors/new#kind=service&serviceName=${encodeURIComponent(service.name)}`}

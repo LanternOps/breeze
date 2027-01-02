@@ -27,6 +27,8 @@ import {
   OEM_OBSERVE_TOOL_NAMES,
   type OemObservationView,
 } from './vendorUpdatesApi';
+import { useDeviceTimezone } from './deviceTimezone';
+import { PAGER_BUTTON_OFF, pagerButton } from '../shared/pagerButton';
 import '../../lib/i18n';
 
 type DevicesT = TFunction<'devices'>;
@@ -260,6 +262,7 @@ function observationVerdict(observation: OemObservationView, t: DevicesT): strin
 
 /** A read-only observation (vendor canary): what was found, never an install. */
 function ObservationRow({ run, who, t }: { run: OemRunView; who: string; t: DevicesT }) {
+  const timezone = useDeviceTimezone();
   const observation = run.observation ?? null;
   const tools = observation?.tools.map((name) => OEM_OBSERVE_TOOL_NAMES[name] ?? name) ?? [];
   return (
@@ -267,7 +270,7 @@ function ObservationRow({ run, who, t }: { run: OemRunView; who: string; t: Devi
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <span className="font-medium">{t('vendorUpdates.history.observed')}</span>
         <span className="text-xs text-muted-foreground">
-          {formatDateTime(run.createdAt)} · {who}
+          {formatDateTime(run.createdAt, { timeZone: timezone })} · {who}
         </span>
       </div>
       {observation && (
@@ -285,6 +288,7 @@ function ObservationRow({ run, who, t }: { run: OemRunView; who: string; t: Devi
 }
 
 function RunRow({ run, t }: { run: OemRunView; t: DevicesT }) {
+  const timezone = useDeviceTimezone();
   const who = run.trigger === 'scheduled'
     ? t('vendorUpdates.history.bySchedule')
     : run.actor?.name || run.actor?.email || t('vendorUpdates.history.byUnknown');
@@ -296,7 +300,7 @@ function RunRow({ run, t }: { run: OemRunView; t: DevicesT }) {
           {run.outcome ? runOutcomeLabel(run.outcome, run.errorCode, t) : t('vendorUpdates.history.noResult')}
         </span>
         <span className="text-xs text-muted-foreground">
-          {formatDateTime(run.createdAt)} · {who}
+          {formatDateTime(run.createdAt, { timeZone: timezone })} · {who}
           {run.toolVersion ? ` · ${run.toolVersion}` : ''}
         </span>
       </div>
@@ -326,6 +330,7 @@ function RunRow({ run, t }: { run: OemRunView; t: DevicesT }) {
  */
 export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: string }) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const [view, setView] = useState<OemStatusView | null>(null);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'hidden' | 'error'>('loading');
   const [runs, setRuns] = useState<OemRunView[]>([]);
@@ -492,7 +497,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
             {status.lastAttemptAt && (
               <>
                 <dt className="text-muted-foreground">{t('vendorUpdates.lastAttemptLabel')}</dt>
-                <dd>{formatDateTime(status.lastAttemptAt)}</dd>
+                <dd>{formatDateTime(status.lastAttemptAt, { timeZone: timezone })}</dd>
               </>
             )}
             <dt className="text-muted-foreground">{t('vendorUpdates.installedLabel')}</dt>
@@ -502,7 +507,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
             <dt className="text-muted-foreground">{t('vendorUpdates.rebootLabel')}</dt>
             <dd data-testid="vendor-updates-reboot-state">
               {status.rebootPendingSince
-                ? t('vendorUpdates.rebootPendingSince', { date: formatDateTime(status.rebootPendingSince) })
+                ? t('vendorUpdates.rebootPendingSince', { date: formatDateTime(status.rebootPendingSince, { timeZone: timezone }) })
                 : t('vendorUpdates.rebootNotNeeded')}
             </dd>
           </dl>
@@ -556,18 +561,16 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
                 <button
                   type="button"
                   data-testid="vendor-updates-history-previous"
-                  disabled={offset === 0}
-                  onClick={() => goTo(Math.max(0, offset - HISTORY_PAGE_SIZE))}
-                  className="rounded-md border px-2 py-1 font-medium hover:bg-muted disabled:opacity-50"
+                  {...pagerButton(offset === 0, () => goTo(Math.max(0, offset - HISTORY_PAGE_SIZE)))}
+                  className={`rounded-md border px-2 py-1 font-medium hover:bg-muted ${PAGER_BUTTON_OFF}`}
                 >
                   {t('vendorUpdates.history.previousPage')}
                 </button>
                 <button
                   type="button"
                   data-testid="vendor-updates-history-next"
-                  disabled={pageEnd >= total}
-                  onClick={() => goTo(offset + HISTORY_PAGE_SIZE)}
-                  className="rounded-md border px-2 py-1 font-medium hover:bg-muted disabled:opacity-50"
+                  {...pagerButton(pageEnd >= total, () => goTo(offset + HISTORY_PAGE_SIZE))}
+                  className={`rounded-md border px-2 py-1 font-medium hover:bg-muted ${PAGER_BUTTON_OFF}`}
                 >
                   {t('vendorUpdates.history.nextPage')}
                 </button>

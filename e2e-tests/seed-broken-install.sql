@@ -37,4 +37,7 @@ BEGIN
   VALUES (v_record, v_org, v_device, 'winget', 'Zoom.Zoom', 'open', '6.3.9.1100', '6.4.1.1234',
           v_outcome, 'failed', NOW(), NULL, NULL)
   ON CONFLICT (id) DO UPDATE SET status = 'open', closed_at = NULL, closed_by = NULL, restore_result = 'failed', opened_at = NOW();
+
+  -- No agent answers in the stack, so the re-check of an earlier run still waits and a new one would be refused.
+  DELETE FROM device_commands WHERE device_id = v_device;
 END $$;

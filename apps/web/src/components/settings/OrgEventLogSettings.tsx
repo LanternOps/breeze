@@ -25,6 +25,10 @@ export type LogForwardingData = {
 
 type AuthMethod = 'apiKey' | 'basic';
 
+/** What was thrown here. A lost connection is a `TypeError` with the browser's own English text. */
+const ownMessage = (err: unknown): string | undefined =>
+  err instanceof Error && !(err instanceof TypeError) ? err.message : undefined;
+
 type OrgEventLogSettingsProps = {
   /** The org being edited — the settings page's, never the header switcher's. */
   orgId: string;
@@ -121,7 +125,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
       setAuthMethod(method);
     } catch (err) {
       if (seq !== loadSeq.current) return;
-      setLoadError(err instanceof Error ? err.message : stableT('orgEventLogSettings.errors.load'));
+      setLoadError(ownMessage(err) ?? stableT('orgEventLogSettings.errors.load'));
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
@@ -180,7 +184,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
       showToast({ message: t('orgEventLogSettings.toasts.saved'), type: 'success' });
       onSaved?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('orgEventLogSettings.errors.save'));
+      setError(ownMessage(err) ?? t('orgEventLogSettings.errors.save'));
     } finally {
       setSaving(false);
     }

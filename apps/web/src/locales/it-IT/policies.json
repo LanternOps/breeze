@@ -1042,8 +1042,6 @@
         "newRing": "Nuovo anello",
         "hold": "Hold:",
         "deadline": "Deadline:",
-        "rebootGrace": "Periodo di tolleranza per il riavvio:",
-        "h": "h",
         "patchSources": "Origini patch",
         "patchSourcesDescription": "Gli aggiornamenti OS (Windows, macOS, Linux) sono sempre inclusi. Abilita gli aggiornamenti di terze parti per applicare patch anche ad applicazioni come Chrome, Firefox e Zoom.",
         "includeThirdPartySoftwareUpdates": "Includi aggiornamenti software di terze parti",
@@ -1724,6 +1722,7 @@
     "appliesToStrip": {
       "heading": "Si applica a",
       "unknownState": "Sconosciuto",
+      "notAppliedReadOnly": "Non applicato a nessun dispositivo.",
       "notAppliedWarning": "Non applicato a nessun dispositivo. Questo criterio non si applica a nulla finché non scegli dove applicarlo.",
       "notAppliedNeutral": "Non ancora applicato",
       "inUseCount_one": "In uso tramite {{count}} criterio",

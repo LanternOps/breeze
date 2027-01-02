@@ -178,7 +178,7 @@
     "unflagConversation": "Rimuovi segnalazione conversazione",
     "flagConversation": "Segnala conversazione per revisione",
     "flaggedLocked": "Segnalata per la revisione. Solo il fornitore di servizi può rimuovere la segnalazione.",
-    "closeShortcut": "Chiudi (Cmd+Shift+A)",
+    "closeShortcut": "Chiudi ({{keys}})",
     "searchPlaceholder": "Cerca conversazioni...",
     "noResults": "Nessun risultato trovato",
     "untitledConversation": "Conversazione senza titolo",
@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office non è abilitato su questa istanza.",
       "description": "Imposta <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (la registrazione app Entra dell'add-in) sull'API e ricarica."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office è disattivato per il tuo partner.",
+      "description": "Il gestore di questo server Breeze lo attiva singolarmente per ogni partner. Chiedigli di attivarlo, poi ricarica questa pagina."
+    },
     "title": "Organizzazioni clienti",
     "description": "Provisiona Breeze AI for Office per ogni organizzazione cliente: mappa il tenant Entra, concedi il consenso amministratore, abilita il criterio e distribuisci gli add-in.",
     "object": "organizzazioni",
@@ -303,7 +307,8 @@
     },
     "manage": "Gestisci",
     "setUp": "Configura",
-    "policy": "Criterio",
+    "editPolicy": "Modifica criterio",
+    "viewPolicy": "Visualizza criterio",
     "unmap": "Rimuovi mappatura",
     "noOrganizations": "Nessuna organizzazione",
     "removeMapping": {
@@ -509,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Tutte le app",
-    "allOrgs": "A livello di partner",
+    "allOrgs": "Tutte le organizzazioni",
     "org": "Org",
     "errors": {
       "delete": "Impossibile eliminare il template",
@@ -523,7 +528,7 @@
       "created": "Template creato"
     },
     "title": "Template prompt",
-    "description": "Mostrati nel selettore chat vuota dell'add-in. I template \"All orgs\" raggiungono tutte le organizzazioni clienti; i template org solo la propria.",
+    "description": "Mostrati nel selettore chat vuota dell'add-in. I template \"Tutte le organizzazioni\" raggiungono tutte le organizzazioni clienti; i template org solo la propria.",
     "newTemplate": "Nuovo template",
     "object": "template",
     "search": "Cerca per nome, descrizione, categoria o organizzazione",
@@ -544,7 +549,7 @@
     "linkFailed": "Impossibile aprire il template di questo link. Potrebbe non esistere più oppure non hai accesso.",
     "categoryPlaceholder": "ad es. finanza",
     "promptBody": "Corpo del prompt",
-    "partnerWide": "Tutte le organizzazioni (partner-wide)",
+    "partnerWide": "Tutte le organizzazioni",
     "scopeImmutable": "L'ambito non può cambiare dopo la creazione — elimina e ricrea per spostarlo.",
     "appsHint": "Lascia tutto deselezionato per mostrare questo template in ogni app.",
     "saveChanges": "Salva modifiche",
@@ -616,7 +621,7 @@
     "renameHint": "Fai doppio clic per rinominare"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Nuova scheda (Cmd+Shift+N)",
+    "newTabShortcut": "Nuova scheda ({{keys}})",
     "new": "Nuova"
   },
   "createTicketFromChatModal": {

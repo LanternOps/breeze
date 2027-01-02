@@ -403,6 +403,17 @@ describe('Header Breeze AI button gating (#6396)', () => {
     await waitFor(() => expect(screen.getByLabelText('layout.header.ai')).toBeInTheDocument());
   });
 
+  // DockShell knows the buttons by this mark, and by nothing else.
+  it('marks the buttons that show and hide a tool of the dock, and no other', async () => {
+    authState.permissions = [{ resource: 'ai_sessions', action: 'use' }];
+    Object.assign(reply, { carried: { ticketId: 't1' } });
+    const { container } = render(<Header />);
+    await waitFor(() => expect(screen.getByLabelText('layout.header.ai')).toBeInTheDocument());
+    expect([...container.querySelectorAll('header [data-dock-toggle]')].map((el) => el.getAttribute('aria-label')))
+      .toEqual(['layout.header.ai', 'layout.header.help', 'layout.header.ticketReply']);
+    Object.assign(reply, { carried: null });
+  });
+
   // #10107: the AI and Help side panels dock at `top-16` (RIGHT_DOCK_PANEL_CLASS
   // in rightDockPanel.ts) so they start below this header. Change the two
   // together, or the panels cover the bell, theme and account menu again.
@@ -444,8 +455,9 @@ describe('Header account menu: Billing item by scope', () => {
       value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
     });
     featureState.features = { billing: true, support: true };
+    authState.permissions = [{ resource: 'billing', action: 'manage' }];
   });
-  afterEach(() => { featureState.features = {}; scopeState.scope = 'partner'; });
+  afterEach(() => { featureState.features = {}; scopeState.scope = 'partner'; authState.permissions = undefined; });
 
   const openMenu = () => {
     render(<Header />);
@@ -463,6 +475,55 @@ describe('Header account menu: Billing item by scope', () => {
     scopeState.scope = scope;
     openMenu();
     expect(screen.getByText('layout.header.billing')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['holds no billing:manage', [{ resource: 'organizations', action: 'read' }]],
+    ['has permissions that are not known yet', undefined],
+  ])('does not offer Billing to somebody who %s', (_, permissions) => {
+    authState.permissions = permissions;
+    openMenu();
+    expect(screen.queryByText('layout.header.billing')).toBeNull();
+    expect(screen.getByText('layout.header.contactSupport')).toBeInTheDocument();
+  });
+});
+
+// The lists behind both ask for organizations:read; service principals of the
+// partner are refused to an organization session.
+describe('Header account menu: API keys and service principals', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+    });
+  });
+  afterEach(() => { authState.permissions = undefined; scopeState.scope = 'partner'; });
+
+  const offered = () => {
+    render(<Header />);
+    fireEvent.click(screen.getByLabelText('layout.header.accountMenu'));
+    expect(screen.getByText('account.nav.devices')).toBeInTheDocument();
+    return ['layout.header.apiKeys', 'layout.header.partnerServicePrincipals'].filter((key) => screen.queryByText(key));
+  };
+
+  it.each(['partner', 'system'] as const)('are both there for a %s session with organizations:read', (scope) => {
+    scopeState.scope = scope;
+    authState.permissions = [{ resource: 'organizations', action: 'read' }];
+    expect(offered()).toHaveLength(2);
+  });
+
+  it.each(['organization', null] as const)('leave only the API keys for a session of scope %s', (scope) => {
+    scopeState.scope = scope;
+    authState.permissions = [{ resource: 'organizations', action: 'read' }];
+    expect(offered()).toEqual(['layout.header.apiKeys']);
+  });
+
+  it.each([
+    ['without organizations:read', [{ resource: 'devices', action: 'read' }]],
+    ['while the permissions are not known', undefined],
+  ])('are not there %s', (_, permissions) => {
+    authState.permissions = permissions;
+    expect(offered()).toEqual([]);
   });
 });
 

@@ -4,6 +4,7 @@ import { softwareRemovalTitleKey, type FilterConditionGroup, type SoftwareRemova
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
+import { SOFTWARE_LIST_PATHS } from '@/lib/listReturn';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import type { DeviceListContext } from '@/lib/deviceList/deviceListClient';
@@ -12,6 +13,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import { showToast } from '../shared/Toast';
 import { useRemovedDeviceSkip } from '../devices/useRemovedDeviceSkip';
+import { useTicksForReturn } from '../devices/useTicksForReturn';
 import { useScriptRun, type ScriptTarget } from '../devices/useScriptRun';
 import { DeviceListView, type DeviceMatchingHandler, type DeviceRowsHandler } from '../devices/list/DeviceListView';
 import {
@@ -43,6 +45,7 @@ const toScriptTarget = (row: DeviceRow): ScriptTarget => ({
   os: (row.os ?? '') as ScriptTarget['os'],
   orgId: row.orgId,
   siteId: row.siteId,
+  status: row.status as ScriptTarget['status'],
 });
 
 /** How often the drawer re-reads the removal progress while a removal or an automatic uninstall of the title is under way. */
@@ -228,12 +231,27 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
   // Run script, as on the Devices page: a removed device among the ticked ones is skipped, after a question.
   const [scriptBusy, setScriptBusy] = useState(false);
   const scriptScope = JSON.stringify([softwareName, vendorOrNull, currentOrgId, siteId ?? null]);
+  // Scripts are offered for the one organization of the devices, as on the Devices page:
+  // `null` when they have several, `undefined` when it is not known.
+  const [scriptOrgId, setScriptOrgId] = useState<string | null>();
+  // Back from the flow editor ticks the devices again (#15675); a drawer that the person closed is over.
+  const ticksForReturn = useTicksForReturn(true, SOFTWARE_LIST_PATHS);
+  const close = () => {
+    ticksForReturn.store?.onChanged?.();
+    onClose();
+  };
   const scriptRun = useScriptRun({
     scopeKey: scriptScope,
+    orgId: scriptOrgId,
     busy: scriptBusy,
     setBusy: setScriptBusy,
+    leaving: ticksForReturn.leaving,
   });
-  const { open: openScriptRun } = scriptRun;
+  const openScriptRun = (targets: ScriptTarget[]) => {
+    const [orgId, ...others] = new Set(targets.map((target) => target.orgId));
+    setScriptOrgId(targets.some((target) => !target.orgId) ? undefined : others.length > 0 ? null : orgId);
+    scriptRun.open(targets);
+  };
   const removedSkip = useRemovedDeviceSkip<DeviceRow>({
     scopeKey: scriptScope,
     onProceed: (_action, rows) => openScriptRun(rows.map(toScriptTarget)),
@@ -287,7 +305,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
   return (
     <Drawer
       open
-      onClose={onClose}
+      onClose={close}
       width="max-w-5xl"
       dataTestId="software-app-devices-drawer"
       title={
@@ -352,6 +370,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
           handlers={handlers}
           pageActions={pageActions}
           onMatchingTargets={handleMatching}
+          selectionStore={ticksForReturn.store}
           onRowsLoaded={handleRowsLoaded}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
           emptyState={

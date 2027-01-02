@@ -37,8 +37,8 @@
     "moreHostnames": "+{{count}} de plus",
     "denyConfirmSummary": "Ceci refuse {{count}} demandes pour {{org}}.",
     "crossOrg": {
-      "summary_one": "{{count}} demande {{tool}} dans {{orgCount}} organisations",
-      "summary_other": "{{count}} demandes {{tool}} dans {{orgCount}} organisations",
+      "summary_one": "{{count}} demande dans {{orgCount}} organisations · {{tool}}",
+      "summary_other": "{{count}} demandes dans {{orgCount}} organisations · {{tool}}",
       "reviewHint": "Une seule vérification traite toutes les demandes ci-dessous. Examinez chaque organisation avant de décider.",
       "review": "Examiner",
       "hideReview": "Masquer",

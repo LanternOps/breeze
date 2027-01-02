@@ -437,6 +437,10 @@ describe('BulkContactImport commit outcomes', () => {
     expect(showToastMock).toHaveBeenCalledWith(
       expect.objectContaining({ message: expect.stringContaining('Nothing imported') }),
     );
+    // The panel stays after the message is gone, so it says the same.
+    const [{ message }] = showToastMock.mock.calls.at(-1)!;
+    expect(screen.getByTestId('bulk-contact-import-summary')).toHaveTextContent(message);
+    expect(message).toBe('Nothing imported: 2 already linked.');
     expect(onImported).not.toHaveBeenCalled();
   });
 

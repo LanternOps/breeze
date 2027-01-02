@@ -241,9 +241,9 @@ function GroupDashboardToggle({ dashboard, groupId }: { dashboard: DashboardGrou
       onClick={() => void dashboard.toggle(groupId)}
       disabled={blocked || dashboard.pendingId === groupId}
       title={blocked ? t("deviceGroupsPage.dashboard.limit", { count: MAX_DASHBOARD_GROUPS }) : undefined}
-      className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex min-h-9 items-center gap-2 rounded-md border px-3 py-1 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <LayoutDashboard className="h-4 w-4" />
+      <LayoutDashboard className="h-4 w-4 shrink-0" />
       {shown ? t("deviceGroupsPage.dashboard.remove") : t("deviceGroupsPage.dashboard.show")}
     </button>
   );
@@ -1076,7 +1076,7 @@ export default function DeviceGroupsPage() {
                           {membershipChips.map((chip, index) => (
                             <span
                               key={`${group.id}-chip-${index}`}
-                              className="rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground"
+                              className="max-w-full [overflow-wrap:anywhere] rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground"
                             >
                               {chip}
                             </span>
@@ -1109,7 +1109,7 @@ export default function DeviceGroupsPage() {
                         handleDropDevice(group.id, payload);
                       }}
                     >
-                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                         <span>{t("deviceGroupsPage.devices")}</span>
                         {mayWrite && <span>
                           {t("deviceGroupsPage.dragDevicesBetweenGroups")}

@@ -1058,3 +1058,22 @@ describe('AutomationTab — the scripts a policy can use', () => {
     expect(listed()).toEqual(['For everyone', 'Built in']);
   });
 });
+
+describe('AutomationTab — the row of an automation in a narrow window', () => {
+  it('wraps, and keeps each schedule in one piece', async () => {
+    await i18n.changeLanguage('en');
+    vi.clearAllMocks();
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: CATALOG }));
+    const link = { id: 'link-1', featureType: 'automation', featurePolicyId: null, inlineSettings: { items: [{
+      name: 'Nightly clean-up', enabled: true, conditions: [], actions: [], onFailure: 'stop',
+      triggers: [{ kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' }, { kind: 'webhook' }],
+    }] } };
+    render(<AutomationTab policyId="policy-1" existingLink={link as never} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    const schedule = await screen.findByText('0 3 * * *,');
+    expect(schedule).toHaveClass('inline-block');
+    expect(schedule.parentElement).toHaveTextContent(/^0 3 \* \* \*, Webhook$/);
+    const opener = schedule.closest('button')!;
+    expect(opener).toHaveClass('flex-wrap', 'min-w-0');
+    expect(opener.parentElement).toHaveClass('flex-wrap');
+  });
+});

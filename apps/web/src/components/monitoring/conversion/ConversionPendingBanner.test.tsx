@@ -144,7 +144,8 @@ describe('retirement report', () => {
     expect(screen.getByText('Custom')).toBeInTheDocument();
     expect(screen.getByText(/Servers/)).toBeInTheDocument();
     expect(screen.getByText('custom condition')).toBeInTheDocument();
-    expect(screen.getByText('unconvertible:custom_condition')).toBeInTheDocument();
+    // The words say it: the code stands only beside a reason without words (below).
+    expect(screen.queryByText('unconvertible:custom_condition')).toBeNull();
     expect(screen.getByText(/Their open alerts stay open/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /dismiss/i }));
     expect(screen.queryByTestId('legacy-retirement-banner')).not.toBeInTheDocument();

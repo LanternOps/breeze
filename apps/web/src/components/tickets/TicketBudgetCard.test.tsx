@@ -87,6 +87,30 @@ describe('TicketBudgetCard', () => {
     expect(JSON.parse((fetchWithAuth.mock.calls[0][1] as RequestInit).body as string)).toEqual({ budgetMinutes: null });
   });
 
+  const budgetOf = (minutes: number | null, amount: string | null = null) => makeSummary({ budget: { minutes, amount, currency: null } });
+  // The text itself: a number field gives 2.5 for "2.50" too.
+  const typedIn = (field: 'hours' | 'amount') => screen.getByTestId<HTMLInputElement>(`ticket-budget-${field}`);
+
+  it('keeps what is typed when somebody else saved another budget, and shows the new value of the other field', () => {
+    const view = render(<TicketBudgetCard ticketId="tk-1" summary={budgetOf(120)} onChanged={vi.fn()} />);
+    fireEvent.change(typedIn('hours'), { target: { value: '7' } });
+    view.rerender(<TicketBudgetCard ticketId="tk-1" summary={budgetOf(180, '50.00')} onChanged={vi.fn()} />);
+    expect(typedIn('hours').value).toBe('7');
+    expect(typedIn('amount').value).toBe('50.00');
+    view.rerender(<TicketBudgetCard ticketId="tk-2" summary={budgetOf(240)} onChanged={vi.fn()} />);
+    expect(typedIn('hours').value).toBe('4');
+  });
+
+  it('shows the stored form of a value after its own save', async () => {
+    const onChanged = vi.fn();
+    const view = render(<TicketBudgetCard ticketId="tk-1" summary={budgetOf(120)} onChanged={onChanged} />);
+    fireEvent.change(typedIn('hours'), { target: { value: '2.50' } });
+    fireEvent.click(screen.getByTestId('ticket-budget-save'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    view.rerender(<TicketBudgetCard ticketId="tk-1" summary={budgetOf(150)} onChanged={onChanged} />);
+    expect(typedIn('hours').value).toBe('2.5');
+  });
+
   it('rejects an amount with more than two decimals without calling the API', () => {
     render(<TicketBudgetCard ticketId="tk-1" summary={makeSummary()} onChanged={vi.fn()} />);
     fireEvent.change(screen.getByTestId('ticket-budget-amount'), { target: { value: '10.123' } });

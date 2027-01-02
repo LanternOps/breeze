@@ -625,8 +625,8 @@
         "partner": "Predefinito del partner",
         "none": "Nessun predefinito"
       },
-      "noCrossFunding": "Non passare tra crediti Breeze e la chiave propria del partner",
-      "crossFundingLocked": "Non consentito dal partner",
+      "noCrossFunding": "Usa solo modelli di riserva pagati nello stesso modo: con i crediti Breeze o con la chiave propria del partner",
+      "crossFundingLocked": "Sempre attivo: il partner non consente di passare dall'uno all'altra",
       "fallbackInherit_one": "Eredita — {{count}} modello di riserva (partner)",
       "fallbackInherit_other": "Eredita — {{count}} modelli di riserva (partner)",
       "fallbackOnlyThese": "Solo questi modelli di riserva",
@@ -1242,10 +1242,10 @@
   },
   "partnerRemoteAccess": {
     "title": "Provider di strumenti remoti",
-    "description": "Configura strumenti di desktop remoto di terze parti (RustDesk, TeamViewer, AnyDesk, ecc.) da avviare quando gli utenti fanno clic su <connect>Connetti desktop</connect> su un dispositivo. Ogni dispositivo richiede l'identificatore per-dispositivo corrispondente impostato nei campi personalizzati sotto la chiave configurata. Senza un provider predefinito, viene usata la sessione desktop WebRTC integrata.",
+    "description": "Configura strumenti di desktop remoto di terze parti (RustDesk, TeamViewer, AnyDesk, ecc.) da avviare quando gli utenti fanno clic su <connect>Connetti desktop</connect> su un dispositivo. Ogni dispositivo richiede l'identificatore per-dispositivo corrispondente impostato nei campi personalizzati sotto la chiave configurata. Senza un provider predefinito, viene usato Breeze Viewer.",
     "addProvider": "Aggiungi provider",
-    "builtIn": "Integrato (sessione desktop Breeze WebRTC)",
-    "builtInDescription": "Impostazione predefinita. Connetti desktop apre una sessione WebRTC nel browser verso il dispositivo. Nessuno strumento di terze parti coinvolto.",
+    "builtIn": "Integrato (Breeze Viewer)",
+    "builtInDescription": "Impostazione predefinita. «Connetti al desktop» apre l'app Breeze Viewer e la collega al dispositivo. Nessuno strumento di terze parti coinvolto.",
     "empty": "Nessun provider aggiuntivo di strumenti remoti configurato. Fai clic su <add>Aggiungi provider</add> per integrare RustDesk, ScreenConnect, TeamViewer, ecc.",
     "default": "Predefinito",
     "removeProvider": "Rimuovi provider",
@@ -1693,54 +1693,6 @@
     "previewHeadline": "Accedi al tuo account",
     "previewDescription": "Anteprima approssimativa della schermata di accesso dei tecnici.",
     "save": "Salva branding"
-  },
-  "brandingEditor": {
-    "imagePreview": "Anteprima {{title}}",
-    "selectedFile": "Selezionato: {{fileName}}",
-    "fetchFailed": "Impossibile recuperare il branding",
-    "loadFailed": "Impossibile caricare il branding",
-    "noOrganization": "Nessuna organizzazione selezionata",
-    "saveFailed": "Impossibile salvare il branding",
-    "uploadFailed": "Impossibile caricare gli asset di branding",
-    "saved": "Impostazioni di branding salvate.",
-    "saveError": "Si è verificato un problema durante il salvataggio del branding.",
-    "resetSuccess": "Modifiche ripristinate all'ultimo stato salvato.",
-    "loading": "Caricamento impostazioni di branding...",
-    "title": "Editor branding",
-    "description": "Personalizza loghi, colori e stile per {{name}}.",
-    "reset": "Reimposta",
-    "save": "Salva branding",
-    "logos": "Loghi",
-    "lightLogo": "Logo modalità chiara",
-    "lightLogoDescription": "Visualizzato su sfondi chiari nelle email e nel portale.",
-    "logoHelp": "SVG o PNG, consigliato 512x512.",
-    "darkLogo": "Logo modalità scura",
-    "darkLogoDescription": "Visualizzato su sfondi scuri e in modalità scura.",
-    "favicon": "Favicon",
-    "browserIcon": "Icona browser",
-    "browserIconDescription": "Usata nelle schede del browser e nei segnalibri.",
-    "browserIconHelp": "ICO, PNG o SVG (almeno 32x32).",
-    "primaryColor": "Colore primario",
-    "secondaryColor": "Colore secondario",
-    "customCss": "CSS personalizzato (avanzato)",
-    "customCssHelp": "Il CSS viene inserito nel tuo portale e nei template email dopo il salvataggio.",
-    "livePreview": "Anteprima live",
-    "emailPreview": "Anteprima template email",
-    "lightLogoPreview": "Anteprima logo chiaro",
-    "weeklySummary": "Riepilogo attività settimanale",
-    "helloPreview": "Ciao Priya,",
-    "emailBodyPreview": "Hai chiuso 12 ticket questa settimana. Il tuo tempo medio di risposta è stato di 23 minuti.",
-    "viewDashboard": "Visualizza dashboard",
-    "questions": "Domande? {{email}}",
-    "portalPreview": "Anteprima branding del portale",
-    "faviconPreview": "Anteprima favicon",
-    "portalLogoPreview": "Anteprima logo del portale",
-    "newRequest": "Nuova richiesta",
-    "openRequests": "Richieste aperte",
-    "csatScore": "Punteggio CSAT",
-    "darkLogoPreview": "Anteprima logo scuro",
-    "darkHeader": "Header modalità scura",
-    "darkAssetsPreview": "Anteprima asset scuri"
   },
   "enrollmentKeys": {
     "createFailed": "Creazione chiave di registrazione non riuscita",
@@ -2223,6 +2175,7 @@
       "load": "Caricamento criterio di sicurezza approvazioni non riuscito.",
       "save": "Impossibile salvare il criterio di sicurezza approvazioni."
     },
+    "noPartner": "Il tuo account non appartiene a nessun partner, quindi la regola del partner di questa organizzazione non può essere mostrata qui.",
     "scopeNote": "Il tuo account partner imposta questa regola per tutte le organizzazioni. Si può modificare solo nelle impostazioni partner.",
     "partnerSettingsLink": "Apri la sicurezza approvazioni nelle impostazioni partner"
   },
@@ -2997,7 +2950,7 @@
     "disabled": "Disabilitato",
     "managedByPartner": "Gestito dal partner",
     "approvalMode": "Modalità approvazione",
-    "perStepDefault": "Per passaggio (predefinito)",
+    "perStepDefault": "Per passaggio",
     "actionPlan": "Piano d'azione",
     "autoApprove": "Approvazione automatica",
     "hybridPlanAbort": "Piano ibrido + interruzione",
@@ -3072,12 +3025,12 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Scansioni pianificate",
-      "description": "Pianificazioni cron che eseguono la scansione della flotta di questo agente. I partner definiscono la baseline; le organizzazioni possono solo restringerla.",
-      "partnerOnly": "Le pianificazioni di scansione possono essere collegate solo a un agente valido per tutto il partner.",
+      "title": "Pianificazioni",
+      "description": "Pianificazioni cron che avviano questo agente. I partner definiscono la baseline; le organizzazioni possono solo restringerla.",
+      "partnerOnly": "Le pianificazioni possono essere collegate solo a un agente valido per tutto il partner.",
       "loading": "Caricamento delle pianificazioni…",
-      "loadFailed": "Impossibile caricare le pianificazioni di scansione.",
-      "empty": "Nessuna pianificazione di scansione.",
+      "loadFailed": "Impossibile caricare le pianificazioni.",
+      "empty": "Nessuna pianificazione.",
       "add": "Aggiungi pianificazione",
       "edit": "Modifica",
       "save": "Salva pianificazione",
@@ -3115,9 +3068,9 @@
       "overrideHint": "L'eccezione di questa organizzazione rispetto alla baseline del partner. Segue sempre la cadenza della baseline.",
       "overrideSummary": "Questa organizzazione: {{state}} · {{kinds}}",
       "overrideSummaryNarrative": "Questa organizzazione: {{state}}",
-      "tightenOnly": "Un'eccezione può solo restringere la baseline: può disattivare la scansione o rimuovere controlli, mai aggiungerne.",
+      "tightenOnly": "Un'eccezione può solo restringere la baseline: può disattivare le esecuzioni o rimuovere controlli, mai aggiungerne.",
       "noKinds": "Nessun controllo",
-      "lastRun": "Ultima esecuzione {{at}} · {{admitted}} organizzazioni su {{total}} analizzate, {{skipped}} saltate.",
+      "lastRun": "Ultima esecuzione {{at}} · avviata per {{admitted}} organizzazioni su {{total}}, {{skipped}} saltate.",
       "nextRun": "Prossima esecuzione {{at}} ({{timezone}})",
       "nextRunInvalid": "Pianificazione non valida",
       "nextRunNone": "Nessuna esecuzione nel prossimo anno.",
@@ -3146,7 +3099,7 @@
         "baselineIsOverride": "Quella pianificazione è già un'eccezione. Le eccezioni non possono essere concatenate.",
         "baselineNotPartnerRow": "Quella baseline non ha un proprietario e non può essere personalizzata.",
         "baselineAgentMismatch": "Quella baseline appartiene a un altro agente.",
-        "agentNotPartnerWide": "Le pianificazioni di scansione richiedono un agente valido per tutto il partner.",
+        "agentNotPartnerWide": "Le pianificazioni possono essere collegate solo a un agente valido per tutto il partner.",
         "agentKindNotTriage": "Solo un agente di triage può essere pianificato.",
         "agentKindNotDesigner": "Una pianificazione di progettazione della flotta deve avere come destinazione un agente Progettista della flotta.",
         "agentKindNotPatch": "Una pianificazione di piano patch deve avere come destinazione un agente Patch.",
@@ -3362,6 +3315,7 @@
       "severities": "Seleziona almeno una gravità di avviso.",
       "org": "Seleziona un’organizzazione prima di creare un agente di proprietà dell’organizzazione.",
       "allKindsTaken": "Ogni tipo di agente ha già un agente per questo proprietario. Modifica invece un agente esistente.",
+      "actAck": "Conferma prima la dichiarazione in «Cosa può fare questo agente».",
       "unsavedSchedule": "Hai una pianificazione non salvata. Salvala o annullala prima di salvare l’agente."
     },
     "editor": {
@@ -3371,7 +3325,8 @@
       "scopeLegend": "Si applica a",
       "allOrgs": "Tutte le organizzazioni",
       "allOrgsHint": "(linea di base a livello di partner)",
-      "thisOrg": "Solo questa organizzazione"
+      "thisOrg": "Solo questa organizzazione",
+      "thisOrgNeedsOrg": "Scegli prima un'organizzazione nell'intestazione."
     },
     "sections": {
       "scope": "Quando viene eseguito",
@@ -5587,6 +5542,7 @@
         "read_only": "Sola lettura: sempre disponibile per l'agente, quindi questa voce non ha alcun effetto."
       },
       "remove": "Rimuovi",
+      "removeFor": "Rimuovi: {{name}}",
       "operationsCount_one": "{{selected}} di {{total}} operazione",
       "operationsCount_other": "{{selected}} di {{total}} operazioni",
       "capabilityCount_one": "{{count}} capacità",
@@ -5596,9 +5552,11 @@
       "ungrantedOperations_one": "{{count}} operazione non concessa da rivedere",
       "ungrantedOperations_other": "{{count}} operazioni non concesse da rivedere",
       "ungrantedOperationsReview": "Rivedi",
+      "ungrantedOperationsReviewFor": "Rivedi: {{name}}",
       "ungrantedOperationsHint": "Questa capacità è stata scelta per intero, ma questo agente non ha queste operazioni. Seleziona quelle che deve avere, poi salva. «Smetti di monitorare» rimuove questo avviso e non concede nulla.",
       "ungrantedOperationTag": "Non concessa",
       "ungrantedOperationsStopTracking": "Smetti di monitorare",
+      "ungrantedOperationsStopTrackingFor": "Smetti di monitorare: {{name}}",
       "highImpactConfirm": {
         "title": "Concedere le operazioni di {{capability}}?",
         "message_one": "{{capability}} è una capacità a impatto elevato. Così si aggiunge {{count}} operazione che questo agente può usare.",
@@ -6719,10 +6677,6 @@
       "use": "Uso"
     }
   },
-  "roleSelector": {
-    "currentRole": "Ruolo attuale",
-    "assignNewRole": "Assegna nuovo ruolo"
-  },
   "rolesPage": {
     "loadingRoles": "Caricamento ruoli...",
     "accessDenied": "Non hai l'autorizzazione per gestire i ruoli.",
@@ -7579,12 +7533,14 @@
       "settingsSaved": "Impostazioni salvate",
       "typeSaved": "Tipo organizzazione salvato"
     },
+    "extensionsEmpty": "Nessuna estensione aggiunge impostazioni a un'organizzazione.",
     "errors": {
       "fetchDetails": "Impossibile recuperare i dettagli dell'organizzazione",
       "generic": "Si è verificato un errore",
       "saveName": "Impossibile salvare il nome dell'organizzazione",
       "saveSettings": "Impossibile salvare le impostazioni",
-      "saveType": "Impossibile salvare il tipo di organizzazione"
+      "saveType": "Impossibile salvare il tipo di organizzazione",
+      "providerOnly": "Questa pagina è per il team del tuo fornitore di servizi, che può consultare o modificare queste impostazioni per te."
     }
   },
   "pax8": {
@@ -8636,7 +8592,7 @@
     },
     "orgAccess": {
       "title": "Accesso organizzazioni",
-      "description": "Scegli a quali organizzazioni può accedere un partner.",
+      "description": "Scegli a quali organizzazioni può accedere questa persona.",
       "level": "Livello di accesso",
       "all": "Tutte le organizzazioni",
       "selected": "Organizzazioni specifiche",
@@ -9735,6 +9691,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "Impossibile mostrare “{{tab}}”: al tuo ruolo manca l’autorizzazione {{permission}}. Chiedi l’accesso a un amministratore se ti serve.",
+    "tabRefusedAllOrganizations": "Impossibile mostrare “{{tab}}”: è solo per chi ha accesso a tutte le organizzazioni. Chiedi l’accesso a un amministratore se ti serve.",
     "title": "Memoria di Wisp",
     "description": "Controlla ciò che Wisp ha memorizzato per te, per un cliente o per tutto il team, e confermalo o ritiralo.",
     "tabs": {

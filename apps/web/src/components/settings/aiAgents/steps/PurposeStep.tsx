@@ -22,6 +22,7 @@ export interface PurposeStepProps {
   actSupported: boolean;
   actAck: boolean;
   onActAckChange: (checked: boolean) => void;
+  ackMissing?: boolean;
   actKeysWillBeOmitted: boolean;
   /** Set by the flow when a "Next" click was blocked on an empty name, so the
    *  field shows red even before the operator has focused/blurred it once. */
@@ -47,6 +48,7 @@ export default function PurposeStep({
   actSupported,
   actAck,
   onActAckChange,
+  ackMissing,
   actKeysWillBeOmitted,
   forceNameError,
 }: PurposeStepProps) {
@@ -77,8 +79,14 @@ export default function PurposeStep({
   const kindPatch = (kind: AiAgentKind): Partial<Draft> =>
     kind === 'designer' || kind === 'research' ? { kind, mode: actSupported ? 'act' : 'off' } : { kind };
 
+  /** The designer's statement is another one than that of the agents that work on devices: neither counts for the other. */
+  const forgetOtherAck = (kind: AiAgentKind) => {
+    if ((kind === 'designer') !== (draft.kind === 'designer')) onActAckChange(false);
+  };
+
   const chooseKind = (kind: AiAgentKind) => {
     setReplacedKind(null);
+    forgetOtherAck(kind);
     patch(kindPatch(kind));
   };
 
@@ -87,6 +95,7 @@ export default function PurposeStep({
     const free = freeKinds(agents, ownerScope, orgId);
     const fallback = free.includes(draft.kind) ? undefined : free[0];
     setReplacedKind(fallback ? draft.kind : null);
+    if (fallback) forgetOtherAck(fallback);
     patch({ ownerScope, ...(fallback && kindPatch(fallback)) });
   };
 
@@ -101,6 +110,7 @@ export default function PurposeStep({
         enteringActMode={enteringActMode}
         actAck={actAck}
         onActAckChange={onActAckChange}
+        ackMissing={ackMissing}
         actKeysWillBeOmitted={actKeysWillBeOmitted}
       />
       )}
@@ -181,17 +191,26 @@ export default function PurposeStep({
             {t('aiAgentsPage.editor.allOrgs')}{' '}
             <span className="text-muted-foreground">{t('aiAgentsPage.editor.allOrgsHint')}</span>
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="ai-agent-owner"
-              value="organization"
-              checked={draft.ownerScope === 'organization'}
-              onChange={() => chooseOwnerScope('organization')}
-              data-testid="ai-agent-owner-org"
-            />
-            {t('aiAgentsPage.editor.thisOrg')}
-          </label>
+          <div className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="ai-agent-owner"
+                value="organization"
+                checked={draft.ownerScope === 'organization'}
+                disabled={!orgId}
+                aria-describedby={orgId ? undefined : 'ai-agent-owner-org-needs-org'}
+                onChange={() => chooseOwnerScope('organization')}
+                data-testid="ai-agent-owner-org"
+              />
+              {t('aiAgentsPage.editor.thisOrg')}
+            </label>
+            {!orgId && (
+              <span id="ai-agent-owner-org-needs-org" className="text-muted-foreground" data-testid="ai-agent-owner-org-needs-org">
+                {t('aiAgentsPage.editor.thisOrgNeedsOrg')}
+              </span>
+            )}
+          </div>
           <p role="status" className="text-sm text-amber-700 dark:text-amber-300" data-testid="ai-agent-kind-replaced">
             {replacedKind && t('aiAgentsPage.flow.kindCard.replaced', {
               previous: t(/* i18n-dynamic */ `aiAgentsPage.kinds.${replacedKind}`),

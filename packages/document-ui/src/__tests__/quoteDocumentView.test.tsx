@@ -1,5 +1,6 @@
-import { act, fireEvent } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { buildQuoteDocumentModel, documentLabelsFor, QUOTE_DTO_FIXTURES, QUOTE_FIXTURE_IDS } from '@breeze/shared/documents';
+import { TermsBody } from '../DocumentTerms';
 import { quoteAgreementLinks } from '../QuoteDocumentView';
 import { renderQuote } from '../__fixtures__/renderQuote';
 
@@ -22,6 +23,23 @@ describe('QuoteDocumentView — blocks', () => {
     expect(callout.className).toContain('border-warning/40');
     expect(callout.textContent).toContain('Downtime');
     expect(queryByTestId(`document-block-${id(26)}`)).toBeNull();
+  });
+
+  it('a long word in a heading, a text or a callout wraps instead of widening the paper', () => {
+    const { getByTestId } = renderQuote('blocks');
+    expect(getByTestId(`document-block-${id(20)}`).className).toContain('[overflow-wrap:anywhere]');
+    // Not `anywhere`: a table in the text would then break its ordinary words.
+    expect(getByTestId(`document-block-${id(21)}`).className).toContain('break-words');
+    expect(getByTestId(`document-block-${id(25)}`).className).toContain('break-words');
+  });
+
+  it('a long word in an agreement wraps, in its headings and their list too', () => {
+    const { container } = renderQuote('agreements');
+    expect(container.querySelector('details .quote-rich-text')!.className).toContain('break-words');
+    const text = ['1. SCOPE', 'a', '2. TERM', 'b', '3. FEES', 'c', '4. NOTICE', 'd'].join('\n\n');
+    const terms = render(<TermsBody text={text} />).container.firstElementChild!;
+    expect(terms.querySelectorAll('nav a')).toHaveLength(4);
+    expect(terms.className).toContain('[overflow-wrap:anywhere]');
   });
 
   it('table block: plain header, right alignment as a class, zebra, caption; empty table renders nothing', () => {

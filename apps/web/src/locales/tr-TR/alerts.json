@@ -5,31 +5,6 @@
     "hoursAgo": "{{count}}h önce",
     "daysAgo": "{{count}}d önce"
   },
-  "alertCorrelationView": {
-    "tryAgain": "Tekrar deneyin",
-    "alertCorrelation": "Uyarı Korelasyonu",
-    "visualizeRelatedAlertsAndConfirmRootCause": "İlgili uyarıları görselleştirin ve temel neden zincirlerini onaylayın.",
-    "bulkAcknowledge": "Toplu onay",
-    "alertSelection": "Uyarı seçimi",
-    "autoLoadFromContext": "Bağlamdan otomatik yükleme",
-    "correlationSummary": "Korelasyon özeti",
-    "relatedAlerts": "İlgili uyarılar",
-    "rootCauseConfidence": "Temel neden güven",
-    "lastUpdate": "Son güncelleme",
-    "correlationDiagram": "Korelasyon diyagramı",
-    "rootCauseAlert": "Kök neden uyarısı",
-    "confidence": "% güven",
-    "noCorrelationsFoundForThisAlert": "Bu uyarı için korelasyon bulunamadı.",
-    "correlationList": "Korelasyon listesi",
-    "relatedAlert": "İlgili uyarı",
-    "type": "Tür",
-    "confidence2": "Güven",
-    "noCorrelationsFound": "Hiçbir korelasyon bulunamadı.",
-    "timelineView": "Zaman Çizelgesi görünümü",
-    "noTimelineEventsAvailable": "Zaman çizelgesi etkinliği mevcut değil.",
-    "noAlertSelected": "Uyarı seçilmedi",
-    "confidenceValue": "{{confidence}}% güven"
-  },
   "alertDetailPage": {
     "externalTickets": "Harici destek talepleri",
     "externalTicketsFailedToLoad": "Harici destek talepleri yüklenemedi.",
@@ -570,6 +545,7 @@
     "loading": "Teslimat ayarları yükleniyor…",
     "loadFailed": "Teslimat ayarları yüklenemedi.",
     "refreshFailed": "Teslimat ayarları yeniden okunamadı. Gördükleriniz güncel olmayabilir.",
+    "permissionMissing": "Bunu okuyabilirsiniz ancak değiştiremezsiniz. Uyarı teslimatını değiştirmek için uyarı yazma izni (alerts:write) gerekir.",
     "discardTitle": "Bu kanaldaki değişiklikler silinsin mi?",
     "discardMessage": "Girdikleriniz kaydedilmedi.",
     "discardConfirm": "Değişiklikleri sil",
@@ -834,6 +810,7 @@
     "unknown": "Bilinmiyor"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Uyarıyı mevcut bir bilete ekle",
     "createTicketFromAlert": "Uyarıdan bilet oluştur",
     "close": "Kapat",
     "couldnTCheckForExistingTicketsOn": "Bu uyarıda mevcut biletler kontrol edilemedi; bir kopya zaten açık olabilir.",
@@ -844,7 +821,18 @@
     "ticketCreated": "Bilet oluşturuldu",
     "openTicketWarning": "Bu uyarının zaten açık bileti var {{ticket}}. Başka bir tane oluşturmaya izin verilir ancak çalışma çoğaltılabilir.",
     "creating": "Oluşturuluyor…",
-    "createTicket": "Bilet oluştur"
+    "createTicket": "Bilet oluştur",
+    "target": "İşin gideceği yer",
+    "targetNew": "Yeni bilet oluştur",
+    "targetExisting": "Mevcut bir bilete ekle",
+    "ticketsLoading": "Uyarının kuruluşu yükleniyor…",
+    "ticketsFailed": "Uyarının kuruluşu yüklenemedi, bu yüzden biletleri aranamıyor.",
+    "addToTicket": "Bilete ekle",
+    "adding": "Ekleniyor…",
+    "added": "Uyarı {{ticket}} biletine eklendi",
+    "addFailed": "Uyarı bilete eklenemedi.",
+    "alreadyLinked": "Uyarı zaten bu bilette.",
+    "chooseTicket": "Uyarının ekleneceği bilet"
   },
   "notificationChannelForm": {
     "channelName": "Kanal adı",

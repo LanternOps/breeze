@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReadRegion } from './ReadRegion';
 import { orgScopeChanged } from '../../../lib/orgScopeStamp';
 import { readBody, useRead } from './useRead';
@@ -150,6 +150,111 @@ describe('useRead and ReadRegion', () => {
     it('keeps no data that the page calls empty', async () => {
       await start(res(500, {}), { keep: true, name: '' });
       expect(screen.getByTestId('names-error')).toBeInTheDocument();
+    });
+  });
+
+  describe('a read that gets no answer', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    /** Each call waits for its own answer. The signal is not looked at, as many loaders do not. */
+    const waiting = () => {
+      const answers: Array<(r: Response) => void> = [];
+      return { answers, get: vi.fn((_url: string) => new Promise<Response>((resolve) => { answers.push(resolve); })) };
+    };
+    function Limited({ timeoutMs, load }: { timeoutMs?: number; load: (key: string, signal: AbortSignal) => Promise<{ name: string }> }) {
+      const read = useRead('/a', load, { timeoutMs });
+      return <p data-testid="read">{read.loading ? 'loading' : read.error?.kind ?? read.data?.name}</p>;
+    }
+
+    it('fails as a timeout after 30 seconds, drops its late answer, and Retry reads again', async () => {
+      const { answers, get } = waiting();
+      render(<Part url="/a" get={get} />);
+      await pass(29_999);
+      expect(screen.getByTestId('names-loading')).toBeInTheDocument();
+      await pass(1);
+      expect(screen.getByTestId('names-error')).toHaveTextContent('Try again in a moment.');
+      await act(async () => answers[0]!(res(200, { name: 'late' })));
+      expect(screen.queryByText('late')).toBeNull();
+
+      fireEvent.click(screen.getByTestId('names-error-retry'));
+      expect(get).toHaveBeenCalledTimes(2);
+      await act(async () => answers[1]!(res(200, { name: 'there' })));
+      expect(screen.getByText('there')).toBeInTheDocument();
+    });
+
+    it('ends the request too, with the error of `fetchWithAuth`', async () => {
+      let asked!: AbortSignal;
+      render(<Limited load={(_key, signal) => {
+        asked = signal;
+        return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+      }} />);
+      await pass(30_000);
+      expect(asked.reason).toMatchObject({ name: 'TimeoutError' });
+      expect(screen.getByTestId('read')).toHaveTextContent('timeout');
+    });
+
+    it('shows an answer that comes after 29 seconds, and no failure afterwards', async () => {
+      const { answers, get } = waiting();
+      render(<Part url="/a" get={get} />);
+      await pass(29_000);
+      await act(async () => answers[0]!(res(200, { name: 'there' })));
+      await pass(60_000);
+      expect(screen.getByText('there')).toBeInTheDocument();
+      expect(screen.queryByTestId('names-error')).toBeNull();
+    });
+
+    it('gives a new key its own 30 seconds, and says nothing of the one before', async () => {
+      const { get } = waiting();
+      const { rerender } = render(<Part url="/a" get={get} />);
+      await pass(20_000);
+      rerender(<Part url="/b" get={get} />);
+      await pass(29_999);
+      expect(screen.queryByTestId('names-error')).toBeNull();
+      expect(screen.getByTestId('names-loading')).toBeInTheDocument();
+      await pass(1);
+      expect(screen.getByTestId('names-error')).toBeInTheDocument();
+    });
+
+    it('does not let the clock of the first read end the second one of the same key', async () => {
+      const { answers, get } = waiting();
+      render(<Part url="/a" get={get} keep />);
+      await pass(20_000);
+      await act(async () => answers[0]!(res(200, { name: 'first' })));
+      fireEvent.click(screen.getByText('refresh'));
+      await pass(29_999);
+      expect(screen.queryByTestId('names-stale')).toBeNull();
+      await act(async () => answers[1]!(res(200, { name: 'second' })));
+      await pass(60_000);
+      expect(screen.getByText('second')).toBeInTheDocument();
+      expect(screen.queryByTestId('names-stale')).toBeNull();
+    });
+
+    it('keeps the data under a notice when reading again gets no answer', async () => {
+      const { answers, get } = waiting();
+      render(<Part url="/a" get={get} keep />);
+      await act(async () => answers[0]!(res(200, { name: 'first' })));
+      fireEvent.click(screen.getByText('refresh'));
+      await pass(30_000);
+      expect(screen.getByText('first')).toBeInTheDocument();
+      expect(screen.getByTestId('names-stale-retry')).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('leaves no clock behind when the page is left, and no error of a timeout', async () => {
+      let asked!: AbortSignal;
+      const { unmount } = render(<Limited load={(_key, signal) => { asked = signal; return new Promise(() => {}); }} />);
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(asked.reason).toMatchObject({ name: 'AbortError' });
+    });
+
+    it('waits longer for a read that is known to be slow', async () => {
+      render(<Limited timeoutMs={60_000} load={() => new Promise(() => {})} />);
+      await pass(59_999);
+      expect(screen.getByTestId('read')).toHaveTextContent('loading');
+      await pass(1);
+      expect(screen.getByTestId('read')).toHaveTextContent('timeout');
     });
   });
 });

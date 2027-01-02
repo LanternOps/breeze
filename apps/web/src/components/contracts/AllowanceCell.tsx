@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { ContractEstimateLine, ContractLine, OverageSummary } from '../../lib/api/contracts';
+import { quantityText } from '../billing/shared/format';
 import { AUTO_QTY_TYPES } from './lineTypes';
 
 /**
@@ -38,15 +39,15 @@ export default function AllowanceCell(
   // #4547: a block's quantity cell is its entitlement, not a counted-vs-included figure
   // (the live balance lives in the estimate's hourBlock and the detail panel).
   if (line.lineType === 'hour_block') {
-    return <span data-testid="allowance-hour-block">{t('contracts.hourBlock.row.perPeriod', { hours: Number(line.includedQuantity ?? 0) })}</span>;
+    return <span data-testid="allowance-hour-block">{t('contracts.hourBlock.row.perPeriod', { hours: quantityText(line.includedQuantity ?? 0) })}</span>;
   }
 
   const base = AUTO_QTY_TYPES.has(line.lineType)
-    ? (estimate ? String(estimate.quantity) : <span className="text-muted-foreground">{t('contracts.shared.values.auto')}</span>)
-    : (line.lineType === 'manual' ? (line.manualQuantity ?? '0') : '1');
+    ? (estimate ? quantityText(estimate.quantity) : <span className="text-muted-foreground">{t('contracts.shared.values.auto')}</span>)
+    : (line.lineType === 'manual' ? quantityText(line.manualQuantity ?? '0') : '1');
 
   if (line.includedQuantity == null) return <>{base}</>;
-  const included = Number(line.includedQuantity);
+  const included = quantityText(line.includedQuantity);
 
   if (!estimate) {
     return <span data-testid="allowance-included-only">{t('contracts.shared.allowance.includedOnly', { included })}</span>;
@@ -54,7 +55,7 @@ export default function AllowanceCell(
   if (estimate.overage <= 0) {
     return (
       <span data-testid="allowance-within">
-        {t('contracts.shared.allowance.includedOf', { counted: estimate.counted, included })}
+        {t('contracts.shared.allowance.includedOf', { counted: quantityText(estimate.counted), included })}
       </span>
     );
   }
@@ -62,10 +63,10 @@ export default function AllowanceCell(
   return (
     <span
       data-testid={flagged ? 'allowance-over-flagged' : 'allowance-over-billed'}
-      className={flagged ? 'text-amber-600 dark:text-amber-500' : undefined}
+      className={flagged ? 'text-warning-ink' : undefined}
     >
       {t(/* i18n-dynamic */ flagged ? 'contracts.shared.allowance.overFlagged' : 'contracts.shared.allowance.overBilled',
-        { included, overage: estimate.overage })}
+        { included, overage: quantityText(estimate.overage) })}
     </span>
   );
 }

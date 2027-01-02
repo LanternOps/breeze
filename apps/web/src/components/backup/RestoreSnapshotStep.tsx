@@ -311,7 +311,11 @@ export default function RestoreSnapshotStep({
                         ? formatBytes(snapshot.sizeBytes)
                         : snapshot.size ?? '--'}
                     </span>
-                    {snapshot.label && snapshot.createdAt ? <span>{formatDateTime(snapshot.createdAt)}</span> : null}
+                    {snapshot.label && snapshot.createdAt ? (
+                      <span>
+                        {formatDateTime(snapshot.createdAt, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
                     {snapshotTitle(snapshot)}

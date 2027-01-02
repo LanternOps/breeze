@@ -12,7 +12,10 @@ import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePdfDownload } from './shared/usePdfDownload';
+import { useAfterRemovals, type SendRemovals } from './shared/pendingRemovals';
 import { useTimeChangesQuestion } from './useTimeChangesQuestion';
+import type { SourceChangesAnswer } from './sourceChanges';
+import { refusedLines, RefusedLinesDialog, type RefusedLines } from './RefusedLinesDialog';
 import InvoiceSendComposer, { type ComposedInvoiceEmail } from './InvoiceSendComposer';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMoney } from './invoiceTypes';
 import { invoiceTotalsAtRate } from './invoiceTotals';
@@ -58,10 +61,9 @@ interface Props {
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a
    *  queued Issue must cancel on this signal rather than fire. */
   saveFailureNonce?: number;
-  /** Called when Issue is clicked while savePending — lets the workspace flush
-   *  the editor's deferred deletions (undo grace window) immediately, so the
-   *  held Issue fires as soon as the DELETE lands (mirrors onSendWhilePending). */
-  onIssueWhilePending?: () => void;
+  /** Sends the editor's removals that wait for Undo now. Called when Issue is clicked while
+   *  savePending, so that it goes on as soon as they land, and before a PDF is fetched. */
+  sendRemovals?: SendRemovals;
   /** The page could not be read again. Issuing and sending are held until a read
    *  succeeds: the customer may be another one, and it may have been sent already. */
   stale?: boolean;
@@ -76,18 +78,19 @@ interface Props {
  * the detail view's busy state with the payment mutations and belongs with the
  * issued-lifecycle rail, not the header.
  */
-export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
+export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, sendRemovals, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const { invoice, lines } = detail;
   const currency = invoice.currencyCode;
 
-  const { download: downloadPdf, downloading } = usePdfDownload({
+  const pdf = usePdfDownload({
     path: `/invoices/${invoice.id}/pdf`,
     filename: `${invoice.invoiceNumber ?? `invoice-${invoice.id}`}.pdf`,
     errorMessage: t('invoiceActions.downloadPdfError'),
   });
+  const { run: downloadPdf, busy: downloading } = useAfterRemovals(pdf.download, sendRemovals);
 
   // Distinct in-flight flag so the Issue buttons can show an unambiguous
   // "Issuing…" label. Without it the disabled-but-still-"Issue" button + a
@@ -99,6 +102,9 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // Holds the id of the invoice that the question names, so that the question
   // closes when the page shows another one.
   const [issueAskedFor, setIssueAskedFor] = useState<string | null>(null);
+  // What was answered about time and parts that changed since; it goes with the issue.
+  const sourceAnswer = useRef<SourceChangesAnswer | undefined>(undefined);
+  const [refused, setRefused] = useState<RefusedLines | null>(null);
   const [delOpen, setDelOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // During savePending an Issue click's job is the prerequisite: the click
@@ -142,16 +148,16 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     setIssueSendOpen(true);
   }, [partnerDeviceAppendix, loadPartnerDeviceAppendix]);
 
-  // Both ways to issue ask first about hours corrected since the draft was created.
+  // Both ways to issue ask first about time and parts changed since the draft was created.
   const { ask: askTimeChanges, checking: checkingTime, dialog: timeChangesDialog } = useTimeChangesQuestion({
     invoiceId: invoice.id,
     currency,
-    hasTimeLines: lines.some((l) => l.sourceType === 'time_entry' && l.customerVisible),
+    hasSourceLines: lines.some((l) => l.sourceType === 'time_entry' || l.sourceType === 'part'),
     canEdit: can('invoices', 'write'),
     refresh,
   });
-  const askIssue = useCallback(() => askTimeChanges(() => setIssueAskedFor(invoice.id)), [askTimeChanges, invoice.id]);
-  const askIssueSend = useCallback(() => askTimeChanges(() => void openIssueSendComposer()), [askTimeChanges, openIssueSendComposer]);
+  const askIssue = useCallback((again = false) => askTimeChanges((answer) => { sourceAnswer.current = answer; setIssueAskedFor(invoice.id); }, again), [askTimeChanges, invoice.id]);
+  const askIssueSend = useCallback((again = false) => askTimeChanges((answer) => { sourceAnswer.current = answer; void openIssueSendComposer(); }, again), [askTimeChanges, openIssueSendComposer]);
 
   const issue = useCallback(async (alsoSend: boolean, opts?: ComposedInvoiceEmail) => {
     if (issuing) return;
@@ -160,9 +166,16 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     const approval = approvalFriendly(stableT);
     const issueFriendly = (code: string) => (code === 'SOURCE_HELD_FOR_HOUR_BLOCK'
       ? stableT('invoiceActions.sourceHeldForHourBlock')
+      : code === 'TIME_ENTRY_CHANGED' ? stableT('invoiceActions.timeChanges.changedAgain')
+      : code === 'SOURCE_ALREADY_BILLED' ? stableT('invoiceActions.refused.alreadyBilled')
+      : code === 'SOURCE_NOT_FOUND' ? stableT('invoiceActions.refused.notFound')
       : approval(code));
+    // A refusal that names lines opens a dialog with them, so it is not toasted as well.
+    const quiet = (status: number, code?: string, body?: unknown) => isUnknownOutcome(status, code, body) || refusedLines(invoice.id, lines, code, body) !== null;
+    const answer = sourceAnswer.current;
     setIssuing(true);
     let done = false;
+    let askAgain = false;
     try {
       if (alsoSend) {
         // /send owns draft issue + email as one lifecycle action. In particular,
@@ -172,11 +185,11 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
           request: () => fetchWithAuth(`/invoices/${invoice.id}/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(opts ?? {}),
+            body: JSON.stringify({ ...opts, ...(answer && { sourceChanges: answer }) }),
           }),
           errorFallback: stableT('invoiceActions.issueSendError'),
           friendly: issueFriendly,
-          suppressErrorToast: isUnknownOutcome,
+          suppressErrorToast: quiet,
           parseSuccess: (data) => requireApiAnswer(data) as { data: { emailed: boolean; reason?: string } },
           onUnauthorized: UNAUTHORIZED,
         });
@@ -190,11 +203,14 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         }
       } else {
         await runAction({
-          request: () => fetchWithAuth(`/invoices/${invoice.id}/issue`, { method: 'POST' }),
+          request: () => fetchWithAuth(`/invoices/${invoice.id}/issue`, {
+            method: 'POST',
+            ...(answer && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sourceChanges: answer }) }),
+          }),
           errorFallback: stableT('invoiceActions.issueError'),
           successMessage: stableT('invoiceActions.issueSuccess'),
           friendly: issueFriendly,
-          suppressErrorToast: isUnknownOutcome,
+          suppressErrorToast: quiet,
           parseSuccess: requireApiAnswer,
           onUnauthorized: UNAUTHORIZED,
         });
@@ -202,16 +218,23 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       }
     } catch (err) {
       reportActionError(err, stableT('invoiceActions.issueError'));
+      if (err instanceof ActionError) {
+        askAgain = err.code === 'TIME_ENTRY_CHANGED';
+        setRefused(refusedLines(invoice.id, lines, err.code, err.body));
+      }
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
-      setIssueSendOpen(false);
+      // When something changed, the question lies over the message, which keeps what was typed.
+      if (!askAgain) setIssueSendOpen(false);
       if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
       setIssuing(false);
     }
-  }, [issuing, invoice.id, refresh, onDocumentDone, stableT]);
+    // Something changed after the question: it is asked once more, with what is so now.
+    if (askAgain) (alsoSend ? askIssueSend : askIssue)(true);
+  }, [issuing, invoice.id, lines, refresh, onDocumentDone, stableT, askIssue, askIssueSend]);
 
   // Refuse a click (or a queued click reaching quiescence) that can only ever
   // wait on a save that isn't coming — name the field instead. Hoisted above
@@ -498,6 +521,32 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // 'stale' comes first: nothing here is offered before a successful read.
   const heldReason: 'stale' | 'saving' | 'unsaved' | null = stale ? 'stale' : savePending ? 'saving' : unsavedFieldLabel ? 'unsaved' : null;
   const heldHintId = `invoice-issue-held-hint-${variant}`;
+  const unsavedHint = (field: string | null) => t('invoiceActions.unsavedHint', { field });
+  const keepsHintRoom = header && canIssue && hasVisibleLines;
+  const heldHint = (stale ? canIssue || canResend : canIssue && hasVisibleLines && heldReason) && (
+    // Same placement rules as the no-visible-lines hint below: the user must
+    // be able to SEE why the money-buttons are held, not just hover for it.
+    // The two reasons get different copy and different testids — telling a
+    // user "Saving changes…" about a field that already failed to save is
+    // advice they can follow forever without getting anywhere.
+    <p
+      id={heldHintId}
+      data-testid={heldReason === 'stale' ? 'invoice-actions-stale-hint' : heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
+      className={header ? 'basis-full text-xs text-muted-foreground [grid-area:1/1]' : 'text-center text-xs text-muted-foreground'}
+    >
+      {heldReason === 'stale' ? t('invoiceActions.staleHint')
+        : heldReason === 'saving' ? t('invoiceActions.savingHint')
+        : unsavedHint(unsavedFieldLabel)}
+    </p>
+  );
+
+  // As with a void: the period of a contract is not released with its draft.
+  const ofContract = detail.source?.billsPeriod ?? lines.some((l) => l.sourceType === 'contract');
+  const reissue = t('invoiceDetail.void.reissue');
+  // A quote of recurring lines alone leaves a draft of its own, which replaced nothing.
+  const deleteMessage = detail.source?.fromQuote && invoice.replacesInvoiceId
+    ? ofContract ? t('invoiceActions.deleteConfirm.quoteContractMessage', { reissue }) : t('invoiceActions.deleteConfirm.quoteMessage', { reissue })
+    : ofContract ? t('invoiceActions.deleteConfirm.contractMessage') : t('invoiceActions.deleteConfirm.message');
 
   return (
     <>
@@ -510,7 +559,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
             <button
               type="button"
               onClick={() => {
-                if (savePending) { onIssueWhilePending?.(); setQueued({ kind: 'issue', atFailureNonce: saveFailureNonce }); return; }
+                if (savePending) { void sendRemovals?.(); setQueued({ kind: 'issue', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
                 askIssue();
               }}
@@ -545,7 +594,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
             <button
               type="button"
               onClick={() => {
-                if (savePending) { onIssueWhilePending?.(); setQueued({ kind: 'issueSend', atFailureNonce: saveFailureNonce }); return; }
+                if (savePending) { void sendRemovals?.(); setQueued({ kind: 'issueSend', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
                 askIssueSend();
               }}
@@ -642,25 +691,23 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
             {t('invoiceActions.noVisibleLineHint')}
           </p>
         )}
-        {(stale ? canIssue || canResend : canIssue && hasVisibleLines && heldReason) && (
-          // Same placement rules as the no-visible-lines hint above: the user must
-          // be able to SEE why the money-buttons are held, not just hover for it.
-          // The two reasons get different copy and different testids — telling a
-          // user "Saving changes…" about a field that already failed to save is
-          // advice they can follow forever without getting anywhere.
-          <p
-            id={heldHintId}
-            data-testid={heldReason === 'stale' ? 'invoice-actions-stale-hint' : heldReason === 'saving' ? 'invoice-issue-saving-hint' : 'invoice-issue-unsaved-hint'}
-            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
-          >
-            {heldReason === 'stale' ? t('invoiceActions.staleHint')
-              : heldReason === 'saving' ? t('invoiceActions.savingHint')
-              : t('invoiceActions.unsavedHint', { field: unsavedFieldLabel })}
-          </p>
-        )}
+        {keepsHintRoom ? (
+          // The line comes and goes with every save, and the document under this
+          // head must not jump with it: the sentence about a line with a short name
+          // holds the place, unseen. A longer name or the stale message can still need a line more.
+          // `w-0 min-w-full -mr-2`: a row of its own that does not make the buttons' box
+          // wider, as in QuoteActions.
+          <div className="-mr-2 grid w-0 min-w-full text-xs text-muted-foreground" data-testid="invoice-issue-hint-room">
+            <span className="invisible [grid-area:1/1]" aria-hidden="true">
+              {unsavedHint(t('invoiceEditor.unsavedField.line', { line: t('invoiceEditor.unsavedField.lines'), field: t('invoiceEditor.fields.unitPrice') }))}
+            </span>
+            {heldHint}
+          </div>
+        ) : heldHint}
       </div>
 
       {timeChangesDialog}
+      <RefusedLinesDialog refused={refused?.invoiceId === invoice.id ? refused : null} onClose={() => setRefused(null)} />
       <ConfirmDialog
         open={canIssue && issueAskedFor === invoice.id}
         onClose={() => setIssueAskedFor(null)}
@@ -704,7 +751,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         confirmLabel={isDraft ? t('invoiceActions.issueAndSend') : resendLabel}
         sendingLabel={isDraft ? t('invoiceActions.issuing') : t('invoiceActions.resending')}
         defaultDeviceAppendix={invoice.deviceAppendix ?? partnerDeviceAppendix}
-        onRetryDeviceAppendix={() => void loadPartnerDeviceAppendix()}
+        onRetryDeviceAppendix={loadPartnerDeviceAppendix}
         // Null = nothing is said of paying: the answer did not say, or nothing is owed.
         onlinePayment={Number(isDraft ? issueTotals.total : invoice.balance) > 0 ? detail.stripeConnected : null}
         canConnectPayments={can('billing', 'manage')}
@@ -718,7 +765,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         onConfirm={() => void remove()}
         isLoading={deleting}
         title={t('invoiceActions.deleteConfirm.title')}
-        message={t('invoiceActions.deleteConfirm.message')}
+        message={deleteMessage}
         confirmLabel={t('invoiceActions.deleteDraft')}
         confirmTestId="invoice-delete-confirm"
       />

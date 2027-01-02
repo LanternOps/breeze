@@ -2,6 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const viewer = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] }));
+const site = vi.hoisted(() => ({ limit: 'none' as 'unknown' | 'none' | 'limited' }));
+vi.mock('@/lib/siteLimit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/siteLimit')>()),
+  useSiteLimit: () => site.limit,
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -85,6 +90,7 @@ describe('OffboardPersonLauncher', () => {
   it.each([
     ['ai_agents:write is missing', [{ resource: 'organizations', action: '*' }, { resource: 'ai_agents', action: 'read' }]],
     ['organizations:write is missing', [{ resource: 'organizations', action: 'read' }, { resource: 'ai_agents', action: 'write' }]],
+    ['organizations:read is missing', [{ resource: 'organizations', action: 'write' }, { resource: 'ai_agents', action: 'write' }]],
   ])('is hidden, and reads no Library, for a role that may not start it: %s', async (_what, permissions) => {
     viewer.permissions = permissions;
     routes({ flag: true, workflows: [workflow('ready')] });
@@ -93,6 +99,19 @@ describe('OffboardPersonLauncher', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0)); });
     expect(container).toBeEmptyDOMElement();
     expect(workflowFetches()).toBe(0);
+  });
+
+  it('a person who is limited to some sites reads that in place of the form', async () => {
+    site.limit = 'limited';
+    try {
+      routes({ flag: true, workflows: [workflow('ready')] });
+      render(<OffboardPersonLauncher orgId={ORG} source="contact" contactId={CONTACT} label="Dana" />);
+      fireEvent.click(await screen.findByTestId('offboard-launcher-contact'));
+      expect(await screen.findByTestId('site-limit-notice')).toHaveTextContent('so you cannot start them');
+      expect(screen.queryByTestId('start-recipe-form')).toBeNull();
+    } finally {
+      site.limit = 'none';
+    }
   });
 
   it('a form that is open stays, with what was typed, when the role is read again and may not start it', async () => {

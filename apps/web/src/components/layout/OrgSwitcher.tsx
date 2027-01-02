@@ -46,7 +46,13 @@ export default function OrgSwitcher() {
   // silently freezes. This island is `transition:persist`, so it survives the
   // switch and must clear the flag itself.
   const [switching, setSwitching] = useState(false);
+  const switchingRef = useRef(false);
   const [query, setQuery] = useState('');
+  // After mount: the server does not know the system.
+  const [modifier, setModifier] = useState('Ctrl');
+  useEffect(() => {
+    if (/mac/i.test(navigator.platform)) setModifier('Cmd');
+  }, []);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -179,10 +185,12 @@ export default function OrgSwitcher() {
           paneItems[next]?.focus();
           return;
         }
-        // From the search input, ArrowDown enters the list at the top and
-        // ArrowUp at the bottom; within the list, wrap at both ends.
+        // From the search input, ArrowDown enters the list at the first match
+        // (at the top while nothing is typed) and ArrowUp at the bottom; within
+        // the list, wrap at both ends.
         if (active === searchRef.current) {
-          (e.key === 'ArrowDown' ? items[0] : items[items.length - 1])?.focus();
+          const firstMatch = searchRef.current?.value.trim() ? items.find((b) => b.dataset.orgId) : undefined;
+          (e.key === 'ArrowDown' ? (firstMatch ?? items[0]) : items[items.length - 1])?.focus();
           return;
         }
         const current = items.indexOf(active as HTMLButtonElement);
@@ -232,6 +240,8 @@ export default function OrgSwitcher() {
   // subscribe); registered detail routes (see getOrgSwitchRedirect) redirect up
   // to their list first so the new org doesn't 404 on the old org's record.
   const applyContext = async (orgId: string | null, destination?: string) => {
+    // The shortcut opens the list also while a switch is under way.
+    if (switchingRef.current) return;
     setIsOpen(false);
     const changed = orgId ? orgId !== currentOrgId : !isFleet;
     if (!changed) {
@@ -244,9 +254,10 @@ export default function OrgSwitcher() {
         const [path, hash] = destination.split('#');
         if (hash && path === window.location.pathname) window.location.hash = hash;
         else await navigateTo(destination);
-      }
+      } else triggerRef.current?.focus();
       return;
     }
+    switchingRef.current = true;
     setSwitching(true);
     const message = orgId
       ? t('layout.org.toast.switched', {
@@ -256,9 +267,17 @@ export default function OrgSwitcher() {
     try {
       await applyOrgSwitch(orgId, message, destination);
     } finally {
+      switchingRef.current = false;
       setSwitching(false);
     }
   };
+
+  // #9027: from a record page, choosing an organization by its name switches and stays put.
+  const enterOrg = (orgId: string) =>
+    void applyContext(
+      orgId,
+      orgId === currentOrgId ? undefined : recordStayDestination(window.location.pathname, window.location.search),
+    );
 
   // One org row, used by both the Recent group and the main list. Hover and
   // keyboard focus both move the highlight, so the pane (and its lazy summary
@@ -276,18 +295,15 @@ export default function OrgSwitcher() {
         data-highlighted={highlighted ? 'true' : undefined}
         tabIndex={highlighted && !isRecent ? 0 : -1}
         aria-current={isSelected ? 'true' : undefined}
-        // #9027: from a record page, a name click switches and stays put.
-        onClick={() =>
-          void applyContext(
-            org.id,
-            isSelected ? undefined : recordStayDestination(window.location.pathname, window.location.search),
-          )
-        }
-        onMouseEnter={() => setHighlightedOrgId(org.id)}
+        onClick={() => enterOrg(org.id)}
+        // Not mouseenter: that also comes when the list changes under a pointer that rests.
+        onMouseMove={() => { if (highlightedOrgId !== org.id) setHighlightedOrgId(org.id); }}
         onFocus={() => setHighlightedOrgId(org.id)}
         className={cn(
           'flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted',
-          (isSelected || highlighted) && 'bg-muted'
+          isSelected && 'bg-muted',
+          // Not only the grey, which a resting pointer gives its row too: Enter takes this one.
+          highlighted && 'bg-muted ring-1 ring-inset ring-ring'
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -325,7 +341,7 @@ export default function OrgSwitcher() {
           'disabled:opacity-70'
         )}
         disabled={isLoading || switching}
-        title={t('layout.org.selectTitle')}
+        title={t('layout.org.selectTitle', { shortcut: `${modifier}+O` })}
       >
         {isLoading || switching ? (
           <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
@@ -399,7 +415,18 @@ export default function OrgSwitcher() {
                     data-testid="org-switcher-search"
                     type="text"
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      // The mark goes to the first match. Enter enters the row that is marked.
+                      setHighlightedOrgId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      // Not the Enter that confirms a composed text (Safari: key code 229 only).
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (!normalizedQuery || !effectiveHighlightId) return;
+                      e.preventDefault();
+                      enterOrg(effectiveHighlightId);
+                    }}
                     placeholder={t('layout.org.searchOrganizations')}
                     aria-label={t('layout.org.searchOrganizations')}
                     className="w-full rounded-md border bg-transparent py-1.5 pl-8 pr-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"

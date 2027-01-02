@@ -54,7 +54,7 @@ The same controls apply to every worker: the [AI risk engine](#ai-risk-engine) a
 
 ## AI Risk Engine
 
-The AI Risk Engine categorises every AI tool into one of four tiers that control how it executes. Navigate to it via **AI → AI governance** in the sidebar. The **Analytics**, **Approvals**, **Denials** and **Tool discovery** tabs are built from other people's AI sessions. They appear only for people whose role includes `ai_sessions:read_all`.
+The AI Risk Engine categorises every AI tool into one of four tiers that control how it executes. Navigate to it via **AI → AI governance** in the sidebar. The **Analytics**, **Approvals**, **Denials** and **Tool discovery** tabs are built from other people's AI sessions. They appear only for people whose role includes `ai_sessions:read_all`. **Rate Limits** appears only for people whose role includes `ai_sessions:use`, **Script Proposals** only for people whose role includes `organizations:read`.
 
 ### AI-authored scripts
 
@@ -266,6 +266,8 @@ The **AI governance** page has seven tabs. All but **Guardrails** and **Rate Lim
 | **Denials** | Failed, denied, and stopped tool calls, failed and denied action requests that the **Action approvals** page shows you, and security-denied operations, with the reason where one was recorded |
 | **Script Proposals** | Script proposals per day, reviewer disagreements between the AI reviewer and humans, unattended runs, and the state of the unattended lane |
 | **Tool discovery** | How the model finds and uses tools: searches, searches with no match, and per-tool calls and invalid input (see below) |
+
+**Rate Limits** appears only for people whose role includes `ai_sessions:use`, **Script Proposals** only for people whose role includes `organizations:read`. An address that names a tab you cannot read opens **Guardrails** and says why.
 
 ### Tool discovery
 

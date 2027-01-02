@@ -11,6 +11,7 @@ import { OverflowTabs, overflowPanelId, overflowTabId } from "../shared/Overflow
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import ReadFailed from "../shared/ReadFailed";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import { StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { AccountingMappingList } from "./AccountingMappingList";
 import type { MappingConfidence, MappingEntityType, MappingLinkStatus, MappingProposal, MappingSyncStatus } from "./accountingMappingTypes";
@@ -163,6 +164,14 @@ export default function AccountingMappingWorkbench({
     defaultIncomeAccountRef,
   );
   const [savingIncomeAccount, setSavingIncomeAccount] = useState(false);
+  useUnsavedForm(
+    incomeAccountRef !== (savedIncomeAccountRef ?? "")
+      // A record chosen and not confirmed. The choices of the other tab wait there, without their rows.
+      || Object.entries(remoteSelection).some(([id, chosen]) => {
+        const row = proposals?.find((proposal) => proposal.breezeEntityId === id);
+        return !row || chosen !== (row.proposedRemoteId ?? "");
+      }),
+  );
   /** Keyed by breezeEntityId: the remote name from a rejected duplicate_name
    *  sync, put into that row's search box; the hint goes once the row moves. */
   const [searchSeed, setSearchSeed] = useState<Record<string, string>>({});
@@ -213,6 +222,15 @@ export default function AccountingMappingWorkbench({
   }
 
   const selectRemote = (id: string, remoteId: string) => setRemoteSelection((prev) => ({ ...prev, [id]: remoteId }));
+  // What the proposal says anyway is no choice. Taken out while its row is here:
+  // behind the other tab there is nothing to compare it with.
+  useEffect(() => {
+    const proposed = new Map(proposals?.map((row) => [row.breezeEntityId, row.proposedRemoteId ?? ""]));
+    setRemoteSelection((prev) => {
+      const kept = Object.entries(prev).filter(([id, chosen]) => proposed.get(id) !== chosen);
+      return kept.length === Object.keys(prev).length ? prev : Object.fromEntries(kept);
+    });
+  }, [proposals, remoteSelection]);
   const remote = useRemoteCandidates({ provider, onExactMatch: selectRemote, onUnauthorized });
 
   async function load() {
@@ -621,7 +639,7 @@ export default function AccountingMappingWorkbench({
               data-testid={`${provider}-income-account-select`}
               value={incomeAccountRef}
               onChange={(e) => setIncomeAccountRef(e.target.value)}
-              className="rounded-md border px-2 py-1"
+              className="max-w-full rounded-md border px-2 py-1"
             >
               <option value="">—</option>
               {/* Transient-orphan guard: the saved/selected ref can be set
@@ -652,7 +670,7 @@ export default function AccountingMappingWorkbench({
           {!savedIncomeAccountRef && (
             <p
               data-testid={`${provider}-income-account-required`}
-              className="mt-2 text-amber-700"
+              className="mt-2 text-warning-ink"
             >
               {t("accountingMapping.incomeAccountRequired", { provider: providerName })}
             </p>

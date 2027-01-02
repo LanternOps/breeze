@@ -5,13 +5,14 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import NetworkCheckConversionBanner from './NetworkCheckConversionBanner';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
-vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+const held = vi.hoisted(() => ({ write: true }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (resource: string, action: string) => resource === 'alerts' && (action === 'read' || held.write) }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const request = vi.mocked(fetchWithAuth);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const item = { sourceTable: 'network_monitors', sourceId: 'check-1', name: 'Gateway', outcome: 'convertible', notes: ['Preserves history'], openAlerts: 0 };
 const preview = (items = [item]) => ({ orgId: 'org-1', previewHash: 'a'.repeat(64), items });
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => { vi.resetAllMocks(); held.write = true; });
 
 it('reviews both outcomes and converts only representable checks', async () => {
   request.mockImplementation(async (url, init) => {
@@ -24,7 +25,8 @@ it('reviews both outcomes and converts only representable checks', async () => {
   expect(await screen.findByTestId('network-check-conversion-banner')).toHaveTextContent('2 network checks');
   fireEvent.click(screen.getByTestId('network-check-conversion-review'));
   expect(screen.getByText('Preserves history')).toBeInTheDocument();
-  expect(screen.getByText('unconvertible:network_predicate_unsupported')).toBeInTheDocument();
+  // The words say it: the code stands only beside a reason without words (below).
+  expect(screen.queryByText(/unconvertible:/)).toBeNull();
   expect(screen.getByText('alert condition has no monitor equivalent')).toBeInTheDocument();
   fireEvent.click(screen.getByTestId('network-check-conversion-confirm'));
   await waitFor(() => expect(request).toHaveBeenCalledWith('/monitor-definitions/conversion/network-checks/convert', {
@@ -137,4 +139,31 @@ it('reports a failed preview and supports retry', async () => {
   failing = false;
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByTestId('network-check-conversion-review')).toBeInTheDocument();
+});
+
+it('lets somebody without alerts:write review the checks, and neither retire nor convert them', async () => {
+  held.write = false;
+  request.mockImplementation(async url => json(String(url).includes('/ledger?') ? { items: [], nextCursor: null } : preview()));
+  render(<NetworkCheckConversionBanner orgId="org-1" onConverted={vi.fn()} />);
+  fireEvent.click(await screen.findByTestId('network-check-conversion-review'));
+  expect(screen.getByText('Gateway')).toBeInTheDocument();
+  expect(screen.queryByTestId('network-check-retire-check-1')).toBeNull();
+  expect(screen.queryByTestId('network-check-conversion-confirm')).toBeNull();
+  // Nothing is under way that could be cancelled.
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByText('Gateway')).toBeNull());
+});
+
+it('says in words why it cannot convert a check, and shows the code only of a reason it has no words for', async () => {
+  request.mockImplementation(async (url) => {
+    if (String(url).includes('/ledger?')) return json({ items: [], nextCursor: null });
+    const refused = (sourceId: string, reason: string) => ({ ...item, sourceId, outcome: 'unconvertible', notes: [], reason });
+    return json(preview([refused('check-2', 'unconvertible:no_rules'), refused('check-3', 'unconvertible:future_reason')] as Array<typeof item>));
+  });
+  render(<NetworkCheckConversionBanner orgId="org-1" onConverted={vi.fn()} />);
+  fireEvent.click(await screen.findByTestId('network-check-conversion-review'));
+  const [none, later] = screen.getAllByTestId('network-check-conversion-item-unconvertible');
+  expect(none).not.toHaveTextContent('no_rules');
+  expect(none).toHaveTextContent('template has no rules to convert');
+  expect(later).toHaveTextContent('unconvertible:future_reason');
 });

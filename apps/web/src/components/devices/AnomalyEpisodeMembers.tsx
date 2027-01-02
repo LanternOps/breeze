@@ -5,12 +5,15 @@ import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatMetricValue } from './anomalyEpisodeSentence';
 import '../../lib/i18n';
+import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useDeviceTimezone } from './deviceTimezone';
 
 type AnomalyEpisodeMembersProps = { deviceId: string; episodeId: string };
 
 export default function AnomalyEpisodeMembers({ deviceId, episodeId }: AnomalyEpisodeMembersProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [members, setMembers] = useState<MetricAnomalyEpisodeMemberDto[] | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -63,7 +66,7 @@ export default function AnomalyEpisodeMembers({ deviceId, episodeId }: AnomalyEp
           {members.map((member) => (
             <tr key={member.id} data-testid={`anomaly-episode-member-${member.id}`} className="border-t">
               <td className="px-3 py-2 tabular-nums">
-                {formatDateTime(new Date(member.windowStart), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                {formatDateTime(new Date(member.windowStart), { timeZone: timezone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
               </td>
               <td className="px-3 py-2 font-mono text-xs">{member.metricName}</td>
               <td className="px-3 py-2 font-medium tabular-nums">
@@ -72,7 +75,7 @@ export default function AnomalyEpisodeMembers({ deviceId, episodeId }: AnomalyEp
               <td className="px-3 py-2 tabular-nums">
                 {member.baselineValue == null ? t('deviceAnomaliesPanel.text') : formatMetricValue(member.metricName, member.baselineValue)}
               </td>
-              <td className="px-3 py-2 tabular-nums">{member.score.toFixed(1)}</td>
+              <td className="px-3 py-2 tabular-nums">{formatNumber(member.score, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
             </tr>
           ))}
         </tbody>

@@ -178,7 +178,7 @@
     "unflagConversation": "Markierung der Unterhaltung aufheben",
     "flagConversation": "Unterhaltung zur Überprüfung markieren",
     "flaggedLocked": "Zur Überprüfung markiert. Nur Ihr Dienstleister kann die Markierung aufheben.",
-    "closeShortcut": "Schließen (Cmd+Shift+A)",
+    "closeShortcut": "Schließen ({{keys}})",
     "searchPlaceholder": "Unterhaltungen suchen…",
     "noResults": "Keine Ergebnisse gefunden",
     "untitledConversation": "Unbenannte Unterhaltung",
@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office ist auf dieser Instanz nicht aktiviert.",
       "description": "<code>CLIENT_AI_ENTRA_CLIENT_ID</code> (die Entra-App-Registrierung für das Add-In) in der API festlegen und neu laden."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office ist für Ihren Partner ausgeschaltet.",
+      "description": "Der Betreiber dieses Breeze-Servers schaltet es für jeden Partner einzeln ein. Bitten Sie den Betreiber darum, und laden Sie diese Seite dann neu."
+    },
     "title": "Kundenorganisationen",
     "description": "Breeze AI for Office pro Kundenorganisation bereitstellen: Entra-Mandanten zuordnen, Administratorzustimmung erteilen, Richtlinie aktivieren, Add-Ins verteilen.",
     "object": "Organisationen",
@@ -303,7 +307,8 @@
     },
     "manage": "Verwalten",
     "setUp": "Einrichten",
-    "policy": "Richtlinie",
+    "editPolicy": "Richtlinie bearbeiten",
+    "viewPolicy": "Richtlinie anzeigen",
     "unmap": "Zuordnung aufheben",
     "noOrganizations": "Keine Organisationen",
     "removeMapping": {
@@ -379,19 +384,19 @@
     "assistant": "Assistent",
     "workbookAccess": "Zugriff auf Dokumente und E-Mails",
     "workbookAccessOptions": {
-      "readWrite": "Lesen und Schreiben (wie Änderungen genehmigt werden, wird unten festgelegt)",
-      "readOnly": "Nur Lesen (Schreib-Tools werden aus dem Modell entfernt)"
+      "readWrite": "Lesen und Schreiben",
+      "readOnly": "Nur Lesen (ohne Schreib-Tools)"
     },
     "workbookWrites": "Änderungen an Dokumenten und E-Mails",
     "writeOptions": {
-      "ask": "Jedes Mal nachfragen (Endbenutzer genehmigt jeden Schreibvorgang)",
-      "allowAuto": "Automatische Anwendung zulassen (Endbenutzer kann sie aktivieren)"
+      "ask": "Endbenutzer jedes Mal fragen",
+      "allowAuto": "Automatische Anwendung zulassen"
     },
     "autoApplyHint": "Die automatische Anwendung ist standardmäßig deaktiviert und nur möglich, wenn sie hier zugelassen wird.",
     "aiModel": "KI-Modell",
     "whoCanUse": "Zugriffsberechtigte Benutzer",
     "userAccessOptions": {
-      "all": "Alle Benutzer im zugeordneten Mandanten",
+      "all": "Alle Benutzer des Mandanten",
       "selected": "Nur ausgewählte Benutzer"
     },
     "noUsersHint": "Noch keine Benutzer haben sich bei einem Office-Add-In angemeldet – Benutzer werden hier nach ihrer ersten Anmeldung angezeigt. Bis dahin den Zugriff auf „Alle Benutzer“ belassen.",
@@ -509,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Alle Apps",
-    "allOrgs": "Partnerweit",
+    "allOrgs": "Alle Organisationen",
     "org": "Organisation",
     "errors": {
       "delete": "Vorlage konnte nicht gelöscht werden",
@@ -544,7 +549,7 @@
     "linkFailed": "Die Vorlage aus diesem Link konnte nicht geöffnet werden. Möglicherweise gibt es sie nicht mehr oder Sie haben keinen Zugriff darauf.",
     "categoryPlaceholder": "z. B. Finanzen",
     "promptBody": "Prompt-Inhalt",
-    "partnerWide": "Alle Organisationen (partnerweit)",
+    "partnerWide": "Alle Organisationen",
     "scopeImmutable": "Der Geltungsbereich kann nach der Erstellung nicht geändert werden – zum Verschieben löschen und neu erstellen.",
     "appsHint": "Alle Optionen deaktiviert lassen, um diese Vorlage in jeder App anzuzeigen.",
     "saveChanges": "Änderungen speichern",
@@ -616,7 +621,7 @@
     "renameHint": "Doppelklicken zum Umbenennen"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Neuer Tab (Cmd+Shift+N)",
+    "newTabShortcut": "Neuer Tab ({{keys}})",
     "new": "Neu"
   },
   "createTicketFromChatModal": {

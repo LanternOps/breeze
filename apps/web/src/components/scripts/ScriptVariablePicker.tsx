@@ -10,6 +10,8 @@ export type ScriptEditorInstance = Parameters<NonNullable<EditorProps['onMount']
 export interface ScriptVariablePickerProps {
   /** Offerable variables; secrets render disabled (PR 4 delivers them out-of-band). */
   variables: TenantVariableEntry[];
+  /** Why there is no row; see `TenantVariableMenu`. */
+  emptyText?: string;
   /** Live Monaco instance — null before mount and after a loader failure. */
   editorRef: RefObject<ScriptEditorInstance | null>;
   /** Current script content; the insertion target when Monaco is absent. */
@@ -38,6 +40,7 @@ export interface ScriptVariablePickerProps {
  */
 export default function ScriptVariablePicker({
   variables,
+  emptyText,
   editorRef,
   content,
   onInsert,
@@ -70,5 +73,5 @@ export default function ScriptVariablePicker({
     editor.focus();
   };
 
-  return <TenantVariableMenu variables={variables} onSelect={insert} />;
+  return <TenantVariableMenu variables={variables} emptyText={emptyText} onSelect={insert} />;
 }

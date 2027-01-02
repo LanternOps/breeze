@@ -5,31 +5,6 @@
     "hoursAgo": "Vor {{count}}h",
     "daysAgo": "Vor {{count}}d"
   },
-  "alertCorrelationView": {
-    "tryAgain": "Versuchen Sie es erneut",
-    "alertCorrelation": "Alarmkorrelation",
-    "visualizeRelatedAlertsAndConfirmRootCause": "Visualisieren Sie zugehörige Warnungen und bestätigen Sie Ursachenketten.",
-    "bulkAcknowledge": "Massenbestätigung",
-    "alertSelection": "Alarmauswahl",
-    "autoLoadFromContext": "Automatisch aus Kontext laden",
-    "correlationSummary": "Korrelationszusammenfassung",
-    "relatedAlerts": "Verwandte Warnungen",
-    "rootCauseConfidence": "Grundursache für Vertrauen",
-    "lastUpdate": "Letztes Update",
-    "correlationDiagram": "Korrelationsdiagramm",
-    "rootCauseAlert": "Grundursachenwarnung",
-    "confidence": "% Vertrauen",
-    "noCorrelationsFoundForThisAlert": "Für diese Warnung wurden keine Korrelationen gefunden.",
-    "correlationList": "Korrelationsliste",
-    "relatedAlert": "Verwandte Warnung",
-    "type": "Typ",
-    "confidence2": "Vertrauen",
-    "noCorrelationsFound": "Keine Korrelationen gefunden.",
-    "timelineView": "Zeitleistenansicht",
-    "noTimelineEventsAvailable": "Keine Timeline-Ereignisse verfügbar.",
-    "noAlertSelected": "Keine Warnung ausgewählt",
-    "confidenceValue": "{{confidence}} % Konfidenz"
-  },
   "alertDetailPage": {
     "externalTickets": "Externe Tickets",
     "externalTicketsFailedToLoad": "Externe Tickets konnten nicht geladen werden.",
@@ -570,6 +545,7 @@
     "loading": "Zustellungseinstellungen werden geladen…",
     "loadFailed": "Zustellungseinstellungen konnten nicht geladen werden.",
     "refreshFailed": "Die Zustellungseinstellungen konnten nicht erneut gelesen werden. Die Anzeige ist möglicherweise veraltet.",
+    "permissionMissing": "Sie können dies lesen, aber nicht ändern. Zum Ändern der Alarmzustellung ist die Berechtigung zum Schreiben von Alarmen (alerts:write) erforderlich.",
     "discardTitle": "Änderungen an diesem Kanal verwerfen?",
     "discardMessage": "Ihre Eingaben wurden nicht gespeichert.",
     "discardConfirm": "Änderungen verwerfen",
@@ -834,6 +810,7 @@
     "unknown": "Unbekannt"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Warnung zu einem vorhandenen Ticket hinzufügen",
     "createTicketFromAlert": "Ticket aus Benachrichtigung erstellen",
     "close": "Schließen",
     "couldnTCheckForExistingTicketsOn": "Bei dieser Warnung konnte nicht nach vorhandenen Tickets gesucht werden – möglicherweise ist bereits ein Duplikat geöffnet.",
@@ -844,7 +821,18 @@
     "ticketCreated": "Ticket erstellt",
     "openTicketWarning": "Für diese Warnung ist bereits das Ticket {{ticket}} geöffnet. Das Erstellen eines weiteren ist zulässig, es kann jedoch zu doppelter Arbeit kommen.",
     "creating": "Erstellen…",
-    "createTicket": "Ticket erstellen"
+    "createTicket": "Ticket erstellen",
+    "target": "Wohin die Arbeit geht",
+    "targetNew": "Neues Ticket erstellen",
+    "targetExisting": "Zu einem vorhandenen Ticket hinzufügen",
+    "ticketsLoading": "Organisation der Warnung wird geladen…",
+    "ticketsFailed": "Die Organisation der Warnung konnte nicht geladen werden. Ihre Tickets lassen sich daher nicht durchsuchen.",
+    "addToTicket": "Zum Ticket hinzufügen",
+    "adding": "Wird hinzugefügt…",
+    "added": "Warnung zum Ticket {{ticket}} hinzugefügt",
+    "addFailed": "Die Warnung konnte nicht zum Ticket hinzugefügt werden.",
+    "alreadyLinked": "Die Warnung ist bereits mit diesem Ticket verknüpft.",
+    "chooseTicket": "Ticket, zu dem die Warnung hinzugefügt wird"
   },
   "notificationChannelForm": {
     "channelName": "Kanalname",

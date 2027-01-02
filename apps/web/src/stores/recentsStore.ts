@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { isDeviceRecordPath } from '../lib/deviceStaticPages';
 import { currentSiteAddress } from '../lib/siteAddress';
+import { i18n } from '../lib/i18n';
 
 /**
  * Recently opened devices and recently visited pages, per signed-in user.
@@ -230,6 +231,9 @@ function kindFromPath(path: string): RecentEntryKind {
   return RECORD_KIND_PATTERNS.find(([re]) => re.test(pathname))?.[1] ?? 'page';
 }
 
+/** The runs of a script stand under its name, so they say what they are; in front, where a long name does not cut it off. */
+const SCRIPT_RUNS = /^\/scripts\/[^/]+\/executions$/;
+
 /**
  * One recency-ordered list of recently opened things: devices plus pages that
  * carry an item name (hub/list pages have none and are never listed). The page
@@ -248,7 +252,8 @@ export function selectRecentEntries(
   for (const p of state.pages) {
     const label = p.name?.trim();
     if (!label) continue;
-    entries.push({ kind: kindFromPath(p.path), href: p.path, label, at: p.visitedAt, ...(p.orgId ? { orgId: p.orgId } : {}) });
+    const shown = SCRIPT_RUNS.test(p.path.split('?')[0]!) ? i18n.t('common:layout.sidebar.recentHistory', { name: label }) : label;
+    entries.push({ kind: kindFromPath(p.path), href: p.path, label: shown, at: p.visitedAt, ...(p.orgId ? { orgId: p.orgId } : {}) });
   }
   const seen = new Set<string>();
   return entries
@@ -257,3 +262,7 @@ export function selectRecentEntries(
     .filter((e) => (seen.has(e.href) ? false : (seen.add(e.href), true)))
     .slice(0, limit);
 }
+
+// The reader's language arrives after the page did, and the lists keep their
+// entries until the store changes: a new list has them named again.
+i18n.on('languageChanged', () => useRecentsStore.setState(({ pages }) => (pages.length > 0 ? { pages: [...pages] } : {})));

@@ -332,7 +332,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
 
   return (
     <div className="space-y-6" data-testid="contract-detail">
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px] [&>*]:min-w-0">
         {/* ── header (read-only) + lines + period history ───────────────── */}
         <div className="min-w-0 space-y-6">
           <RelatedContractsNotice related={detail.relatedContracts} adopt={adoptDraft} />
@@ -393,7 +393,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
                   <DeviceCoverageNotice uncovered={estimate?.uncoveredDevices} orgId={contract.orgId} />
                   <OverageNotice overages={estimate?.overages} />
                   {estimateFailed && (
-                    <p className="mt-1 text-xs text-amber-600 dark:text-amber-500" data-testid="contract-estimate-stale">
+                    <p className="mt-1 text-xs text-warning-ink" data-testid="contract-estimate-stale">
                       {t('contracts.contractEditor.estimate.loadLiveCountsFailed')}{' '}
                       <button type="button" onClick={() => void loadEstimate()} className="underline hover:text-foreground">
                         {t('common:actions.retry')}
@@ -406,7 +406,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
             {contract.notes && (
               <div className="mt-4 border-t pt-3">
                 <dt className="text-xs uppercase text-muted-foreground">{t('contracts.contractDetail.fields.notes')}</dt>
-                <dd className="mt-1 whitespace-pre-wrap text-sm">{contract.notes}</dd>
+                <dd className="mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{contract.notes}</dd>
               </div>
             )}
             {contract.terms && (
@@ -416,7 +416,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
                     is internal-only (#9347). It is NOT the legal agreement — that
                     is a signed agreement, listed below. */}
                 <dt className="text-xs uppercase text-muted-foreground">{t('contracts.contractDetail.fields.invoiceNote')}</dt>
-                <dd className="mt-1 whitespace-pre-wrap text-sm">{contract.terms}</dd>
+                <dd className="mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{contract.terms}</dd>
               </div>
             )}
           </div>
@@ -433,6 +433,11 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
 
           {/* Lines (read-only) */}
           <div className="rounded-lg border bg-card shadow-xs">
+            {/* The table scrolls inside its card and never widens the page. */}
+            <div
+              className="overflow-x-auto focus-visible:-outline-offset-2"
+              role="region" aria-label={t('contracts.contractEditor.lines.listName')} tabIndex={0}
+            >
             <table className="w-full text-sm" data-testid="contract-detail-lines">
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -475,6 +480,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
                 )}
               </tbody>
             </table>
+            </div>
           </div>
 
           {/* Billing-period history */}
@@ -482,6 +488,11 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
             <h3 className="border-b px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {t('contracts.contractDetail.billingHistory.title')}
             </h3>
+            {/* The table scrolls inside its card and never widens the page. */}
+            <div
+              className="overflow-x-auto focus-visible:-outline-offset-2"
+              role="region" aria-label={t('contracts.contractDetail.billingHistory.title')} tabIndex={0}
+            >
             <table className="w-full text-sm" data-testid="contract-periods">
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -519,6 +530,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
                 )}
               </tbody>
             </table>
+            </div>
           </div>
 
           <ContractAgreementsSection key={`${adoptedTick}-${agreementsVersion}`} contractId={contract.id} view={agreementsView} />

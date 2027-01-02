@@ -24,6 +24,7 @@ import {
 import { listContractDocuments, type ContractDocument } from '../../lib/api/contractDocuments';
 import { RecordPage, type RecordAction, type RecordStatus } from '../shared/record';
 import { loadErrorFromStatus, loadErrorFromThrown } from '../shared/states/loadError';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { PageHeader } from '../shared/PageHeader';
 import HashLink from '@/components/shared/HashLink';
@@ -181,6 +182,16 @@ function ContractRecord({ contractId, onDone }: PageProps) {
   const reload = useCallback(async () => { await load(); }, [load]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // A reload or a sent link: the browser looks for the section while the contract is
+  // still being read, and does not try again. On the open page it finds it itself.
+  useEffect(() => {
+    if (status !== 'ready' || !isSignedAgreementsAnchor(window.location.hash)) return;
+    const section = document.getElementById('signed-agreements');
+    if (!section) return;
+    scrollWithinNearest(section, { block: 'start' });
+    section.focus({ preventScroll: true });
+  }, [status]);
 
   // Spec §6 reciprocal link: name the agreement this contract sits under.
   //

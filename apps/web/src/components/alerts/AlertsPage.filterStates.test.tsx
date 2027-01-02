@@ -313,6 +313,20 @@ describe('Groups and device fields (#14888)', () => {
     await waitFor(() => expect(screen.queryByTestId('device-group-menu-button')).toBeNull());
   });
 
+  it('count the devices only when no alert shown has one', async () => {
+    const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/devices/options')).length;
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    const first = render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    await act(async () => {});
+    expect(asked()).toBe(0);
+    first.unmount();
+    mockApi(() => ({ data: [NO_DEVICE], total: 1 }));
+    render(<AlertsPage />);
+    await screen.findByText('Link down');
+    await waitFor(() => expect(asked()).toBe(1));
+  });
+
   it('Save as group waits while the rows are not those of the filter', async () => {
     mockApi(() => ({ data: NOISE, total: 60 }));
     window.location.hash = link(HOST);

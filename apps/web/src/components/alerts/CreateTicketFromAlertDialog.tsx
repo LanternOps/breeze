@@ -5,13 +5,15 @@ import { AlertTriangle, X } from 'lucide-react';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
-import { runAction, handleActionError } from '@/lib/runAction';
+import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 import { EntityLink, entityHref } from '../shared/EntityLink';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
-import type { TicketPriority } from '../tickets/ticketConfig';
+import TicketChoice, { type ChosenTicket } from '../tickets/TicketChoice';
+import { ticketDisplayNumber, type TicketPriority } from '../tickets/ticketConfig';
 import { TicketCategoryField, TicketDescriptionField, TicketPriorityField, TicketSubjectField, ticketDraftBody, useTicketCategories } from '../tickets/ticketDraft';
 
 import { isOpenTicketStatus } from './alertConfig';
@@ -81,6 +83,64 @@ export default function CreateTicketFromAlertDialog({
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
 
+  // The alert can go to a ticket that is there already. Not where the window
+  // carries a prepared description: linking the alert would leave that behind.
+  const offersExisting = mayReadTickets && !initialDescription;
+  const [target, setTarget] = useState<'new' | 'existing'>('new');
+  // The subject takes the focus when the window opens, not from the choice above it.
+  const [switched, setSwitched] = useState(false);
+  const existing = offersExisting && target === 'existing';
+  const [chosen, setChosen] = useState<ChosenTicket | null>(null);
+  // Only a ticket of the alert's organization can take it; the pages that open this window do not name that one.
+  const [alertOrg, setAlertOrg] = useState<{ id: string } | LoadError | 'loading'>('loading');
+  const [orgAttempt, setOrgAttempt] = useState(0);
+  useEffect(() => {
+    if (!existing) return undefined;
+    let current = true;
+    setAlertOrg('loading');
+    void (async () => {
+      try {
+        const res = await send(`/alerts/${alertId}`);
+        if (!res.ok) throw loadErrorFromStatus(res.status, await res.json().catch(() => undefined));
+        const orgId = ((await res.json()) as { orgId?: string } | null)?.orgId;
+        if (!orgId) throw { kind: 'error', retryable: true } satisfies LoadError;
+        if (current) setAlertOrg({ id: orgId });
+      } catch (err) {
+        const why = loadErrorFromThrown(err); // none: the session ended, and the sign-in answers it
+        if (current && why) setAlertOrg(why);
+      }
+    })();
+    return () => { current = false; };
+  }, [alertId, existing, orgAttempt, send]);
+
+  const addToExisting = useCallback(async () => {
+    if (!chosen || inFlight.current) return;
+    inFlight.current = true;
+    setSubmitting(true);
+    try {
+      await runAction({
+        request: () => send(`/tickets/${chosen.id}/alerts`, { method: 'POST', body: JSON.stringify({ alertId }) }),
+        errorFallback: t('createTicketFromAlertDialog.addFailed'),
+        // Two refusals answer 409. The one that the alert is there already has no code.
+        suppressErrorToast: (status, code) => status === 409 && !code,
+        onUnauthorized: () => void navigateTo('/login', { replace: true })
+      });
+      showToast({
+        type: 'success',
+        message: t('createTicketFromAlertDialog.added', { ticket: ticketDisplayNumber(chosen) }),
+        action: { label: t('tickets:ticketQueueList.menu.open'), onClick: () => void navigateTo(entityHref('ticket', chosen.id)) }
+      });
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 409 && !err.code) showToast({ type: 'error', message: t('createTicketFromAlertDialog.alreadyLinked') });
+      else handleActionError(err, t('createTicketFromAlertDialog.addFailed'));
+      return;
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+    onCreated();
+  }, [alertId, chosen, onCreated, send, t]);
+
   const submit = useCallback(async () => {
     // The ref stops the second of two quick presses, which runs before a render.
     if (!subject.trim() || inFlight.current) return;
@@ -116,7 +176,9 @@ export default function CreateTicketFromAlertDialog({
   }, [subject, description, priority, categoryId, alertId, onCreated, send, t, mayReadTickets]);
 
   // Not while the ticket is being created: the outcome belongs to this dialog.
-  const dirty = subject !== filledIn.subject || description !== filledIn.description || priority !== filledIn.priority || categoryId !== '';
+  const dirty = subject !== filledIn.subject || description !== filledIn.description || priority !== filledIn.priority || categoryId !== '' || chosen !== null;
+  const ready = existing ? chosen !== null : subject.trim() !== '';
+  const title = existing ? t('createTicketFromAlertDialog.addAlertToExistingTicket') : t('createTicketFromAlertDialog.createTicketFromAlert');
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose });
 
   return (
@@ -124,7 +186,7 @@ export default function CreateTicketFromAlertDialog({
     <Dialog
       open
       onClose={requestClose}
-      title={t('createTicketFromAlertDialog.createTicketFromAlert')}
+      title={title}
       labelledBy="alert-ticket-title"
       maxWidth="md"
       className="max-h-[90vh] overflow-y-auto"
@@ -133,7 +195,7 @@ export default function CreateTicketFromAlertDialog({
     >
       <div className="p-6" data-testid="alert-ticket-dialog">
         <div className="flex items-start justify-between">
-          <h2 id="alert-ticket-title" className="text-lg font-semibold">{t('createTicketFromAlertDialog.createTicketFromAlert')}</h2>
+          <h2 id="alert-ticket-title" className="text-lg font-semibold">{title}</h2>
           <button type="button" onClick={requestClose} aria-label={t('createTicketFromAlertDialog.close')} className="text-muted-foreground hover:text-foreground">
             <X className="h-4 w-4" />
           </button>
@@ -162,17 +224,59 @@ export default function CreateTicketFromAlertDialog({
           </div>
         ) : null}
 
-        <div className="mt-4 space-y-3">
-          <TicketSubjectField id="alert-ticket-subject" testId="alert-ticket-subject" value={subject} onChange={setSubject} autoFocus />
+        {offersExisting && (
+          <fieldset className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm" disabled={submitting}>
+            <legend className="sr-only">{t('createTicketFromAlertDialog.target')}</legend>
+            {(['new', 'existing'] as const).map((value) => (
+              <label key={value} className="inline-flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="alert-ticket-target"
+                  checked={target === value}
+                  onChange={() => { setSwitched(true); setTarget(value); }}
+                  data-testid={`alert-ticket-target-${value}`}
+                />
+                {value === 'new' ? t('createTicketFromAlertDialog.targetNew') : t('createTicketFromAlertDialog.targetExisting')}
+              </label>
+            ))}
+          </fieldset>
+        )}
+
+        {existing && (
+          <StateRegion label={t('createTicketFromAlertDialog.targetExisting')} className="mt-4 space-y-1">
+            <span id="alert-ticket-existing-label" className="block text-sm font-medium">{t('createTicketFromAlertDialog.chooseTicket')}</span>
+            {alertOrg === 'loading' && (
+              <p className="text-xs text-muted-foreground" data-state-loading="">{t('createTicketFromAlertDialog.ticketsLoading')}</p>
+            )}
+            {alertOrg !== 'loading' && 'kind' in alertOrg && (
+              <LoadErrorState
+                size="sm"
+                error={alertOrg}
+                title={t('createTicketFromAlertDialog.ticketsFailed')}
+                onRetry={() => setOrgAttempt((n) => n + 1)}
+                testId="alert-ticket-existing-failed"
+              />
+            )}
+            {alertOrg !== 'loading' && 'id' in alertOrg && (
+              // The ticket the alert is on its way to cannot be changed meanwhile.
+              <fieldset disabled={submitting} className="min-w-0">
+                <TicketChoice value={chosen} onChange={setChosen} testId="alert-ticket-existing" labelId="alert-ticket-existing-label" orgId={alertOrg.id} />
+              </fieldset>
+            )}
+          </StateRegion>
+        )}
+
+        {!existing && <div className="mt-4 space-y-3">
+          <TicketSubjectField id="alert-ticket-subject" testId="alert-ticket-subject" value={subject} onChange={setSubject} autoFocus={!switched} />
           <TicketDescriptionField id="alert-ticket-description" testId="alert-ticket-description" value={description} onChange={setDescription} maxLength={DESCRIPTION_MAX} rows={initialDescription ? 8 : 4} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <TicketPriorityField id="alert-ticket-priority" testId="alert-ticket-priority" value={priority} onChange={setPriority} />
             <TicketCategoryField id="alert-ticket-category" testId="alert-ticket-category" failedTestId="alert-ticket-categories-failed" value={categoryId} onChange={setCategoryId} read={categories} />
           </div>
-        </div>
+        </div>}
 
         <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-          <MissingFieldsHint id="alert-ticket-hint" fields={subject.trim() ? [] : [t('tickets:createTicketPage.subject')]} />
+          <MissingFieldsHint id="alert-ticket-hint" fields={ready ? [] : [existing ? t('createTicketFromAlertDialog.chooseTicket') : t('tickets:createTicketPage.subject')]} />
           <button
             type="button"
             onClick={requestClose}
@@ -184,13 +288,15 @@ export default function CreateTicketFromAlertDialog({
           </button>
           <button
             type="button"
-            onClick={() => void submit()}
-            disabled={!subject.trim() || submitting}
-            aria-describedby={subject.trim() ? undefined : 'alert-ticket-hint'}
+            onClick={() => void (existing ? addToExisting() : submit())}
+            disabled={!ready || submitting}
+            aria-describedby={ready ? undefined : 'alert-ticket-hint'}
             className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             data-testid="alert-ticket-submit"
           >
-            {submitting ? t('createTicketFromAlertDialog.creating') : t('createTicketFromAlertDialog.createTicket')}
+            {existing
+              ? (submitting ? t('createTicketFromAlertDialog.adding') : t('createTicketFromAlertDialog.addToTicket'))
+              : (submitting ? t('createTicketFromAlertDialog.creating') : t('createTicketFromAlertDialog.createTicket'))}
           </button>
         </div>
       </div>

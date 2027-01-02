@@ -121,6 +121,19 @@ describe('QuoteDetail — converted-invoice link', () => {
     expect(link).toHaveTextContent('View invoice');
   });
 
+  it.each([
+    [{ id: 'inv-new', invoiceNumber: 'INV-2', status: 'sent' as const }, 'View invoice INV-2'],
+    [{ id: 'inv-new', invoiceNumber: null, status: 'draft' as const }, 'View invoice draft'],
+  ])('leads to the invoice that replaced a void one (%o)', (liveInvoice, name) => {
+    render(<QuoteDetail detail={{ ...detailWith({ status: 'converted', convertedInvoiceId: 'inv-99' }), liveInvoice }} onChanged={vi.fn()} />);
+    expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/billing/invoices/inv-new');
+  });
+
+  it('shows no link to an invoice that this reader may not open', () => {
+    render(<QuoteDetail detail={{ ...detailWith({ status: 'converted', convertedInvoiceId: 'inv-99' }), liveInvoice: null }} onChanged={vi.fn()} />);
+    expect(screen.queryByTestId('quote-view-invoice')).not.toBeInTheDocument();
+  });
+
   it('renders no invoice link when the quote has not been converted', async () => {
     render(<QuoteDetail detail={detailWith({ status: 'accepted', acceptedAt: '2026-06-04T00:00:00Z' })} onChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('quote-detail')).toBeInTheDocument());

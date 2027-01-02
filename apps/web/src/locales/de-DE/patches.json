@@ -726,14 +726,16 @@
     "placeholders": {
       "name": "z. B. Pilot, breite Bereitstellung",
       "description": "Optional – Zweck dieses Rings",
-      "noDeadline": "Keine Frist"
+      "noDeadline": "Wenn das Zurückhalten endet"
     },
     "help": {
-      "rolloutOrder": "Niedrigere Zahlen werden zuerst ausgerollt."
+      "rolloutOrder": "Legt nur den Platz des Rings in der Liste fest. Soll ein Ring länger warten als ein anderer, schalten Sie „Automatisch freigeben“ ein und geben Sie ihm unter „Nach Veröffentlichung zurückhalten“ mehr Tage.",
+      "deadlineDays": "Tage nach dem Ende der Zeit unter „Nach Veröffentlichung zurückhalten“ oder, wenn nichts zurückgehalten wird, nach der Veröffentlichung. Danach zählt ein freigegebener Patch, der noch fehlt, in der Patch-Compliance als überfällig. Ohne Wert zählt er, sobald er nicht mehr zurückgehalten wird. Ohne Veröffentlichungsdatum (zum Beispiel Linux, winget, Homebrew) gilt der Tag, an dem der Patch auf dem Gerät zum ersten Mal ausstand, als Veröffentlichung. Nach Ablauf der Tage wird nichts von selbst installiert.",
+      "rebootGraceHours": "Wird mit dem Ring gespeichert, aber noch nicht verwendet. Wie lange Benutzer einen Neustart zurückstellen können, legen Sie in den Patch-Einstellungen der Konfigurationsrichtlinie fest."
     },
     "installEnforcement": {
       "title": "Durchsetzung der Installation",
-      "description": "Legt fest, wie lange Geräte freigegebene Patches installieren müssen und wie lange Benutzer den Neustart zurückstellen können. Das Neustartverhalten selbst wird pro Richtlinie auf der Registerkarte „Patch“ festgelegt."
+      "description": "Ab wann freigegebene Patches als überfällig zählen und welche Versionen zurückgehalten werden. Wann Patches installiert und Geräte neu gestartet werden, legen Sie in den Patch-Einstellungen der Konfigurationsrichtlinie fest."
     },
     "featureUpdates": {
       "title": "Windows-Funktionsupdates",
@@ -806,14 +808,14 @@
     "editRing": "{{name}} bearbeiten",
     "deleteRing": "{{name}} löschen",
     "table": {
-      "order": "Reihenfolge",
+      "order": "Nr.",
       "ring": "Updatering",
-      "deferral": "Zurückstellung",
+      "deferral": "Aufschub",
       "deadline": "Frist",
       "devices": "Geräte",
       "updated": "Aktualisiert",
-      "autoApprove": "Automatisch genehmigen",
-      "heldIndefinitely": "Unbegrenzt zurückgehalten"
+      "autoApprove": "Auto-Freigabe",
+      "heldIndefinitely": "Zurückgehalten"
     },
     "badges": {
       "manual": "Manuell",

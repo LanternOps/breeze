@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import type { FilterFieldDefinition, FilterFieldCategory } from '@breeze/shared';
 import { useClickOutside } from '../../hooks/useClickOutside';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 
@@ -56,6 +57,7 @@ export function FieldSelector({
   const [searchQuery, setSearchQuery] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const selectedField = useMemo(() => {
     return fields.find(f => f.key === value);
@@ -79,11 +81,12 @@ export function FieldSelector({
     setSearchQuery('');
   });
 
-  // Focus search input when dropdown opens
+  // Focus search input when dropdown opens. A list that opens under the foot of the window is brought into view.
   useEffect(() => {
-    if (isOpen && inputRef.current) {
-      inputRef.current.focus();
-    }
+    if (!isOpen) return;
+    inputRef.current?.focus({ preventScroll: true });
+    const list = listRef.current;
+    if (list && list.getBoundingClientRect().bottom > window.innerHeight) scrollWithinNearest(list);
   }, [isOpen]);
 
   const handleSelect = (fieldKey: string) => {
@@ -105,7 +108,7 @@ export function FieldSelector({
       </button>
 
       {isOpen && (
-        <div className="absolute top-full left-0 z-50 mt-1 w-72 rounded-md border bg-popover shadow-lg">
+        <div ref={listRef} className="absolute top-full left-0 z-50 mt-1 w-72 max-w-[calc(100vw-6rem)] rounded-md border bg-popover shadow-lg">
           <div className="p-2 border-b">
             <div className="relative">
               <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

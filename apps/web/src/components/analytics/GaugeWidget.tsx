@@ -72,6 +72,9 @@ export default function GaugeWidget({
 
   const statusColor =
     status === 'critical' ? 'text-destructive' : status === 'warning' ? 'text-warning' : 'text-success';
+  // The arc keeps the fill colours; words need the darker ink (DESIGN.md, "Ink Rule").
+  const figureColor =
+    status === 'critical' ? 'text-destructive' : status === 'warning' ? 'text-warning-ink' : 'text-success-ink';
 
   return (
     <div
@@ -107,7 +110,7 @@ export default function GaugeWidget({
           />
         </svg>
         <div className="absolute text-center">
-          <div className={cn('text-2xl font-semibold', statusColor)}>
+          <div className={cn('text-2xl font-semibold', figureColor)}>
             {shown}{unit}
           </div>
           <div className="text-xs text-muted-foreground">

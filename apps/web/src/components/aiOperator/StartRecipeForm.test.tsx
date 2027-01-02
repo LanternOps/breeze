@@ -12,6 +12,11 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (select: (s: { user: { id: string; permissions: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: viewer.permissions } }),
 }));
+const site = vi.hoisted(() => ({ limit: 'none' as 'unknown' | 'none' | 'limited' }));
+vi.mock('@/lib/siteLimit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/siteLimit')>()),
+  useSiteLimit: () => site.limit,
+}));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 const showToast = vi.fn();
@@ -149,10 +154,60 @@ describe('StartRecipeForm — what the preview asks for', () => {
     expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent(line);
   });
 
+  it.each([
+    ['a ticket', { kind: 'ticket', contactId: null, personHint: null, label: null }],
+    ['a contact', { kind: 'contact', contactId: CONTACT, label: 'Dana' }],
+  ] as const)('from %s too, a role without organizations:read reads that before anything is filled in', (_from, launch) => {
+    viewer.permissions = grant('ai_agents:write', 'organizations:write');
+    render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={launch} />);
+    expect(screen.queryByTestId('start-recipe-form')).toBeNull();
+    expect(screen.getByTestId('start-recipe-not-allowed')).toHaveTextContent('Missing permissions: Organizations: Read.');
+  });
+
   it('exactly the three permissions open the form', () => {
     viewer.permissions = grant('ai_agents:write', 'organizations:read', 'organizations:write');
     render(<StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} />);
     expect(screen.getByTestId('start-recipe-form')).toBeInTheDocument();
+  });
+});
+
+describe('StartRecipeForm — a person who is limited to some sites', () => {
+  afterEach(() => { site.limit = 'none'; viewer.permissions = [{ resource: '*', action: '*' }]; });
+  const form = (props: Partial<Parameters<typeof StartRecipeForm>[0]> = {}) => (
+    <StartRecipeForm workflow={WORKFLOW} orgId={ORG} launch={{ kind: 'library' }} {...props} />
+  );
+
+  it.each(['identity_offboarding', 'identity_onboarding'])('reads at the start that %s is refused, and can close it', (recipeKey) => {
+    site.limit = 'limited';
+    const onClose = vi.fn();
+    render(form({ workflow: { ...WORKFLOW, recipeKey }, onClose }));
+    expect(screen.queryByTestId('start-recipe-form')).toBeNull();
+    expect(screen.getByTestId('site-limit-notice')).toHaveTextContent('so you cannot start them');
+    expect(screen.queryByTestId('start-recipe-not-allowed')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('start-recipe-close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a missing permission is the reason that is named first', () => {
+    site.limit = 'limited';
+    viewer.permissions = [{ resource: 'ai_agents', action: 'write' }];
+    render(form());
+    expect(screen.getByTestId('start-recipe-not-allowed')).toBeInTheDocument();
+    expect(screen.queryByTestId('site-limit-notice')).toBeNull();
+  });
+
+  it('an open form gives way when the limit becomes known late, and nothing is left to ask about', () => {
+    site.limit = 'unknown';
+    const onUnsaved = vi.fn();
+    const { rerender } = render(form({ onUnsaved }));
+    fireEvent.change(screen.getByTestId('start-recipe-person-hint'), { target: { value: 'Dana' } });
+    expect(onUnsaved).toHaveBeenLastCalledWith({ dirty: true, busy: false });
+    site.limit = 'limited';
+    rerender(form({ onUnsaved }));
+    expect(screen.queryByTestId('start-recipe-form')).toBeNull();
+    expect(screen.getByTestId('site-limit-notice')).toBeInTheDocument();
+    expect(onUnsaved).toHaveBeenLastCalledWith({ dirty: false, busy: false });
   });
 });
 

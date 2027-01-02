@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Dialog } from '../shared/Dialog';
@@ -6,6 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
@@ -17,6 +19,7 @@ type PolicyType = 'blocklist' | 'allowlist';
 
 interface IntegrationOption {
   id: string;
+  orgId?: string;
   name: string;
   provider: string;
 }
@@ -36,7 +39,21 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   });
   const integrations = integrationsRead.data;
   const [chosenId, setIntegrationId] = useState('');
-  const integrationId = chosenId || integrations?.[0]?.id || '';
+  // With one organization in view the header says whose the policy will be. Otherwise the list
+  // says it, and of several integrations the person chooses: the first could be another customer's.
+  const { scope } = useOrgScope();
+  const oneOrganization = scope === 'org';
+  const organizations = useOrgStore((s) => s.organizations);
+  // Their names come from another read: no choice before it has ended.
+  const namesPending = useOrgStore((s) => !s.organizationsLoaded && s.organizationsFailure === null) && scope === 'all';
+  const starting = oneOrganization || integrations?.length === 1 ? integrations?.[0]?.id : undefined;
+  // One that a later read no longer holds is not chosen any more.
+  const integrationId = integrations?.find((it) => it.id === chosenId)?.id ?? starting ?? '';
+  const optionLabel = (it: IntegrationOption) => {
+    const label = `${it.name} (${providerLabel(it.provider, t)})`;
+    if (oneOrganization) return label;
+    return `${organizations.find((org) => org.id === it.orgId)?.name ?? t('common:stateParts.missing.unknown')} · ${label}`;
+  };
   const [name, setName] = useState('');
   const [type, setType] = useState<PolicyType>('blocklist');
   const [description, setDescription] = useState('');
@@ -57,6 +74,16 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   const typeFieldId = useId();
   const descFieldId = useId();
   const domainsFieldId = useId();
+
+  // The integrations come after the window has opened on the name, the first field there was.
+  // Nobody who pressed a key or a field since is moved: letters typed in the list choose in it.
+  const integrationField = useRef<HTMLSelectElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const touched = useRef(false);
+  const toChoose = integrations !== null && integrations.length > 0 && !namesPending && integrationId === '';
+  useEffect(() => {
+    if (toChoose && !touched.current && nameField.current?.value === '' && document.activeElement === nameField.current) integrationField.current?.focus();
+  }, [toChoose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,7 +145,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
           {t('dnsSecurityAddDnsPolicyModal.description')}
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} onKeyDownCapture={() => { touched.current = true; }} onPointerDownCapture={() => { touched.current = true; }} className="mt-4 space-y-4">
           <div>
             <label htmlFor={integrationFieldId} className="mb-1 block text-sm font-medium">
               {t('dnsSecurityAddDnsPolicyModal.fields.integration')}
@@ -135,7 +162,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
                 testId="dns-policy-integrations-failed"
                 retryTestId="dns-policy-integrations-retry"
               />
-            ) : integrations === null ? (
+            ) : integrations === null || (namesPending && integrations.length > 0) ? (
               <p className="text-xs text-muted-foreground" data-state-loading="">{t('dnsSecurityAddDnsPolicyModal.loadingIntegrations')}</p>
             ) : integrations.length === 0 ? (
               <p className="text-xs text-destructive">
@@ -143,15 +170,17 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
               </p>
             ) : (
               <select
+                ref={integrationField}
                 id={integrationFieldId}
                 value={integrationId}
                 onChange={(e) => setIntegrationId(e.target.value)}
                 className="h-9 w-full rounded-md border bg-background px-2 text-sm"
               >
+                {!starting && (
+                  <option value="" disabled>{t('dnsSecurityAddDnsPolicyModal.messages.pickIntegrationFirst')}</option>
+                )}
                 {integrations.map((it) => (
-                  <option key={it.id} value={it.id}>
-                    {it.name} ({providerLabel(it.provider, t)})
-                  </option>
+                  <option key={it.id} value={it.id}>{optionLabel(it)}</option>
                 ))}
               </select>
             )}
@@ -163,6 +192,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
               {t('dnsSecurityAddDnsPolicyModal.fields.policyName')}
             </label>
             <input
+              ref={nameField}
               id={nameFieldId}
               type="text"
               value={name}
@@ -236,7 +266,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
             </button>
             <button
               type="submit"
-              disabled={submitting || !name.trim() || !integrationId}
+              disabled={submitting || !name.trim() || !integrationId || namesPending}
               className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {submitting

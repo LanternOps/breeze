@@ -67,7 +67,7 @@ When Wisp ran, the section also shows what its assessments led to:
 
 None of these add to **Estimated time saved**. To spend less on Wisp, pause it or lower its daily budget on the Wisp page.
 
-This section covers agent runs only. Breeze AI conversations and the script tools are under **Settings → AI Usage**. It is read when you open the page, so it needs no rebuild. Someone whose access is limited to certain sites does not see it.
+This section covers agent runs only. Breeze AI conversations and the script tools are under **Settings → AI → AI Usage**. It is read when you open the page, up to the newest day that the report covers. Someone whose access is limited to certain sites sees only that it is hidden for that reason.
 
 ## Estimated time saved
 
@@ -123,4 +123,4 @@ Breeze rebuilds the report nightly rather than computing it on every page load, 
 
 ## If everything reads zero
 
-The nightly rollup only runs while AI agents are enabled for the deployment (`BREEZE_AI_AGENTS_ENABLED`). With agents off, no outcomes are produced and none are counted. In a window with no outcomes the tiles are replaced by **No AI outcomes in this window yet**. The page itself stays reachable either way. See [Enabling agents](/features/ai-agents/#enabling-agents).
+The nightly rollup only runs while AI agents are enabled for the deployment (`BREEZE_AI_AGENTS_ENABLED`). With agents off, no outcomes are produced and none are counted. In a window with no outcomes and no spend the tiles are replaced by **No AI outcomes in this window yet**. The page itself stays reachable either way. See [Enabling agents](/features/ai-agents/#enabling-agents).

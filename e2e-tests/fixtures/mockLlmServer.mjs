@@ -25,22 +25,25 @@
 //                  topology assertions);
 //               2. a `role: 'tool'` message is present → text containing that
 //                  tool result (the harness's tool round trip);
-//               3. the request carries `tools` → a tool call to the FIRST tool,
-//                  arguments built from its schema's required properties
-//                  (strings "x", numbers 1, booleans true);
+//               3. the request carries `tools` → a tool call to the tool the last
+//                  user message names (the product's check of each surface asks
+//                  for one by name), else to the FIRST tool; arguments built
+//                  from its schema's required properties (strings "x",
+//                  numbers 1, booleans true);
 //               4. otherwise the explanation shape of (1), from no evidence.
 //               Streams end with a usage chunk and [DONE].
-//     http500 → HTTP 500
+//     http500 → HTTP 500 (the Agent SDK tries again for minutes)
+//     http400 → HTTP 400 (final at once)
 //     abort   → one partial chunk, then the socket is destroyed mid-stream
 // Control endpoints (never called by the API):
 //   GET  /__health, GET /__count, GET /__last (last request body), GET /__requests
-//   POST /__mode {"mode":"ok"|"http500"|"abort"}, POST /__reset
+//   POST /__mode {"mode":"ok"|"http500"|"http400"|"abort"}, POST /__reset
 //
 // Plain Node (no dependencies) so it runs in any node image.
 import http from 'node:http';
 
 const PORT = Number(process.env.MOCK_LLM_PORT ?? 8080);
-const MODES = new Set(['ok', 'http500', 'abort']);
+const MODES = new Set(['ok', 'http500', 'http400', 'abort']);
 const MODEL_ID = process.env.MOCK_LLM_MODEL ?? 'e2e-mock-model';
 let mode = 'ok';
 const requests = [];
@@ -119,9 +122,12 @@ function replyFor(body) {
   if (evidence) return { text: JSON.stringify(answerFor(evidence)) };
   const toolMessages = messagesOf(body).filter((m) => m?.role === 'tool');
   if (toolMessages.length > 0) return { text: `The tool returned: ${textOf(toolMessages.at(-1))}` };
-  const tools = Array.isArray(body?.tools) ? body.tools : [];
+  // The Agent SDK lists a placeholder first that it never executes.
+  const tools = (Array.isArray(body?.tools) ? body.tools : []).filter((t) => t?.function?.name !== 'DeferredToolPlaceholder');
   if (tools.length > 0) {
-    const tool = tools[0];
+    // A request names `mcp__breeze__query_devices`; the gateway offers it here as `query_devices`.
+    const words = new Set(textOf([...messagesOf(body)].reverse().find((m) => m?.role === 'user')).replace(/mcp__.+?__/g, '').split(/\W+/));
+    const tool = tools.find((t) => words.has(t?.function?.name?.replace(/^mcp__.+?__/, ''))) ?? tools[0];
     return { toolCall: { id: `call_mock_${requests.length}`, name: tool?.function?.name ?? 'unknown', arguments: JSON.stringify(argumentsFor(tool)) } };
   }
   return { text: JSON.stringify(answerFor(null)) };
@@ -173,6 +179,7 @@ async function completions(req, res) {
   requests.push({ at: new Date().toISOString(), mode, body: body ?? raw });
 
   if (mode === 'http500') return json(res, 500, { error: { message: 'mock upstream failure', type: 'server_error' } });
+  if (mode === 'http400') return json(res, 400, { error: { message: 'mock upstream failure', type: 'invalid_request_error' } });
 
   const id = `chatcmpl-mock-${requests.length}`;
   const model = body?.model ?? MODEL_ID;

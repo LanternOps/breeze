@@ -73,6 +73,19 @@ describe('contract template routes', () => {
     expect(svc.listTemplates).toHaveBeenCalledOnce();
   });
 
+  it('GET / gives the newest published version in the form of the newest one', async () => {
+    const version = (versionNumber: number, status: string) =>
+      ({ id: `v-${versionNumber}`, templateId: TEMPLATE_ID, orgId: ORG_ID, partnerId: null, versionNumber, status });
+    (svc.listTemplates as any).mockResolvedValue([
+      { id: TEMPLATE_ID, name: 'MSA', orgId: ORG_ID, partnerId: null, latestVersion: version(2, 'draft'), latestPublishedVersion: version(1, 'published') },
+      { id: TEMPLATE_ID, name: 'NDA', orgId: ORG_ID, partnerId: null, latestVersion: version(1, 'draft'), latestPublishedVersion: null },
+    ]);
+    const { data } = await (await app().request(BASE, { method: 'GET' })).json();
+    expect(data[0].latestVersion).toMatchObject({ versionNumber: 2, ownerScope: 'organization', orgId: ORG_ID });
+    expect(data[0].latestPublishedVersion).toMatchObject({ versionNumber: 1, ownerScope: 'organization', orgId: ORG_ID });
+    expect(data[1].latestPublishedVersion).toBeNull();
+  });
+
   it('POST / creates an org-owned template', async () => {
     (svc.createTemplate as any).mockResolvedValue({ id: TEMPLATE_ID, name: 'MSA', orgId: ORG_ID, partnerId: null });
     const res = await app().request(BASE, {

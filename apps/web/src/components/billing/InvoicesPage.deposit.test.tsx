@@ -51,6 +51,20 @@ describe('InvoicesPage deposit badge', () => {
     expect(screen.queryByTestId('invoices-deposit-paid-nd')).not.toBeInTheDocument();
   });
 
+  it('says nothing of the deposit of a reissued draft: nobody can pay it yet', async () => {
+    wire([invoice({ id: 'dd', status: 'draft', invoiceNumber: null, depositDue: '300.00' })]);
+    render(<InvoicesPage />);
+    await waitFor(() => expect(screen.getByTestId('invoices-table-row-dd')).toBeInTheDocument());
+    expect(screen.queryByTestId('invoices-deposit-unpaid-dd')).not.toBeInTheDocument();
+  });
+
+  it.each(['0.00', '300.00'])('says nothing of the deposit of a void invoice (%s paid)', async (amountPaid) => {
+    wire([invoice({ id: 'vd', status: 'void', depositDue: '300.00', amountPaid })]);
+    render(<InvoicesPage />);
+    await screen.findAllByTestId('invoices-status-vd');
+    expect(screen.queryAllByTestId(/^invoices-deposit-/)).toEqual([]);
+  });
+
   it('shows Deposit unpaid while the deposit is unmet and Deposit paid once met', async () => {
     wire([
       invoice({ id: 'du', depositDue: '300.00', amountPaid: '0.00', balance: '1000.00' }),

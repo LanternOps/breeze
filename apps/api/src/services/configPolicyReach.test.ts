@@ -32,6 +32,8 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
     accessWhere: [] as unknown[],
     /** Admitted (group, device) rows the admissions read returns. */
     admitted: [] as Array<{ groupId: string; deviceId: string }>,
+    /** The device groups a read by id finds. */
+    groups: [] as Array<{ id: string; name: string; orgId: string | null; partnerId: string | null; siteId: string | null }>,
     /** Devices the final read no longer returns (deleted between reads). */
     vanished: [] as string[],
     tableReads: new Map<unknown, number>(),
@@ -39,7 +41,7 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
   },
   mockResolveSafe: vi.fn(async (groupIds: string[]) => ({
     allowedGroupIds: groupIds,
-    refusedGroups: [] as Array<{ id: string; refusedFields: string[]; reason: 'refused_fields'; causeGroupId: string }>,
+    refusedGroups: [] as Array<{ id: string; refusedFields: string[]; reason: string; causeGroupId: string }>,
     reviewableGroupIds: [] as string[],
     revisions: new Map<string, number>(),
   })),
@@ -47,7 +49,8 @@ const { selectMock, state, mockResolveSafe, mockAudit, mockAccessCondition } = v
   mockAccessCondition: vi.fn((): unknown => undefined),
 }));
 
-vi.mock('../db', () => ({ db: { select: selectMock } }));
+// `execute`: the shared reader's count of members still waiting, which reach does not use.
+vi.mock('../db', () => ({ db: { select: selectMock, execute: async () => [] }, withDbTransaction: (fn: () => unknown) => fn() }));
 
 vi.mock('./executionTargetGating', () => ({
   resolveExecutionSafeGroupIds: (ids: string[]) => mockResolveSafe(ids),
@@ -66,6 +69,7 @@ import {
   configurationPolicies,
   deviceGroupAdmissions,
   deviceGroupMemberships,
+  deviceGroups,
   devices,
 } from '../db/schema';
 import { __setReviewedGroupsExecuteForTest } from './executionGroupMembers';
@@ -127,6 +131,7 @@ function answer(cols: Record<string, unknown>, table: unknown, where: unknown, l
       .filter((group) => params.includes(group))
       .map((group) => ({ groupId: group, deviceId: d.id })));
   }
+  if (table === deviceGroups) return state.groups.filter((g) => params.includes(g.id));
   if (table === deviceGroupAdmissions) {
     return state.admitted.filter((a) => (params as unknown[]).some((p) => Array.isArray(p) ? p.includes(a.groupId) : p === a.groupId));
   }
@@ -170,6 +175,7 @@ beforeEach(() => __setReviewedGroupsExecuteForTest(false));
 afterEach(() => {
   __setReviewedGroupsExecuteForTest(null);
   state.admitted = [];
+  state.groups = [];
   state.policies = [];
   state.assignments = [];
   state.devices = [];
@@ -793,5 +799,158 @@ describe('expandAssignmentsToDevices while reviewed groups run (#13824)', () => 
 
     expect(reach.get('p1')?.partial).toBe(true);
     expect(statementsRun()).toBeLessThanOrEqual(REACH_STATEMENT_BUDGET);
+  });
+});
+
+describe('what executing features reach through device groups', () => {
+  const reader = { scope: 'partner', partnerId: PARTNER, partnerOrgAccess: 'all', canAccessOrg: () => true };
+  const ownGroup = (id: string, over: Partial<(typeof state.groups)[number]> = {}) =>
+    ({ id, name: `Group ${id}`, orgId: ORG_A, partnerId: null, siteId: null, ...over });
+  /** Judges the groups named; every other one is ordinary. */
+  const judge = (reviewed: string[], refused: string[] = [], reason = 'refused_fields') => {
+    mockResolveSafe.mockImplementation(async (groupIds: string[]) => ({
+      allowedGroupIds: groupIds.filter((id) => !reviewed.includes(id) && !refused.includes(id)),
+      refusedGroups: groupIds.filter((id) => reviewed.includes(id) || refused.includes(id))
+        .map((id) => ({ id, refusedFields: ['hostname'], reason: refused.includes(id) ? reason : 'refused_fields', causeGroupId: id })),
+      reviewableGroupIds: groupIds.filter((id) => reviewed.includes(id)),
+      revisions: new Map(),
+    }));
+  };
+  const reachOf = async (auth: unknown, ids = ['p1']) => (await computePolicyReach(auth as never, ids)).get('p1');
+
+  beforeEach(() => {
+    __setReviewedGroupsExecuteForTest(true);
+    state.policies = [{ id: 'p1', orgId: ORG_A, partnerId: null }];
+    state.groups = [ownGroup('g1'), ownGroup('g2')];
+    state.devices = [
+      device('d1', { groups: ['g1'] }), device('d2', { groups: ['g1'] }), device('d3', { groups: ['g1'], osType: 'macos' }),
+      device('d4', { groups: ['g2'] }), device('d5', { groups: ['g2'] }),
+    ];
+    judge(['g1']);
+  });
+
+  it('counts the admitted devices of a reviewed group beside all devices of the other targets', async () => {
+    state.assignments = [row('p1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
+    state.admitted = [{ groupId: 'g1', deviceId: 'd1' }];
+    expect(await reachOf(reader)).toEqual({
+      direct: 5, throughChildren: 0, organizations: 1,
+      execution: { direct: 3, throughChildren: 0, groups: [{ id: 'g1', name: 'Group g1' }] },
+    });
+  });
+
+  it('keeps a device another target of the policy reaches, and applies the row\'s own filters', async () => {
+    state.assignments = [row('p1', 'device_group', 'g1', { osFilter: ['windows'] }), row('p1', 'device', 'd2')];
+    state.admitted = [{ groupId: 'g1', deviceId: 'd3' }];
+    expect(await reachOf(reader)).toMatchObject({ direct: 2, execution: { direct: 1, throughChildren: 0 } });
+  });
+
+  it('counts no device of a group that is refused for its fields', async () => {
+    judge([], ['g1']);
+    state.assignments = [row('p1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
+    expect(await reachOf(reader)).toMatchObject({ direct: 5, execution: { direct: 2, groups: [{ id: 'g1', name: 'Group g1' }] } });
+  });
+
+  it.each(['unavailable', 'cycle', 'limit', 'unexplained_members', 'unreadable_rules'])('counts all devices of a group that is refused as %s, and names it', async (reason) => {
+    judge([], ['g1'], reason);
+    state.assignments = [row('p1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
+    expect(await reachOf(reader)).toMatchObject({ direct: 5, execution: { direct: 5, groups: [{ id: 'g1', name: 'Group g1' }] } });
+  });
+
+  it('counts all devices of a reviewed group whose rule changes while its admitted devices are read', async () => {
+    state.assignments = [row('p1', 'device_group', 'g1')];
+    const judged = mockResolveSafe.getMockImplementation()!;
+    // The expansion's judgement, then the one of this read; the admitted read judges once more.
+    mockResolveSafe.mockImplementationOnce(judged).mockImplementationOnce(judged).mockResolvedValueOnce({
+      allowedGroupIds: [], reviewableGroupIds: [], revisions: new Map(),
+      refusedGroups: [{ id: 'g1', refusedFields: [], reason: 'unavailable', causeGroupId: 'g1' }],
+    });
+    expect(await reachOf(reader)).toMatchObject({ direct: 3, execution: { direct: 3 } });
+  });
+
+  it('reads the members of an ordinary group once, for the count itself', async () => {
+    state.policies.push({ id: 'p2', orgId: ORG_A, partnerId: null });
+    state.assignments = [row('p1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
+    await reachOf(reader, ['p1', 'p2']);
+    const members = state.tableReads.get(deviceGroupMemberships);
+    state.tableReads = new Map();
+    await reachOf(reader);
+    expect(state.tableReads.get(deviceGroupMemberships)).toBe(members);
+  });
+
+  it.each([{ osFilter: ['windows'] }, { roleFilter: ['workstation'] }])('marks a group that an assignment narrows by %j', async (filters) => {
+    state.assignments = [row('p1', 'device_group', 'g1', filters)];
+    state.admitted = [{ groupId: 'g1', deviceId: 'd1' }, { groupId: 'g1', deviceId: 'd3' }];
+    expect((await reachOf(reader))?.execution?.groups).toEqual([{ id: 'g1', name: 'Group g1', filtered: true }]);
+  });
+
+  it('marks a group that only a child policy narrows', async () => {
+    state.policies.push({ id: 'c1', orgId: ORG_A, partnerId: null, parentPolicyId: 'p1' });
+    state.assignments = [row('p1', 'device_group', 'g1'), row('c1', 'device_group', 'g1', { osFilter: ['macos'] })];
+    expect((await reachOf(reader))?.execution?.groups).toEqual([{ id: 'g1', name: 'Group g1', filtered: true }]);
+  });
+
+  it('counts through children what the policy itself does not reach by execution', async () => {
+    state.policies.push({ id: 'c1', orgId: ORG_A, partnerId: null, parentPolicyId: 'p1' });
+    // d2 is in the reviewed group and not admitted; the child reaches it as a device of its own.
+    state.assignments = [row('p1', 'device_group', 'g1'), row('c1', 'device', 'd2'), row('c1', 'device', 'd4')];
+    state.admitted = [{ groupId: 'g1', deviceId: 'd1' }];
+    expect(await reachOf(reader)).toMatchObject({ direct: 3, throughChildren: 1, execution: { direct: 1, throughChildren: 2 } });
+  });
+
+  it('names the policy\'s own groups before those of its children', async () => {
+    state.policies.push({ id: 'c1', orgId: ORG_A, partnerId: null, parentPolicyId: 'p1' });
+    judge(['g1', 'g2']);
+    state.assignments = [row('c1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
+    expect((await reachOf(reader))?.execution?.groups.map((g) => g.id)).toEqual(['g2', 'g1']);
+  });
+
+  it('says nothing when every group is ordinary', async () => {
+    judge([]);
+    state.assignments = [row('p1', 'device_group', 'g1')];
+    expect(await reachOf(reader)).toEqual({ direct: 3, throughChildren: 0, organizations: 1 });
+  });
+
+  it.each([
+    ['of another organization', { ...reader, canAccessOrg: () => false }, ownGroup('g1')],
+    ['of all organizations, to a person of one', { scope: 'organization', orgId: ORG_A, partnerId: PARTNER }, ownGroup('g1', { orgId: null, partnerId: PARTNER })],
+    ['outside the person\'s sites', { ...reader, allowedSiteIds: ['site-a1'] }, ownGroup('g1', { siteId: 'site-a2' })],
+    ['that the read does not find', reader, ownGroup('elsewhere')],
+  ])('does not name or count apart a group %s', async (_name, auth, group) => {
+    state.groups = [group];
+    state.assignments = [row('p1', 'device_group', 'g1')];
+    expect(await reachOf(auth)).toEqual({ direct: 3, throughChildren: 0, organizations: 1 });
+  });
+
+  it('counts only the devices the person may see', async () => {
+    state.devices[0]!.siteId = 'site-a2';
+    state.groups = [ownGroup('g1', { siteId: 'site-a1' })];
+    state.assignments = [row('p1', 'device_group', 'g1')];
+    state.admitted = [{ groupId: 'g1', deviceId: 'd1' }, { groupId: 'g1', deviceId: 'd2' }];
+    expect(await reachOf({ ...reader, allowedSiteIds: ['site-a1'] })).toMatchObject({ direct: 2, execution: { direct: 1 } });
+  });
+
+  it('leaves it out of a list of policies and of a partial count, which keep their numbers', async () => {
+    state.policies.push({ id: 'p2', orgId: ORG_A, partnerId: null });
+    state.assignments = [row('p1', 'device_group', 'g1'), row('p1', 'device_group', 'g2')];
+    expect(await reachOf(reader, ['p1', 'p2'])).toEqual({ direct: 5, throughChildren: 0, organizations: 1 });
+    const cut = await computePolicyReach(reader as never, ['p1'], { statementBudget: 4 + 5, childPolicyLimit: 10 });
+    expect(cut.get('p1')).toEqual({ direct: 3, throughChildren: 0, organizations: 1, partial: true });
+  });
+
+  it('keeps the reach when what executing features reach cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    state.assignments = [row('p1', 'device_group', 'g1')];
+    const judged = mockResolveSafe.getMockImplementation()!;
+    // The first judgement expands the row; the second is the optional read.
+    mockResolveSafe.mockImplementationOnce(judged).mockRejectedValueOnce(new Error('read failed'));
+    expect(await reachOf(reader)).toEqual({ direct: 3, throughChildren: 0, organizations: 1 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('leaves it out when the statements left do not cover it', async () => {
+    state.assignments = [row('p1', 'device_group', 'g1')];
+    const tight = await computePolicyReach(reader as never, ['p1'], { statementBudget: 4 + 4 + 5, childPolicyLimit: 10 });
+    expect(tight.get('p1')).toEqual({ direct: 3, throughChildren: 0, organizations: 1 });
   });
 });

@@ -8,6 +8,7 @@ import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
 import { showToast } from '../shared/Toast';
 import { reviewListHref } from './admissions/admissionHash';
+import { ReviewChangeConfirm } from './admissions/ReviewChangeConfirm';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/stores/auth')>(),
@@ -128,12 +129,27 @@ describe('DeviceGroupFormDialog review-change confirmation', () => {
     expect(entry).toHaveTextContent('Nightly patching');
   });
 
-  it('offers no review-list link for a partner-wide group entering review', async () => {
+  it('links the review list of a partner-wide group entering review', async () => {
     serve([confirmationRequired([{ ...enterChange, groupId: 'group-p' }])]);
     await openAndSave(partnerGroup);
 
     const entry = within(await reviewDialog()).getByTestId('review-change-entry-group-p');
     expect(entry).toHaveTextContent('Jobs on this group will run on 0 devices until members are admitted.');
+    expect(within(entry).getByRole('link', { name: /Open review list/ })).toHaveAttribute('href', reviewListHref('group-p', 'proposed'));
+  });
+
+  it('links no review list of a partner-wide group for a person of one organization', async () => {
+    useAuthStore.setState({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'organization' }))}.x` } as never });
+    render(
+      <ReviewChangeConfirm
+        changes={[{ ...enterChange, groupId: 'group-p' }]}
+        savedGroup={{ id: 'group-p', name: 'All web servers', partnerWide: true }}
+        saving={false}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const entry = within(await reviewDialog()).getByTestId('review-change-entry-group-p');
     expect(within(entry).queryByRole('link', { name: /Open review list/ })).toBeNull();
   });
 

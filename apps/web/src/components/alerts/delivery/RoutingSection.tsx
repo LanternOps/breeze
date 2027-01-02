@@ -25,7 +25,7 @@ type DrawerState =
   | { kind: 'rule'; rule: EditableRoutingRule | null }
   | { kind: 'default'; ownerScope: 'organization' | 'partner'; row: EditableRoutingRule | null; prefillFrom: RoutingRule | null };
 
-export default function RoutingSection({ rules, channels, policies, siteLimited = false, siteLimitUnknown = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
+export default function RoutingSection({ rules, channels, policies, siteLimited = false, siteLimitUnknown = false, mayWrite = true, mayWriteUnknown = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   rules: RoutingRule[];
   channels: ChannelChoice[];
   policies: EscalationPolicy[];
@@ -33,6 +33,10 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   siteLimited?: boolean;
   /** Nobody knows (yet) whether they are: a rule for everything else that is not there may have been kept back. */
   siteLimitUnknown?: boolean;
+  /** False for a person without the right to change alerts: they read what is there, in locked forms. */
+  mayWrite?: boolean;
+  /** Nobody knows yet whether they have it: nothing is offered, and no form opens. */
+  mayWriteUnknown?: boolean;
   currentOrgId: string | null;
   isPartnerScope: boolean;
   defaultOwnerScope: 'organization' | 'partner';
@@ -47,6 +51,8 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   const form = useRecordForm('rule', (id) => rules.filter(canEditRow).find((r) => r.id === id && !r.isDefault));
   const editing = form.record;
   const drawer: DrawerState = localDrawer.kind === 'closed' && editing ? { kind: 'rule', rule: editing } : localDrawer;
+  const reading = !mayWrite && !mayWriteUnknown;
+  const drawerOpen = drawer.kind !== 'closed' && !mayWriteUnknown && !(siteLimited && drawer.kind === 'default');
   const [dirty, setDirty] = useState(false);
   const [askingDiscard, setAskingDiscard] = useState(false);
   const closeDrawer = () => { setAskingDiscard(false); setDrawer({ kind: 'closed' }); setDirty(false); form.close(); };
@@ -65,6 +71,13 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
     if (defaultOpen) { setAskingDiscard(false); setDrawer({ kind: 'closed' }); setDirty(false); }
     if (deleting?.isDefault) setDeleting(null);
   });
+  // What can be read stays open, as it is saved.
+  const creating = localDrawer.kind === 'rule';
+  useCloseWhenSiteLimited(reading, creating || dirty || askingDiscard || deleting !== null, () => {
+    setDeleting(null);
+    if (creating || form.left) { closeDrawer(); return; }
+    setAskingDiscard(false); setDirty(false); setUnsaved(false);
+  });
 
   const ordered = useMemo(() => orderRoutingRules(rules.filter((r) => !r.isDefault)), [rules]);
   const orgDefault = rules.find((r): r is EditableRoutingRule => isEditableRoutingRule(r) && r.isDefault && r.orgId === currentOrgId && r.orgId !== null) ?? null;
@@ -76,6 +89,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
   const isDeleted = (rule: RoutingRule, id: string) => rule.missingChannelIds?.includes(id) === true;
   const allDeleted = (rule: RoutingRule) => rule.channelIds.length > 0 && rule.channelIds.every((id) => isDeleted(rule, id));
   const unlistedName = useUnlistedChannels(rules.flatMap((rule) => rule.channelIds.filter((id) => !isDeleted(rule, id) && !channels.some((c) => c.id === id))));
+  const drawerRule = drawer.kind === 'rule' ? drawer.rule : drawer.kind === 'default' ? drawer.row ?? drawer.prefillFrom : null;
   /** The name of a live channel; null when it cannot be known. */
   const liveName = (id: string) => {
     const listed = channels.find((c) => c.id === id);
@@ -148,15 +162,15 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
 
   return (
     <section id="delivery-routing" className="space-y-3" data-testid="delivery-routing">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
+        <div className="min-w-0 flex-1 basis-40">
           <h2 className="text-lg font-semibold">{t('deliveryPage.sections.routing')}</h2>
           <p className="text-sm text-muted-foreground">{t('deliveryPage.precedence')}</p>
         </div>
-        <button type="button" onClick={() => setDrawer({ kind: 'rule', rule: null })} data-testid="routing-add-rule"
-          className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted">
-          <Plus className="h-3.5 w-3.5" /> {t('deliveryPage.routing.addRule')}
-        </button>
+        {mayWrite && <button type="button" onClick={() => setDrawer({ kind: 'rule', rule: null })} data-testid="routing-add-rule"
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-md border px-3 py-1 text-sm font-medium hover:bg-muted sm:whitespace-nowrap">
+          <Plus className="h-3.5 w-3.5 shrink-0" /> {t('deliveryPage.routing.addRule')}
+        </button>}
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
       {form.missing && inAddress && <LinkFailed testId="routing-link-failed" message={t('deliveryPage.routing.linkFailed')} />}
@@ -167,8 +181,8 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
         )}
         {search.shown.map((rule) => (
           <li key={rule.id} data-testid={`routing-row-${rule.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium">{rule.name}</span>
                 {isPartnerRail(rule) && (
                   <span title={t('deliveryPage.routing.partnerRowHint')}><ScopeBadge orgId={null} partnerId="" isSystem={false} testId="routing-rule-partner-wide-badge" /></span>
@@ -187,7 +201,10 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
                 {rule.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(rule.escalationPolicyId)}</span>}
               </div>
             </div>
-            {canEditRow(rule) && (
+            {reading && canEditRow(rule) && (
+              <button type="button" onClick={() => form.open(rule.id)} data-testid="routing-row-view" aria-label={t('deliveryPage.actions.viewNamed', { name: rule.name })} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.view')}</button>
+            )}
+            {mayWrite && canEditRow(rule) && (
               <div className="flex items-center gap-1">
                 <button type="button" onClick={() => form.open(rule.id)} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted" data-testid="routing-row-edit" aria-label={t('deliveryPage.actions.editNamed', { name: rule.name })}>{t('common:actions.edit')}</button>
                 <button type="button" onClick={() => setDeleting(rule)} className="rounded-md p-1 text-destructive hover:bg-muted" data-testid="routing-row-delete" aria-label={t('deliveryPage.actions.deleteNamed', { name: rule.name })}><Trash2 className="h-3.5 w-3.5" /></button>
@@ -195,9 +212,9 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
             )}
           </li>
         ))}
-        <li data-testid="routing-row-default" className="flex items-center gap-3 rounded-md border border-dashed bg-card px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+        <li data-testid="routing-row-default" className="flex flex-wrap items-center gap-3 rounded-md border border-dashed bg-card px-4 py-3">
+          <div className="min-w-0 flex-1 basis-28 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium">{t('deliveryPage.routing.everythingElse')}</span>
               {effectiveDefault && isPartnerRail(effectiveDefault) && (
                 <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="routing-rule-partner-wide-badge" />
@@ -215,9 +232,12 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
               {effectiveDefault?.escalationPolicyId && <span>{t('deliveryPage.routing.escalateVia')}: {policyLink(effectiveDefault.escalationPolicyId)}</span>}
             </div>
             {!siteLimited && <p className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.everythingElseHint')}</p>}
-            {defaultIsPartnerRowInOrgView && !siteLimited && <p data-testid="routing-default-customize-hint" className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.customizeForOrgHint')}</p>}
+            {defaultIsPartnerRowInOrgView && !siteLimited && mayWrite && <p data-testid="routing-default-customize-hint" className="mt-1 text-xs text-muted-foreground">{t('deliveryPage.routing.customizeForOrgHint')}</p>}
           </div>
-          {!siteLimited && <div className="flex items-center gap-1">
+          {reading && !siteLimited && effectiveDefault && canEditRow(effectiveDefault) && (
+            <button type="button" onClick={openDefaultEditor} data-testid="routing-default-view" aria-label={t('deliveryPage.actions.viewNamed', { name: t('deliveryPage.routing.everythingElse') })} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.view')}</button>
+          )}
+          {mayWrite && !siteLimited && <div className="flex items-center gap-1">
             {defaultIsPartnerRowInOrgView ? (
               <button type="button" onClick={openDefaultEditor} data-testid="routing-default-customize" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('deliveryPage.routing.customizeForOrg')}</button>
             ) : (orgView || isPartnerScope) && (
@@ -230,18 +250,19 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
         </li>
       </ol>
 
-      {drawer.kind !== 'closed' && !(siteLimited && drawer.kind === 'default') && (
+      {drawerOpen && (
         <RoutingRuleDrawer
-          key={drawer.kind === 'rule' ? (drawer.rule?.id ?? 'new') : `default-${drawer.ownerScope}`}
-          open mode={drawer.kind}
+          key={`${reading ? 'view' : 'edit'}-${drawer.kind === 'rule' ? (drawer.rule?.id ?? 'new') : `default-${drawer.ownerScope}`}`}
+          open readOnly={reading} mode={drawer.kind}
           rule={drawer.kind === 'rule' ? drawer.rule : drawer.row}
           initialChannelIds={drawer.kind === 'default' ? drawer.prefillFrom?.channelIds ?? [] : undefined}
           initialEscalationPolicyId={drawer.kind === 'default' ? drawer.prefillFrom?.escalationPolicyId ?? null : undefined}
           ownerScope={drawer.kind === 'default' ? drawer.ownerScope : drawer.rule ? (isPartnerRail(drawer.rule) ? 'partner' : 'organization') : defaultOwnerScope}
           showOwnerScope={isPartnerScope}
-          needsSite={siteLimited}
+          needsSite={siteLimited && mayWrite}
           orgId={currentOrgId}
           channels={channels} policies={policies} saving={saving}
+          unlisted={(id) => (drawerRule && isDeleted(drawerRule, id) ? 'deleted' : unlistedName(id))}
           onSave={saveFromDrawer} onCancel={requestClose} onDirtyChange={handleDirtyChange}
         />
       )}
@@ -252,7 +273,7 @@ export default function RoutingSection({ rules, channels, policies, siteLimited 
       />
       <ConfirmDialog
         confirmTestId="routing-delete-confirm" dialogTestId="routing-delete-dialog"
-        open={deleting !== null && !(siteLimited && deleting.isDefault)} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
+        open={mayWrite && deleting !== null && !(siteLimited && deleting.isDefault)} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
         title={deleting?.isDefault ? t('deliveryPage.routing.usePartnerDefault') : t('common:actions.delete')}
         confirmLabel={deleting?.isDefault ? t('deliveryPage.routing.usePartnerDefault') : undefined}
         message={deleting?.isDefault

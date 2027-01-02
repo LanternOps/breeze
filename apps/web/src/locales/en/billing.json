@@ -352,9 +352,10 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contracts bill in a currency that differs from their organization's.",
+        "count_one": "{{count}} contract bills in a currency that differs from its organization's.",
+        "count_other": "{{count}} contracts bill in a currency that differs from their organization's.",
         "countPlus": "{{count}}+ contracts bill in a currency that differs from their organization's.",
-        "review": "Review them"
+        "review": "Review"
       },
       "title": "Contracts",
       "description": "Recurring agreements that auto-generate draft invoices on a cadence.",
@@ -508,7 +509,7 @@
       "includeArchived": "Show archived",
       "object": "agreement templates",
       "search": "Search templates by name, description or owner",
-      "allOrgs": "All orgs",
+      "allOrgs": "All organizations",
       "ownerOrg": "Organization",
       "noVersions": "No versions yet",
       "versionLabel": "v{{number}} · {{status}}",
@@ -543,7 +544,6 @@
         "descriptionPlaceholder": "Optional summary of this template",
         "scope": "Ownership",
         "allOrganizations": "All organizations",
-        "partnerWide": "Partner-wide template",
         "thisOrgOnly": "This organization only",
         "organization": "Organization",
         "selectOrg": "Select an organization",
@@ -1225,7 +1225,8 @@
         "lineAddedListStale": "Line added, but the list could not refresh. Reload the page to see it.",
         "saveExpiry": "Could not save the expiry date.",
         "saveIntroNotes": "Could not save the intro notes.",
-        "atMostTwoDecimals": "Use at most 2 decimals."
+        "atMostTwoDecimals": "Use at most 2 decimals.",
+        "lineGone": "Someone else deleted this line in the meantime."
       },
       "image": {
         "alt": "Quote image",
@@ -1632,7 +1633,9 @@
         "error": "Could not record the decline."
       },
       "staleHint": "On hold until this quote can be read again: its customer or status may have changed, or it may already have been sent.",
-      "sentMeanwhile": "This quote is already being sent or was sent, so the message was closed and nothing was sent again."
+      "sentMeanwhile": "This quote is already being sent or was sent, so the message was closed and nothing was sent again.",
+      "stoppedSaveFailed": "A change could not be saved, so nothing else was done. Check it and try again.",
+      "stoppedStillSaving": "Your changes are still being saved, so nothing else was done. Try again once everything is saved."
     },
     "detail": {
       "addContentInEditor": "Add content in the Editor",
@@ -1787,7 +1790,9 @@
         "draftHint_other": "{{count}} drafts bill nothing until they are activated. Review and activate them to start billing.",
         "ready": "Ready to activate",
         "unavailable": "Couldn't load the contracts this quote created. Reload to try again."
-      }
+      },
+      "viewInvoiceNumber": "View invoice {{number}}",
+      "viewInvoiceDraft": "View invoice draft"
     },
     "currency": {
       "actions": {
@@ -1856,6 +1861,7 @@
       },
       "additionalItems": "Additional items",
       "contract": {
+        "attachedOnPaper": "The document “{{name}}” is attached as a file of its own.",
         "unavailable": "Agreement file unavailable",
         "versionFooter": "{{name}} — v{{version}}"
       },
@@ -2230,7 +2236,10 @@
     "copyingPaymentLink": "Copying…",
     "deleteConfirm": {
       "message": "This permanently deletes the draft invoice. This cannot be undone.",
-      "title": "Delete draft invoice"
+      "title": "Delete draft invoice",
+      "contractMessage": "This permanently deletes the draft invoice. It bills a contract: the contract's billing period stays billed and no new invoice is made for it. To bill the period, correct this draft instead. This cannot be undone.",
+      "quoteMessage": "This permanently deletes the draft invoice. It replaced the invoice of an accepted quote. That invoice is void, so the lines of the quote cannot be billed again with \"{{reissue}}\". To bill them, correct this draft instead. This cannot be undone.",
+      "quoteContractMessage": "This permanently deletes the draft invoice. It replaced the invoice of an accepted quote. That invoice is void, so the lines of the quote cannot be billed again with \"{{reissue}}\". This draft also bills a contract: the contract's billing period stays billed and no new invoice is made for it. To bill the lines and the period, correct this draft instead. This cannot be undone."
     },
     "deleteDraft": "Delete draft",
     "deleteError": "Could not delete the draft.",
@@ -2282,19 +2291,32 @@
     "staleHint": "On hold until this invoice can be read again: it may already have been issued or sent, or it may have changed.",
     "sentMeanwhile": "This invoice was sent in the meantime, so the message was closed and nothing was sent again.",
     "timeChanges": {
-      "title": "Time entries changed since this draft was created",
-      "intro": "These lines bill other hours than the timesheet shows now. The timesheet was corrected, or the quantity was edited here. Tick the lines that take the hours of the timesheet.",
+      "title": "Time or parts changed since this draft was created",
+      "intro": "These lines bill something else than the timesheet or the part says now: it was changed later, or the line was edited here. Tick the lines to update.",
       "line": "Line",
       "onInvoice": "On the invoice",
-      "onTimesheet": "On the timesheet",
+      "onTimesheet": "On the timesheet or part now",
       "hours": "{{hours}} h ({{amount}})",
-      "takeOver": "Use the timesheet hours",
-      "keep": "Keep the invoice hours",
-      "takenOver_one": "{{count}} line now bills the hours of the timesheet",
-      "takenOver": "{{count}} lines now bill the hours of the timesheet",
-      "error": "Could not take the hours over",
-      "changedAgain": "A time entry changed again. These are the hours now.",
-      "notChecked": "Could not check whether time entries changed since this draft was created."
+      "takeOver": "Update the ticked lines",
+      "keep": "Keep the invoice as it is",
+      "takenOver_one": "{{count}} line updated",
+      "takenOver": "{{count}} lines updated",
+      "error": "Could not update the lines",
+      "changedAgain": "Time or parts changed again. Check what is different now.",
+      "notChecked": "Could not check whether time or parts changed since this draft was created.",
+      "price": "Price: {{price}}",
+      "notBillable": "Not billed any more",
+      "noRate": "Has no hourly rate any more",
+      "gone": "Deleted, or moved to another organization",
+      "comesOff": "Updating removes this line.",
+      "mustComeOff": "Updating removes this line. The invoice cannot be issued with it.",
+      "needsEditor": "Someone who may edit invoices has to remove these lines first.",
+      "nothingLeft": "Nothing would be left on this invoice. Delete the draft instead."
+    },
+    "refused": {
+      "title": "The invoice was not issued",
+      "alreadyBilled": "Work on this draft was already billed on another invoice, or a contract covers it. Remove those lines from the draft, then issue it again.",
+      "notFound": "Work on this draft was deleted or moved to another organization. Remove those lines from the draft, then issue it again."
     }
   },
   "invoiceDetail": {
@@ -2330,7 +2352,9 @@
       "aria": "Due date",
       "display": "Due {{date}}",
       "updateError": "Could not update the due date.",
-      "updateSuccess": "Due date updated"
+      "updateSuccess": "Due date updated",
+      "books": "The new date is not sent to {{provider}}. Change it in {{provider}} too.",
+      "updateSuccessBooks": "Due date updated. Change it in {{provider}} too."
     },
     "from": "From",
     "lines": {
@@ -2445,7 +2469,9 @@
       "reissue": "Reissue as a new draft",
       "reissuedSuccess": "Invoice voided and reissued as a draft",
       "success": "Invoice voided",
-      "title": "Void invoice"
+      "title": "Void invoice",
+      "quoteDescription": "This invoice came from an accepted quote, and the quote cannot be accepted again. Voiding does not release the lines of the quote. To bill them again, choose \"{{reissue}}\" below. This cannot be undone.",
+      "quoteContractDescription": "This invoice came from an accepted quote, and the quote cannot be accepted again. It also bills a contract. Voiding releases the time and parts on it, but not the lines of the quote, and the contract's billing period stays billed: no new invoice is made for it. To bill the lines and the period again, choose \"{{reissue}}\" below. This cannot be undone."
     },
     "empty": "This invoice has no lines yet.",
     "addContentInEditor": "Add lines in the Editor",
@@ -2503,6 +2529,11 @@
         "fixCustomerHint": "Correct the customer in {{provider}}, or link this organization to that customer in Breeze. Then look again.",
         "lookAgain": "Look again"
       }
+    },
+    "reissue": {
+      "replaces": "Replaces invoice {{number}}",
+      "replacedBy": "Replaced by invoice {{number}}",
+      "replacedByDraft": "Replaced by a new draft"
     }
   },
   "invoiceDocument": {
@@ -2614,8 +2645,10 @@
     "bulkDelete": {
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",
       "title": "Delete draft invoices",
-      "contractNote": "These drafts bill a contract: {{names}}. Deleting them does not release the contract's billing period: it stays billed and no new invoice is made for it. To bill the period, correct the draft instead of deleting it.",
-      "contractUnknown": "It could not be checked whether one of these drafts bills a contract. If one does, the contract's billing period stays billed after the deletion and no new invoice is made for it."
+      "contractNote": "These drafts involve a contract: {{names}}. If one of them billed the contract's period, deleting it does not release that period: it stays billed and no new invoice is made for it. To bill the period, correct that draft instead of deleting it.",
+      "contractUnknown": "It could not be checked whether one of these drafts bills a contract. If one does, the contract's billing period stays billed after the deletion and no new invoice is made for it.",
+      "quoteNote": "These drafts replaced the invoice of an accepted quote: {{names}}. That invoice is void, so the lines of the quote cannot be billed again with \"{{reissue}}\". To bill them, correct that draft instead of deleting it.",
+      "quoteUnknown": "It could not be checked whether one of these drafts replaced the invoice of an accepted quote. If one did, the lines of the quote cannot be billed again with \"{{reissue}}\" after the deletion."
     },
     "bulkIssue": {
       "title": "Issue the selected invoices?",
@@ -2624,19 +2657,19 @@
       "confirm": "Issue invoices",
       "notIssuedNamed": "Not issued: {{names}}",
       "hours": {
-        "title_one": "The hours of {{count}} draft were corrected since it was created",
-        "title_other": "The hours of {{count}} drafts were corrected since they were created",
-        "intro": "Choose for each draft which hours it bills. A draft without a choice is left out and stays a draft.",
+        "title_one": "Time or parts of {{count}} draft changed since it was created",
+        "title_other": "Time or parts of {{count}} drafts changed since they were created",
+        "intro": "Choose for each draft what it bills. A draft without a choice is left out and stays a draft.",
         "forAll": "For all of them:",
-        "choiceFor": "Hours for {{name}}",
+        "choiceFor": "Choice for {{name}}",
         "leaveOut": "Leave out, do not issue now",
-        "tickHint": "Ticked lines take the hours of the timesheet. The others keep the hours of the invoice.",
-        "checking": "Checking whether time entries changed since these drafts were created…",
+        "tickHint": "Ticked lines are updated. The others stay as they are on the invoice.",
+        "checking": "Checking whether time or parts changed since these drafts were created…",
         "leftOut_one": "{{count}} draft is left out and not issued.",
         "leftOut_other": "{{count}} drafts are left out and not issued.",
-        "notChecked": "Could not check whether time entries changed since these drafts were created. Nothing can be issued before that check.",
-        "takenNotIssued": "These drafts now bill the hours of the timesheet, but could not be issued: {{names}}",
-        "leftOutNamed": "Left out and not issued, because the hours were corrected: {{names}}"
+        "notChecked": "Could not check whether time or parts changed since these drafts were created. Nothing can be issued before that check.",
+        "takenNotIssued": "These drafts were updated, but could not be issued: {{names}}",
+        "leftOutNamed": "Left out and not issued, because time or parts changed: {{names}}"
       }
     },
     "bulkVoid": {
@@ -2644,7 +2677,8 @@
       "description": "Voiding releases billed work so it can be re-invoiced. This cannot be undone.",
       "reason": "Reason",
       "submit": "Void invoices",
-      "title": "Void invoices"
+      "title": "Void invoices",
+      "quoteNote": "The lines of a quote are not released. To bill them again, open the invoice and void it there with \"{{reissue}}\"."
     },
     "deposit": {
       "paid": "Deposit paid",
@@ -3323,5 +3357,9 @@
     "loadFailed": "Could not load reminder settings",
     "retry": "Retry",
     "loading": "Loading payment settings…"
+  },
+  "draftRemovals": {
+    "stillShown": "What you just removed is still shown in this document.",
+    "showWithout": "Show it without"
   }
 }

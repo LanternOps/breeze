@@ -249,13 +249,13 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
   // Unverified outcomes. Shown whatever the list looks like: after a change that
   // may still happen, the list often cannot be read either.
   const warningBanner = warning && (
-    <div role="status" className="w-full whitespace-pre-line border-b border-amber-800 bg-amber-900/30 px-4 py-2 text-xs text-amber-400">
+    <div role="status" className="w-full whitespace-pre-line border-b border-warning/40 bg-warning/10 px-4 py-2 text-xs text-warning-ink">
       {warning}
     </div>
   );
 
   const purgeBanner = purgeNotes.length > 0 && (
-    <div role="alert" className="flex items-start gap-2 border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
+    <div role="alert" className="flex items-start gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-xs text-destructive-ink">
       <p className="max-h-40 min-w-0 flex-1 overflow-auto whitespace-pre-line">
         {[...purgeNotes.map(({ text }) => text), t('trashView.purgeLeftHint')].join('\n')}
       </p>
@@ -263,7 +263,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
         type="button"
         onClick={() => onPurgeNotes([])}
         aria-label={t('common:actions.close')}
-        className="shrink-0 rounded p-0.5 hover:bg-red-900/50"
+        className="shrink-0 rounded p-0.5 hover:bg-destructive/20"
       >
         <X className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
@@ -294,7 +294,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
   // Loading state
   if (loading) {
     return framed(
-      <div className="flex flex-col items-center justify-center py-16 text-gray-400">
+      <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
         <Loader2 className="h-8 w-8 animate-spin" />
         <p className="mt-3 text-sm">{t('trashView.loading')}</p>
       </div>,
@@ -306,13 +306,13 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
     return framed(
       <>
       {warningBanner}
-      <div className="flex flex-col items-center justify-center py-16 text-gray-400">
-        <AlertTriangle className="h-8 w-8 text-red-400" />
-        <p role="alert" className="mt-3 whitespace-pre-line text-sm text-red-400">{error}</p>
+      <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
+        <AlertTriangle className="h-8 w-8 text-destructive" />
+        <p role="alert" className="mt-3 whitespace-pre-line text-sm text-destructive-ink">{error}</p>
         <button
           type="button"
           onClick={fetchTrash}
-          className="mt-3 text-xs text-blue-400 hover:underline"
+          className="mt-3 text-xs text-primary hover:underline"
         >
           {loadFailed ? t('common:actions.retry') : t('common:actions.refresh')}
         </button>
@@ -326,13 +326,13 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
     return framed(
       <>
       {warningBanner}
-      <div className="flex flex-col items-center justify-center py-16 text-gray-400">
-        <Trash2 className="h-10 w-10 text-gray-600" />
+      <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
+        <Trash2 className="h-10 w-10 text-muted-foreground/50" />
         <p className="mt-3 text-sm">{t('trashView.empty')}</p>
         <button
           type="button"
           onClick={fetchTrash}
-          className="mt-3 flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-300"
+          className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           {t('common:actions.refresh')}
@@ -343,7 +343,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
             type="button"
             onClick={handleEmptyTrash}
             disabled={actionLoading !== null}
-            className="mt-3 flex h-8 items-center gap-1.5 rounded-md border border-red-700 px-3 text-sm font-medium text-red-400 hover:bg-red-900/30 disabled:opacity-50"
+            className="mt-3 flex h-8 items-center gap-1.5 rounded-md border border-destructive/30 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
           >
             <Trash2 className="h-4 w-4" />
             {t('trashView.emptyTrash')}
@@ -357,22 +357,22 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
   return framed(
     <>
       {/* Action bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-700 bg-gray-900/50 px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-4 py-2">
         <div className="flex items-center gap-2">
-          <Trash2 className="h-4 w-4 text-gray-400" />
-          <span className="text-sm text-gray-300">
+          <Trash2 className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm">
             {t('trashView.itemCount', { count: items.length })}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 [&>button]:shrink-0">
           {selected.size > 0 && (
             <>
               <button
                 type="button"
                 onClick={handleRestore}
                 disabled={actionLoading !== null}
-                className="flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
                 {actionLoading === 'restore' ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -385,7 +385,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
                 type="button"
                 onClick={handlePurgeSelected}
                 disabled={actionLoading !== null}
-                className="flex h-8 items-center gap-1.5 rounded-md bg-red-600 px-3 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                className="flex h-8 items-center gap-1.5 rounded-md bg-destructive px-3 text-sm font-medium text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
               >
                 {actionLoading === 'purge' ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -401,7 +401,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
             type="button"
             onClick={handleEmptyTrash}
             disabled={actionLoading !== null}
-            className="flex h-8 items-center gap-1.5 rounded-md border border-red-700 px-3 text-sm font-medium text-red-400 hover:bg-red-900/30 disabled:opacity-50"
+            className="flex h-8 items-center gap-1.5 rounded-md border border-destructive/30 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
           >
             {actionLoading === 'empty' ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -415,7 +415,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
             type="button"
             onClick={fetchTrash}
             disabled={actionLoading !== null}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-gray-400 hover:bg-gray-700 disabled:opacity-50"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted disabled:opacity-50"
             title={t('common:actions.refresh')}
           >
             <RefreshCw className="h-4 w-4" />
@@ -425,21 +425,21 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
 
       {/* Error banner (inline, when items still visible) */}
       {error && (
-        <div role="alert" className="max-h-40 overflow-auto whitespace-pre-line border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
+        <div role="alert" className="max-h-40 overflow-auto whitespace-pre-line border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-xs text-destructive-ink">
           {error}
         </div>
       )}
       {warningBanner}
 
       {truncated && (
-        <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="trash-truncated">
+        <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning-ink" data-testid="trash-truncated">
           {t('trashView.truncated', { count: items.length })}
         </p>
       )}
 
       {/* Trash table */}
       <div className="flex-1 overflow-auto">
-        <table className="min-w-full divide-y divide-gray-700">
+        <table className="min-w-full divide-y">
           <thead className={STICKY_TABLE_HEAD}>
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="w-10 px-4 py-3">
@@ -451,7 +451,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
                     if (el) el.indeterminate = someSelected;
                   }}
                   onChange={toggleAll}
-                  className="h-4 w-4 rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-blue-500 focus:ring-offset-0"
+                  className="h-4 w-4 rounded border-border"
                 />
               </th>
               <th className="px-4 py-3">{t('trashView.columns.originalPath')}</th>
@@ -461,7 +461,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
               <th className="px-4 py-3">{t('trashView.columns.deletedBy')}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-700">
+          <tbody className="divide-y">
             {items.map((item) => {
               const isSelected = selected.has(item.trashId);
               return (
@@ -469,8 +469,8 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
                   key={item.trashId}
                   className={`cursor-pointer transition ${
                     isSelected
-                      ? 'bg-blue-900/30'
-                      : 'bg-gray-800 hover:bg-gray-700'
+                      ? 'bg-primary/10'
+                      : 'text-muted-foreground hover:bg-muted/40'
                   }`}
                   onClick={() => toggleItem(item.trashId)}
                 >
@@ -481,30 +481,30 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
                       checked={isSelected}
                       onChange={() => toggleItem(item.trashId)}
                       onClick={(e) => e.stopPropagation()}
-                      className="h-4 w-4 rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-blue-500 focus:ring-offset-0"
+                      className="h-4 w-4 rounded border-border"
                     />
                   </td>
-                  <td className="px-4 py-2 text-sm font-medium text-gray-200">
+                  <td className="px-4 py-2 text-sm font-medium text-foreground">
                     <span className="truncate" title={item.originalPath}>
                       {item.originalPath}
                     </span>
                   </td>
                   <td className="px-4 py-2">
                     {item.isDirectory ? (
-                      <Folder className="h-4 w-4 text-blue-400" />
+                      <Folder className="h-4 w-4 text-blue-500" />
                     ) : (
-                      <File className="h-4 w-4 text-gray-400" />
+                      <File className="h-4 w-4 text-muted-foreground" />
                     )}
                   </td>
-                  <td className="px-4 py-2 text-right text-sm text-gray-400">
+                  <td className="px-4 py-2 text-right text-sm">
                     {item.isDirectory ? '-' : formatSize(item.sizeBytes)}
                   </td>
-                  <td className="px-4 py-2 text-sm text-gray-400">
+                  <td className="px-4 py-2 text-sm">
                     {formatDateTime(item.deletedAt, {
                       year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
                     })}
                   </td>
-                  <td className="px-4 py-2 text-sm text-gray-400">
+                  <td className="px-4 py-2 text-sm">
                     {item.deletedBy || '-'}
                   </td>
                 </tr>

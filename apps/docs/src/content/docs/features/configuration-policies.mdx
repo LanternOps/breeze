@@ -214,13 +214,13 @@ A policy is **Active** or **Inactive**. Only an active policy's settings reach t
 
 ## Adding features to a policy
 
-Open the policy and pick the feature you want to configure in the feature list on the left. Features are grouped: **Updates & software**, **Monitoring**, **Security**, **Backup**, **Access & end user** and **Lifecycle**, with **Compliance Status** under **Results** at the foot. Each feature shows its state: **Set here**, **Changed here** (it replaces the parent's settings), **From parent**, **Not set** or **Unavailable on this policy**. Each feature has its own **Save**; if you leave a feature with unsaved changes, the page asks whether to discard them. On an active policy, Save states how many devices it reaches, for example **Save · reaches 212 devices**.
+Open the policy and pick the feature you want to configure in the feature list on the left. Features are grouped: **Updates & software**, **Monitoring**, **Security**, **Backup**, **Access & end user** and **Lifecycle**, with **Compliance Status** under **Results** at the foot. Each feature shows its state: **Set here**, **Changed here** (it replaces the parent's settings), **From parent**, **Not set** or **Unavailable on this policy**. Each feature has its own **Save**; if you leave a feature with unsaved changes, the page asks whether to discard them. On an active policy, Save states how many devices it reaches, for example **Save · reaches 212 devices**. When a device group of the policy is a [reviewed group](/features/device-groups/#reviewed-groups) or is skipped as an execution target, a feature that runs something names that group above **Save** and says on how many devices it runs (without a number when the assignment also has a role or operating system filter). If all of the policy's features only run something, **Save** counts those devices; with any other feature on, it counts every device the policy reaches.
 
 ### Patches
 
 | Field | Description |
 |---|---|
-| **Approval Ring** | The [update ring](/features/update-rings/) that governs approvals. Without a ring, patches install only after manual approval |
+| **Approval Ring** | The [update ring](/features/update-rings/) that governs approvals. Without a ring, patches install only after manual approval. People of an organization do not see the rings; the linked ring is kept when they save |
 | **Patch Sources** | OS updates are always included. **Include third-party software updates** adds applications |
 | **Installation Schedule** | Frequency (daily/weekly/monthly) and time of day for patch runs, in the time zone of each device's site |
 | **Offline devices** | **Queue for offline devices** runs at the next check-in, before the next scheduled run; **Skip offline devices** records them as skipped |
@@ -240,6 +240,10 @@ policy. Configure the condition, responses and Notify settings on that monitor.
 Use [Delivery](/features/notifications/) for shared notification routing.
 To convert rules from before monitors, open **Needs conversion** on **Alerts → Monitors**
 and resolve every blocked or unconvertible row before you confirm.
+
+If you can read a policy but not change it, its **Monitors** tab can still show which
+older rules wait for conversion and what was converted. Converting them needs someone
+who can change the policy.
 
 ### Maintenance
 
@@ -480,7 +484,7 @@ The panel always shows the precedence rule: **Most specific wins, per feature: D
 
 An MSP-managed policy assigned at a site, device group or device in an organization also shows on that site's page for users who can see the policy.
 
-To apply one policy to several device groups at once, select the groups on **Fleet → Device Groups** and click **Apply configuration policy**. You can choose among the active policies. The groups are added in one change: all of them, or none if one of them already has the policy.
+To apply one policy to several device groups at once, select the groups on **Fleet → Device Groups** and click **Apply configuration policy**. You can choose among the active policies that fit every selected group, and each one shows its owner: groups of one organization take a policy of that organization or one for all organizations, while groups of all organizations, or of several organizations, take only a policy for all organizations. The policy is assigned with priority `0`; if another policy on the same group also has `0`, the one assigned first wins. The groups are added in one change: all of them, or none if one of them already has the policy.
 
 <Aside>
   A device-level assignment always takes precedence over all group, site, organization, and partner assignments, regardless of priority number. An **All organizations** assignment is the broadest scope and is overridden by any more-specific assignment.
@@ -646,8 +650,8 @@ All paths are relative to `/api/v1`.
 | GET | `/configuration-policies/:id/assignments` | List assignments |
 | POST | `/configuration-policies/:id/assignments` | Assign policy to a target |
 | POST | `/configuration-policies/:id/assignments/apply` | Staged Apply: `add`, `update` (priority and filters) and `remove` in one all-or-nothing change, each list capped at 200. `dryRun: true` writes nothing and returns `{ dryRun: true, delta: { added, removed, partial? } }`. A changed or colliding row answers `409 { error: "assignment_conflict", message, entry }` and nothing is applied. |
-| GET | `/configuration-policies/:id/reach` | Device counts for one policy: `{ direct, throughChildren, organizations, partial? }`, counting only devices the caller can see. `partial: true` means each number is a lower bound. |
-| GET | `/configuration-policies/reach?ids=…` | The same counts for up to 100 policies: `{ data: { [policyId]: reach } }`. Policies the caller cannot read are absent. |
+| GET | `/configuration-policies/:id/reach` | Device counts for one policy: `{ direct, throughChildren, organizations, partial? }`, counting only devices the caller can see. `partial: true` means each number is a lower bound. When a device group among the targets is [reviewed](/features/device-groups/#reviewed-groups) or does not run, `execution: { direct, throughChildren, groups }` counts the devices on which the policy's features run something (a reviewed group's admitted devices, no device of a group that does not run because of a field the device reports itself, all devices of a group that does not run for another reason; remote access, containment and the Assist permission level can still restrict the others) and names those groups, each with `filtered: true` when its assignment also has a role or operating system filter; groups the caller cannot read are neither named nor counted apart. |
+| GET | `/configuration-policies/reach?ids=…` | The same counts for up to 100 policies (`execution` only when one policy is asked for): `{ data: { [policyId]: reach } }`. Policies the caller cannot read are absent. |
 | GET | `/configuration-policies/:id/precedence` | Where another policy wins each feature: `{ capped: false, features: { [featureType]: { reached, outranked } } }`, counting only devices the caller can see, or `{ capped: true }` with no numbers when there are too many devices to count. A feature absent from `features` has no count. `remote_access`, `containment` and `peripheral_control` also carry `restricting` and `restrictingGroups`; `peripheral_control` carries `awaitingAdmission`. |
 | DELETE | `/configuration-policies/:id/assignments/:aid` | Unassign |
 | GET | `/configuration-policies/effective/:deviceId` | Resolve effective config for a device |

@@ -110,8 +110,6 @@ test.describe('document renderer — screenshot matrix (W4)', () => {
     test.setTimeout(1_800_000);
     const baseURL = testInfo.project.use.baseURL as string;
     const origin = new URL(baseURL).origin;
-    // The first-run onboarding tour is host chrome that would dim the Preview: mark it already seen.
-    await authedPage.addInitScript(() => { try { localStorage.setItem('breeze-onboarding-complete', 'true'); } catch { /* storage blocked */ } });
     const token = await readAccessToken(authedPage);
     const orgId = portalOrgId();
 
@@ -204,8 +202,7 @@ test.describe('document renderer — screenshot matrix (W4)', () => {
                   for (const r of Object.values(roots)) await pin(r, vp.pin);
                   for (const density of DENSITIES) {
                     await authedPage.evaluate((d) => document.documentElement.setAttribute('data-density', d), density);
-                    // The web onboarding tour pops a fixed card + dimmer in after load and again on a
-                    // viewport change; it is host chrome, so sweep it out right before every capture.
+                    // Fixed page chrome can come in after load and on a viewport change: sweep it out before every capture.
                     for (const p of [authedPage, cleanPage, portalPage]) { await isolate(p); await settled(p); }
                     const shot = {
                       preview: await roots.preview.screenshot(),

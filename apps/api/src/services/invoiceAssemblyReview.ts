@@ -9,13 +9,13 @@
 import { createHash } from 'node:crypto';
 import { and, asc, count, desc, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, ne, not, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { contractBillingPeriods, invoiceLines, invoices, tickets, timeEntries, users } from '../db/schema';
+import { contractBillingPeriods, contractHourPeriods, invoiceLines, invoices, tickets, timeEntries, users } from '../db/schema';
 import { billedLaborMinutes, laborHours } from '@breeze/shared';
 import { hourBlockHoldWindows } from './contractHourBlockHolds';
 import type { DraftLineSpec } from './invoiceAssembly';
 import { invoiceAccessConditions } from './invoiceListQuery';
 import { toPartnerLocalDate } from './invoiceWorkDate';
-import { InvoiceServiceError, requireOrgAccess, type InvoiceActor, type InvoiceServiceErrorCode } from './invoiceTypes';
+import { InvoiceServiceError, requireOrgAccess, type InvoiceActor } from './invoiceTypes';
 
 /** The caller of an assembly, with what they may open. An absent right names nothing of that kind. */
 export interface AssemblyActor extends InvoiceActor {
@@ -76,8 +76,7 @@ export async function findDraftsHolding(
 /** 409: the page shows the drafts and asks; the answer comes with `draftsSeen: onDrafts.seen`. */
 export const workOnDraftError = (onDrafts: WorkOnDrafts) => new InvoiceServiceError(
   'This work is on a draft invoice already', 409,
-  // Not in the union of invoiceTypes.ts yet.
-  'WORK_ON_DRAFT' as string as InvoiceServiceErrorCode, { onDrafts },
+  'WORK_ON_DRAFT', { onDrafts },
 );
 
 export interface LeftOutEntry {
@@ -190,18 +189,39 @@ export async function listTicketInvoices(ticketId: string, actor: InvoiceActor) 
   )).orderBy(desc(invoices.createdAt), desc(invoices.id));
 }
 
+/** As in invoiceSource.ts, which answers the same for one invoice. */
+const MAX_REISSUE_HOPS = 10;
+
 /**
- * Which of these invoices are drafts of a contract: deleting one leaves its
- * period billed. Told by their contract lines, since the draft that replaces a
- * voided invoice and the one for hours over a block hold no billing period; the
- * period counts for a draft whose contract lines were removed.
+ * The invoice of the query around it and those it was reissued from, which hold
+ * its period (`claimsPeriod` in invoiceSource.ts). Another organization ends the chain.
+ */
+const reissuedFrom = () => sql`(
+  WITH RECURSIVE chain (id, replaces, hops) AS (
+    SELECT ${invoices.id}, ${invoices.replacesInvoiceId}, 0
+    UNION ALL
+    SELECT older.id, older.replaces_invoice_id, chain.hops + 1 FROM chain
+    JOIN invoices older ON older.id = chain.replaces AND older.org_id = ${invoices.orgId}
+    WHERE chain.hops < ${MAX_REISSUE_HOPS}
+  ) SELECT id FROM chain)`;
+
+/**
+ * Which of these invoices are drafts of a contract: where one billed a period,
+ * deleting it leaves the period billed. Told by their contract lines, since the
+ * draft that replaces a voided invoice and the one for hours over a block hold no
+ * billing period; the period, or the closed hours of a block, counts for a draft
+ * whose contract lines were removed, also when an invoice that it was reissued
+ * from holds them.
+ * A contract's line that somebody added by hand counts too, and bills no period,
+ * so the question says it with "if".
  */
 export async function draftsOfContracts(ids: readonly string[], actor: InvoiceActor): Promise<string[]> {
   const rows = await db.select({ id: invoices.id }).from(invoices).where(and(
     inArray(invoices.id, [...ids]), eq(invoices.status, 'draft'), ...invoiceAccessConditions({}, actor),
     or(
       exists(db.select({ one: sql`1` }).from(invoiceLines).where(and(eq(invoiceLines.invoiceId, invoices.id), eq(invoiceLines.sourceType, 'contract')))),
-      exists(db.select({ one: sql`1` }).from(contractBillingPeriods).where(eq(contractBillingPeriods.invoiceId, invoices.id))),
+      exists(db.select({ one: sql`1` }).from(contractBillingPeriods).where(and(eq(contractBillingPeriods.orgId, invoices.orgId), sql`${contractBillingPeriods.invoiceId} IN ${reissuedFrom()}`))),
+      exists(db.select({ one: sql`1` }).from(contractHourPeriods).where(and(eq(contractHourPeriods.orgId, invoices.orgId), sql`${contractHourPeriods.overageInvoiceId} IN ${reissuedFrom()}`))),
     ),
   )).orderBy(asc(invoices.id));
   return rows.map((r) => r.id);

@@ -30,8 +30,9 @@ const FORMER_COPIES: Record<string, RegExp> = {
   'apps/api/src/services/orgCurrencyService.ts': /\blaborAmountSql\(/,
   'apps/api/src/services/businessReports/technicianTimeReport.ts': /\blaborAmountSql\(/,
   'apps/api/src/services/contractHourBlocks.ts': /\blaborHundredths\(/,
-  'apps/web/src/components/tickets/TicketTimeBilling.tsx': /\blaborHours\(/,
-  'apps/web/src/components/time/timesheetShared.tsx': /\blaborHours\(/,
+  // `shownHours` writes `laborHours` in the person's language; it has its own line in BLOCKS.
+  'apps/web/src/components/tickets/TicketTimeBilling.tsx': /\bshownHours\(/,
+  'apps/web/src/components/time/timesheetShared.tsx': /\bshownHours\(/,
 };
 
 /**
@@ -75,6 +76,8 @@ const BLOCKS: Array<{ file: string; anchor: string; helper: RegExp }> = [
   { file: 'apps/api/src/services/businessReports/technicianTimeReport.ts', anchor: 'const MONEY = ', helper: /\blaborAmountSql\(/ },
   { file: 'apps/api/src/services/ticketApproval/gate.ts', anchor: 'export function entryAmountMinor(', helper: /\blaborAmount\(/ },
   { file: 'apps/api/src/services/invoiceAssembly.ts', anchor: 'const entryHours = ', helper: /\blaborHours\(/ },
+  { file: 'apps/web/src/components/time/laborBreakdown.ts', anchor: 'export const shownHours = ', helper: /\blaborHours\(/ },
+  { file: 'apps/web/src/components/time/laborBreakdown.ts', anchor: 'export function laborBreakdown(', helper: /\blaborAmount\(/ },
 ];
 
 function block(source: string, anchor: string): string {

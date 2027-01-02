@@ -75,7 +75,7 @@
     "lastDiscovered": "Last discovered",
     "discovering": "Discovering tools…",
     "loadFailed": "Could not load this tool source.",
-    "skippedHeading": "Skipped operations",
+    "skippedHeading": "Skipped tools and operations",
     "skippedBody": "These operations were not turned into tools. Breeze skips what it cannot call safely rather than guessing.",
     "skippedShowing": "Showing {{shown}} of {{total}}",
     "summaryAt": "From the discovery run at {{at}}.",
@@ -162,12 +162,17 @@
     "tierSaveFor": "Save: risk tier of {{name}}",
     "tierDiscard": "Discard",
     "tierDiscardFor": "Discard: risk tier of {{name}}",
+    "confirmTier": "Confirm tier",
+    "confirmTierFor": "Confirm tier: {{name}}",
     "tierFirst": "Save or discard the risk tier first",
     "tierLeave": "A risk tier you chose is not saved. Leave this page and discard it?",
     "enabledFor": "Enabled: {{name}}",
     "testFor": "Test: {{name}}",
+    "testOnlyEnabled": "Only an enabled tool can be tested",
+    "testSourceInactive": "The source is not active, so its tools cannot be tested",
     "tierDropped": "Your choice was not kept: the tool has changed",
-    "tierDroppedStatus": "Changed meanwhile, so your choice of risk tier was not kept: {{names}}"
+    "tierDroppedStatus": "Changed meanwhile, so your choice of risk tier was not kept: {{names}}",
+    "tierChangedMeanwhile": "{{name}} has changed meanwhile, so its risk tier was not saved. Look at it again."
   },
   "test": {
     "title": "Test {{tool}}",

@@ -26,6 +26,10 @@ vi.mock('../agreements/RecordSignedAgreementDialog', () => ({
 vi.mock('../agreements/SendAgreementDialog', () => ({
   default: (p: { open: boolean; onSent: () => void }) => (p.open ? <button type="button" data-testid="stub-sent" onClick={() => p.onSent()} /> : null),
 }));
+const { scrolledTo } = vi.hoisted(() => ({ scrolledTo: vi.fn() }));
+vi.mock('../../lib/scrollWithin', async (o) => ({
+  ...(await o<typeof import('../../lib/scrollWithin')>()), scrollWithinNearest: scrolledTo,
+}));
 const api = vi.hoisted(() => ({ listAgreementRequests: vi.fn(), listContractDocuments: vi.fn(), getContract: vi.fn(), getContractEstimate: vi.fn() }));
 vi.mock('../../lib/api/agreementRequests', async (o) => ({
   ...(await o<typeof import('../../lib/api/agreementRequests')>()), listAgreementRequests: api.listAgreementRequests,
@@ -134,4 +138,29 @@ it('leaves the signed view for another one, also while the address ends in its a
   fireEvent.click(screen.getByTestId('agreements-status-pending'));
   expect((await screen.findAllByTestId('agreement-request-row'))[0]).toHaveTextContent('MSA');
   expect(screen.getByTestId('agreements-status-pending')).toHaveAttribute('aria-pressed', 'true');
+});
+
+// The browser looks for the section once, while the page still reads the contract.
+describe.each(['active', 'draft'])('the address of a %s contract', (status) => {
+  it.each(['#signed-agreements', '#signed-agreements&agreements.sort=signer.asc'])('%s leads to the section once it is drawn, and only then', async (hash) => {
+    show(status);
+    window.location.hash = hash;
+    render(<ContractWorkspace contractId="ct-1" />);
+    expect(scrolledTo).not.toHaveBeenCalled();
+    const section = await screen.findByTestId('contract-documents-section');
+    await waitFor(() => expect(scrolledTo).toHaveBeenCalledWith(section, { block: 'start' }));
+    expect(section).toHaveFocus();
+    // The page reads the contract again after a recording: nobody is moved by that.
+    fireEvent.click(screen.getByTestId('contract-send-agreement-open'));
+    fireEvent.click(await screen.findByTestId('stub-sent'));
+    await waitFor(() => expect(api.getContract).toHaveBeenCalledTimes(2));
+    expect(scrolledTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('without the anchor stays at the top', async () => {
+    show(status);
+    render(<ContractWorkspace contractId="ct-1" />);
+    await screen.findByTestId('contract-documents-section');
+    expect(scrolledTo).not.toHaveBeenCalled();
+  });
 });

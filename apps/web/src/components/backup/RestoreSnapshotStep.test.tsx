@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { fetchWithAuth } from '../../stores/auth';
-import { SeedRestoreNotice } from './RestoreSnapshotStep';
+import RestoreSnapshotStep, { SeedRestoreNotice } from './RestoreSnapshotStep';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
@@ -81,5 +81,22 @@ describe('SeedRestoreNotice', () => {
     fireEvent.click(await screen.findByTestId('seed-folders-retry'));
     expect(await screen.findByTestId('seed-folder')).toHaveTextContent('/Photos');
     expect(screen.queryByTestId('seed-folders-retry')).toBeNull();
+  });
+});
+
+describe('RestoreSnapshotStep', () => {
+  it('writes the time of a snapshot as the other backup pages do (SB20)', () => {
+    const taken = { id: 'snap-1', label: 'Nightly', deviceId: 'dev', createdAt: new Date(2027, 0, 1, 20, 27, 32).toISOString() };
+    render(
+      <RestoreSnapshotStep
+        groups={[{ key: 'dev', deviceName: 'SRV01', snapshots: [taken] }]}
+        deviceKey="dev"
+        onDeviceChange={vi.fn()}
+        snapshotId=""
+        onSnapshotChange={vi.fn()}
+        formatBytes={String}
+      />,
+    );
+    expect(screen.getByTestId('restore-snapshot')).toHaveTextContent('Jan 1, 2027, 08:27 PM');
   });
 });

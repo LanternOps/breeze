@@ -14,6 +14,7 @@ import { useListSetChange } from '../shared/list/useListSetChange';
 import { deleteScriptsAfterUndo, scriptBulkLabels, ScriptDeleteDialog } from './deleteScripts';
 import { SCRIPT_LEGACY_KEYS } from './scriptFilterQuery';
 import type { Script } from './ScriptList';
+import { scriptLockText, useScriptOwnerLock } from './useScriptLock';
 
 type CategoryBody = { action: 'set_category'; ids: string[]; category: string };
 
@@ -55,6 +56,18 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[] } | null>(null);
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const ownerLock = useScriptOwnerLock();
+  // A script of somebody else has no Edit and no Delete in its menu.
+  // The list takes no tick for it; one ticked before that was known is left out, and alone the bar says why.
+  const ofOwner = useMemo<Pick<ObjectAction<Script, unknown>, 'visibleFor' | 'appliesTo' | 'explainIneligible'>>(() => ({
+    visibleFor: (script) => ownerLock(script) === null,
+    appliesTo: (script) => {
+      const lock = ownerLock(script);
+      return lock ? { reason: scriptLockText(t, lock) } : true;
+    },
+    explainIneligible: true,
+  }), [ownerLock, t]);
 
   const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
 
@@ -101,7 +114,12 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
 
   const ask = (kind: 'delete' | 'category', targets: Targets) => {
     setCategory('');
-    setPending({ kind, ids: tickedIds(targets) });
+    // The bar counted only these, and hands over every ticked row.
+    const ids = tickedIds(targets).filter((id) => {
+      const script = byId.get(id);
+      return !script || !ownerLock(script);
+    });
+    setPending({ kind, ids });
   };
 
   const actions = useMemo<ObjectAction<Script, unknown>[]>(() => {
@@ -124,15 +142,15 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     const list: ObjectAction<Script, unknown>[] = [
       ...(onRun ? [rowAction('run', t('common:actions.run'), onRun, { primary: true, permission: 'scripts:execute' })] : []),
       rowAction('runs', t('scripts:scriptExecutionsPage.title'), undefined, { permission: 'scripts:read', ...opensPage((script) => scriptExecutionsHref(script.id)) }),
-      rowAction('edit', t('common:actions.edit'), undefined, { permission: 'scripts:write', ...opensPage((script) => `/scripts/${script.id}`) }),
+      rowAction('edit', t('common:actions.edit'), undefined, { permission: 'scripts:write', ...ofOwner, ...opensPage((script) => `/scripts/${script.id}`) }),
     ];
     if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate, { permission: 'scripts:write' }));
-    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { permission: 'scripts:delete', confirm: 'destructive' }));
+    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { permission: 'scripts:delete', confirm: 'destructive', ...ofOwner }));
     list.push({
       id: 'changeCategory',
       label: t('scripts:scriptList.bulk.changeCategory'),
       permission: 'scripts:write',
-      appliesTo: () => true,
+      ...ofOwner,
       maxTargets: SCRIPT_BULK_MAX,
       matching: false,
       surfaces: ['bulk'],
@@ -142,7 +160,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       id: 'bulkDelete',
       label: t('common:actions.delete'),
       permission: 'scripts:delete',
-      appliesTo: () => true,
+      ...ofOwner,
       maxTargets: SCRIPT_BULK_MAX,
       matching: false,
       confirm: 'destructive',
@@ -150,7 +168,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       run: async (targets) => ask('delete', targets),
     });
     return list;
-  }, [t, byId, onRun, onDuplicate, onDelete]);
+  }, [t, byId, ofOwner, ownerLock, onRun, onDuplicate, onDelete]);
 
   const count = formatNumber(pending?.ids.length ?? 0);
   const element = (

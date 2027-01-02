@@ -625,8 +625,8 @@
         "partner": "Partner default",
         "none": "No default"
       },
-      "noCrossFunding": "Don’t fail over between Breeze credits and the partner’s own key",
-      "crossFundingLocked": "Not allowed by the partner",
+      "noCrossFunding": "Use only backup models that are paid the same way: with Breeze credits, or with the partner’s own key",
+      "crossFundingLocked": "Always on: the partner does not allow a switch between the two",
       "fallbackInherit_one": "Inherit — {{count}} backup model (partner)",
       "fallbackInherit_other": "Inherit — {{count}} backup models (partner)",
       "fallbackOnlyThese": "Only these backup models",
@@ -1242,10 +1242,10 @@
   },
   "partnerRemoteAccess": {
     "title": "Remote-Tool Providers",
-    "description": "Configure third-party remote-desktop tools (RustDesk, TeamViewer, AnyDesk, etc.) to launch when users click <connect>Connect Desktop</connect> on a device. Each device needs the matching per-device identifier set in its custom fields under the configured key. Without a default provider, the built-in WebRTC desktop session is used.",
+    "description": "Configure third-party remote-desktop tools (RustDesk, TeamViewer, AnyDesk, etc.) to launch when users click <connect>Connect Desktop</connect> on a device. Each device needs the matching per-device identifier set in its custom fields under the configured key. Without a default provider, Breeze Viewer is used.",
     "addProvider": "Add provider",
-    "builtIn": "Built-in (Breeze WebRTC desktop session)",
-    "builtInDescription": "The default. Connect Desktop opens an in-browser WebRTC session to the device. No third-party tool involved.",
+    "builtIn": "Built-in (Breeze Viewer)",
+    "builtInDescription": "The default. Connect Desktop opens the Breeze Viewer app and connects it to the device. No third-party tool involved.",
     "empty": "No additional remote-tool providers configured. Click <add>Add provider</add> to integrate RustDesk, ScreenConnect, TeamViewer, etc.",
     "default": "Default",
     "removeProvider": "Remove provider",
@@ -1693,54 +1693,6 @@
     "previewHeadline": "Sign in to your account",
     "previewDescription": "Approximate preview of the technician login screen.",
     "save": "Save branding"
-  },
-  "brandingEditor": {
-    "imagePreview": "{{title}} preview",
-    "selectedFile": "Selected: {{fileName}}",
-    "fetchFailed": "Failed to fetch branding",
-    "loadFailed": "Failed to load branding",
-    "noOrganization": "No organization selected",
-    "saveFailed": "Failed to save branding",
-    "uploadFailed": "Failed to upload branding assets",
-    "saved": "Branding settings saved.",
-    "saveError": "Something went wrong saving branding.",
-    "resetSuccess": "Changes reset to the last saved state.",
-    "loading": "Loading branding settings...",
-    "title": "Branding editor",
-    "description": "Customize logos, colors, and styling for {{name}}.",
-    "reset": "Reset",
-    "save": "Save branding",
-    "logos": "Logos",
-    "lightLogo": "Light mode logo",
-    "lightLogoDescription": "Displayed on light backgrounds in emails and portal.",
-    "logoHelp": "SVG or PNG, recommended 512x512.",
-    "darkLogo": "Dark mode logo",
-    "darkLogoDescription": "Displayed on dark backgrounds and in dark mode.",
-    "favicon": "Favicon",
-    "browserIcon": "Browser icon",
-    "browserIconDescription": "Used in browser tabs and bookmarks.",
-    "browserIconHelp": "ICO, PNG, or SVG (at least 32x32).",
-    "primaryColor": "Primary color",
-    "secondaryColor": "Secondary color",
-    "customCss": "Custom CSS (advanced)",
-    "customCssHelp": "CSS is injected into your portal and email templates after saving.",
-    "livePreview": "Live preview",
-    "emailPreview": "Email template preview",
-    "lightLogoPreview": "Light logo preview",
-    "weeklySummary": "Weekly activity summary",
-    "helloPreview": "Hello Priya,",
-    "emailBodyPreview": "You closed 12 tickets this week. Your average response time was 23 minutes.",
-    "viewDashboard": "View dashboard",
-    "questions": "Questions? {{email}}",
-    "portalPreview": "Portal branding preview",
-    "faviconPreview": "Favicon preview",
-    "portalLogoPreview": "Portal logo preview",
-    "newRequest": "New request",
-    "openRequests": "Open requests",
-    "csatScore": "CSAT score",
-    "darkLogoPreview": "Dark logo preview",
-    "darkHeader": "Dark mode header",
-    "darkAssetsPreview": "Preview of dark assets"
   },
   "enrollmentKeys": {
     "createFailed": "Failed to create enrollment key",
@@ -2223,6 +2175,7 @@
       "load": "Failed to load approval-security policy.",
       "save": "Could not save the approval-security policy."
     },
+    "noPartner": "Your account belongs to no partner, so the rule of this organization's partner cannot be shown here.",
     "scopeNote": "Your partner account sets this rule for every organization. It can be changed only in Partner settings.",
     "partnerSettingsLink": "Open approval security in Partner settings"
   },
@@ -2997,7 +2950,7 @@
     "disabled": "Disabled",
     "managedByPartner": "Managed by partner",
     "approvalMode": "Approval Mode",
-    "perStepDefault": "Per Step (default)",
+    "perStepDefault": "Per Step",
     "actionPlan": "Action Plan",
     "autoApprove": "Auto Approve",
     "hybridPlanAbort": "Hybrid Plan + Abort",
@@ -3072,12 +3025,12 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Scheduled sweeps",
-      "description": "Cron schedules that run this agent's fleet sweep. Partners set the baseline; organizations can only tighten it.",
-      "partnerOnly": "Sweep schedules can only be attached to a partner-wide agent.",
+      "title": "Schedules",
+      "description": "Cron schedules that start this agent. Partners set the baseline; organizations can only tighten it.",
+      "partnerOnly": "Schedules can only be attached to a partner-wide agent.",
       "loading": "Loading schedules…",
-      "loadFailed": "Could not load sweep schedules.",
-      "empty": "No sweep schedules yet.",
+      "loadFailed": "Could not load the schedules.",
+      "empty": "No schedules yet.",
       "add": "Add schedule",
       "edit": "Edit",
       "save": "Save schedule",
@@ -3115,9 +3068,9 @@
       "overrideHint": "This organization's override of the partner baseline. It always runs on the baseline's cadence.",
       "overrideSummary": "This organization: {{state}} · {{kinds}}",
       "overrideSummaryNarrative": "This organization: {{state}}",
-      "tightenOnly": "An override can only narrow the baseline: it may disable the sweep or drop checks, never add one.",
+      "tightenOnly": "An override can only narrow the baseline: it may turn the runs off or drop checks, never add one.",
       "noKinds": "No checks",
-      "lastRun": "Last run {{at}} · {{admitted}} of {{total}} organizations swept, {{skipped}} skipped.",
+      "lastRun": "Last run {{at}} · started for {{admitted}} of {{total}} organizations, {{skipped}} skipped.",
       "nextRun": "Next run {{at}} ({{timezone}})",
       "nextRunInvalid": "Invalid schedule",
       "nextRunNone": "No run falls in the next year.",
@@ -3146,7 +3099,7 @@
         "baselineIsOverride": "That schedule is already an override. Overrides cannot be chained.",
         "baselineNotPartnerRow": "That baseline has no owner and cannot be overridden.",
         "baselineAgentMismatch": "That baseline belongs to a different agent.",
-        "agentNotPartnerWide": "Sweep schedules require a partner-wide agent.",
+        "agentNotPartnerWide": "Schedules can only be attached to a partner-wide agent.",
         "agentKindNotTriage": "Only a triage agent can be scheduled.",
         "agentKindNotDesigner": "A design schedule must target a Fleet designer agent.",
         "agentKindNotPatch": "A patch plan schedule must target a Patch agent.",
@@ -3362,6 +3315,7 @@
       "severities": "Select at least one alert severity.",
       "org": "Select an organization before creating an org-owned agent.",
       "allKindsTaken": "Every agent kind already has an agent for this owner. Edit an existing agent instead.",
+      "actAck": "Confirm the statement under “What this agent may do” first.",
       "unsavedSchedule": "You have an unsaved schedule. Save or cancel it before saving the agent."
     },
     "editor": {
@@ -3371,7 +3325,8 @@
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "(partner-wide baseline)",
-      "thisOrg": "This organization only"
+      "thisOrg": "This organization only",
+      "thisOrgNeedsOrg": "Choose an organization in the header first."
     },
     "sections": {
       "scope": "When it runs",
@@ -5587,6 +5542,7 @@
         "read_only": "Read-only: always available to the agent, so this entry has no effect."
       },
       "remove": "Remove",
+      "removeFor": "Remove: {{name}}",
       "operationsCount_one": "{{selected}} of {{total}} operation",
       "operationsCount_other": "{{selected}} of {{total}} operations",
       "capabilityCount_one": "{{count}} capability",
@@ -5596,9 +5552,11 @@
       "ungrantedOperations_one": "{{count}} ungranted operation to review",
       "ungrantedOperations_other": "{{count}} ungranted operations to review",
       "ungrantedOperationsReview": "Review",
+      "ungrantedOperationsReviewFor": "Review: {{name}}",
       "ungrantedOperationsHint": "This capability was chosen in full, but this agent does not have these operations. Tick the ones it should have, then save. Stop tracking removes this note and grants nothing.",
       "ungrantedOperationTag": "Not granted",
       "ungrantedOperationsStopTracking": "Stop tracking",
+      "ungrantedOperationsStopTrackingFor": "Stop tracking: {{name}}",
       "highImpactConfirm": {
         "title": "Grant {{capability}} operations?",
         "message_one": "{{capability}} is a high-impact capability. This adds {{count}} operation this agent can use.",
@@ -6729,10 +6687,6 @@
       "use": "Use"
     }
   },
-  "roleSelector": {
-    "currentRole": "Current role",
-    "assignNewRole": "Assign new role"
-  },
   "rolesPage": {
     "loadingRoles": "Loading roles...",
     "accessDenied": "You don't have permission to manage roles.",
@@ -7584,12 +7538,14 @@
       "settingsSaved": "Settings saved",
       "typeSaved": "Organization type saved"
     },
+    "extensionsEmpty": "No extension adds settings to an organization.",
     "errors": {
       "fetchDetails": "Failed to fetch organization details",
       "generic": "An error occurred",
       "saveName": "Failed to save organization name",
       "saveSettings": "Failed to save settings",
-      "saveType": "Failed to save organization type"
+      "saveType": "Failed to save organization type",
+      "providerOnly": "This page is for the team of your service provider. They can look up or change these settings for you."
     }
   },
   "pax8": {
@@ -8641,7 +8597,7 @@
     },
     "orgAccess": {
       "title": "Organization access",
-      "description": "Choose which organizations a partner can access.",
+      "description": "Choose which organizations this person can access.",
       "level": "Access level",
       "all": "All organizations",
       "selected": "Specific organizations",
@@ -9735,6 +9691,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "“{{tab}}” can't be shown: your role is missing the permission {{permission}}. Ask an administrator if you need it.",
+    "tabRefusedAllOrganizations": "“{{tab}}” can't be shown: it is only for people with access to all organizations. Ask an administrator if you need it.",
     "title": "Wisp memory",
     "description": "Review what Wisp has remembered for you, a client, or your whole team, and confirm or retract it.",
     "tabs": {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -22,9 +22,11 @@ import { StateRegion } from "../shared/states/StateRegion";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import MaturityBadge from "../shared/MaturityBadge";
 import { OrgRequiredGate } from "../shared/OrgRequiredGate";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 type Connection = {
   connected: boolean;
@@ -72,6 +74,25 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const [adminEmail, setAdminEmail] = useState("");
   const [serviceAccountKey, setServiceAccountKey] = useState("");
   const [showKey, setShowKey] = useState(false);
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({ customerDomain: "", adminEmail: "" });
+  const typed = useRef({ customerDomain, adminEmail, serviceAccountKey });
+  typed.current = { customerDomain, adminEmail, serviceAccountKey };
+  // What the last save sent, until a read has filled the form after it.
+  const sent = useRef<typeof typed.current | null>(null);
+  /** With `since`, what is no longer as it was sent then was typed in the meantime, and stays. */
+  const fillForm = (from: Pick<Connection, "customerDomain" | "adminEmail"> | null, since: typeof sent.current = null) => {
+    sent.current = null;
+    const filled = { customerDomain: from?.customerDomain ?? "", adminEmail: from?.adminEmail ?? "" };
+    setKept(filled);
+    if (!since || typed.current.customerDomain === since.customerDomain) setCustomerDomain(filled.customerDomain);
+    if (!since || typed.current.adminEmail === since.adminEmail) setAdminEmail(filled.adminEmail);
+    // The save itself has emptied this one.
+    if (since) return;
+    setServiceAccountKey("");
+    setShowKey(false);
+  };
+  useUnsavedForm(customerDomain !== kept.customerDomain || adminEmail !== kept.adminEmail || serviceAccountKey !== "");
 
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
@@ -79,10 +100,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const isConnected = !!connection?.connected;
   // What was typed before the limit was known is gone, the key first of all.
   useCloseWhenSiteLimited(siteLimited, !loading, () => {
-    setCustomerDomain(connection?.customerDomain ?? "");
-    setAdminEmail(connection?.adminEmail ?? "");
-    setServiceAccountKey("");
-    setShowKey(false);
+    fillForm(connection);
     setConfirmingDisconnect(false);
     setSaveState({ status: "idle" });
   });
@@ -99,6 +117,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
     (serviceAccountKey.trim().length > 0 || keepsStoredKey);
 
   const fetchConnection = useCallback(async () => {
+    const since = sent.current;
     try {
       const res = await fetchWithAuth("/google/connection", orgScope);
       if (!res.ok) {
@@ -122,11 +141,8 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
       const data = (await res.json()) as Connection;
       setConnection(data);
       setLoadError(null);
-      if (data.connected) {
-        setCustomerDomain(data.customerDomain ?? "");
-        setAdminEmail(data.adminEmail ?? "");
-        setServiceAccountKey("");
-      }
+      // A save that began after this read has a read of its own.
+      if (data.connected && sent.current === since) fillForm(data, since);
     } catch (err) {
       setLoadError(
         t("googleWorkspaceIntegration.loadConnectionFailed", {
@@ -148,6 +164,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
 
   const handleSave = async () => {
     setSaveState({ status: "saving" });
+    sent.current = { customerDomain, adminEmail, serviceAccountKey };
     try {
       const res = await fetchWithAuth("/google/connection", {
         ...orgScope,
@@ -172,7 +189,11 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
         status: "saved",
         message: t("googleWorkspaceIntegration.connectionVerifiedAndSaved"),
       });
-      setServiceAccountKey("");
+      setKept({ customerDomain, adminEmail });
+      if (typed.current.serviceAccountKey === serviceAccountKey) {
+        setServiceAccountKey("");
+        setShowKey(false);
+      }
       await fetchConnection();
     } catch (err) {
       setSaveState({
@@ -206,9 +227,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
       }
       setSaveState({ status: "idle" });
       setConnection({ connected: false });
-      setCustomerDomain("");
-      setAdminEmail("");
-      setServiceAccountKey("");
+      fillForm(null);
     } catch (err) {
       setSaveState({
         status: "error",
@@ -275,11 +294,11 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
               <AlertTriangle className="h-3.5 w-3.5" /> {t("googleWorkspaceIntegration.needsAttention")}
             </span>
           ) : isConnected ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
               <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
             </span>
           )
@@ -446,12 +465,12 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
                     ? t("googleWorkspaceIntegration.storedKeyPlaceholder")
                     : t("googleWorkspaceIntegration.pasteKeyPlaceholder")
                 }
-                className={`w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 ${showKey ? "" : "blur-[3px] focus:blur-0"}`}
+                className={`w-full rounded-md border bg-background px-3 py-2 pr-10! text-sm outline-hidden focus:ring-2 focus:ring-primary/30 pointer-coarse:pr-11! ${showKey || !serviceAccountKey ? "" : "blur-[3px] focus:blur-0"}`}
               />
               <button
                 type="button"
                 onClick={() => setShowKey(!showKey)}
-                className="absolute right-2 top-2 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:top-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showKey
                     ? t("googleWorkspaceIntegration.hideKey")
@@ -496,12 +515,12 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
             </button>
           )}
           {saveState.status === "saved" && (
-            <span className="text-sm text-emerald-600">
+            <span className="text-sm text-success-ink">
               {saveState.message}
             </span>
           )}
           {saveState.status === "error" && (
-            <span className="inline-flex items-center gap-1 text-sm text-red-600">
+            <span className="inline-flex items-center gap-1 text-sm text-destructive-ink">
               <AlertTriangle className="h-4 w-4" /> {saveState.message}
             </span>
           )}

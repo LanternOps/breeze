@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Risposta predefinita"
+    "button": "Risposta predefinita",
+    "loadFailed": "Impossibile caricare le risposte predefinite."
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -721,7 +722,14 @@
       "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il ticket è stato spostato. Viene ricaricato.",
       "blockedCurrency": "Questo ticket ha {{timeCount}} registrazioni di tempo non fatturate e {{partCount}} parti non fatturate valorizzate in {{sourceCurrency}}, ma {{targetOrg}} fattura in {{targetCurrency}}. Fatturale prima, oppure sposta comunque: gli importi restano in {{sourceCurrency}} e possono essere fatturati solo su una bozza in {{sourceCurrency}}.",
       "acceptCurrency": "Capisco che questi importi restano in {{sourceCurrency}} e non vengono convertiti.",
-      "moveAnyway": "Sposta comunque"
+      "moveAnyway": "Sposta comunque",
+      "loses": "Lo spostamento rimuove da questo ticket:",
+      "losesDevice": "Il dispositivo {{device}}",
+      "losesDeviceUnnamed": "Il dispositivo collegato",
+      "losesContact": "Il contatto del richiedente. Nome ed email restano sul ticket.",
+      "losesLinks": "Collegamenti a ticket correlati: {{count}}",
+      "losesLinksUnknown": "Collegamenti a ticket correlati, se presenti",
+      "draftsUnknown": "Impossibile verificare se ci sono bozze dell’IA. Se ci sono, lo spostamento le elimina."
     },
     "merge": {
       "open": "Unisci a…",
@@ -883,7 +891,11 @@
     },
     "resolve": {
       "noteLabel": "Nota di risoluzione (visibile al richiedente)",
-      "submit": "Risolvi ticket"
+      "submit": "Risolvi ticket",
+      "timerRunning": "Il tuo timer è ancora in corso su questo ticket. La risoluzione non lo arresta.",
+      "alertsOpen_one": "{{count}} avviso collegato è ancora aperto. Risolvere il ticket non lo chiude.",
+      "alertsOpen_other": "{{count}} avvisi collegati sono ancora aperti. Risolvere il ticket non li chiude.",
+      "showAlerts": "Mostra gli avvisi collegati"
     },
     "pending": {
       "reasonLabel": "Che cosa stai aspettando? (facoltativo)",
@@ -1100,6 +1112,9 @@
     },
     "held": {
       "chip": "In attesa di approvazione del cliente",
+      "declined": "Non approvato",
+      "expired": "Approvazione scaduta",
+      "withdrawn": "Richiesta annullata",
       "writeOff": "Storna",
       "writeOffTitle": "Stornare il tempo trattenuto?",
       "writeOffMessage": "Questo tempo è trattenuto perché il cliente non lo ha approvato. Stornandolo viene contrassegnato come senza addebito e non verrà fatturato.",

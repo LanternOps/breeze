@@ -1,6 +1,12 @@
 import { useTranslation } from 'react-i18next';
 import type { AiAgentRunWorkspaceDto } from '@breeze/shared';
 import { downloadArtifact } from '@/lib/downloadArtifact';
+import { formatNumber } from '@/lib/i18n/format';
+
+/** "1.8s", "1,8 Sek.": one digit after the point, so that a column of steps lines up. */
+const secondsText = (ms: number): string => formatNumber(ms / 1000, {
+  style: 'unit', unit: 'second', unitDisplay: 'narrow', minimumFractionDigits: 1, maximumFractionDigits: 1,
+});
 
 /** Literal keys, so that the key-usage scan sees them. */
 function statusLabel(t: (key: string) => string, status: string): string {
@@ -48,7 +54,7 @@ export default function RunWorkspaceSection({
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.workspace.cpu')}</dt>
-          <dd>{workspace.cpuMs === null ? '—' : `${(workspace.cpuMs / 1000).toFixed(1)}s`}</dd>
+          <dd>{workspace.cpuMs === null ? '—' : secondsText(workspace.cpuMs)}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t('aiAgentsPage.runs.detail.workspace.steps')}</dt>
@@ -73,7 +79,7 @@ export default function RunWorkspaceSection({
                     ? t('aiAgentsPage.runs.detail.workspace.noExitCode')
                     : `${t('aiAgentsPage.runs.detail.workspace.exitCode')} ${step.exitCode}`}
               </span>
-              <span className="text-muted-foreground">{(step.durationMs / 1000).toFixed(1)}s</span>
+              <span className="text-muted-foreground">{secondsText(step.durationMs)}</span>
               {step.scriptArtifactHandle ? (
                 <a
                   data-testid={`run-workspace-step-script-${step.ordinal}`}

@@ -1,4 +1,4 @@
-import { encodeAlertsHash } from '@/components/alerts/alertsHash';
+import { encodeAlertsHash } from '@/components/alerts/alertsLink';
 import { visibleTabs } from '@/components/organizations/record/orgRecordTabs';
 import { DEVICE_STATIC_PAGES } from '@/lib/deviceStaticPages';
 import { hasPermission } from '@/lib/permissions';

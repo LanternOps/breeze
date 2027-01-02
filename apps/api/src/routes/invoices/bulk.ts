@@ -7,10 +7,12 @@ import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services
 import { BULK_ID_LIMIT, bulkInvoiceIdsSchema, bulkVoidInvoicesSchema } from '@breeze/shared';
 import { runOutsideDbContext, withDbAccessContext } from '../../db';
 import { runBulkIsolated } from '../../lib/bulkOps';
-import { deleteDraftInvoice, getInvoiceTimeChanges, issueInvoice, takeOverTimeHours, voidInvoice } from '../../services/invoiceService';
-import { draftsWithTimeLines } from '../../services/invoiceListQuery';
-import { sameTimeChanges, type InvoiceTimeChange } from '../../services/invoiceTimeLineRefresh';
-import { invoiceActorFrom, handleServiceError } from './invoices';
+import {
+  deleteDraftInvoice, draftsWithSourceLines, getInvoiceSourceChanges, getInvoiceTimeChanges, issueInvoice, takeOverSourceChanges, takeOverTimeHours, voidInvoice,
+} from '../../services/invoiceService';
+import { sameSourceChanges, sameTimeChanges, type InvoiceSourceChange, type InvoiceTimeChange, type ShownSourceChange } from '../../services/invoiceTimeLineRefresh';
+import { invoiceActorFrom, handleServiceError, sourceChangesAudit } from './invoices';
+import { shownSourceChanges } from '../../services/invoiceSourceChangesSchema';
 import { assertBillingEnabledForPartner } from '../../services/billingEnabled';
 import { InvoiceServiceError, type InvoiceServiceErrorCode } from '../../services/invoiceTypes';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
@@ -45,7 +47,12 @@ const shownLines = z.array(z.object({ lineId: z.string().guid(), lineQuantity: h
 /** What the person answered for a draft whose hours were corrected: lines that take the hours of the timesheet, lines that keep theirs. */
 const bulkIssueSchema = bulkInvoiceIdsSchema.extend({
   timeChanges: z.array(
-    z.object({ invoiceId: z.string().guid(), take: shownLines, keep: shownLines })
+    z.object({
+      invoiceId: z.string().guid(), take: shownLines, keep: shownLines,
+      // Everything that differs, not only the hours. Empty lists say: nothing differed when I asked. Wins over `take` and `keep`.
+      changes: z.object({ take: shownSourceChanges, keep: shownSourceChanges })
+        .refine(({ take, keep }) => new Set([...take, ...keep].map((l) => l.lineId)).size === take.length + keep.length, 'a line is named twice').optional(),
+    })
       .refine(({ take, keep }) => new Set([...take, ...keep].map((l) => l.lineId)).size === take.length + keep.length, 'a line is named twice'),
   ).max(BULK_ID_LIMIT).default([])
     .refine((answers) => new Set(answers.map((a) => a.invoiceId)).size === answers.length, 'an invoice is named twice'),
@@ -58,12 +65,19 @@ invoiceBulkRoutes.get('/bulk-time-changes', scopes, readPerm,
     try {
       await assertBulkBillingEnabled(c);
       const actor = invoiceActorFrom(c);
+      // `data` names the hours, for a page that knows no other difference; `changes` every one.
       const data: Array<{ invoiceId: string; lines: InvoiceTimeChange[] }> = [];
-      for (const invoiceId of await draftsWithTimeLines(c.req.valid('query').ids, actor)) {
-        const lines = await getInvoiceTimeChanges(invoiceId, actor);
-        if (lines.length > 0) data.push({ invoiceId, lines });
+      const changes: Array<{ invoiceId: string; changes: InvoiceSourceChange[] }> = [];
+      for (const invoiceId of await draftsWithSourceLines(c.req.valid('query').ids, actor)) {
+        // With billing off for its organization a draft is not issued either: it is left out of the question, and the others are asked about.
+        const found = await getInvoiceSourceChanges(invoiceId, actor).catch((err: unknown) => {
+          if (err instanceof InvoiceServiceError && err.code === 'BILLING_DISABLED') return { lines: [], changes: [] };
+          throw err;
+        });
+        if (found.lines.length > 0) data.push({ invoiceId, lines: found.lines });
+        if (found.changes.length > 0) changes.push({ invoiceId, changes: found.changes });
       }
-      return c.json({ data });
+      return c.json({ data, changes });
     } catch (err) { return handleServiceError(c, err); }
   });
 
@@ -78,7 +92,7 @@ invoiceBulkRoutes.post('/bulk-issue', scopes, sendPerm, zValidator('json', bulkI
     const { ids, timeChanges } = c.req.valid('json');
     // Hours are taken over with the permission of the invoice's own question.
     const perms = c.get('permissions') as UserPermissions | undefined;
-    if (timeChanges.some((a) => a.take.length > 0)
+    if (timeChanges.some((a) => (a.changes ?? a).take.length > 0)
       && !(perms && hasPermission(perms, PERMISSIONS.INVOICES_WRITE.resource, PERMISSIONS.INVOICES_WRITE.action))) {
       throw new HTTPException(403, { message: 'Insufficient permissions' });
     }
@@ -86,7 +100,26 @@ invoiceBulkRoutes.post('/bulk-issue', scopes, sendPerm, zValidator('json', bulkI
     const leftOutForHours = new Set<string>();
     const hoursTaken = new Set<string>();
     const issuedIds = new Set<string>();
+    const issueWithChanges = async (id: string, { take, keep }: { take: ShownSourceChange[]; keep: ShownSourceChange[] }) => {
+      if (take.length > 0) {
+        // As below: first look whether the whole answer still fits, then take over in a transaction of its own.
+        if (!sameSourceChanges((await getInvoiceSourceChanges(id, actor)).changes, [...take, ...keep])) {
+          throw new InvoiceServiceError('The time or parts on this draft are not what was shown.', 409, 'TIME_ENTRY_CHANGED');
+        }
+        await runOutsideDbContext(() => withDbAccessContext(ctx, async () => {
+          writeRouteAudit(c, sourceChangesAudit(await takeOverSourceChanges(id, take, actor), { bulk: true }));
+        }));
+        hoursTaken.add(id);
+      }
+      return issueInvoice(id, actor, { sourceChanges: { kept: keep, taken: take } });
+    };
     const issueOne = async (id: string) => {
+      const everything = answers.get(id)?.changes;
+      if (everything) {
+        const issued = await issueWithChanges(id, everything);
+        issuedIds.add(id);
+        return issued;
+      }
       const { take, keep } = answers.get(id) ?? { take: [], keep: [] };
       if (take.length > 0) {
         // So that no hours are taken over into a draft that is then left out. The check that counts is the issue's own.

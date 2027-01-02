@@ -122,7 +122,8 @@ describe('a link to one asset', () => {
   it('with #checks: its checks, and New check is prefilled', async () => {
     open(`?assetId=${ID}#checks`);
     await waitFor(() => expect(reads(/^\/monitors/).at(-1)).toContain(`assetId=${ID}`));
-    fireEvent.click(screen.getByTestId('monitoring-page-new-check'));
+    // One button: the one of the list, which takes the asset with it.
+    fireEvent.click(await screen.findByRole('button', { name: 'New check' }));
     expect(navigateTo).toHaveBeenCalledTimes(1);
     expect(navigateTo).toHaveBeenCalledWith(`/alerts/monitors/new#kind=network_check&assetId=${ID}`);
   });

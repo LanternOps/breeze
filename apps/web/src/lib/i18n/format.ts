@@ -35,3 +35,11 @@ export function formatCurrency(
 export function formatPercent(value: number, options: Intl.NumberFormatOptions = {}): string {
   return new Intl.NumberFormat(resolvedFormattingLocale(), { style: 'percent', ...options }).format(value);
 }
+
+/**
+ * "A, B and C". The joining word belongs to the sentence around it, so it is in the language that is shown now,
+ * not in the one a person chose and that is still to come: the first render is in English, as the server drew it.
+ */
+export function formatList(items: string[], options: Intl.ListFormatOptions = { style: 'long', type: 'conjunction' }): string {
+  return new Intl.ListFormat(i18n.resolvedLanguage ?? i18n.language, options).format(items);
+}

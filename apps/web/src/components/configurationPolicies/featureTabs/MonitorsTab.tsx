@@ -15,9 +15,10 @@ import { fetchWithAuth, useAuthStore } from "../../../stores/auth";
 import ReadFailed from "../../shared/ReadFailed";
 import { MissingValue, StateRegion, loadErrorFromThrown, readBody, type LoadError } from "../../shared/states";
 import { usePermissions } from "@/lib/permissions";
+import { useSiteLimit } from "@/lib/siteLimit";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
-import { resolvedFormattingLocale } from "@/lib/i18n/format";
+import { formatList } from "@/lib/i18n/format";
 import { NumberInput } from "./DraftInputs";
 
 type MonitorCatalogEntry = {
@@ -105,7 +106,10 @@ export default function MonitorsTab({
   // What POST /monitor-definitions asks for.
   // A policy for all organizations takes the new monitor only from a person who has all of them.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
-  const mayCreateMonitor = usePermissions().can("alerts", "write") && (!isPartnerPolicy || canManagePartnerWide);
+  // It refuses a person who is limited to some sites, whatever the policy.
+  const siteLimited = useSiteLimit() === "limited";
+  const { can } = usePermissions();
+  const mayCreateMonitor = can("alerts", "write") && !siteLimited && (!isPartnerPolicy || canManagePartnerWide);
   const { t } = useTranslation("policies");
   const linkOf = (type: string) => allLinks.find((link) => link.featureType === type);
   const inlineRules = (linkOf("alert_rule")?.inlineSettings as { items?: Array<{ name?: string; conditions?: Array<Record<string, unknown>> }> } | undefined)?.items ?? [];
@@ -332,7 +336,16 @@ export default function MonitorsTab({
     if (ok) await refreshLinks();
   };
 
+  // Retired links are hidden by the policy API; conversion checks its own sources and hides empty previews.
+  const conversion = policyId && (
+    <>
+      <NeedsConversionPanel key={policyId} policyId={policyId} hasLegacyRows readOnly={readOnly} onChanged={() => void refreshLinks()} />
+      <ConversionLedger policyId={policyId} revision={ledgerRevision} readOnly={readOnly} onChanged={() => void refreshLinks()} />
+    </>
+  );
+
   return (
+    <>
     <FeatureTabShell
       title={meta.label}
       description={meta.description}
@@ -351,6 +364,7 @@ export default function MonitorsTab({
           {t('configurationPolicies.featureTabs.monitorsTab.helpText')}
         </p>
         <div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <label className="text-sm font-medium" htmlFor="monitors-tab-attach-select">
             {i18n.t(
               "policies:configurationPolicies.featureTabs.monitorsTab.attachMonitor",
@@ -364,6 +378,7 @@ export default function MonitorsTab({
               {t('configurationPolicies.featureTabs.monitorsTab.createMonitor')}
             </a>
           )}
+          </div>
           <select
             id="monitors-tab-attach-select"
             data-testid="monitors-tab-attach-select"
@@ -422,11 +437,11 @@ export default function MonitorsTab({
             <div>
               <p className="font-medium">{t('configurationPolicies.featureTabs.monitorsTab.recommended.title')}</p>
               <p className="text-muted-foreground">{t('configurationPolicies.featureTabs.monitorsTab.recommended.body', {
-                names: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(builtIns.map((b) => b.name)),
+                names: formatList(builtIns.map((b) => b.name)),
               })}</p>
             </div>
             <button type="button" data-testid="monitors-tab-recommended-attach"
-              className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-primary-foreground"
+              className="inline-flex min-h-9 items-center rounded-md bg-primary px-3 text-left text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
               onClick={attachBuiltIns}>
               {t('configurationPolicies.featureTabs.monitorsTab.recommended.action')}
             </button>
@@ -583,7 +598,7 @@ export default function MonitorsTab({
                         type="button"
                         data-testid={`monitors-tab-item-enabled-${it.monitorId}`}
                         onClick={() => handleToggleEnabled(it.monitorId)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${it.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${it.enabled ? "bg-emerald-500/80" : "bg-muted"}`}
                       >
                         <span
                           className={`inline-block h-5 w-5 rounded-full bg-white transition ${it.enabled ? "translate-x-5" : "translate-x-1"}`}
@@ -673,16 +688,14 @@ export default function MonitorsTab({
             })}
           </ul>
         )}
-        {/* Retired links are hidden by the policy API; conversion checks its own sources and hides empty previews. */}
-        {/* Conversion writes its own records and is not part of this form's
-            Save (#12469); a read-only viewer gets none of its controls. */}
-        {!readOnly && policyId && (
-          <div data-feature-dirty-ignore>
-            <NeedsConversionPanel key={policyId} policyId={policyId} hasLegacyRows onChanged={() => void refreshLinks()} />
-            <ConversionLedger policyId={policyId} revision={ledgerRevision} onChanged={() => void refreshLinks()} />
-          </div>
-        )}
+        {/* Conversion writes its own records and is not part of this form's Save (#12469). */}
+        {!readOnly && conversion && <div data-feature-dirty-ignore className="space-y-6">{conversion}</div>}
       </div>
     </FeatureTabShell>
+    {/* For reading it stands outside the locked form, where Retry and "more" would do nothing. */}
+    {readOnly && conversion && can("alerts", "read") && (
+      <div data-testid="monitors-tab-conversion-reading" className="mt-6 space-y-6 empty:hidden">{conversion}</div>
+    )}
+    </>
   );
 }

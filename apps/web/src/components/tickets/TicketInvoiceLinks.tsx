@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { readTicketInvoices, type TicketInvoice } from '../../lib/api/invoices';
-import { formatDateOnly } from '../../lib/dateOnly';
+import { parseDateOnly } from '../../lib/dateOnly';
 import { formatDate } from '../../lib/dateTimeFormat';
 import { usePermissions } from '../../lib/permissions';
 import { onBillingChanged } from '../../lib/timerActions';
@@ -47,7 +47,7 @@ export default function TicketInvoiceLinks({ ticketId, readAgain = 0 }: {
               <li key={invoice.id} className="flex flex-wrap items-baseline gap-x-2">
                 <EntityLink kind="invoice" id={invoice.id} name={invoiceName(t, invoice)} className="font-medium" testId={`ticket-invoice-link-${invoice.id}`} />
                 <span className="text-muted-foreground">
-                  {invoiceStateLabel(t, invoice)} · {invoice.issueDate ? formatDateOnly(invoice.issueDate) : formatDate(invoice.createdAt)}
+                  {invoiceStateLabel(t, invoice)} · {formatDate(invoice.issueDate ? parseDateOnly(invoice.issueDate) : invoice.createdAt, { dateStyle: 'medium' })}
                 </span>
               </li>
             ))}

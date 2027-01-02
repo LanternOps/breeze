@@ -69,8 +69,7 @@ export const COLUMN_IDS = [
 
 export type ColumnId = (typeof COLUMN_IDS)[number];
 
-// The labels live in `@breeze/shared` so the server CSV export writes the same
-// header text as the Column chooser.
+// The CSV header text, stable English; the Column chooser has its own translated words.
 export const COLUMN_LABELS: Readonly<Record<ColumnId, string>> = DEVICE_LIST_COLUMN_LABELS;
 
 /**

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight } from 'lucide-react';
@@ -11,12 +11,14 @@ import TicketLinksCard from './TicketLinksCard';
 import TicketTypeChip from './TicketTypeChip';
 import TicketTagEditor from './TicketTagEditor';
 import TicketInvoiceAction from './TicketInvoiceAction';
+import TicketInvoiceLinks from './TicketInvoiceLinks';
 import { usePermissions } from '../../lib/permissions';
 import { MissingValue } from '../shared/states/MissingValue';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
 import { ticketSourceLabel } from './ticketSourceLabel';
 import type { TicketDetail } from './ticketConfig';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 interface SectionProps {
   id: string;
@@ -55,7 +57,8 @@ interface Props {
   currencyCode?: string;
   onTypeChange: (ticketType: TicketType) => void;
   onCategoryChange: (categoryId: string | null) => void;
-  onFieldSave: (patch: Record<string, unknown>) => void;
+  /** A promise, where there is one, ends when the save is answered, also when it was refused. */
+  onFieldSave: (patch: Record<string, unknown>) => void | Promise<void>;
 }
 
 const FIELD = 'rounded-md border bg-background px-2 py-1 text-xs';
@@ -65,29 +68,42 @@ const FIELD = 'rounded-md border bg-background px-2 py-1 text-xs';
  * nothing is saved until the field is left or Enter is pressed. Escape takes the
  * saved date back. Read from the field and not from state: only the field knows
  * that a date is half typed (`badInput`), which its value shows as no date.
+ * A date that is not saved yet is unsaved work: reload, Back and closing ask.
  */
-function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: boolean; onSave: (day: string | null) => void }) {
+function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: boolean; onSave: (day: string | null) => void | Promise<void> }) {
   const { t } = useTranslation('tickets');
   const errorId = useId();
   /** null: nothing typed since the last save. */
   const [typed, setTyped] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
+  /** The day whose save is under way: shown, and what the next one is compared with. */
+  const [sending, setSending] = useState<{ day: string } | null>(null);
+  const current = sending?.day ?? saved;
+  const input = useRef<HTMLInputElement>(null);
+  useUnsavedGuard(() => {
+    const field = input.current;
+    return !!field && !field.disabled && (field.validity.badInput || field.value !== current);
+  }, t('settings:partnerSettingsPage.unsavedConfirm'));
 
   const save = (field: HTMLInputElement) => {
     const day = field.value;
     const year = Number(day.split('-')[0]);
-    if (field.validity.badInput || (day !== '' && day !== saved && (year < 2000 || year > 9999))) {
+    if (field.validity.badInput || (day !== '' && day !== current && (year < 2000 || year > 9999))) {
       setRefused(true);
       return;
     }
     setTyped(null);
     setRefused(false);
-    if (day !== saved) onSave(day || null);
+    if (day === current) return;
+    const sent = { day };
+    setSending(sent);
+    void Promise.resolve(onSave(day || null)).finally(() => setSending((s) => (s === sent ? null : s)));
   };
 
   return (
     <>
       <input
+        ref={input}
         type="date"
         data-testid="ticket-workbench-due"
         aria-label={t('ticketWorkbench.dueDate')}
@@ -95,7 +111,7 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
         aria-describedby={refused ? errorId : undefined}
         // Without it the year takes six digits.
         max="9999-12-31"
-        value={typed ?? saved}
+        value={typed ?? current}
         onChange={(e) => { setTyped(e.target.value); setRefused(false); }}
         onBlur={(e) => save(e.currentTarget)}
         onKeyDown={(e) => {
@@ -106,7 +122,7 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
           // This Escape is used up: the page would leave the field, and the next one the ticket.
           e.preventDefault();
           // By hand: to React a half-typed date and no date are the same value.
-          field.value = saved;
+          field.value = current;
           setTyped(null);
           setRefused(false);
         }}
@@ -253,6 +269,8 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, canWrit
             <TicketInvoiceAction key={ticket.id} ticketId={ticket.id} billingRead={billingRead?.ticketId === ticket.id ? billingRead.state : 'loading'} />
           </div>
         )}
+        {/* "Create invoice" lists them itself. It asks for its own permission; its route refuses an organization. */}
+        {!orgScope && (merged || !canInvoice) && <TicketInvoiceLinks key={ticket.id} ticketId={ticket.id} />}
       </DetailsSection>
 
       <DetailsSection

@@ -7,7 +7,7 @@
  * - get_playbook_history (Tier 1): View past playbook executions
  */
 
-import { db } from '../db';
+import { db, withDbTransactionIfHeld } from '../db';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import {
   devices,
@@ -49,6 +49,11 @@ async function verifyDeviceAccess(
   return { device };
 }
 
+/**
+ * Each handler below runs every query in a savepoint (`withDbTransactionIfHeld`)
+ * with the catch outside it: a failed query would otherwise abort the caller's
+ * transaction, and the sentence of the catch would never reach the assistant.
+ */
 export function registerPlaybookTools(aiTools: Map<string, AiTool>): void {
   function registerTool(tool: AiTool): void {
     aiTools.set(tool.definition.name, tool);
@@ -102,7 +107,7 @@ registerTool({
       // A-W05 (5c): over-fetch by one to report hasMore/nextCursor without a
       // separate COUNT; `steps` (jsonb) is replaced by `stepCount`/
       // `stepNames` unless the caller opts in.
-      const rows = await db
+      const rows = await withDbTransactionIfHeld(() => db
         .select({
           id: playbookDefinitions.id,
           name: playbookDefinitions.name,
@@ -119,7 +124,7 @@ registerTool({
         // concurrent inserts. `id` is the final, unique tiebreaker.
         .orderBy(playbookDefinitions.category, playbookDefinitions.name, playbookDefinitions.id)
         .limit(limit + 1)
-        .offset(offset);
+        .offset(offset));
 
       const playbooks = rows.map(({ steps, ...rest }) => {
         const stepList = Array.isArray(steps) ? (steps as Array<{ name?: string; type?: string }>) : [];
@@ -189,17 +194,17 @@ registerTool({
         playbookConditions.push(sql`(${playbookDefinitions.isBuiltIn} = true OR ${orgCond})`);
       }
 
-      const [playbook] = await db
+      const [playbook] = await withDbTransactionIfHeld(() => db
         .select()
         .from(playbookDefinitions)
         .where(and(...playbookConditions))
-        .limit(1);
+        .limit(1));
 
       if (!playbook) {
         return JSON.stringify({ error: 'Playbook not found or access denied' });
       }
 
-      const permissionCheck = await checkPlaybookRequiredPermissions(playbook.requiredPermissions, auth);
+      const permissionCheck = await withDbTransactionIfHeld(() => checkPlaybookRequiredPermissions(playbook.requiredPermissions, auth));
       if (!permissionCheck.allowed) {
         return JSON.stringify({
           error: permissionCheck.error ?? 'Missing required permissions for this playbook',
@@ -207,7 +212,7 @@ registerTool({
         });
       }
 
-      const access = await verifyDeviceAccess(deviceId, auth);
+      const access = await withDbTransactionIfHeld(() => verifyDeviceAccess(deviceId, auth));
       if ('error' in access) return JSON.stringify({ error: access.error });
       const { device } = access;
 
@@ -230,14 +235,14 @@ registerTool({
       // `triggeredBy: 'ai'` varchar tag is untouched either way — it already
       // flags every AI-originated execution regardless of which principal
       // triggered it.
-      const [userRow] = await db
+      const [userRow] = await withDbTransactionIfHeld(() => db
         .select({ id: users.id })
         .from(users)
         .where(eq(users.id, auth.user.id))
-        .limit(1);
+        .limit(1));
       const safeTriggeredByUserId = userRow ? auth.user.id : null;
 
-      const [execution] = await db
+      const [execution] = await withDbTransactionIfHeld(() => db
         .insert(playbookExecutions)
         .values({
           orgId: device.orgId,
@@ -255,7 +260,7 @@ registerTool({
           triggeredBy: 'ai',
           triggeredByUserId: safeTriggeredByUserId,
         })
-        .returning();
+        .returning());
 
       if (!execution) {
         return JSON.stringify({ error: 'Failed to create playbook execution record' });
@@ -374,7 +379,7 @@ registerTool({
 
       const limit = Math.min(Math.max(1, Number(input.limit) || 20), 100);
 
-      const executions = await db
+      const executions = await withDbTransactionIfHeld(() => db
         .select({
           id: playbookExecutions.id,
           status: playbookExecutions.status,
@@ -395,7 +400,7 @@ registerTool({
         .leftJoin(devices, eq(playbookExecutions.deviceId, devices.id))
         .where(conditions.length > 0 ? and(...conditions) : undefined)
         .orderBy(desc(playbookExecutions.createdAt))
-        .limit(limit);
+        .limit(limit));
 
       return JSON.stringify({ executions, count: executions.length });
     } catch (err) {

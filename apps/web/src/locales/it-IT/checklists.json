@@ -56,7 +56,7 @@
   "templates": {
     "title": "Modelli di checklist",
     "subtitle": "Procedure riutilizzabili che i tuoi tecnici possono applicare a qualsiasi ticket.",
-    "allOrganizations": "Tutte le org",
+    "allOrganizations": "Tutte le organizzazioni",
     "partnerWideHint": "Si applica a ogni organizzazione che gestisci, ora e in futuro.",
     "thisOrganizationOnly": "Solo questa organizzazione",
     "scope": "Chi può usare questo modello",

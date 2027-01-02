@@ -120,6 +120,19 @@ describe('useScriptRun: Schedule…', () => {
     expect(screen.queryByTestId('confirm-fleet-action')).toBeNull();
   });
 
+  it.each([
+    ['Leave them out of the schedule', ['d1']],
+    ['Keep them', ['d1', 'd2']],
+  ])('a device whose system the script does not support: %s', async (answer, ids) => {
+    render(<Host devices={[device('d1'), device('d2', { os: 'macos' })]} />);
+    openPicker();
+    await pressSchedule();
+    nothingOpened();
+    expect(screen.getByTestId('script-schedule-systems')).toHaveTextContent('pc-d2');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: answer })); });
+    expect(stored().target.items.map(({ id }) => id)).toEqual(ids);
+  });
+
   it('a click on a row asks and runs as before', async () => {
     render(<Host />);
     openPicker();

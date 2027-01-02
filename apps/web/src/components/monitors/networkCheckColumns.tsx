@@ -45,7 +45,8 @@ const STATUS_LOOK: Record<string, { icon: typeof CheckCircle; tone: string }> = 
 
 const CHIP = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium';
 
-export const CHECK_COLUMNS = ['name', 'type', 'asset', 'target', 'monitor', 'status', 'response', 'interval', 'lastChecked'];
+/** What the list is for comes first: on a laptop the end of the row lies outside the frame. */
+export const CHECK_COLUMNS = ['name', 'status', 'lastChecked', 'response', 'type', 'asset', 'target', 'monitor', 'interval'];
 
 /** The name the page knows for an asset; null until the assets of the organization are read. */
 export const checkedAssetName = (asset: CheckedAsset | undefined): string | null =>
@@ -72,7 +73,7 @@ export function networkCheckColumns({ t, assets, sites, onOpen }: {
       exportValue: (check) => check.name,
       cell: (check) => (
         <span className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => onOpen(check)} className="break-words text-left font-medium text-primary hover:underline">
+          <button type="button" onClick={() => onOpen(check)} className="min-w-40 break-words text-left font-medium text-primary hover:underline">
             {check.name}
           </button>
           {!check.isActive && <span className={`${CHIP} ${CHIP_TONE.neutral}`}>{t('common:states.inactive')}</span>}

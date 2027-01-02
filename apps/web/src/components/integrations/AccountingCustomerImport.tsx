@@ -3,8 +3,9 @@ import { fetchWithAuth } from "../../stores/auth";
 import { runAction } from "../../lib/runAction";
 import { usePermissions } from "@/lib/permissions";
 import { useOpensRecords } from "@/hooks/useOpensRecords";
+import { CHIP_TONE } from "../shared/chipTones";
 import { showToast } from "../shared/Toast";
-import { EntityLink } from "../shared/EntityLink";
+import { EntityLink, WHOLE_ENTITY_NAME } from "../shared/EntityLink";
 import ReadFailed from "../shared/ReadFailed";
 import { FilterBar } from "../shared/filter/FilterBar";
 import { ObjectList } from "../shared/list/ObjectList";
@@ -151,7 +152,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
       cell: (c) => (
         <span className="break-words">
           {c.organizationId
-            ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} className="[&>span]:whitespace-normal [&>span]:break-words" />
+            ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} className={WHOLE_ENTITY_NAME} />
             : c.displayName}
           {c.active === false && (
             <span
@@ -175,7 +176,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
       cell: (c) => c.alreadyImported && (
         <span
           data-testid={`${provider}-import-badge-${c.id}`}
-          className="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700"
+          className={`rounded-full border px-2 py-0.5 text-xs ${CHIP_TONE.success}`}
         >
           {t("accountingCustomerImport.alreadyImported", { provider: providerName })}
         </span>
@@ -197,10 +198,10 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
   return (
     <div
       data-testid={`${provider}-import-panel`}
-      className="mt-6 border-t border-gray-200 pt-6"
+      className="mt-6 border-t pt-6"
     >
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-gray-900">
+        <h3 className="text-sm font-semibold text-foreground">
           {t("accountingCustomerImport.importCustomers", { provider: providerName })}
         </h3>
         <button
@@ -208,7 +209,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
           data-testid={`${provider}-import-load`}
           onClick={load}
           disabled={loading}
-          className="rounded-md bg-gray-100 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50"
+          className="rounded-md bg-muted px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent disabled:opacity-50"
         >
           {loading
             ? t("accountingCustomerImport.loading", { provider: providerName })
@@ -244,7 +245,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
 
       {customers && customers.length === 0 && (
         <p
-          className="mt-4 text-sm text-gray-500"
+          className="mt-4 text-sm text-muted-foreground"
           data-testid={`${provider}-import-empty`}
         >
           {t("accountingCustomerImport.noCustomersFoundInProvider", { provider: providerName })}
@@ -254,7 +255,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
       {customers && customers.length > 0 && (
         <>
           {supplierOnlyCount > 0 && (
-            <label className="mt-3 flex items-center gap-2 text-xs text-gray-600">
+            <label className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
               <input
                 type="checkbox"
                 data-testid={`${provider}-import-show-all`}
@@ -301,15 +302,15 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
 
           {failures.length > 0 && (
             <div
-              className="mt-4 rounded-md border border-red-200 bg-red-50 p-3"
+              className={`mt-4 rounded-md border p-3 ${CHIP_TONE.danger}`}
               data-testid={`${provider}-import-failures`}
             >
-              <p className="text-sm font-medium text-red-800">
+              <p className="text-sm font-medium">
                 {t("accountingCustomerImport.customerFailedCount", { provider: providerName,
                   count: failures.length,
                 })}
               </p>
-              <ul className="mt-2 space-y-1 text-xs text-red-700">
+              <ul className="mt-2 space-y-1 text-xs">
                 {failures.map((f) => (
                   <li
                     key={f.customerId}

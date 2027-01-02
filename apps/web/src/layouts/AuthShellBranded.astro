@@ -62,12 +62,12 @@ const ssrBranding = loginContext ? loginContext.branding : undefined;
       <AuthPanelBranding tagline={tagline} year={new Date().getFullYear()} partnerSlug={partnerSlug} ssrBranding={ssrBranding} client:load />
 
       <!-- Right form panel -->
-      <div class="flex flex-1 flex-col items-center justify-center px-6 py-12 sm:px-12">
+      <div class="flex min-w-0 flex-1 flex-col items-center justify-center px-6 py-12 sm:px-12">
         <main class="w-full max-w-md">
           <slot />
         </main>
         {footerLinks.length > 0 && (
-          <footer class="mt-10 flex gap-4 text-xs text-muted-foreground">
+          <footer class="mt-10 flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
             {footerLinks.map((link) => (
               <a href={link.href} class="underline-offset-4 hover:text-foreground hover:underline">
                 {tServer(Astro.locals.locale, /* i18n-dynamic */ link.key)}

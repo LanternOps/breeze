@@ -726,14 +726,16 @@
     "placeholders": {
       "name": "e.g. Pilot, Broad",
       "description": "Optional — what this ring is for",
-      "noDeadline": "No deadline"
+      "noDeadline": "When the hold ends"
     },
     "help": {
-      "rolloutOrder": "Lower numbers roll out first."
+      "rolloutOrder": "Only sets the place of the ring in the list. To make a ring wait longer than another, turn on “Auto-approve” and give it more days under “Hold after release”.",
+      "deadlineDays": "Days after the time under “Hold after release” ends, or after the release if there is no hold. After that, an approved patch that is still missing counts as overdue in patch compliance. Without a value it counts as soon as the hold ends. Without a release date (for example Linux, winget, Homebrew), the day the device first had the patch pending counts as the release. Nothing is installed by itself when the days pass.",
+      "rebootGraceHours": "Saved with the ring, but not used yet. How long a user can postpone a restart is set in the Patches settings of the configuration policy."
     },
     "installEnforcement": {
       "title": "Install enforcement",
-      "description": "How long devices have to install approved patches, and how long a user can defer the reboot. Reboot behavior itself is set per policy on the Patch tab."
+      "description": "When approved patches count as overdue, and which versions are held back. When patches are installed and devices restart is set in the Patches settings of the configuration policy."
     },
     "featureUpdates": {
       "title": "Windows feature updates",

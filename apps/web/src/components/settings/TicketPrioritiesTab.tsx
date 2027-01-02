@@ -13,6 +13,7 @@ import { parseSlaMinutes } from './slaMinutes';
 import ReadFailed from '../shared/ReadFailed';
 import { useListFocus } from '../shared/list/useListFocus';
 import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
+import { translatedPriorityLabel } from '../tickets/ticketWorkbenchTypes';
 import { useUnsavedForm } from './unsavedForms';
 
 // Authoritative built-in SLA defaults (mirrors PRIORITY_SLA_DEFAULTS in apps/api).
@@ -171,7 +172,7 @@ export default function TicketPrioritiesTab() {
     setSaving(false);
   }, [draft, saving]);
 
-  const nameOf = (p: TicketPriority, field: (typeof FIELDS)[number]) => `${priorityConfig[p].label} ${t(/* i18n-dynamic */ LABEL_KEYS[field])}`;
+  const nameOf = (p: TicketPriority, field: (typeof FIELDS)[number]) => `${translatedPriorityLabel(null, p, t)} ${t(/* i18n-dynamic */ LABEL_KEYS[field])}`;
 
   return (
     <div className="max-w-3xl" data-testid="ticket-priorities-tab">
@@ -201,14 +202,14 @@ export default function TicketPrioritiesTab() {
               <tbody className="divide-y">
                 {PRIORITY_ORDER.map((p) => (
                   <tr key={p} data-testid={`priority-row-${p}`}>
-                    <td className="py-3 pr-4 font-medium">{priorityConfig[p].label}</td>
+                    <td className="py-3 pr-4 font-medium">{translatedPriorityLabel(null, p, t)}</td>
                     <td className="py-3 pr-4">
                       <input
                         type="text"
                         value={draft[p].label}
                         onChange={(e) => updateRow(p, 'label', e.target.value)}
                         maxLength={40}
-                        placeholder={priorityConfig[p].label}
+                        placeholder={translatedPriorityLabel(null, p, t)}
                         aria-label={nameOf(p, 'label')}
                         className="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
                         data-testid={`priority-label-${p}`}
@@ -254,7 +255,7 @@ export default function TicketPrioritiesTab() {
                 type="button"
                 onClick={() => void save()}
                 aria-disabled={saving}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="priorities-save"
               >
                 {saving ? t('ticketPrioritiesTab.saving') : t('ticketPrioritiesTab.save')}

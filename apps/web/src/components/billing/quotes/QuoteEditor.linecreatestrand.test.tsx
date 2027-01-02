@@ -24,7 +24,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import QuoteEditor from './QuoteEditor';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { addCatalogLine, addManualLine } from '../../../lib/api/quotes';
-import { createCatalogItem } from '../../../lib/api/catalog';
+import { createCatalogItem, listCatalog } from '../../../lib/api/catalog';
 
 vi.mock('../../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
@@ -271,5 +271,22 @@ describe('QuoteEditor — a catalog/manual line created server-side is never sil
     ));
     // No contradictory "could not add the line" — the line itself succeeded.
     expect(toastMessages().join(' | ')).not.toMatch(/could not add the line/i);
+  });
+
+  it.each([[true, 2], [false, 0]])('a new catalog item reads the list again where it was opened (%s), and nowhere else', async (opened, reads) => {
+    addManualLineMock.mockResolvedValue(okRes({ id: 'line-new' }));
+    createCatalogItemMock.mockResolvedValue(okRes({ id: 'cat-new' }));
+    vi.mocked(listCatalog).mockClear();
+    const onChanged = vi.fn().mockResolvedValue(true);
+    await mountEditor(onChanged);
+    if (opened) fireEvent.click(screen.getByTestId('quote-block-add-catalog-blk-1'));
+    else fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-blk-1'));
+    fireEvent.click(screen.getByTestId('quote-line-mode-blk-1-manual'));
+    fireEvent.change(screen.getByTestId('quote-manual-name-blk-1'), { target: { value: 'On-site setup' } });
+    fireEvent.click(screen.getByTestId('quote-manual-save-catalog-blk-1'));
+    fireEvent.click(screen.getByTestId('quote-manual-add-blk-1'));
+    await waitFor(() => expect(createCatalogItemMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(listCatalog).toHaveBeenCalledTimes(reads);
   });
 });

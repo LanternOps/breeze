@@ -5,6 +5,7 @@ import "../../lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
 import { asList } from "@/lib/asList";
 import { formatTimeAgo } from "@/lib/formatTime";
+import { usePermissions } from "@/lib/permissions";
 import type { DeviceStatus } from "./deviceTypes";
 import HashLink from "../shared/HashLink";
 import { SEVERITY_CHIP } from '../shared/chipTones';
@@ -36,6 +37,8 @@ export default function DeviceOverviewState({
   onOpenTab,
 }: Props) {
   const { t } = useTranslation("devices");
+  // No link to a page that the person cannot open.
+  const opensAlert = usePermissions().can("alerts", "read");
   const [alerts, setAlerts] = useState<OpenAlert[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -167,9 +170,13 @@ export default function DeviceOverviewState({
               >
                 {t(/* i18n-dynamic */ `recordWords.severity.${alert.severity}`, { defaultValue: alert.severity })}
               </span>
-              <a href={`/alerts/${alert.id}`} className="min-w-0 truncate text-sm hover:underline">
-                {alert.title}
-              </a>
+              {opensAlert ? (
+                <a href={`/alerts/${alert.id}`} className="min-w-0 truncate text-sm hover:underline">
+                  {alert.title}
+                </a>
+              ) : (
+                <span className="min-w-0 truncate text-sm">{alert.title}</span>
+              )}
             </li>
           ))}
         </ul>

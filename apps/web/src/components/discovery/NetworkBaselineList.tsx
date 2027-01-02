@@ -36,7 +36,7 @@ interface NetworkBaselineListProps {
   onDelete: (baseline: NetworkBaseline) => void;
 }
 
-const DEFAULT_COLUMNS = ['subnet', 'site', 'schedule', 'lastScan', 'knownDevices'];
+const DEFAULT_COLUMNS = ['subnet', 'schedule', 'knownDevices', 'site', 'lastScan'];
 
 function alertNames(baseline: NetworkBaseline, t: TFunction): string {
   const { newDevice, disappeared, changed, rogueDevice } = baseline.alertSettings;
@@ -63,11 +63,7 @@ function columnsOf(t: TFunction, siteNames: ReadonlyMap<string, string>, timezon
         </>
       ),
     },
-    {
-      id: 'site', sortKey: 'site', label: t('common:labels.site'),
-      exportValue: (baseline) => siteNames.get(baseline.siteId) ?? baseline.siteId,
-      cell: (baseline) => <EntityLink kind="site" id={baseline.siteId} name={siteNames.get(baseline.siteId) ?? baseline.siteId} />,
-    },
+    // The schedule and the count before the rest: the actions cover the end of the row beside the form.
     {
       id: 'schedule', sortKey: 'schedule', label: t('discovery:networkBaselinesPanel.columns.schedule'),
       // By how often it scans; a paused one has no interval.
@@ -96,14 +92,25 @@ function columnsOf(t: TFunction, siteNames: ReadonlyMap<string, string>, timezon
       ),
     },
     {
-      id: 'lastScan', sortKey: 'lastScan', label: t('discovery:networkBaselinesPanel.columns.lastScan'),
-      exportValue: (baseline) => baseline.lastScanAt,
-      cell: (baseline) => (baseline.lastScanAt ? formatDateTime(baseline.lastScanAt, timezone) : <MissingValue reason="notApplicable" />),
-    },
-    {
       id: 'knownDevices', sortKey: 'knownDevices', label: t('discovery:networkBaselinesPanel.columns.knownDevices'),
       exportValue: (baseline) => baseline.knownDevices.length,
       cell: (baseline) => baseline.knownDevices.length,
+    },
+    {
+      id: 'site', sortKey: 'site', label: t('common:labels.site'),
+      // A name that the person may not see stays away, and so does the link: its address is the id.
+      exportValue: (baseline) => siteNames.get(baseline.siteId) ?? t('common:filters.value.unknownSite'),
+      cell: (baseline) => {
+        const name = siteNames.get(baseline.siteId);
+        return name
+          ? <div className="sm:max-w-48"><EntityLink kind="site" id={baseline.siteId} name={name} /></div>
+          : <span className="text-muted-foreground">{t('common:filters.value.unknownSite')}</span>;
+      },
+    },
+    {
+      id: 'lastScan', sortKey: 'lastScan', label: t('discovery:networkBaselinesPanel.columns.lastScan'),
+      exportValue: (baseline) => baseline.lastScanAt,
+      cell: (baseline) => (baseline.lastScanAt ? formatDateTime(baseline.lastScanAt, timezone) : <MissingValue reason="notApplicable" />),
     },
   ];
 }

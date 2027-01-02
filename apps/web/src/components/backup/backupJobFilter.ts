@@ -8,19 +8,15 @@
 // the open job; it is no part of the filter. The list had keys of its own
 // before the shared filter bar (`class=<status>`, `config=<name>`): links with
 // them still open and are rewritten to the one form.
-import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import type { FilterCondition } from '@breeze/shared';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
-import { isAnyOf, isGroup } from '../shared/filter/filterGroup';
 import type { LegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
 import type { FilterSupports } from '../shared/filter/types';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import type { ListQueryState } from '../shared/list/types';
-import { parseListHash } from '../shared/list/useListHashState';
 import { JOB_STATUSES } from './backupJobFilterCatalog';
 import { asksForKnownValues, meetsValueFilter, valueFilterSupports } from './valueFilter';
-
-type Entry = FilterConditionGroup['conditions'][number];
 
 const isStatus = (value: unknown): boolean => (JOB_STATUSES as readonly unknown[]).includes(value);
 
@@ -108,24 +104,4 @@ export function keepListOnJobLink(hash: string, before: string): string {
   if (!params['job'] || LIST_KEYS.some((key) => params[key])) return hash;
   const shown = parseHashGrammar(before, []).params;
   return writeHashKeys(hash, Object.fromEntries(LIST_KEYS.filter((key) => shown[key]).map((key) => [key, shown[key]!])), []);
-}
-
-/** Whether the entry names something that only one organization has. */
-const namesOwnRecord = (entry: Entry): boolean =>
-  (isGroup(entry) ? entry.conditions.some(namesOwnRecord) : entry.field === 'config' || entry.field === 'device');
-
-/**
- * What of the list's address means the same in another organization, or null: a
- * status does, a device, a configuration, a search and a job do not. A filter
- * that cannot be read is kept as it is, so the list goes on holding.
- */
-export function jobListAcrossOrgSwitch(hash: string): string | null {
-  const { filter, unreadableFilter } = parseListHash(hash, BACKUP_JOBS_HASH);
-  // An "any of" that names one of these cannot lose it: the rest alone would say something else.
-  const entries: Entry[] = filter === null ? [] : isAnyOf(filter) ? [filter] : filter.conditions;
-  const rest = entries.filter((entry) => !namesOwnRecord(entry));
-  const only = rest.length === 1 ? rest[0]! : null;
-  // One group that is left is the filter itself: inside another one it could be edited in Advanced only.
-  const kept = unreadableFilter ?? encodeListFilter(only && isGroup(only) ? only : { operator: 'AND', conditions: rest });
-  return writeHashKeys('', { filters: kept ? [kept] : null }, []).replace(/^#/, '') || null;
 }

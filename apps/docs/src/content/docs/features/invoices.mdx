@@ -66,7 +66,7 @@ Nothing of this is billed or changed by the message. Entries that you may not op
 
 Work can be on more than one draft until one of them is issued. When you assemble work that is on a draft already, Breeze asks first: **Open the draft** takes you to it, and **Make another one** creates a second draft. Of the drafts with the same work only one can be issued. When only part of the work is on a draft, the question says how many items that are; the others are not billed by issuing that draft. If somebody else creates a draft while the question is open, Breeze asks again.
 
-A ticket names the drafts and invoices that hold its work, above **Create invoice**, for everybody who may read invoices and create one.
+A ticket names the drafts and invoices that hold its work, for everybody on the partner's side who may read invoices, also when they may not create one.
 
 Once an invoice is issued, the time entries and parts it billed are locked: their hours, rates, quantities, and prices can no longer be edited (descriptions and notes still can). Void and reissue the invoice if an amount needs to change.
 
@@ -119,7 +119,7 @@ On a draft, group headings show the ticket's current subject and category. From 
 3. On an issued invoice, click **Send invoice** to email it to the customer.
 </Steps>
 
-**Issue & Send** and **Send invoice** open a message with the organization's billing contact filled in under **To**. You can also set **Cc**, **Subject**, **Message (optional)**, and **Attach the invoice PDF**. After issue only the due date can still be changed, by clicking it on the **Detail** tab. The email carries a secure link to the invoice, where your customer can view and download it without signing in. Once you have connected Stripe under **Settings → Integrations**, they can also pay there, the email button reads **View & pay invoice** instead of **View invoice**, and the PDF carries a **Pay online** link. Until then the dialog shows where to connect it.
+**Issue & Send** and **Send invoice** open a message with the organization's billing contact filled in under **To**. You can also set **Cc**, **Subject**, **Message (optional)**, and **Attach the invoice PDF**. After issue only the due date can still be changed, by clicking it on the **Detail** tab. Breeze does not send a new due date to a connected accounting system, so change it there too. The email carries a secure link to the invoice, where your customer can view and download it without signing in. Once you have connected Stripe under **Settings → Integrations**, they can also pay there, the email button reads **View & pay invoice** instead of **View invoice**, and the PDF carries a **Pay online** link. Until then the dialog shows where to connect it.
 
 Partners edit the invoice email under **Settings → Partner → Email templates** (Invoice) -- subject, heading, button label, and HTML body. Merge variables: `{{invoice_number}}`, `{{partner_name}}`, `{{total}}`, `{{due_date}}`, `{{portal_url}}`, and `{{cta_button}}` (places the button). The pay/view button always uses the server invoice link; partners cannot point it somewhere else. A personal message, the PDF note, amount due, and your email signature still appear around that body. Leave it on the default to keep the built-in wording. This does not change the email card's accent bar or pull colors from the Branding tab.
 
@@ -136,15 +136,21 @@ If a technician corrects a time entry's note or start time after a draft invoice
 - Lines whose entry was deleted, billed on another invoice or is no longer billable on this draft are skipped and listed. A line whose entry was billed on another invoice blocks **Issue** until you remove it.
 - Only drafts can be refreshed; issued and void invoices are refused.
 
-#### Hours corrected after the draft was created
+#### Time or parts changed after the draft was created
 
-When you click **Issue** or **Issue & Send**, Breeze compares the hours of each time-entry line with its time entry. If any differ, it lists them with the hours on the invoice and the hours on the timesheet. Tick the lines that take the timesheet hours and click **Use the timesheet hours**, or click **Keep the invoice hours**. A line whose quantity you edited by hand is listed too. The usual question with the invoice total follows.
+When you click **Issue** or **Issue & Send**, Breeze compares each time-entry and part line with its source. It lists the lines that bill something else than the timesheet or the part says now, with the amount and the price on both sides:
 
-An API client can read the differences with `GET /invoices/:id/time-changes` and take hours over with `POST /invoices/:id/time-changes`. `POST /invoices/:id/issue` never changes hours; it names the lines that differ in `timeEntryChanges`.
+- the hours, the rate, or a part's quantity or price were changed. A quantity or price you edited by hand on the invoice is listed too;
+- the work is no longer billable, or a contract covers it now;
+- the time entry or part was deleted or moved to another organization.
 
-**Issue** for several invoices in the list asks too. The question names each draft whose hours were corrected. For each one you choose: leave it out, keep the invoice hours, or use the timesheet hours for the lines you tick. A draft you do not answer for is left out and stays a draft; the others are issued. If the hours or amounts change after you were asked, that draft is not issued, and the question names it again. If the hours cannot be checked, nothing can be issued until **Retry** succeeds. Invoices that could not be issued are named afterwards and stay selected.
+All lines start ticked, except those whose price would go up: that may be a discount you typed on the draft. Tick the lines to change and click **Update the ticked lines**: they take the current quantity and price, and work that is no longer billed comes off the invoice. Or click **Keep the invoice as it is**. A line whose work was deleted, moved or is covered by a contract can't be kept, because the invoice can't be issued with it. The usual question with the invoice total follows. If something changes again before you confirm, nothing is issued and Breeze asks again. Nothing on a draft changes unless you choose it.
 
-An API client reads the differences of up to 50 invoices with `GET /invoices/bulk-time-changes?ids=…` and sends the answers as `timeChanges` with `POST /invoices/bulk-issue`. Drafts with differing hours and no answer are not issued; `leftOutForHours` names them. Each answered line carries the hours and amounts that were read (`lineQuantity`, `lineTotal`, `entryQuantity`, `entryTotal`); if they are different by then, the draft is not issued either. `notIssued` names every requested invoice that was not issued. `hoursTakenNotIssued` names drafts that took the timesheet hours over but could not be issued for another reason.
+If a line was already billed on another invoice, the draft is not issued, and Breeze names the line with a link to its ticket.
+
+**Issue** for several invoices in the list asks too. The question names each draft in which something changed. For each one you choose: leave it out, keep the invoice as it is, or update the lines you tick. A draft you do not answer for is left out and stays a draft; the others are issued. If something changes after you were asked, that draft is not issued, and the question names it again. If the changes cannot be checked, nothing can be issued until **Retry** succeeds. Invoices that could not be issued are named afterwards and stay selected.
+
+An API client can read the differences with `GET /invoices/:id/time-changes`: `changes` lists every difference, `lines` only the corrected hours. Send the chosen ones back as `changes` with `POST /invoices/:id/time-changes`. `POST /invoices/:id/issue` and `/send` accept the answer as `sourceChanges` with `kept` and `taken`; if it no longer matches, the answer is 409 `TIME_ENTRY_CHANGED` and nothing is issued. Without `sourceChanges` the draft is issued as it stands. For up to 50 invoices at once, `GET /invoices/bulk-time-changes?ids=…` lists the differences, and each element of `timeChanges` in `POST /invoices/bulk-issue` takes the answer as `changes` with `take` and `keep`. `leftOutForHours` names the drafts that were left out, `notIssued` every requested invoice that was not issued, and `hoursTakenNotIssued` the drafts that were updated but could not be issued for another reason.
 
 When you upgrade to v0.123.0, time-entry lines already on draft invoices are treated as hand-edited, so a refresh never overwrites a description that existed before the upgrade.
 
@@ -184,7 +190,11 @@ Setting these once per customer means invoices carry the right tax and address w
 
 ## Voiding and Reissuing
 
-If an issued invoice needs to be cancelled, click **Void invoice** on its **Detail** tab and enter a **Reason**. Tick **Reissue as a new draft** to also create a fresh draft you can correct and issue anew -- keeping the original on record for audit purposes. The time and parts on a voided invoice can be billed again. The billing period of a contract stays billed: to bill that period again, tick **Reissue as a new draft**.
+If an issued invoice needs to be cancelled, click **Void invoice** on its **Detail** tab and enter a **Reason**. Tick **Reissue as a new draft** to also create a fresh draft you can correct and issue anew -- keeping the original on record for audit purposes. The time and parts on a voided invoice can be billed again. The question before voiding says what stays billed, also when the invoice comes from an accepted quote and bills a contract. The billing period of a contract stays billed: to bill that period again, tick **Reissue as a new draft**. The same is true of an invoice for the hours over a block of hours. An invoice that you excluded from automatic payments stays excluded when you reissue it.
+
+Deleting a contract's draft with **Delete draft** doesn't release its period either, so correct the draft instead of deleting it. If the draft also replaced the invoice of an accepted quote, the question says both: the period stays billed, and the lines of the quote can't be billed again with **Reissue as a new draft**.
+
+Voiding the invoice of an accepted quote does not release the quote's lines, and the quote can't be accepted again: to bill them again, tick **Reissue as a new draft**. The invoice of an accepted quote keeps what the customer signed when you reissue it: the deposit, the tax rate, and the terms, even if your defaults changed since. Lines you correct on the new draft are taxed at that signed rate. The two invoices link to each other, and the quote's **View invoice** and payment link lead to the new invoice. The payment link works again once the new invoice is issued. If you delete the new draft, the quote's lines can't be billed again this way, because the old invoice is void.
 
 **An invoice with payments applied to it cannot be voided.** Breeze refuses the void and tells you how much is applied, rather than silently un-applying the payments and leaving the money unaccounted for: *"This invoice has &lt;amount&gt; of payments applied to it. Remove those payments first (and in QuickBooks, if it is synced there), then void the invoice."* Remove the payments, then void. This applies to every invoice, whether or not it is synced to an accounting integration -- see [Accounting Integrations](/features/accounting-integrations/#payment-push).
 
@@ -212,10 +222,10 @@ Select invoices using the checkboxes in the invoice list to reveal a bulk action
 
 | Action | Permission required | Notes |
 |--------|---------------------|-------|
-| **Issue** | Invoice send; also Invoice write to use the timesheet hours | Issues the selected draft invoices, and asks first about [hours corrected after a draft was created](#hours-corrected-after-the-draft-was-created) |
+| **Issue** | Invoice send; also Invoice write to update lines | Issues the selected draft invoices, and asks first about [time or parts changed after a draft was created](#time-or-parts-changed-after-the-draft-was-created) |
 | **Void** | Invoice send | Prompts for a void reason; applies to all selected issued invoices |
 | **Push to QuickBooks** or **Push to Xero** | Invoice write and accounting manage | Queues the selected invoices for your connected accounting system; shown only with a connection that accepts invoices |
-| **Delete drafts** | Invoice write | Deletes all selected draft invoices. If one of them bills a contract, the question says so: the contract's billing period stays billed and no new invoice is made for it, so correct such a draft instead of deleting it |
+| **Delete drafts** | Invoice write | Deletes all selected draft invoices. If one of them involves a contract, the question names it: if that draft billed the contract's period, the period stays billed and no new invoice is made for it, so correct such a draft instead of deleting it |
 
 Actions run per-item in isolation, so partial success is possible -- a message reports how many succeeded, were skipped, and failed.
 

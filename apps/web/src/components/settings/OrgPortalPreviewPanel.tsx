@@ -129,18 +129,18 @@ export default function OrgPortalPreviewPanel({ orgId, refreshKey = 0 }: { orgId
   return (
     <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="org-portal-preview">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0 break-words">
           <h2 className="text-lg font-semibold">{t('orgPortalSettingsEditor.preview.title')}</h2>
           <p className="mt-1 text-sm text-muted-foreground" data-testid="org-portal-preview-subtitle">
             {t('orgPortalSettingsEditor.preview.subtitle', { who })}
           </p>
         </div>
-        <label className="text-sm">
+        <label className="min-w-0 max-w-full text-sm">
           <span className="mr-2 text-muted-foreground">{t('orgPortalSettingsEditor.preview.pickerLabel')}</span>
           <select
             value={portalUserId}
             onChange={(e) => setPortalUserId(e.target.value)}
-            className="rounded-md border bg-background px-2 py-1"
+            className="max-w-full rounded-md border bg-background px-2 py-1"
             data-testid="org-portal-preview-user"
           >
             <option value="">{t('orgPortalSettingsEditor.preview.pickerAll')}</option>

@@ -73,7 +73,7 @@ beforeEach(() => {
 const channels = () => screen.getByTestId('monitor-editor-channels');
 const channelBox = (channelId: string) => screen.getByTestId(`monitor-editor-channel-${channelId}`) as HTMLInputElement;
 const policy = () => screen.getByTestId('monitor-editor-escalation-policy') as HTMLSelectElement;
-const actionChannel = (index: number) => document.getElementById(`action-${index}-notification-channel`) as HTMLSelectElement;
+const actionChannel = (index: number) => screen.getAllByRole<HTMLSelectElement>('combobox', { name: 'Notification Channel' })[index]!;
 const shown = (select: HTMLSelectElement) => select.selectedOptions[0]?.textContent;
 
 function tabThrough(control: Element) {

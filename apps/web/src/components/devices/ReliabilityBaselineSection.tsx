@@ -11,6 +11,7 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import ReliabilityBaselineDialog from './ReliabilityBaselineDialog';
+import { useDeviceTimezone } from './deviceTimezone';
 
 export type ReliabilityBaselineReason = 'reimaged' | 'remediated' | 'hardware_replaced';
 export type ReliabilityBaselineSource = 'manual' | 'bare_metal_recovery';
@@ -77,10 +78,10 @@ type LoadState =
   | { status: 'error' }
   | { status: 'ready'; markers: ReliabilityBaselineMarker[] };
 
-function formatMarkerDate(value: string): string {
+function formatMarkerDate(value: string, timeZone: string | undefined): string {
   // With the year: a marker can outlive the year it was set in, and the
   // history lists markers from any date.
-  return formatDateTime(value, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', fallback: value });
+  return formatDateTime(value, { timeZone, year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', fallback: value });
 }
 
 function markerAuthor(
@@ -107,6 +108,7 @@ function calendarDaysSince(value: string): number {
 export default function ReliabilityBaselineSection({ deviceId, snapshot, canWrite, onChanged }: ReliabilityBaselineSectionProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [historyOpen, setHistoryOpen] = useState(false);
   // Bumped after a write so the list refetches without blanking what is shown.
@@ -218,14 +220,14 @@ export default function ReliabilityBaselineSection({ deviceId, snapshot, canWrit
               {baseline.provisional
                 ? t('deviceReliabilityPanel.baseline.bannerProvisional', {
                     reason: reasonLabel(t, baseline.reason),
-                    date: formatMarkerDate(baseline.baselineAt),
+                    date: formatMarkerDate(baseline.baselineAt, timezone),
                     who: markerAuthor(t, activeMarker ?? baseline),
                     days: baseline.reportedDaysSinceBaseline,
                     required: REQUIRED_REPORTED_DAYS,
                   })
                 : t('deviceReliabilityPanel.baseline.bannerMature', {
                     reason: reasonLabel(t, baseline.reason),
-                    date: formatMarkerDate(baseline.baselineAt),
+                    date: formatMarkerDate(baseline.baselineAt, timezone),
                     who: markerAuthor(t, activeMarker ?? baseline),
                     count: calendarDaysSince(baseline.baselineAt),
                   })}
@@ -321,7 +323,7 @@ export default function ReliabilityBaselineSection({ deviceId, snapshot, canWrit
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="font-medium">{reasonLabel(t, marker.reason)}</span>
                     <span className="text-xs text-muted-foreground">
-                      {formatMarkerDate(marker.baselineAt)} · {markerAuthor(t, marker)}
+                      {formatMarkerDate(marker.baselineAt, timezone)} · {markerAuthor(t, marker)}
                     </span>
                     {marker.active && (
                       <span
@@ -334,7 +336,7 @@ export default function ReliabilityBaselineSection({ deviceId, snapshot, canWrit
                     {marker.clearedAt && (
                       <span
                         className="rounded-full border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                        title={formatMarkerDate(marker.clearedAt)}
+                        title={formatMarkerDate(marker.clearedAt, timezone)}
                       >
                         {t('deviceReliabilityPanel.baseline.cleared')}
                       </span>

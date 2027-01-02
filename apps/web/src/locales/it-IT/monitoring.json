@@ -617,7 +617,7 @@
   "activity": {
     "title": "Attività",
     "columns": {
-      "state": "Stato",
+      "state": "Stato del monitor",
       "openSince": "Aperto da",
       "episodesInWindow": "Episodi nella finestra",
       "escalated": "Escalato",
@@ -664,6 +664,12 @@
         "failed": "Non riuscito",
         "skippedPaused": "Ignorato (risposte sospese)",
         "skippedNoResponse": "Ignorato (nessuna risposta configurata)"
+      },
+      "columns": {
+        "startedAt": "Inizio",
+        "endReason": "Fine",
+        "response": "Risposta",
+        "alert": "Avviso"
       }
     }
   },

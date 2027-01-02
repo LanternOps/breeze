@@ -9,43 +9,47 @@ import {
   type ElevationFlowType,
   type ElevationRequest,
   type ElevationStatus,
-  FLOW_LABELS,
-  STATUS_LABELS,
+  FLOW_KEYS,
+  STATUS_KEYS,
   decisionAttribution,
-  requestTarget,
 } from './types';
+import { plainRequestTarget, requestTarget } from './requestTarget';
 import {
   EmptyState,
   ErrorAlert,
   FlowCell,
   Pager,
+  RequestDevice,
   RiskTierBadge,
+  RowCard,
+  RowCards,
   StatusBadge,
   btnGhostClass,
   selectClass,
   tableClass,
-  tableWrapClass,
   tbodyClass,
   tdClass,
+  tdDeviceClass,
+  tdUserClass,
   thClass,
   theadClass,
   theadRowClass,
   rowClass,
   useSeveralOrganizations,
 } from './ui';
-import { RowOrganization } from '../security/RowOrganization';
 import { DEFAULT_AUDIT_FILTERS, parseAuditHash, readDay, writeAuditHash, type AuditFilters } from './requestsHash';
 import { useHashState } from '@/lib/useHashState';
 import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
 import ReadFailed from '../shared/ReadFailed';
+import { CardField, ResponsiveTable } from '../shared/ResponsiveTable';
 import { NoMatchState, ReadRegion } from '../shared/states';
 import { useElevationRequests, type OnRead } from './useLiveRead';
-import { DeviceCell } from '../shared/list';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { endOfLocalDayIso, localDateInputValue } from '../../lib/localDate';
 import { formatNumber } from '../../lib/utils';
 import { showToast } from '../shared/Toast';
 import { useOrgStore } from '../../stores/orgStore';
+import { useFirstPageOfNextOrg } from './useFirstPageOfNextOrg';
 
 const STATUS_OPTIONS: Array<ElevationStatus | ''> = [
   '',
@@ -113,7 +117,7 @@ export function buildAuditCsv(rows: ElevationRequest[], organizations: readonly 
         r.deviceHostname ?? r.deviceId,
         r.siteName ?? '',
         r.subjectUsername,
-        requestTarget(r),
+        plainRequestTarget(r),
         r.targetExecutableSigner ?? '',
         r.targetExecutableHash ?? '',
         r.toolName ?? '',
@@ -164,6 +168,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
     (inPlace || typing ? replaceUrl : pushUrl)(`${window.location.pathname}${window.location.search}${hash}`);
   };
   const goToPage = (next: number) => change({ page: next }, true);
+  useFirstPageOfNextOrg((hash) => parseAuditHash(hash).page, () => goToPage(1));
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -240,6 +245,42 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
     }
   };
 
+  // In the table and in a card the same parts have test ids of their own.
+  const target = (r: ElevationRequest, testId: string) => (
+    <div className="flex items-center gap-1.5 max-sm:justify-end">
+      <span className="truncate" title={requestTarget(t, r)}>
+        {requestTarget(t, r)}
+      </span>
+      {r.flowType === 'ai_tool_action' && r.riskTier != null && (
+        <RiskTierBadge
+          tier={r.riskTier}
+          testId={`${testId}-risk-tier-${r.id}`}
+          title={t('pamPamAuditTab.table.riskTierTitle', {
+            defaultValue: 'Risk tier {{tier}}',
+            tier: r.riskTier,
+          })}
+        />
+      )}
+    </div>
+  );
+  const state = (r: ElevationRequest, testId: string) => {
+    const attribution = decisionAttribution(t, r);
+    return (
+      <>
+        <StatusBadge status={r.status} />
+        {attribution && (
+          <div
+            className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground"
+            data-testid={`${testId}-decided-by-${r.id}`}
+            title={attribution}
+          >
+            {attribution}
+          </div>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -255,7 +296,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
           >
             {STATUS_OPTIONS.map((s) => (
               <option key={s || 'all'} value={s}>
-                {s ? STATUS_LABELS[s] : t('pamPamAuditTab.filters.allStatuses', { defaultValue: 'All statuses' })}
+                {s ? t(/* i18n-dynamic */ STATUS_KEYS[s]) : t('pamPamAuditTab.filters.allStatuses', { defaultValue: 'All statuses' })}
               </option>
             ))}
           </select>
@@ -272,7 +313,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
           >
             {FLOW_OPTIONS.map((f) => (
               <option key={f || 'all'} value={f}>
-                {f ? FLOW_LABELS[f] : t('pamPamAuditTab.filters.allFlows', { defaultValue: 'All flows' })}
+                {f ? t(/* i18n-dynamic */ FLOW_KEYS[f]) : t('pamPamAuditTab.filters.allFlows', { defaultValue: 'All flows' })}
               </option>
             ))}
           </select>
@@ -351,70 +392,57 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
       ) : rows.length === 0 ? (
         <EmptyState icon={ScrollText} title={t('pamPamRequestsTab.empty.title')} testId="pam-audit-none" />
       ) : (
-        <div className={tableWrapClass}>
+        <ResponsiveTable
+          table={(
           <table className={tableClass}>
             <thead className={theadClass}>
               <tr className={theadRowClass}>
                 <th className={thClass}>{t('pamPamAuditTab.table.requested', { defaultValue: 'Requested' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.device', { defaultValue: 'Device' })}</th>
-                {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                 <th className={thClass}>{t('pamPamAuditTab.table.user', { defaultValue: 'User' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.target', { defaultValue: 'Target' })}</th>
-                <th className={thClass}>{t('pamPamAuditTab.table.flow', { defaultValue: 'Flow' })}</th>
                 <th className={thClass}>{t('pamPamAuditTab.table.status', { defaultValue: 'Status' })}</th>
+                <th className={thClass}>{t('pamPamAuditTab.table.flow', { defaultValue: 'Flow' })}</th>
               </tr>
             </thead>
             <tbody className={tbodyClass}>
-              {rows.map((r) => {
-                const attribution = decisionAttribution(r);
-                return (
+              {rows.map((r) => (
                 <tr key={r.id} className={rowClass} data-testid={`pam-audit-row-${r.id}`}>
-                  <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
+                  <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
                     {formatDateTime(r.requestedAt)}
                   </td>
-                  <td className={`${tdClass} font-medium`}>
-                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
+                  <td className={tdDeviceClass}>
+                    <RequestDevice request={r} showOrg={showOrg} />
                   </td>
-                  {showOrg && <td className={tdClass}><RowOrganization orgId={r.orgId} /></td>}
-                  <td className={tdClass}>{r.subjectUsername}</td>
-                  <td className={`${tdClass} max-w-[280px]`}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate" title={requestTarget(r)}>
-                        {requestTarget(r)}
-                      </span>
-                      {r.flowType === 'ai_tool_action' && r.riskTier != null && (
-                        <RiskTierBadge
-                          tier={r.riskTier}
-                          testId={`pam-audit-risk-tier-${r.id}`}
-                          title={t('pamPamAuditTab.table.riskTierTitle', {
-                            defaultValue: 'Risk tier {{tier}}',
-                            tier: r.riskTier,
-                          })}
-                        />
-                      )}
-                    </div>
+                  <td className={tdUserClass}>{r.subjectUsername}</td>
+                  <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
+                    {target(r, 'pam-audit')}
+                  </td>
+                  <td className={tdClass}>
+                    {state(r, 'pam-audit')}
                   </td>
                   <td className={`${tdClass} whitespace-nowrap`}>
                     <FlowCell flowType={r.flowType} />
                   </td>
-                  <td className={tdClass}>
-                    <StatusBadge status={r.status} />
-                    {attribution && (
-                      <div
-                        className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground"
-                        data-testid={`pam-audit-decided-by-${r.id}`}
-                        title={attribution}
-                      >
-                        {attribution}
-                      </div>
-                    )}
-                  </td>
                 </tr>
-                );
-              })}
+              ))}
             </tbody>
           </table>
-        </div>
+          )}
+          cards={(
+            <RowCards>
+              {rows.map((r) => (
+                <RowCard key={r.id} id={r.id} testId={`pam-audit-card-${r.id}`} title={<RequestDevice request={r} showOrg={showOrg} />}>
+                  <CardField label={t('pamPamAuditTab.table.user')}>{r.subjectUsername}</CardField>
+                  <CardField label={t('pamPamAuditTab.table.target')}>{target(r, 'pam-card-audit')}</CardField>
+                  <CardField label={t('pamPamAuditTab.table.requested')}>{formatDateTime(r.requestedAt)}</CardField>
+                  <CardField label={t('pamPamAuditTab.table.status')}>{state(r, 'pam-card-audit')}</CardField>
+                  <CardField label={t('pamPamAuditTab.table.flow')}><FlowCell flowType={r.flowType} /></CardField>
+                </RowCard>
+              ))}
+            </RowCards>
+          )}
+        />
       )}
       </div>
         )}

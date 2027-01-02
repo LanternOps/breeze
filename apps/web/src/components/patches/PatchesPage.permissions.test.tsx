@@ -154,7 +154,9 @@ describe('PatchesPage approvals follow devices:execute (#14309)', () => {
       screen.getByTestId('patch-bulk-decline'),
       desktop().getByTestId('patch-row-patch-2-unapprove'),
     ]) {
-      expect(control).toBeDisabled();
+      // The bar keeps its buttons for the keyboard; the row's own action is off in the browser's way.
+      if (control.dataset.testid?.startsWith('patch-bulk-')) expect(control).toHaveAttribute('aria-disabled', 'true');
+      else expect(control).toBeDisabled();
       expect(control).toHaveAttribute('title', HINT);
       fireEvent.click(control);
     }
@@ -230,7 +232,9 @@ describe('PatchesPage approvals follow devices:execute (#14309)', () => {
       screen.getByTestId('patch-bulk-decline'),
       desktop().getByTestId('patch-row-patch-2-unapprove'),
     ]) {
-      expect(control).toBeDisabled();
+      // The bar keeps its buttons for the keyboard; the row's own action is off in the browser's way.
+      if (control.dataset.testid?.startsWith('patch-bulk-')) expect(control).toHaveAttribute('aria-disabled', 'true');
+      else expect(control).toBeDisabled();
       expect(control).toHaveAttribute('title', PARTNER_LEVEL);
       fireEvent.click(control);
     }

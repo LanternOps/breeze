@@ -54,9 +54,10 @@
   },
   "aiRiskAiRiskDashboard": {
     "tabRefused": "„{{tab}}“ kann nicht angezeigt werden: Ihre Rolle erlaubt es nicht, KI-Sitzungen anderer Personen zu lesen. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
+    "tabRefusedPermission": "„{{tab}}“ kann nicht angezeigt werden: Ihrer Rolle fehlt die Berechtigung {{permission}}. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
     "aiRiskEngine": "KI-Governance",
     "analytics": "Analytik",
-    "approvals": "Zulassungen",
+    "approvals": "Genehmigungen",
     "denials": "Ablehnungen",
     "discovery": "Tool-Erkennung",
     "proposals": "Skriptvorschläge",
@@ -203,7 +204,7 @@
     "tool": "Werkzeug"
   },
   "aiRiskTierOverviewMatrix": {
-    "filterTools": "Filterwerkzeuge...",
+    "filterTools": "Werkzeuge filtern…",
     "guardrailTierMatrix": "Leitplanken-Stufenmatrix",
     "tier": "Stufe {{tier}}",
     "toolCount": "{{count}} Werkzeuge",
@@ -213,6 +214,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Durchschnittliche Dauer nach Tool (ms)",
     "avgMs": "Durchschn. ms",
+    "executions": "Ausführungen",
     "executionsOverTime": "Ausführungen im Zeitverlauf",
     "mostUsedToolsTop10": "Am häufigsten verwendete Tools (Top 10)",
     "noDurationDataAvailable": "Keine Daten zur Dauer verfügbar",
@@ -338,7 +340,6 @@
     "iocScansLink": "Suchen Sie die IOC-Scans von Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Weitere EDR",
     "statusError": "Andere EDR-Anbieter konnten nicht geprüft werden.",
     "title": "Erkennungen weiterer EDR-Anbieter",
     "loadFailed": "Die Erkennungen konnten nicht geladen werden",
@@ -580,6 +581,8 @@
     "impact": "Auswirkungen: {{value}}",
     "markComplete": "Als abgeschlossen markieren",
     "reopen": "Wieder öffnen",
+    "actionNamed": "{{action}}: „{{title}}“",
+    "actionNamedOrg": "{{action}}: „{{title}}“ für {{org}}",
     "reopenDone": "„{{title}}“ ist für {{org}} wieder offen.",
     "reopensOnReading": "Eine erledigte Empfehlung wird wieder geöffnet, wenn ein späterer Messwert das Problem noch zeigt. Eine verworfene bleibt verworfen, bis Sie sie wieder öffnen.",
     "loadFailed": "Die Empfehlungen konnten nicht geladen werden",
@@ -712,6 +715,7 @@
     "high": "Hoch",
     "low": "Niedrig",
     "medium": "Mittel",
+    "viewAllFlagged": "Alle markierten Geräte anzeigen",
     "moreDevices": "+{{count}} mehr",
     "networkDefense": "Netzwerkverteidigung",
     "noDevicesReportingYet": "Es wurden noch keine Geräte gemeldet",
@@ -761,60 +765,14 @@
   "securitySecurityPageHeader": {
     "refresh": "Aktualisieren"
   },
-  "securitySecurityPolicyEditor": {
-    "actions": "Aktionen",
-    "add": "Hinzufügen",
-    "addPathOrProcess": "Pfad oder Prozess hinzufügen",
-    "allOrganizations": "Alle Organisationen",
-    "autoQuarantine": "Automatische Quarantäne",
-    "behavioralMonitoring": "Verhaltensüberwachung",
-    "blockUntrustedUSBDevices": "Blockieren Sie nicht vertrauenswürdige USB Geräte",
-    "cloudThreatLookup": "Suche nach Cloud-Bedrohungen",
-    "cron": "Cron:",
-    "dayOfMonth": "Tag des Monats",
-    "dayOfWeek": "Wochentag",
-    "description": "Beschreibung",
-    "detectSuspiciousProcessBehaviorAndScripts": "Erkennen Sie verdächtiges Prozessverhalten und verdächtige Skripte.",
-    "disabled": "Deaktiviert",
-    "enabled": "Aktiviert",
-    "exclusions": "Ausschlüsse",
-    "failedToLoadPolicy": "Die Richtlinie konnte nicht geladen werden",
-    "failedToSavePolicy": "Die Richtlinie konnte nicht gespeichert werden",
-    "fri": "Fr",
-    "hour": "Stunde",
-    "minute": "Minute",
-    "mon": "Mo",
-    "moveThreatsToQuarantineImmediately": "Verschieben Sie Bedrohungen sofort in die Quarantäne.",
-    "notifyUserOnDetection": "Benutzer bei Erkennung benachrichtigen",
-    "partnerWideTemplate": "(partnerweite Vorlage)",
-    "policyName": "Richtlinienname",
-    "preventUnknownRemovableMedia": "Verhindern Sie unbekannte Wechselmedien.",
-    "realTimeFileMonitoring": "Dateiüberwachung in Echtzeit",
-    "realTimeProtection": "Echtzeitschutz",
-    "sat": "Sa",
-    "savePolicy": "Richtlinie speichern",
-    "saving": "Speichern...",
-    "scanNewAndModifiedFilesContinuously": "Scannen Sie kontinuierlich neue und geänderte Dateien.",
-    "scheduledScans": "Geplante Scans",
-    "scope": "Umfang",
-    "securityPolicyEditor": "Sicherheitsrichtlinien-Editor",
-    "sendDeviceNotificationsWhenThreatsAreFound": "Senden Sie Gerätebenachrichtigungen, wenn Bedrohungen gefunden werden.",
-    "skipTrustedLocationsDuringScans": "Überspringen Sie vertrauenswürdige Speicherorte bei Scans.",
-    "sun": "So",
-    "thisOrganizationOnly": "Nur diese Organisation",
-    "thu": "Do",
-    "tue": "Di",
-    "tuneProtectionSettingsForDeviceGroups": "Passen Sie die Schutzeinstellungen für Gerätegruppen an.",
-    "useCloudReputationForNewIndicators": "Nutzen Sie die Cloud-Reputation für neue Indikatoren.",
-    "wed": "Mi"
-  },
   "securitySecurityScanManager": {
     "scanStatus": {
       "cancelled": "Abgebrochen",
       "expired": "Abgelaufen"
     },
     "activeScans": "Aktive Scans",
-    "allScanRequestsFailed": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
+    "allScanRequestsFailed_one": "Die Scan-Anfrage ist fehlgeschlagen",
+    "allScanRequestsFailed_other": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "Scan auf {{device}} abbrechen?",
     "cancelMessage": "1 Gerät: Der Scan hat noch nicht begonnen und wird nicht ausgeführt. Beginnt ihn das Gerät vorher, führt es ihn zu Ende, und Breeze weist Sie darauf hin.",
@@ -1096,7 +1054,7 @@
     },
     "refresh": "Aktualisieren",
     "refreshing": "Wird aktualisiert",
-    "repeatSignalUsers": "Wiederholen Sie Signalbenutzer",
+    "repeatSignalUsers": "Benutzer mit wiederholten Signalen",
     "retry": "Versuchen Sie es noch einmal",
     "reviewUserRiskScoresEvidenceAnd": "Überprüfen Sie die Risikobewertungen der Benutzer, die zugrunde liegenden Nachweise und Ihre Bewertungsbezeichnungen.",
     "scoreImpact": "{{value}} Schlag",
@@ -1107,6 +1065,7 @@
     "scoringQuality_other": "Güte der Bewertung, letzte {{count}} Tage",
     "switchedOff": {
       "onServer": "Das Benutzerrisiko ist auf diesem Breeze-Server für alle Organisationen ausgeschaltet. Einschalten kann es die Person, die den Server betreibt.",
+      "title": "Die Benutzerrisikobewertung ist ausgeschaltet.",
       "inSettings": "Das Benutzerrisiko ist in den Einstellungen ausgeschaltet, die für diese Organisation gelten. Keine Einstellungsseite hat diesen Schalter: Bitten Sie die Person, die Ihren Breeze-Server betreibt, es einzuschalten."
     },
     "judgement": {
@@ -1250,7 +1209,7 @@
       "flow": "Ablauf",
       "allFlows": "Alle Abläufe",
       "from": "Von",
-      "to": "Zu"
+      "to": "Bis"
     },
     "actions": {
       "exporting": "Exportieren…",
@@ -1563,7 +1522,7 @@
     "preview": {
       "title": "Vorschau auf aktuelle Anfragen",
       "previewing": "Vorschau...",
-      "action": "Vorschau der Spiele",
+      "action": "Treffer ansehen",
       "matchedPrefix": "Hätte gepasst",
       "matchedSuffix": "von {{totalScanned}} Anfragen in den letzten {{windowDays}} Tagen",
       "truncated": "(neueste 5000 gescannte)",
@@ -1593,7 +1552,7 @@
       "disabled": "deaktiviert",
       "enabled": "aktiviert"
     },
-    "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); Das erste Spiel entscheidet.",
+    "description": "Softwarerichtlinien werden zuerst ausgewertet – vor diesen Regeln entscheidet eine Zulassungs-/Blockierlistenübereinstimmung. Die Regeln werden dann in der Reihenfolge ihrer Priorität ausgeführt (niedrigste zuerst); der erste Treffer entscheidet.",
     "requiresManagePolicy": "Nur Benutzer mit der Berechtigung pam.manage_policy können die Regeln und das Standardurteil ändern.",
     "actions": {
       "addRule": "Regel hinzufügen",
@@ -1741,7 +1700,8 @@
         "signers": "Unterzeichner",
         "signersHelp": "Ein Authenticode-Unterzeichner (Betreff CN) pro Zeile; ohne Berücksichtigung der Groß- und Kleinschreibung abgeglichen.",
         "signerPlaceholder": "z.B. Microsoft Corporation",
-        "signerNumber": "Unterzeichner {{number}}"
+        "signerNumber": "Unterzeichner {{number}}",
+        "fixedEntry": "Ein über die API angelegter Eintrag kann an den Fingerabdruck eines Zertifikats gebunden sein. Er lässt sich hier deshalb nur entfernen. Beim Speichern bleibt er unverändert."
       },
       "actions": {
         "removeSigner": "Unterzeichner entfernen",
@@ -1952,13 +1912,23 @@
       "continue": "Weiter",
       "confirmSecureDelete": "Sicheres Löschen bestätigen"
     },
+    "actionNames": {
+      "encrypt": "Verschlüsseln",
+      "quarantine": "In Quarantäne verschieben",
+      "secure_delete": "Sicher löschen",
+      "accept_risk": "Risiko akzeptieren",
+      "false_positive": "Falsch positiv"
+    },
     "confirm": {
       "title": "Zerstörerische Aktion",
-      "beforeAction": "Bevorstehende Aktion",
-      "findingCount": "{{count}} Befunde.",
-      "findingCount_one": "{{count}} Befund.",
-      "findingCount_other": "{{count}} Befunde.",
-      "afterCount": "Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen."
+      "sentence": {
+        "encrypt_one": "Sie sind dabei, {{formatted}} Befund zu verschlüsseln. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "encrypt_other": "Sie sind dabei, {{formatted}} Befunde zu verschlüsseln. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "quarantine_one": "Sie sind dabei, {{formatted}} Befund in Quarantäne zu verschieben. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "quarantine_other": "Sie sind dabei, {{formatted}} Befunde in Quarantäne zu verschieben. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "secure_delete_one": "Sie sind dabei, {{formatted}} Befund sicher zu löschen. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen.",
+        "secure_delete_other": "Sie sind dabei, {{formatted}} Befunde sicher zu löschen. Diese Aktion kann Dateien auf Zielgeräten ändern oder entfernen."
+      }
     },
     "secondApproval": {
       "notice": "Sicheres Löschen kann ein zweites Genehmigungstoken erfordern.",
@@ -2053,7 +2023,7 @@
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "API Token mit Zero Trust → Gateway → Lesebereich.",
+        "helpText": "API-Token mit zwei Berechtigungen: „Account Analytics: Read“ (um DNS-Ereignisse zu lesen) und „Zero Trust: Edit“ (um die Sperr- und Zulassungslisten zu ändern).",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "32-stelliges Hex aus dem Cloudflare-Dashboard"
       },
@@ -2066,7 +2036,7 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Pi-hole API Endpunkt + API Schlüssel. Verwenden Sie den LAN-routbaren Hostnamen.",
+        "helpText": "Adresse der Pi-hole-API und ihr Schlüssel. Das gehostete Breeze braucht eine Adresse, die aus dem Internet erreichbar ist; Namen und Adressen des lokalen Netzwerks lehnt es ab. Nur ein selbst gehostetes Breeze kann diese verwenden.",
         "apiKeyPlaceholder": "Pihole-API-Schlüssel von /admin",
         "apiEndpointPlaceholder": "http://pihole.local",
         "versionHelp": "Wähle die Hauptversion deines Pi-hole. v6 meldet sich mit einem App-Passwort an.",
@@ -2226,6 +2196,7 @@
     },
     "coverage": {
       "with": "Organisationen mit aktiver DNS-Integration: {{covered}} von {{total}}",
+      "withFailed": "Organisationen mit aktiver DNS-Integration: {{covered}} von {{total}}, {{failed}} mit fehlgeschlagener Synchronisierung",
       "sites": "Eine Integration wird für eine ganze Organisation eingerichtet. Sie kann nicht auf einen Standort begrenzt werden.",
       "without": "Organisationen ohne aktive DNS-Integration: {{total}}"
     },
@@ -2660,7 +2631,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Abhilfemaßnahmen",
-    "searchPlaceholder": "Prüfung, Gerät oder Baseline suchen...",
+    "searchPlaceholder": "Prüfung, Gerät, Baseline suchen",
     "tooltip": "Automatisierte Korrekturen für fehlgeschlagene CIS-Prüfungen. Jedes muss vor der Ausführung auf dem Zielgerät genehmigt werden.",
     "filters": {
       "allStatuses": "Alle Status",
@@ -2691,7 +2662,7 @@
       "rollback": "Rollback"
     },
     "table": {
-      "checkId": "Ausweis prüfen",
+      "checkId": "Prüfungs-ID",
       "device": "Gerät",
       "baseline": "Baseline",
       "action": "Aktion",
@@ -2766,7 +2737,7 @@
     "tabs": {
       "dashboard": "Dashboard",
       "baselines": "Baselines",
-      "approvals": "Zulassungen"
+      "approvals": "Genehmigungen"
     }
   },
   "auditBaselinesBaselineFormModal": {
@@ -3602,5 +3573,36 @@
     "epss": "Wahrscheinlichkeit einer Ausnutzung in den nächsten 30 Tagen (EPSS von FIRST.org).",
     "kev": "Steht im Katalog Known Exploited Vulnerabilities der CISA: wird in echten Angriffen aktiv ausgenutzt.",
     "patch": "Bereit: Ein verwalteter Patch steht auf dem Gerät aus und ist freigegeben; „Abhilfe schaffen“ installiert ihn. Auf die neueste Version aktualisieren: Der Hersteller hat eine Lösung, aber es steht kein freigegebener verwalteter Patch aus; aktualisieren Sie die Software direkt. —: Es ist noch keine Lösung bekannt."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "Ausstehend",
+      "approved": "Genehmigt",
+      "auto_approved": "Autom. genehmigt",
+      "denied": "Abgelehnt",
+      "expired": "Abgelaufen",
+      "revoked": "Widerrufen",
+      "actuating": "Wird umgesetzt",
+      "withdrawn": "Zurückgezogen"
+    },
+    "elevation": "Rechteerhöhung",
+    "flow": {
+      "uac_intercept": "UAC-Abfrage",
+      "tech_jit_admin": "JIT-Adminrechte",
+      "ai_tool_action": "KI-Tool-Aktion"
+    },
+    "verdict": {
+      "auto_approve": "Automatische Genehmigung",
+      "auto_deny": "Automatische Ablehnung",
+      "require_approval": "Genehmigung erforderlich",
+      "ignore": "Ignorieren"
+    },
+    "decided": {
+      "by": "von {{name}}",
+      "policy": "Richtlinie · {{name}}",
+      "rule": "Regel · {{name}}",
+      "somePolicy": "Softwarerichtlinie",
+      "someRule": "PAM-Regel"
+    }
   }
 }

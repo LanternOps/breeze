@@ -66,7 +66,7 @@ describe('DeviceQueuedActions', () => {
     expect(section).toBeTruthy();
     const rows = screen.getAllByTestId('queued-action-row');
     expect(rows).toHaveLength(1);
-    expect(rows[0].textContent).toContain('Software Install');
+    expect(rows[0].textContent).toContain('Install software');
     // `createdBy` is a bare user id with no name join on this endpoint — the
     // row must NEVER print the raw UUID (meaningless to an operator); it can
     // only say a human (vs. system) requested it.
@@ -329,7 +329,7 @@ describe('DeviceQueuedActions', () => {
 
       const banner = await screen.findByTestId('power-hold-banner');
       expect(banner.textContent).toContain('Reboot');
-      expect(banner.textContent).toContain('Install Patches');
+      expect(banner.textContent).toContain('Install patches');
       expect(banner.textContent).toContain('42 min');
       expect(screen.getByTestId('power-hold-mark-failed')).toBeTruthy();
       expect(fetchWithAuthMock).toHaveBeenCalledWith(
@@ -346,7 +346,7 @@ describe('DeviceQueuedActions', () => {
       render(<DeviceQueuedActions deviceId={deviceId} />);
 
       const banner = await screen.findByTestId('power-hold-banner');
-      expect(banner.textContent).toContain('Force Reboot');
+      expect(banner.textContent).toContain('Force reboot');
       expect(screen.getByTestId('power-hold-mark-failed')).toBeTruthy();
     });
 

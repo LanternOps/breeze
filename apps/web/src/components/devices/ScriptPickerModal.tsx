@@ -14,7 +14,7 @@ import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError'
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { ScheduleButton } from '../scripts/schedule/ScheduleButton';
-import type { ScheduleBlock } from '../scripts/schedule/scheduleRules';
+import { systemCheck, type ScheduleBlock, type ScheduleDevice, type SystemCheck } from '../scripts/schedule/scheduleRules';
 import { RunContextChip, RunContextSelect, isRunContextValue, launchRunContextFor } from '../common/RunContext';
 
 export type ScriptLanguage = 'powershell' | 'bash' | 'python' | 'cmd';
@@ -90,6 +90,15 @@ type ScriptPickerModalProps = {
     blockFor(script: Script): ScheduleBlock | null;
     /** The parameters have been checked. A chosen signed-in session belongs to a run now and is not handed over. */
     onSchedule(script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>): void;
+    /**
+     * For chosen devices: those whose system a script does not support are named before the schedule is made,
+     * and the person can leave them out. Absent for a device group: the dialog then says it without a number.
+     */
+    chosen?: {
+      devices: readonly ScheduleDevice[];
+      /** As `onSchedule`, without the devices of these ids. */
+      onScheduleWithout(leaveOut: string[], script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>): void;
+    };
     busy: boolean;
     /** What the host does with the press, or why the last one did not leave the page. */
     message: string | null;
@@ -98,6 +107,9 @@ type ScriptPickerModalProps = {
   /** Why nothing can run now: shown once, and the run controls are disabled. */
   runBlocked?: string;
 };
+
+/** How many devices are named whose system the script does not support. */
+const NAMED_DEVICES = 5;
 
 /** Reasons that do not depend on the script: one text for all buttons. */
 const SHARED_BLOCKS: ReadonlySet<ScheduleBlock> = new Set<ScheduleBlock>(['no_permission', 'several_owners', 'partner_forbidden']);
@@ -145,7 +157,16 @@ export default function ScriptPickerModal({
   // `busy` and `message` of the host can be those of an earlier dialog, or be about
   // another script: they count only after a press for what is on screen.
   const [schedulePressed, setSchedulePressed] = useState(false);
-  useEffect(() => setSchedulePressed(false), [isOpen]);
+  // A press that waits for an answer: the script does not support the system of some chosen devices.
+  const [systemQuestion, setSystemQuestion] = useState<
+    (SystemCheck & { script: Script; runAs: ScriptRunAsSelection; parameters?: Record<string, unknown> }) | null
+  >(null);
+  const systemTextId = useId();
+  const systemNoticeId = useId();
+  useEffect(() => {
+    setSchedulePressed(false);
+    setSystemQuestion(null);
+  }, [isOpen]);
   const [scripts, setScripts] = useState<Script[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -307,9 +328,25 @@ export default function ScriptPickerModal({
   const scheduling = schedulePressed && (schedule?.busy ?? false);
   const runDisabled = Boolean(runBlocked) || scheduling;
 
-  const handOver = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
+  const systemsFor = (script: Script) =>
+    systemCheck(script.osTypes, schedule?.chosen?.devices, Array.isArray(deviceOs) ? deviceOs : undefined);
+
+  const handOver = (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, leaveOut?: string[]) => {
+    setSystemQuestion(null);
     setSchedulePressed(true);
-    schedule?.onSchedule(script, runAs, parameters);
+    if (leaveOut) schedule?.chosen?.onScheduleWithout(leaveOut, script, runAs, parameters);
+    else schedule?.onSchedule(script, runAs, parameters);
+  };
+
+  /** Hands over, or asks first what becomes of the devices that cannot run the script. */
+  const requestSchedule = (event: ReactMouseEvent, script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>) => {
+    const check = systemsFor(script);
+    if (check.unsupported.length === 0) {
+      handOver(script, runAs, parameters);
+      return;
+    }
+    guardStepOpenedBy(event);
+    setSystemQuestion({ ...check, script, runAs, parameters });
   };
 
   const handleSelect = (script: Script, event: ReactMouseEvent, action: 'run' | 'schedule' = 'run') => {
@@ -323,7 +360,7 @@ export default function ScriptPickerModal({
     // at all runs straight through.
     if (!script.parameters || script.parameters.length === 0) {
       if (action === 'schedule') {
-        handOver(script, runAs, undefined);
+        requestSchedule(event, script, runAs);
         return;
       }
       if (onSelect(script, runAs, undefined, sessionFor(runAs, targetSessionId)) === false) return;
@@ -395,12 +432,12 @@ export default function ScriptPickerModal({
     onClose();
   };
 
-  const handleSchedule = () => {
+  const handleSchedule = (event: ReactMouseEvent) => {
     if (!selectedScript?.parameters) return;
     const error = validateParameters(selectedScript.parameters, paramValues, tScripts);
     setParamError(error ?? undefined);
     setSchedulePressed(false);
-    if (!error) handOver(selectedScript, paramRunAs, paramValues);
+    if (!error) requestSchedule(event, selectedScript, paramRunAs, paramValues);
   };
 
   // The texts of both steps that belong to no single row: why nothing runs, why
@@ -412,6 +449,10 @@ export default function ScriptPickerModal({
     : view === 'params'
       ? selectedScript && schedule.blockFor(selectedScript)
       : sharedBlock;
+  // Said only where no device can be named; otherwise the press asks.
+  const systemNotice = Boolean(schedule) && !stepBlock && (view === 'params'
+    ? selectedScript !== null && systemsFor(selectedScript).unnamed
+    : filteredScripts.some((script) => systemsFor(script).unnamed));
   const pressAnswer = schedulePressed ? schedule?.message : null;
   const notices = (schedule || runBlocked) && (
     <div className="px-6 text-sm text-muted-foreground [&:has(p)]:space-y-1 [&:has(p)]:border-b [&:has(p)]:py-3" data-testid="script-picker-notices">
@@ -420,9 +461,58 @@ export default function ScriptPickerModal({
       <div id={scheduleBlockId}>
         {stepBlock && <p>{t(/* i18n-dynamic */ `scriptSchedule:block.${stepBlock}`)}</p>}
       </div>
+      {systemNotice && <p id={systemNoticeId}>{t('scriptSchedule:osMismatch.notice')}</p>}
       {/* Always there, so that a text is read out when it appears. */}
       <div role="status">{pressAnswer && <p className="text-foreground">{pressAnswer}</p>}</div>
     </div>
+  );
+
+  const closeSystemQuestion = () => setSystemQuestion(null);
+  const answerSystemQuestion = (leaveOut?: string[]) => {
+    if (systemQuestion) handOver(systemQuestion.script, systemQuestion.runAs, systemQuestion.parameters, leaveOut);
+  };
+  const systemDialog = systemQuestion && (
+    <Dialog open onClose={closeSystemQuestion} title={t('scriptSchedule:osMismatch.title')} describedBy={systemTextId} maxWidth="md" className="max-h-[80vh] overflow-y-auto p-6">
+      <div data-testid="script-schedule-systems" className="min-w-0 break-words">
+        <h3 className="text-base font-semibold text-foreground">{t('scriptSchedule:osMismatch.title')}</h3>
+        <div id={systemTextId} className="mt-1 space-y-2 text-sm text-muted-foreground">
+          <p>{t('scriptSchedule:osMismatch.question', { count: systemQuestion.unsupported.length, script: systemQuestion.script.name })}</p>
+          <ul className="list-disc pl-5 text-foreground">
+            {systemQuestion.unsupported.slice(0, NAMED_DEVICES).map((device) => <li key={device.id}>{device.name}</li>)}
+            {systemQuestion.unsupported.length > NAMED_DEVICES && (
+              <li>{t('scriptSchedule:osMismatch.more', { count: systemQuestion.unsupported.length - NAMED_DEVICES })}</li>
+            )}
+          </ul>
+          {systemQuestion.unknown > 0 && <p>{t('scriptSchedule:osMismatch.unknown', { count: systemQuestion.unknown })}</p>}
+          <p>{t('scriptSchedule:osMismatch.result')}</p>
+        </div>
+      </div>
+      <div className="mt-6 flex flex-wrap justify-end gap-3">
+        <button
+          type="button"
+          onClick={closeSystemQuestion}
+          className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+        >
+          {t('common:actions.cancel')}
+        </button>
+        <button
+          type="button"
+          data-testid="script-schedule-systems-keep"
+          onClick={() => answerSystemQuestion()}
+          className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+        >
+          {t('scriptSchedule:osMismatch.keep')}
+        </button>
+        <button
+          type="button"
+          data-testid="script-schedule-systems-leave-out"
+          onClick={() => answerSystemQuestion(systemQuestion.unsupported.map(({ id }) => id))}
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+        >
+          {t('scriptSchedule:osMismatch.leaveOut')}
+        </button>
+      </div>
+    </Dialog>
   );
 
   return (
@@ -623,7 +713,9 @@ export default function ScriptPickerModal({
                           scriptName={script.name}
                           block={block}
                           busy={scheduling}
-                          describedBy={block === null || block === stepBlock ? scheduleBlockId : undefined}
+                          describedBy={block === null && systemsFor(script).unnamed
+                            ? systemNoticeId
+                            : block === null || block === stepBlock ? scheduleBlockId : undefined}
                           onPress={(event) => handleSelect(script, event, 'schedule')}
                         />
                       </div>
@@ -737,7 +829,7 @@ export default function ScriptPickerModal({
                 testId="script-picker-schedule"
                 block={stepBlock}
                 busy={scheduling}
-                describedBy={scheduleBlockId}
+                describedBy={systemNotice ? systemNoticeId : scheduleBlockId}
                 onPress={handleSchedule}
               />
             )}
@@ -754,6 +846,7 @@ export default function ScriptPickerModal({
           </div>
         </>
       )}
+      {systemDialog}
     </Dialog>
   );
 }

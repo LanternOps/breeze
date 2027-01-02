@@ -55,15 +55,15 @@ describe('SnapshotPanels', () => {
       />,
     );
     // Assert the whole rendered line: `getByText(/2/)` alone would also match
-    // the "2" inside "2.0 KB" and prove nothing about the count.
-    expect(screen.getByTestId('filesystem-cleanup-candidates-tile')).toHaveTextContent('2 · 2.0 KB');
+    // the "2" inside "2.00 KB" and prove nothing about the count.
+    expect(screen.getByTestId('filesystem-cleanup-candidates-tile')).toHaveTextContent('2 · 2.00 KB');
   });
 
   it('renders tempAccumulation, which the old tab collected and never showed', () => {
     render(<SnapshotPanels snapshot={snapshot()} thresholdEvents={events} />);
     const panel = screen.getByTestId('filesystem-temp-accumulation');
     expect(within(panel).getByText('Browser cache')).toBeInTheDocument();
-    expect(within(panel).getByText('2.0 MB')).toBeInTheDocument();
+    expect(within(panel).getByText('2.00 MB')).toBeInTheDocument();
   });
 
   it('shows the temp-accumulation empty state when the agent reported none', () => {
@@ -75,7 +75,7 @@ describe('SnapshotPanels', () => {
     render(<SnapshotPanels snapshot={snapshot()} thresholdEvents={events} />);
     const dirs = screen.getByTestId('filesystem-largest-directories');
     const directory = within(dirs).getByTestId('filesystem-largest-directory-0');
-    expect(within(directory).getByText('≥4.0 MB')).toBeInTheDocument();
+    expect(within(directory).getByText('≥4.00 MB')).toBeInTheDocument();
   });
 
   it('renders the threshold triggers and their empty state', () => {

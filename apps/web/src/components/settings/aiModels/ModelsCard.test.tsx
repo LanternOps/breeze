@@ -28,8 +28,12 @@ describe('ModelsCard', () => {
 
   it('disables the switch with the reason when the enable gate blocks it', () => {
     render(<ModelsCard snapshot={snap([row({ id: OFF, enableBlocker: 'plan_required' })])} onChanged={vi.fn()} />);
-    expect((screen.getByTestId(`ai-offering-enable-${OFF}`) as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByTestId(`ai-offering-blocker-${OFF}`).textContent).toMatch(/plan/i);
+    const toggle = screen.getByTestId(`ai-offering-enable-${OFF}`);
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    expect(toggle).toHaveAccessibleDescription(/plan/i);
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 
   it('explains a residency blocker', () => {
@@ -39,13 +43,13 @@ describe('ModelsCard', () => {
 
   it('a connection problem warns but does not block the switch', () => {
     render(<ModelsCard snapshot={snap([row({ id: OFF, connectionId: CONN, funding: 'partner_key', enableBlocker: 'connection_unavailable' })])} onChanged={vi.fn()} />);
-    expect((screen.getByTestId(`ai-offering-enable-${OFF}`) as HTMLInputElement).disabled).toBe(false);
+    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).not.toHaveAttribute('aria-disabled');
     expect(screen.getByTestId(`ai-offering-blocker-${OFF}`)).toBeTruthy();
   });
 
   it('an already-enabled row stays switch-off-able even if it became blocked', () => {
     render(<ModelsCard snapshot={snap([row({ id: OFF, enabled: true, enableBlocker: 'plan_required' })])} onChanged={vi.fn()} />);
-    expect((screen.getByTestId(`ai-offering-enable-${OFF}`) as HTMLInputElement).disabled).toBe(false);
+    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).not.toHaveAttribute('aria-disabled');
   });
 
   it('disable confirm lists affected surfaces and only then sends force', async () => {
@@ -194,7 +198,7 @@ describe('ModelsCard', () => {
 
     it('an unpriced gateway model disables its switch and says to set a price', () => {
       render(<ModelsCard snapshot={gwSnap([gw({ rates: null, priceSource: null, enableBlocker: 'unpriced', verification: { state: 'unverified', at: null, harnessVersion: null, summary: null, surfaces: NO_SURFACE_TURNS } })])} onChanged={vi.fn()} />);
-      expect((screen.getByTestId(`ai-offering-enable-${OFF}`) as HTMLInputElement).disabled).toBe(true);
+      expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).toHaveAttribute('aria-disabled', 'true');
       expect(screen.getByTestId(`ai-offering-blocker-${OFF}`).textContent).toBe('Set a price to enable');
     });
 
@@ -280,7 +284,7 @@ describe('a saved model, before the list was read again', () => {
     expect(ends).toHaveLength(1);
     expect(fetchWithAuth).toHaveBeenCalledTimes(1);
     // The switch still has the old position, so it is not free to click.
-    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).toBeDisabled();
+    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.click(screen.getByTestId(`ai-offering-enable-${SECOND}`));
     const next = await screen.findByTestId('ai-offering-disable-confirm-submit');
@@ -291,8 +295,48 @@ describe('a saved model, before the list was read again', () => {
     // The end of the first read frees its own switch only.
     view.rerender(<ModelsCard snapshot={rows(false)} onChanged={onChanged} />);
     await act(async () => ends[0]!());
-    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).toBeEnabled();
-    expect(screen.getByTestId(`ai-offering-enable-${SECOND}`)).toBeDisabled();
+    expect(screen.getByTestId(`ai-offering-enable-${OFF}`)).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByTestId(`ai-offering-enable-${SECOND}`)).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  describe('the focus after a model was turned off', () => {
+    const chat = [{ surface: 'chat' as const, level: 'partner' as const, orgId: null }];
+    const toggle = () => screen.getByTestId(`ai-offering-enable-${OFF}`);
+    const turnOff = async (answer: Response, onChanged: () => Promise<void>) => {
+      fetchWithAuth.mockResolvedValue(answer);
+      const view = render(<ModelsCard snapshot={snap([row({ id: OFF, enabled: true, defaultFor: chat })])} onChanged={onChanged} />);
+      // Not every browser focuses a pressed checkbox, so nothing here does it either.
+      fireEvent.click(toggle());
+      fireEvent.click(await screen.findByTestId('ai-offering-disable-confirm-submit'));
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      return view;
+    };
+
+    it.each([['can be turned on again', null], ['cannot be turned on again', 'plan_required' as const]])('is on its switch, which takes no press while it is read, also when it %s', async (_name, enableBlocker) => {
+      let end!: () => void;
+      const view = await turnOff(jsonRes({ id: OFF, enabled: false, inUse: [] }), () => new Promise<void>((resolve) => { end = resolve; }));
+      await waitFor(() => expect(screen.queryByTestId('ai-offering-disable-confirm')).toBeNull());
+      expect(toggle()).toHaveFocus();
+      expect(toggle()).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(toggle());
+      expect(screen.queryByTestId('ai-offering-disable-confirm')).toBeNull();
+      expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+
+      view.rerender(<ModelsCard snapshot={snap([row({ id: OFF, enabled: false, enableBlocker })])} onChanged={vi.fn()} />);
+      await act(async () => end());
+      expect(toggle()).toHaveFocus();
+      expect(toggle()).not.toBeChecked();
+      if (enableBlocker) expect(toggle()).toHaveAttribute('aria-disabled', 'true');
+      else expect(toggle()).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('is on its switch when the change was refused and the question is closed', async () => {
+      await turnOff(jsonRes({ error: 'x' }, 500), vi.fn());
+      await waitFor(() => expect(screen.getByTestId('ai-offering-disable-confirm-submit')).toHaveAttribute('aria-disabled', 'false'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(toggle()).toHaveFocus();
+      expect(toggle()).not.toHaveAttribute('aria-disabled');
+    });
   });
 
   it('a refused change keeps the question', async () => {
@@ -305,5 +349,18 @@ describe('a saved model, before the list was read again', () => {
     expect(screen.getByTestId('ai-offering-disable-confirm')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('ai-offering-disable-confirm-submit')).toHaveAttribute('aria-disabled', 'false'));
     expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  // jsdom has no layout: the classes stand for it.
+  it('a long name of a model or of a connection breaks instead of making the page wider', () => {
+    const long = 'example/a-very-long-name-of-a-model-without-a-place-to-break'.repeat(2);
+    // The reason of a failed check often quotes the name.
+    const verification = { state: 'failed' as const, at: null, harnessVersion: null, summary: long, surfaces: NO_SURFACE_TURNS };
+    const snapshot = { ...snap([row({ id: OFF, connectionId: GW, displayName: long, verification })]), connections: [{ ...GATEWAY_CONNECTION, name: `${long}-gateway` }] };
+    render(<ModelsCard snapshot={snapshot} onChanged={vi.fn()} />);
+    expect(screen.getByText(long)).toHaveClass('min-w-0', 'break-words');
+    expect(screen.getByRole('heading', { name: `${long}-gateway` })).toHaveClass('min-w-0', 'break-words');
+    expect(screen.getByTestId(`ai-model-verification-${OFF}`)).toHaveTextContent(long);
+    expect(screen.getByTestId(`ai-model-verification-${OFF}`)).toHaveClass('min-w-0', 'break-words');
   });
 });

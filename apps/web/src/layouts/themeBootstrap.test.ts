@@ -7,8 +7,8 @@ function readLayout(name: string): string {
   return readFileSync(join(process.cwd(), 'src/layouts', name), 'utf8');
 }
 
-describe('auth layout theme bootstrap', () => {
-  it.each(['AuthShellBranded.astro', 'AuthLayout.astro'])(
+describe('layout theme bootstrap', () => {
+  it.each(['AuthShellBranded.astro', 'AuthLayout.astro', 'SetupLayout.astro'])(
     '%s applies persisted appearance before first paint',
     (layoutName) => {
       const source = readLayout(layoutName);

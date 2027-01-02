@@ -254,7 +254,7 @@ export function CalloutBlockEditor({
     </p>
   ) : (
     // Same server-sanitized-HTML precedent as rich_text.
-    <div className={`rounded-lg border-l-4 p-4 ${tone}`} data-testid={`quote-block-callout-content-${block.id}`}>
+    <div className={`rounded-lg border-l-4 p-4 [overflow-wrap:anywhere] ${tone}`} data-testid={`quote-block-callout-content-${block.id}`}>
       {content.title && <p className="mb-1 text-sm font-semibold text-foreground">{content.title}</p>}
       <div
         className="quote-rich-text prose prose-sm max-w-prose dark:prose-invert"

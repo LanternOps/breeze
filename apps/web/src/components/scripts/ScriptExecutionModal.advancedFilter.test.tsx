@@ -140,7 +140,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     expect(box('beta-1')).toBeNull();
     expect(box('alpha-off')).toBeNull();
     expect(box('alpha-mac')).toBeNull();
-    expect(screen.getByText('2 match')).toBeInTheDocument();
+    expect(screen.getByText('2 matches')).toBeInTheDocument();
     fireEvent.click(selectAll()!);
     expect(await run()).toContain('2');
     expect(onExecute.mock.calls[0][1]).toEqual([uuid(1), uuid(2)]);
@@ -201,7 +201,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     toggleFilter();
     filterBy('alpha');
 
-    await waitFor(() => expect(screen.getByText('230 match')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('230 matches')).toBeInTheDocument());
     expect(selectAll()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(selectAll()).toBeInTheDocument());
@@ -217,7 +217,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     const onExecute = openDialog();
     toggleFilter();
     filterBy('alpha');
-    await waitFor(() => expect(screen.getByText('230 match')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('230 matches')).toBeInTheDocument());
     many.shift(); // alpha-201 is now the last row of page 1
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(selectAll()).toBeInTheDocument());
@@ -293,10 +293,10 @@ describe('ScriptExecutionModal advanced filter', () => {
     expect(box('beta-1')).toBeChecked();
     expect(within(row).getByText('Outside the filters')).toBeInTheDocument();
     expect(screen.getByTestId('script-selection-outside-filter')).toHaveTextContent('1 selected device');
-    expect(screen.getByText('2 match')).toBeInTheDocument();
+    expect(screen.getByText('2 matches')).toBeInTheDocument();
 
     fireEvent.click(box('alpha-1')!);
-    expect(screen.getByText('2 device(s) selected')).toBeInTheDocument();
+    expect(screen.getByText('2 devices selected')).toBeInTheDocument();
     expect(await run()).toContain('2');
     expect(onExecute.mock.calls[0][1]).toEqual([uuid(3), uuid(1)]);
   });
@@ -324,7 +324,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     await waitFor(() => expect(box('alpha-220')).toBeInTheDocument());
     toggleFilter();
     filterBy('alpha');
-    await waitFor(() => expect(screen.getByText('230 match')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('230 matches')).toBeInTheDocument());
     const row = box('alpha-220')!.closest('label')!;
     expect(within(row).queryByText('Outside the filters')).toBeNull();
     expect(within(row).getByText('Not in the devices loaded so far')).toBeInTheDocument();
@@ -400,7 +400,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     openDialog();
     toggleFilter();
     filterBy('alpha');
-    await waitFor(() => expect(screen.getByText('230 match')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('230 matches')).toBeInTheDocument());
     const answer = fetchMock.getMockImplementation()!;
     let release = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
@@ -427,7 +427,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     openDialog();
     toggleFilter();
     filterBy('alpha');
-    await waitFor(() => expect(screen.getByText('230 match')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('230 matches')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Page 2 failed')).toBeInTheDocument();
     expect(selectAll()).toBeNull();
@@ -467,7 +467,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     openDialog({ initialDeviceIds: [uuid(3), uuid(777)] });
     toggleFilter();
     filterBy('alpha');
-    await waitFor(() => expect(screen.getByText('2 match')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('2 matches')).toBeInTheDocument());
     expect(within(box('beta-1')!.closest('label')!).getByText('Outside the filters')).toBeInTheDocument();
     expect(screen.getByText(/could not be resolved/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Execute' })).toHaveAttribute('aria-disabled', 'true');
@@ -478,7 +478,7 @@ describe('ScriptExecutionModal advanced filter', () => {
     openDialog({ script: { ...script, osTypes: ['windows', 'macos'] } });
     toggleFilter();
     filterBy('alpha');
-    await waitFor(() => expect(screen.getByText('3 match')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('3 matches')).toBeInTheDocument());
     expect(box('alpha-mac')).toBeInTheDocument();
     expect(box('alpha-linux')).toBeNull();
   });

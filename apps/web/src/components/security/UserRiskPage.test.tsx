@@ -949,6 +949,25 @@ describe('UserRiskPage has its title in every state', () => {
     titled();
   });
 
+  it('when the read failed, and Retry fills the tiles too', async () => {
+    let fail = true;
+    answerWith(() => Promise.resolve(response(scorePayload)));
+    const works = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) => {
+      if (!String(url).includes('/user-risk/scores')) return works(url, init);
+      if (fail) return Promise.resolve(response({}, false));
+      return Promise.resolve(response(String(url).includes('limit=1&') ? { data: [], pagination: { total: 2 } } : scorePayload));
+    });
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-error');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('user-risk-page');
+    await waitFor(() => {
+      for (const tile of screen.getAllByTestId(/^user-risk-band-/)) expect(tile).toHaveTextContent(/2$/);
+    });
+  });
+
   it('when the reader may not see it, and offers no Retry', async () => {
     answerWith(() => Promise.resolve(response({}, false, 403)));
     render(<UserRiskPage />);
@@ -966,6 +985,14 @@ describe('UserRiskPage has its title in every state', () => {
     expect(await screen.findByTestId('user-risk-disabled')).toHaveTextContent(words);
     titled();
     expect(screen.queryByText(/v0|producer/i)).toBeNull();
+  });
+
+  it('when it is switched off on the whole server, and never says that it is one organization', async () => {
+    answerWith(() => Promise.resolve(response(scorePayload)), flagsPayload(false, 'global_kill_switch'));
+    render(<UserRiskPage />);
+    const said = await screen.findByTestId('user-risk-disabled');
+    expect(within(said).getByRole('heading')).toHaveTextContent('User risk scoring is switched off.');
+    expect(said).not.toHaveTextContent('this organization');
   });
 });
 
@@ -1131,6 +1158,21 @@ describe('UserRiskPage starts where the organization sees a risk', () => {
       '/user-risk/scores?limit=1&minScore=60&maxScore=89',
       '/user-risk/scores?limit=1&minScore=90',
     ]);
+  });
+
+  it('Retry after a failed list asks for the thresholds again too', async () => {
+    let fail = true;
+    policy = () => (fail ? Promise.resolve(response({}, false)) : answer(thresholds(30, 60, 90)));
+    const routed = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((...args: Parameters<typeof fetchWithAuth>) =>
+      fail && String(args[0]).includes('/user-risk/scores') ? Promise.resolve(response({}, false)) : routed(...args));
+    render(<UserRiskPage />);
+    await screen.findByTestId('user-risk-error');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('user-risk-page');
+    await waitFor(() => expect(lists().at(-1)).toBe('/user-risk/scores?limit=25&minScore=30'));
+    await waitFor(() => expect(screen.getByTestId('user-risk-band-30')).toHaveTextContent('Score 30 to 597'));
   });
 
   it('a person can still choose lower, and comes back with Clear', async () => {

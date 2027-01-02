@@ -6,7 +6,7 @@
 // Every function returns null for an id that is not a uuid, so nothing but
 // known fragments reaches an anchor (ids can originate from a pasted hash).
 import type { SiteAppliedPolicyRow } from '@breeze/shared';
-import { inventorySiteHash } from '@/components/software/softwareDeviceList';
+import { inventorySiteHash } from '@/components/software/softwareLink';
 import { formatTopologyHash } from '@/components/topology/topologyHash';
 import { formatDiscoveryHash } from '@/components/discovery/discoveryHash';
 import { DEFAULT_PRINTER_FILTERS } from '@/components/monitoring/printers/printerFilters';
@@ -17,7 +17,7 @@ import { DEFAULT_LIST_STATE, serializeListHash } from '@/components/configuratio
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { hashFor as ticketsQueueHash } from '@/components/tickets/ticketsPageHash';
 import { SITE_RECORD_TABS, type SiteRecordTab } from '@/components/sites/record/siteRecordTabs';
-import { encodeAlertsHash } from '@/components/alerts/alertsHash';
+import { encodeAlertsHash } from '@/components/alerts/alertsLink';
 
 /** The site record's path. */
 function recordPath(siteId: string): string {

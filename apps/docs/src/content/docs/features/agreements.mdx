@@ -69,7 +69,7 @@ Two other places show the same list, scoped:
 You do not need a quote to get an agreement signed. **Send for signature** on **Agreements → Signed agreements** (or from a contract's **Signed agreements** section, which pre-fills the organization and the contract) emails a customer a link to review and sign a template on its own.
 
 <Steps>
-1. Click **Send for signature** and pick the **Organization** and the **Agreement template**. Only a template's published version can be sent, and a template whose newest version is still a draft is not in the list: publish that version first; the request is pinned to that version, so later edits never change what the customer sees.
+1. Click **Send for signature** and pick the **Organization** and the **Agreement template**. Only a template's published version can be sent. When a later draft exists, the newest published version is used, and the list shows its number. A template that was never published is not in the list. The request is pinned to that version, so later edits never change what the customer sees.
 2. Optionally choose **File against contract**, add the **Recipients** (up to 50, pre-filled from the organization's billing contact), an optional **Cover message**, and the date under **Link expires on** (by default 30 days from now, or the number of days set under **Settings → Billing → Agreements**). The optional **Label** is internal; customers see the template name.
 3. Click **Create draft & preview** and check the **Preview**: it is exactly the document the customer will see.
 4. If the template needs values, the dialog lists them under **Fill in the missing values before sending**. Type them in and click **Update preview**. Breeze won't send while a variable is still unresolved, so a blank value never ends up in a legal record.
@@ -82,7 +82,7 @@ Pending requests live under **Awaiting signature**, and **Declined / voided / ex
 
 - **Remind** first lists who gets the email; **Send reminder** then re-sends the **same** link to the recipients and counts the reminder ("Reminded 2 times"). It works while the request is awaiting signature or has been opened but not signed. If the email can't go out, Breeze says so and the reminder is still recorded -- use **Copy link** to share it yourself.
 - **Copy link** copies the signing link so you can send it another way.
-- **Void** withdraws the request, with an optional reason. The link stops working immediately, and a signed agreement can't be voided.
+- **Void** first names the recipients (the first three, and how many more), then withdraws the request, with an optional reason. The link stops working immediately, and a signed agreement can't be voided.
 
 A request **expires** at its expiry time: the link refuses signatures from that moment, and within about fifteen minutes the request moves to **Declined / voided / expired** as **Expired**. Nothing is deleted -- send a new request to ask again.
 
@@ -120,7 +120,7 @@ The certified copy of a recorded agreement words its evidence page as *recorded 
 | Remind, copy the link of a request, void it, record an agreement signed elsewhere | `agreements:send` |
 | Send an agreement for signature | `agreements:send` and `agreements:write` |
 
-Managing partner-wide templates additionally requires full partner organization access.
+Managing templates for all organizations additionally requires full partner organization access.
 
 **Record signed agreement** needs `agreements:send` from the release after v0.124.0 (it used `agreements:write` before). On upgrade, every role that holds `agreements:write` -- built-in or custom -- is granted `agreements:send` automatically, so nobody loses access; remove it from a role afterwards if that role should edit templates but not send or record agreements.
 

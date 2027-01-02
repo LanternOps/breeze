@@ -10,8 +10,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** In the language of the person. Takes the number alone, so it can be handed to `map` or to an axis as it is. */
 export function formatNumber(num: number): string {
-  return new Intl.NumberFormat().format(num);
+  return formatLocaleNumber(num);
 }
 
 /**
@@ -23,23 +24,29 @@ export function plural(n: number, word: string, pluralWord?: string): string {
   return `${n} ${n === 1 ? word : (pluralWord ?? `${word}s`)}`;
 }
 
-export function formatBytes(bytes: number, decimals = 2): string {
-  if (bytes === 0) return '0 Bytes';
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB'];
-
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-
-  return formatLocaleNumber(bytes / Math.pow(k, i), { maximumFractionDigits: dm }) + ' ' + sizes[i];
+/**
+ * A size as people read it, in the language of the person: whole bytes, and
+ * above them three digits that count ("1.96 GB", "12.3 GB", "384 MB").
+ * `missing` stands for a size that is not known.
+ */
+export function formatBytes(bytes: number | null | undefined, missing = '0 B'): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return missing;
+  let value = bytes;
+  let unit = 0;
+  // From 1023.5 on the number would round to "1,024": the next unit says it shorter.
+  while (value >= 1023.5 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  // Decided on the rounded number: 9.999 is written "10.0", not "10.00".
+  const digits = unit === 0 || value >= 99.95 ? 0 : value >= 9.995 ? 1 : 2;
+  return `${formatLocaleNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${BYTE_UNITS[unit]}`;
 }
 
 export function formatSafeDate(value: string | null | undefined, fallback = '-'): string {
-  if (!value) return fallback;
-  const d = new Date(value);
-  if (isNaN(d.getTime())) return fallback;
-  return d.toLocaleDateString();
+  return formatDate(value, { fallback });
 }
 
 /**
@@ -158,55 +165,6 @@ export function sanitizeHexColor(value: string, fallback: string): string {
   return normalized.toLowerCase();
 }
 
-export type UiColorToken = {
-  hex: string;
-  bgClass: string;
-  borderClass: string;
-  textOnClass: string;
-};
-
-const UI_COLOR_TOKENS: UiColorToken[] = [
-  { hex: '#1d4ed8', bgClass: 'bg-blue-700', borderClass: 'border-blue-700', textOnClass: 'text-white' },
-  { hex: '#2563eb', bgClass: 'bg-blue-600', borderClass: 'border-blue-600', textOnClass: 'text-white' },
-  { hex: '#0ea5e9', bgClass: 'bg-sky-500', borderClass: 'border-sky-500', textOnClass: 'text-white' },
-  { hex: '#14b8a6', bgClass: 'bg-teal-500', borderClass: 'border-teal-500', textOnClass: 'text-slate-950' },
-  { hex: '#22c55e', bgClass: 'bg-green-500', borderClass: 'border-green-500', textOnClass: 'text-slate-950' },
-  { hex: '#f97316', bgClass: 'bg-orange-500', borderClass: 'border-orange-500', textOnClass: 'text-slate-950' },
-  { hex: '#f59e0b', bgClass: 'bg-amber-500', borderClass: 'border-amber-500', textOnClass: 'text-slate-950' },
-  { hex: '#e11d48', bgClass: 'bg-rose-600', borderClass: 'border-rose-600', textOnClass: 'text-white' },
-  { hex: '#7c3aed', bgClass: 'bg-violet-600', borderClass: 'border-violet-600', textOnClass: 'text-white' },
-  { hex: '#64748b', bgClass: 'bg-slate-500', borderClass: 'border-slate-500', textOnClass: 'text-white' },
-];
-
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const value = sanitizeHexColor(hex, '#64748b');
-  return {
-    r: Number.parseInt(value.slice(1, 3), 16),
-    g: Number.parseInt(value.slice(3, 5), 16),
-    b: Number.parseInt(value.slice(5, 7), 16),
-  };
-}
-
-export function resolveUiColorToken(value: string, fallback = '#64748b'): UiColorToken {
-  const target = hexToRgb(sanitizeHexColor(value, fallback));
-  let bestToken = UI_COLOR_TOKENS[0];
-  let bestDistance = Number.POSITIVE_INFINITY;
-
-  for (const token of UI_COLOR_TOKENS) {
-    const candidate = hexToRgb(token.hex);
-    const distance =
-      (target.r - candidate.r) ** 2 +
-      (target.g - candidate.g) ** 2 +
-      (target.b - candidate.b) ** 2;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      bestToken = token;
-    }
-  }
-
-  return bestToken;
-}
-
 export function widthPercentClass(percent: number): string {
   const clamped = clamp(Math.round(toFiniteNumber(percent)), 0, 100);
   return `u-w-pct-${clamped}`;
@@ -260,24 +218,4 @@ export function gridAutoRowsPxClass(rowHeight: number): string {
 export function gapPxClass(gap: number): string {
   const clamped = clamp(Math.round(toFiniteNumber(gap)), 0, 64);
   return `u-gap-px-${clamped}`;
-}
-
-export function gridColStartClass(start: number): string {
-  const clamped = clamp(Math.round(toFiniteNumber(start)), 1, 24);
-  return `u-col-start-${clamped}`;
-}
-
-export function gridColSpanClass(span: number): string {
-  const clamped = clamp(Math.round(toFiniteNumber(span)), 1, 24);
-  return `u-col-span-${clamped}`;
-}
-
-export function gridRowStartClass(start: number): string {
-  const clamped = clamp(Math.round(toFiniteNumber(start)), 1, 200);
-  return `u-row-start-${clamped}`;
-}
-
-export function gridRowSpanClass(span: number): string {
-  const clamped = clamp(Math.round(toFiniteNumber(span)), 1, 24);
-  return `u-row-span-${clamped}`;
 }

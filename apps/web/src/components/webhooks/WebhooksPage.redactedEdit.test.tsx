@@ -16,6 +16,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 
 // #4983. GET /webhooks never returns the signing secret (only `hasSecret`) and
 // returns every custom header value as a redaction marker object. The edit form
@@ -52,8 +53,8 @@ async function editAndSave(row: Record<string, unknown>) {
   });
 
   render(<WebhooksPage />);
-  const [editButton] = await screen.findAllByTitle('Edit webhook');
-  fireEvent.click(editButton!);
+  await screen.findByTestId('webhooks-table-row-wh-1');
+  await chooseInRow('edit');
 
   const inputs = Array.from(document.querySelectorAll('input, textarea')) as HTMLInputElement[];
   expect(inputs.map((input) => input.value)).not.toContain('[object Object]');

@@ -137,10 +137,10 @@ describe('DeviceReliabilityPanel event-log links (#9791 F2)', () => {
     route(snapshot());
     render(<DeviceReliabilityPanel deviceId="dev-1" />);
     const scm = await screen.findByTestId('reliability-factor-link-serviceFailures');
-    expect(scm.getAttribute('aria-label')).toBe('View in event log: serviceFailures');
+    expect(scm.getAttribute('aria-label')).toBe('View in event log: Service failures');
     expect(scm.getAttribute('title')).toContain('Service Control Manager');
     const crashes = screen.getByTestId('reliability-factor-link-crashes');
-    expect(crashes.getAttribute('aria-label')).toBe('Open event log: crashes');
+    expect(crashes.getAttribute('aria-label')).toBe('Open event log: Crashes');
     expect(crashes.getAttribute('title')).not.toContain('Service Control Manager');
   });
 

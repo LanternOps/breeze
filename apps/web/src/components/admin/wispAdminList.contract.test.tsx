@@ -70,7 +70,7 @@ describe('the Wisp overview', () => {
   it('tells a person who is no platform administrator that the page is for them only', async () => {
     fetchMock.mockImplementation(async () => answer({ error: 'platform admin access required' }, 403));
     render(<WispAdminPage />);
-    expect(await screen.findByTestId('wisp-admin-locked')).toHaveTextContent('Platform admin only');
+    expect(await screen.findByTestId('wisp-admin-locked')).toHaveTextContent('Only platform administrators can open this page.');
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByTestId('wisp-admin-refresh')).toBeNull();
   });

@@ -11,10 +11,14 @@ vi.mock('@/lib/authScope', () => ({
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: null } }),
   getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }),
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => false }) }));
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }), hasPermission: () => true }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -84,7 +88,7 @@ async function renderLoaded(assetOverrides: Record<string, unknown> = {}) {
       return Promise.resolve(makeJsonResponse({ collection: {
         templateId: 'tpl-1', lastPolledAt: new Date(Date.now() - 120_000).toISOString(), pollingInterval: 300,
         status: 'ok', consecutiveFailures: 0, oids: [],
-      }, snmpDevice: null }));
+      }, snmpDevice: { lastError: null, lastErrorAt: null } }));
     }
     return Promise.resolve(makeJsonResponse({ data: [] }));
   });

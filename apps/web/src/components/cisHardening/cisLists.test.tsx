@@ -22,6 +22,8 @@ const baseline = (i: number) => ({
   id: `b${i}`, name: `Baseline ${i}`, orgId: 'o', partnerId: null, osType: 'windows', level: 'l1',
   benchmarkVersion: '1', isActive: true, scanSchedule: null,
 });
+/** The remediations stand in the page twice: in the table, and as cards for a phone. */
+const IN_TABLE = { selector: 'table *' };
 const remediation = (i: number) => ({
   id: `r${i}`, deviceId: `d${i}`, deviceHostname: `Host ${i}`, checkId: '1.1.1', status: 'completed',
   approvalStatus: 'approved', createdAt: '2026-10-01T00:00:00.000Z', action: 'apply', baselineName: null,
@@ -74,7 +76,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     expect(await screen.findByTestId(`${testId}-pager-range`)).toHaveTextContent('1–50 of 540');
     expect(lastUrl().get('limit')).toBe('50');
     fireEvent.click(screen.getByTestId(`${testId}-pager-page-11`));
-    expect(await screen.findByText(text(540))).toBeInTheDocument();
+    expect(await screen.findByText(text(540), IN_TABLE)).toBeInTheDocument();
     expect(lastUrl().get('offset')).toBe('500');
     expect(screen.queryByText(text(1))).toBeNull();
     expect(window.location.hash).toBe('#page=11');
@@ -84,7 +86,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     serve(540);
     window.history.replaceState(null, '', `#${name}&page=3`);
     render(draw());
-    await screen.findByText(text(101));
+    await screen.findByText(text(101), IN_TABLE);
     const box = screen.getByTestId(`${testId}-search`);
     fireEvent.change(box, { target: { value: 'b_1 ' } });
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -113,11 +115,11 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     render(draw());
     await act(async () => waiting[0]!());
     fireEvent.click(screen.getByTestId(`${testId}-pager-next`));
-    expect(screen.getByText(text(1))).toBeInTheDocument();
+    expect(screen.getByText(text(1), IN_TABLE)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId(`${testId}-pager-next`));
     await act(async () => waiting[100]!());
     await act(async () => waiting[50]!());
-    expect(screen.getByText(text(101))).toBeInTheDocument();
+    expect(screen.getByText(text(101), IN_TABLE)).toBeInTheDocument();
     expect(screen.queryByText(text(51))).toBeNull();
   });
 
@@ -131,12 +133,12 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     answerFor((search) => (search ? 1 : 540));
     window.history.replaceState(null, '', '#q=x');
     render(draw());
-    await screen.findByText(text(1));
+    await screen.findByText(text(1), IN_TABLE);
     window.location.hash = '#page=3';
-    expect(await screen.findByText(text(101))).toBeInTheDocument();
+    expect(await screen.findByText(text(101), IN_TABLE)).toBeInTheDocument();
     expect(window.location.hash).toBe('#page=3');
     window.location.hash = '#page=99';
-    expect(await screen.findByText(text(501))).toBeInTheDocument();
+    expect(await screen.findByText(text(501), IN_TABLE)).toBeInTheDocument();
     expect(window.location.hash).toBe('#page=11');
   });
 
@@ -147,7 +149,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     expect(screen.queryByText(empty)).toBeNull();
     serve(1);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText(text(1))).toBeInTheDocument();
+    expect(await screen.findByText(text(1), IN_TABLE)).toBeInTheDocument();
   });
 
   it.each([['an empty object', {}], ['data that is no list', { data: 'x', pagination: { total: 3 } }], ['no total', { data: [] }], ['null', null]])(
@@ -158,7 +160,7 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
       expect(await screen.findByTestId(`${testId}-error`)).toBeInTheDocument();
       serve(1);
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-      expect(await screen.findByText(text(1))).toBeInTheDocument();
+      expect(await screen.findByText(text(1), IN_TABLE)).toBeInTheDocument();
     },
   );
 
@@ -177,17 +179,17 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
   it('reads again when the page is refreshed', async () => {
     serve(1);
     const { rerender } = render(draw());
-    await screen.findByText(text(1));
+    await screen.findByText(text(1), IN_TABLE);
     listAnswers(async () => answer({ data: [row(7)], pagination: { total: 1 } }));
     rerender(draw(1));
-    expect(await screen.findByText(text(7))).toBeInTheDocument();
+    expect(await screen.findByText(text(7), IN_TABLE)).toBeInTheDocument();
   });
 
   it('shows no row of the organization before after a switch', async () => {
     useOrgStore.setState({ currentOrgId: 'org-1' });
     serve(1);
     render(draw());
-    await screen.findByText(text(1));
+    await screen.findByText(text(1), IN_TABLE);
     listAnswers(() => new Promise(() => {}));
     act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
     expect(screen.queryByText(text(1))).toBeNull();
@@ -320,19 +322,19 @@ describe('whose device a remediation is for', () => {
   it('names the organization while all are in view', async () => {
     useOrgStore.setState({ allOrgs: true, organizationsLoaded: true } as never);
     render(<CisRemediationsTab refreshKey={0} />);
-    expect(await screen.findByRole('link', { name: 'Globex' })).toBeInTheDocument();
+    expect(await screen.findByText('Globex', IN_TABLE)).toBeInTheDocument();
   });
 
   it('does not repeat the one that is selected', async () => {
     useOrgStore.setState({ currentOrgId: 'org-2' });
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('Host 1');
+    await screen.findByText('Host 1', IN_TABLE);
     expect(screen.queryByText('Globex')).toBeNull();
   });
 
   it('opens the baseline from its name', async () => {
     render(<CisRemediationsTab refreshKey={0} />);
-    expect(await screen.findByRole('link', { name: 'Servers L2' })).toHaveAttribute('href', '#baselines&baseline=b9');
+    expect(within(await screen.findByRole('table')).getByRole('link', { name: 'Servers L2' })).toHaveAttribute('href', '#baselines&baseline=b9');
   });
 
   it('shows the reason of the request to the person who decides, in the row and in the question', async () => {

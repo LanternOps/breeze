@@ -65,8 +65,8 @@ describe('the organizations of AI for Office', () => {
 
   it('offers the set-up, the policy, and to unmap the ones that are mapped', async () => {
     open('#orgs');
-    expect(rowOffers(await tableRow('Alpha'))).toEqual(['Set up', 'Policy']);
-    expect(rowOffers(await tableRow('Bravo'))).toEqual(['Manage', 'Policy', 'Unmap']);
+    expect(rowOffers(await tableRow('Alpha'))).toEqual(['Set up', 'Edit policy']);
+    expect(rowOffers(await tableRow('Bravo'))).toEqual(['Manage', 'Edit policy', 'Unmap']);
     // The link for the consent is made when a person asks for it.
     expect(requests().some((r) => r.includes('consent-url'))).toBe(false);
   });
@@ -83,7 +83,7 @@ describe('the organizations of AI for Office', () => {
 
   it('opens the policy of the organization at its own address', async () => {
     open('#orgs');
-    fireEvent.click(rowAction(await tableRow('Alpha'), 'Policy'));
+    fireEvent.click(rowAction(await tableRow('Alpha'), 'Edit policy'));
     await waitFor(() => expect(window.location.hash).toBe(`#policy/${ORG_A}`));
   });
 });

@@ -6,6 +6,7 @@
 // the badge carries the verdict, the Reachability card the per-source ages.
 
 import { formatLastSeen } from '@/lib/formatTime';
+import { chosenTimezone } from '../deviceRecordRead';
 import { formatTimestamp } from './format';
 import type {
   Collection,
@@ -59,15 +60,12 @@ export function reachabilityToneFor(state: ReachabilityState): ReachabilityTone 
 }
 
 /**
- * The site's IANA zone when the asset has a site, else the browser's.
- *
- * `sites.timezone` is NOT NULL with a 'UTC' default, so a site-bound asset
- * always has one; null/'' means a site-less (manual) asset or a pre-W05 API.
- * Mirrors `DeviceDetails.tsx`'s `effectiveTimezone` fallback exactly.
+ * The zone that the asset's site chose, else the browser's, as on a device page
+ * (`chosenTimezone`: a site still on the stored default UTC chose none).
+ * null/'' means an asset without a site or a pre-W05 API.
  */
 export function resolveAssetTimezone(siteTimezone?: string | null): string {
-  if (typeof siteTimezone === 'string' && siteTimezone.trim() !== '') return siteTimezone;
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return chosenTimezone(siteTimezone) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 /** Absolute stamp for a `title` attribute; '' (never '—') when there is nothing to stamp. */
@@ -146,7 +144,11 @@ export function formatCollectionSummary(
   if (counts.unknown > 0) parts.push(t('devices:networkDeviceDetailPage.collection.count.unknown', { count: counts.unknown }));
   if (counts.never_polled > 0) parts.push(t('devices:networkDeviceDetailPage.collection.count.neverPolled', { count: counts.never_polled }));
 
-  if (parts.length === 0) return t('devices:networkDeviceDetailPage.collection.count.noOids');
+  if (parts.length === 0) {
+    return collection.templateId === null
+      ? t('common:stateParts.missing.notApplicable')
+      : t('devices:networkDeviceDetailPage.collection.count.noOids');
+  }
   return parts.join(' · ');
 }
 

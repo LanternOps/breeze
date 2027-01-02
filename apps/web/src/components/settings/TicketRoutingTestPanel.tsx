@@ -74,7 +74,9 @@ export default function TicketRoutingTestPanel({ orgs, defaultOrgId, lookups }: 
 
   const userName = (id: string) => {
     const u = lookups.users.find((x) => x.id === id);
-    return u ? u.name || u.email : id;
+    if (u) return u.name || u.email;
+    if (lookups.usersState === 'loading') return t('common:states.loading');
+    return lookups.usersState === 'read' ? id : t('ticketRouting.drawer.userNotRead');
   };
   const appliedLines: Array<{ key: string; text: ReactNode }> = [];
   const line = (key: string, label: string, value: ReactNode) => appliedLines.push({ key, text: <>{label}: {value}</> });

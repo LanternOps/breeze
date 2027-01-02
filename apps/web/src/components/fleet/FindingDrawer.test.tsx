@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { getFindingMock, patchFindingMock } = vi.hoisted(() => ({
@@ -27,6 +27,7 @@ vi.mock('./FindingMembersList', () => ({
 }));
 
 import FindingDrawer from './FindingDrawer';
+import { useAuthStore } from '@/stores/auth';
 import type { FleetFindingDetail } from '@/services/fleetFindings';
 
 const FINDING_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -89,7 +90,11 @@ function detail(overrides: Partial<FleetFindingDetail> = {}): FleetFindingDetail
   };
 }
 
+const may = (...permissions: Array<[string, string]>) =>
+  useAuthStore.setState({ user: { id: 'u1', email: 'u@example.com', name: 'U', permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);
+
 beforeEach(() => {
+  may(['*', '*']);
   getFindingMock.mockResolvedValue(detail());
   patchFindingMock.mockImplementation(async (id: string, action: string) =>
     detail({ id, status: action === 'acknowledge' ? 'acknowledged' : 'dismissed' })
@@ -298,5 +303,87 @@ describe('FindingDrawer lifecycle', () => {
     await waitFor(() => expect(handleActionErrorMock).toHaveBeenCalledTimes(1));
     // the finding stays in its pre-mutation state
     expect(screen.getByTestId('finding-ack')).toBeTruthy();
+  });
+});
+
+describe('FindingDrawer for a person with fewer permissions', () => {
+  const OFFERED = ['finding-remediate', 'finding-ack', 'finding-dismiss', 'finding-reopen'];
+  const offered = () => OFFERED.filter((id) => screen.queryByTestId(id));
+
+  it.each<[string, Array<[string, string]>, string, string[]]>([
+    ['read only', [['devices', 'read']], 'open', []],
+    ['read only, a dismissed finding', [['devices', 'read']], 'dismissed', []],
+    ['write, not execute', [['devices', 'read'], ['devices', 'write']], 'open', ['finding-ack', 'finding-dismiss']],
+    ['write, not execute, an acknowledged finding', [['devices', 'read'], ['devices', 'write']], 'acknowledged', ['finding-dismiss', 'finding-reopen']],
+    ['execute, not write', [['devices', 'read'], ['devices', 'execute']], 'open', ['finding-remediate']],
+  ])('%s: only what the server would do', async (_name, permissions, status, expected) => {
+    may(...permissions);
+    getFindingMock.mockResolvedValue(detail({ status: status as FleetFindingDetail['status'] }));
+    render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    await screen.findByTestId('finding-members-stub');
+    expect(offered()).toEqual(expected);
+  });
+
+  it('a note being typed goes with the permission', async () => {
+    render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('finding-dismiss'));
+    expect(screen.getByTestId('finding-dismiss-confirm')).toBeTruthy();
+    act(() => may(['devices', 'read']));
+    expect(screen.queryByTestId('finding-dismiss-confirm')).toBeNull();
+  });
+});
+
+describe('the fix of a run', () => {
+  it.each([
+    ['command', 'restart_service', 'Restart a service'],
+    ['command', 'reboot', 'Reboot devices'],
+    ['script', null, 'Run a script'],
+    ['command', 'made_up_later', 'made_up_later'],
+  ])('%s %s reads "%s" in the history', async (actionKind, commandType, words) => {
+    const [run] = detail().runs;
+    getFindingMock.mockResolvedValue(detail({ runs: [{ ...run!, actionKind, commandType } as never] }));
+    render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+    expect(await screen.findByTestId(`finding-run-${RUN_ID}`)).toHaveTextContent(words);
+  });
+});
+
+describe('reading the history of runs again', () => {
+  const OTHER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const drawer = (id: string, runsRevision: number) => <FindingDrawer findingId={id} onClose={vi.fn()} runsRevision={runsRevision} />;
+  /** The finding is open and its history could not be read again. */
+  const failed = async () => {
+    const view = render(drawer(FINDING_ID, 0));
+    await screen.findByTestId(`finding-run-${RUN_ID}`);
+    getFindingMock.mockRejectedValueOnce(new Error('down'));
+    view.rerender(drawer(FINDING_ID, 1));
+    await screen.findByTestId('finding-runs-stale');
+    return view;
+  };
+
+  it('Retry shows that it waits, takes no second press, and can be pressed again after another failure', async () => {
+    await failed();
+    let refuse!: (cause: Error) => void;
+    getFindingMock.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+    const reads = getFindingMock.mock.calls.length;
+    const retry = screen.getByTestId('finding-runs-stale-retry');
+    expect(retry).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(retry);
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(retry);
+    expect(getFindingMock).toHaveBeenCalledTimes(reads + 1);
+
+    await act(async () => refuse(new Error('down')));
+    expect(screen.getByTestId('finding-runs-stale-retry')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('a finding opened while another one is read does not wait for it', async () => {
+    const view = await failed();
+    getFindingMock.mockImplementationOnce(() => new Promise(() => {}));
+    fireEvent.click(screen.getByTestId('finding-runs-stale-retry'));
+    expect(screen.getByTestId('finding-runs-stale-retry')).toHaveAttribute('aria-disabled', 'true');
+    view.rerender(drawer(OTHER_ID, 1));
+    view.rerender(drawer(FINDING_ID, 1));
+    await screen.findByTestId(`finding-run-${RUN_ID}`);
+    expect(screen.getByTestId('finding-runs-stale-retry')).not.toHaveAttribute('aria-disabled');
   });
 });

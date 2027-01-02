@@ -67,7 +67,7 @@ describe('CleanupPanel', () => {
     expect(screen.getByTestId('cleanup-candidate-checkbox-C:\\Windows\\Temp\\big')).toBeChecked();
     expect(screen.getByTestId('cleanup-candidate-checkbox-C:\\Windows\\Temp\\small')).toBeChecked();
     expect(screen.getByTestId('cleanup-candidate-checkbox-C:\\Users\\a\\Cache\\c')).not.toBeChecked();
-    expect(screen.getByTestId('cleanup-selection-summary')).toHaveTextContent('2.0 KB');
+    expect(screen.getByTestId('cleanup-selection-summary')).toHaveTextContent('2.00 KB');
   });
 
   it('opens a destructive confirm listing volume, count, bytes and the first 10 paths', async () => {
@@ -78,7 +78,7 @@ describe('CleanupPanel', () => {
     const dialog = await screen.findByTestId('cleanup-confirm-dialog');
     expect(within(dialog).getByText(/^Delete /)).toHaveTextContent('C:\\');
     expect(within(dialog).getByText(/2 items/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/2\.0 KB/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/2\.00 KB/)).toBeInTheDocument();
     expect(within(dialog).getByText('C:\\Windows\\Temp\\big')).toBeInTheDocument();
     // Nothing is deleted until Confirm is pressed.
     expect(fetchMock).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe('CleanupPanel', () => {
     // Issue #6376: the operator could not tell how much the preview offered in
     // total, only how much they had ticked.
     expect(screen.getByTestId('cleanup-preview-summary')).toHaveTextContent('3 candidates');
-    expect(screen.getByTestId('cleanup-preview-summary')).toHaveTextContent('3.0 KB reclaimable');
+    expect(screen.getByTestId('cleanup-preview-summary')).toHaveTextContent('3.00 KB reclaimable');
   });
 
   it('counts what it actually rendered, not the server-reported candidateCount', () => {

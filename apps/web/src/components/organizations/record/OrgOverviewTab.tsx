@@ -14,6 +14,7 @@ import {
   useAuditCorrectionText,
   type AuditCorrectionFields,
 } from '@/components/audit/AuditCorrectionMark';
+import { AuditResultChip } from '../../audit/AuditResultChip';
 import { amountsByCode, formatByCurrency } from '@/components/billing/shared/format';
 import { UserLink } from '@/components/remote/UserLink';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -38,6 +39,7 @@ import {
   overdueInvoicesHash,
 } from '@/lib/orgLinks';
 import { usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 import { useOrgStore } from '@/stores/orgStore';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
 import { useLatest, type OrgFetch, type OrgSummary } from './orgRecordFetch';
@@ -284,6 +286,10 @@ export default function OrgOverviewTab({
 }: OrgOverviewTabProps) {
   const { t } = useTranslation(['organizations', 'common', 'discovery', 'devices', 'alerts']);
   const { can } = usePermissions();
+  // What each part is read with. Without it the part is neither asked for nor shown.
+  const mayReadActivity = can('audit', 'read');
+  const mayReadAlerts = can('alerts', 'read');
+  const mayReadKeyDates = can('contracts', 'read');
   const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === orgId)?.name);
   const formatAuditAction = useAuditActionFormatter();
   const correctionText = useAuditCorrectionText();
@@ -297,9 +303,8 @@ export default function OrgOverviewTab({
   const outstandingLatest = useLatest<OutstandingInvoices | 'failed'>();
 
   const loadFeeds = useCallback(async () => {
-    // The two feeds are independent: one failing (a tech without audit:read
-    // gets a 403 on activity) must leave the other, and the stats, intact.
-    const activityRun = activityLatest
+    // The two feeds are independent: one failing must leave the other, and the stats, intact.
+    const activityRun = mayReadActivity && activityLatest
       .run(
         loadFeed<ActivityRow[]>(
           orgFetch(RECENT_ACTIVITY_PATH),
@@ -309,7 +314,7 @@ export default function OrgOverviewTab({
       )
       .then((result) => result !== undefined && setActivity(result));
 
-    const alertsRun = alertsLatest
+    const alertsRun = mayReadAlerts && alertsLatest
       .run(
         loadFeed<AlertsFeedData>(
           orgFetch(CRITICAL_ALERTS_PATH),
@@ -323,7 +328,7 @@ export default function OrgOverviewTab({
       .then((result) => result !== undefined && setAlerts(result));
 
     await Promise.all([activityRun, alertsRun]);
-  }, [orgFetch, activityLatest, alertsLatest]);
+  }, [orgFetch, activityLatest, alertsLatest, mayReadActivity, mayReadAlerts]);
 
   useEffect(() => {
     if (archived) return;
@@ -624,13 +629,13 @@ export default function OrgOverviewTab({
         </section>
       )}
 
-      <div data-testid="org-overview-account-tier" className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+      <div data-testid="org-overview-account-tier" className="grid grid-cols-1 items-start gap-4 empty:hidden lg:grid-cols-3">
         {visibleAccount.length > 0 && (
           <section
             ref={accountRef}
             data-testid="org-overview-account"
             aria-labelledby={accountHeadingId}
-            className="space-y-2 lg:col-span-2"
+            className={cn('space-y-2', mayReadKeyDates ? 'lg:col-span-2' : 'lg:col-span-3')}
           >
             <h2 id={accountHeadingId} className="text-sm font-semibold">
               {t('orgRecord.overview.account.title')}
@@ -675,13 +680,15 @@ export default function OrgOverviewTab({
             </div>
           </section>
         )}
-        <div className={visibleAccount.length > 0 ? undefined : 'lg:col-span-3'}>
-          <OrgKeyDatesCard orgId={orgId} orgFetch={orgFetch} />
-        </div>
+        {mayReadKeyDates && (
+          <div className={visibleAccount.length > 0 ? undefined : 'lg:col-span-3'}>
+            <OrgKeyDatesCard orgId={orgId} orgFetch={orgFetch} />
+          </div>
+        )}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section data-testid="org-overview-critical-alerts" className="rounded-lg border bg-card">
+      <div className={cn('grid grid-cols-1 gap-4 empty:hidden', mayReadAlerts && mayReadActivity && 'lg:grid-cols-2')}>
+        {mayReadAlerts && <section data-testid="org-overview-critical-alerts" className="rounded-lg border bg-card">
           <header className="flex items-center justify-between border-b px-4 py-2.5">
             <h2 className="text-sm font-semibold">{t('orgRecord.overview.criticalAlerts.title')}</h2>
             <a
@@ -759,9 +766,9 @@ export default function OrgOverviewTab({
             )}
             </>
           )}
-        </section>
+        </section>}
 
-        <section data-testid="org-overview-activity" className="rounded-lg border bg-card">
+        {mayReadActivity && <section data-testid="org-overview-activity" className="rounded-lg border bg-card">
           <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-4 py-2.5">
             <h2 className="text-sm font-semibold">{t('orgRecord.overview.activity.title')}</h2>
             <div className="flex items-center gap-3">
@@ -814,6 +821,10 @@ export default function OrgOverviewTab({
                 return (
                   <li key={row.id} className="px-4 py-2 text-sm [overflow-wrap:anywhere]">
                     <span className="font-medium">{formatAuditAction(row.action)}</span>
+                    {/* The stored failure of a correcting entry is about the entry it corrects. */}
+                    {row.result && row.result !== 'success' && !row.corrects && (
+                      <>{' '}<AuditResultChip result={row.result} /></>
+                    )}
                     {row.correction && (
                       <AuditCorrectionMark
                         outcome={row.correction.outcome}
@@ -842,7 +853,7 @@ export default function OrgOverviewTab({
               })}
             </ul>
           )}
-        </section>
+        </section>}
       </div>
     </div>
   );

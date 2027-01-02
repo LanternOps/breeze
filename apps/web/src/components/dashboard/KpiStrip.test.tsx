@@ -68,13 +68,17 @@ const patchData: PatchCompliance = {
 
 describe('KpiStrip', () => {
   it('omits alert links and load-failure copy when alert summary is denied', () => {
-    render(<KpiStrip devices={loaded(deviceStats)} alerts={unavailable<AlertsSummary>()} tickets={unavailable<TicketStats>()} patch={unavailable<PatchCompliance>()} onRetry={() => {}} />);
+    render(<KpiStrip devices={loaded(deviceStats)} alerts={{ ...unavailable<AlertsSummary>(), refusedStatus: 403 }} tickets={unavailable<TicketStats>()} patch={unavailable<PatchCompliance>()} onRetry={() => {}} />);
     for (const id of ['dashboard-critical-card', 'dashboard-high-card', 'dashboard-medium-card']) {
       const tile = screen.getByTestId(id);
       expect(tile).toHaveTextContent('—');
       expect(tile).not.toHaveAttribute('href');
       expect(tile).not.toHaveTextContent('dashboard.stats.loadFailed');
     }
+  });
+  it('leaves the alert tiles out when the summary was not asked for', () => {
+    render(<KpiStrip devices={loaded(deviceStats)} alerts={unavailable<AlertsSummary>()} tickets={unavailable<TicketStats>()} patch={unavailable<PatchCompliance>()} onRetry={() => {}} />);
+    expect(screen.getAllByTestId(/-card$/).map((tile) => tile.getAttribute('data-testid'))).toEqual(['dashboard-total-devices-card', 'dashboard-online-card']);
   });
   it('renders every tile with accurate values when every source is available', () => {
     render(

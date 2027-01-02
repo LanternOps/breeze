@@ -63,9 +63,10 @@ clientAiAdminRoutes.use('*', authMiddleware);
 // Secondary defense-in-depth: a partner whose AI for Office entitlement is
 // disabled cannot reach the admin config surface. System callers (no partnerId)
 // are not partner-scoped and pass this layer unconditionally.
+// Both answer the same 404 and sentence; the code tells the page which switch it is.
 clientAiAdminRoutes.use('*', async (c, next) => {
   if (!CLIENT_AI_ENTRA_CLIENT_ID) {
-    return c.json({ error: 'Breeze AI for Office is not enabled' }, 404);
+    return c.json({ error: 'Breeze AI for Office is not enabled', code: 'client_ai_not_configured' }, 404);
   }
   const auth = c.get('auth');
   if (auth?.partnerId) {
@@ -88,7 +89,7 @@ clientAiAdminRoutes.use('*', async (c, next) => {
         .limit(1)
     );
     if (!partner?.aiForOfficeEnabled) {
-      return c.json({ error: 'Breeze AI for Office is not enabled' }, 404);
+      return c.json({ error: 'Breeze AI for Office is not enabled', code: 'client_ai_partner_not_enabled' }, 404);
     }
   }
   await next();

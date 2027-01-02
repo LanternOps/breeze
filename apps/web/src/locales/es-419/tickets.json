@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Respuesta enlatada"
+    "button": "Respuesta enlatada",
+    "loadFailed": "No se pudieron cargar las respuestas enlatadas."
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -721,7 +722,14 @@
       "notKnown": "No llegó respuesta, así que no se sabe si el ticket se movió. Se vuelve a cargar.",
       "blockedCurrency": "Este ticket tiene {{timeCount}} entradas de tiempo sin facturar y {{partCount}} partes sin facturar valoradas en {{sourceCurrency}}, pero {{targetOrg}} factura en {{targetCurrency}}. Factúralas primero o mueve de todos modos: los montos permanecen en {{sourceCurrency}} y solo pueden facturarse en un borrador en {{sourceCurrency}}.",
       "acceptCurrency": "Entiendo que estos montos permanecen en {{sourceCurrency}} y no se convierten.",
-      "moveAnyway": "Mover de todos modos"
+      "moveAnyway": "Mover de todos modos",
+      "loses": "Al moverlo, este ticket pierde:",
+      "losesDevice": "El dispositivo {{device}}",
+      "losesDeviceUnnamed": "El dispositivo vinculado",
+      "losesContact": "El contacto del solicitante. Su nombre y correo electrónico permanecen en el ticket.",
+      "losesLinks": "Vínculos con tickets relacionados: {{count}}",
+      "losesLinksUnknown": "Vínculos con tickets relacionados, si los tiene",
+      "draftsUnknown": "No se pudo comprobar si hay borradores de la IA. Si los hay, se eliminan al mover el ticket."
     },
     "merge": {
       "open": "Fusionar con…",
@@ -883,7 +891,11 @@
     },
     "resolve": {
       "noteLabel": "Nota de resolución (visible para el solicitante)",
-      "submit": "Resolver ticket"
+      "submit": "Resolver ticket",
+      "timerRunning": "Su cronómetro sigue en marcha en este ticket. Resolverlo no lo detiene.",
+      "alertsOpen_one": "{{count}} alerta vinculada sigue abierta. Resolver el ticket no la cierra.",
+      "alertsOpen_other": "{{count}} alertas vinculadas siguen abiertas. Resolver el ticket no las cierra.",
+      "showAlerts": "Mostrar alertas vinculadas"
     },
     "pending": {
       "reasonLabel": "¿A qué está esperando? (opcional)",
@@ -1100,6 +1112,9 @@
     },
     "held": {
       "chip": "Esperando aprobación del cliente",
+      "declined": "No aprobado",
+      "expired": "Aprobación vencida",
+      "withdrawn": "Solicitud cancelada",
       "writeOff": "Dar de baja",
       "writeOffTitle": "¿Dar de baja el tiempo retenido?",
       "writeOffMessage": "Este tiempo está retenido porque el cliente no lo aprobó. Al darlo de baja se marca sin cargo y no se facturará.",

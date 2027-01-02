@@ -1,10 +1,11 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
-import { configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketWorkbench from './TicketWorkbench';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketDetail } from './ticketConfig';
 import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
@@ -13,7 +14,7 @@ import { clearTicketComposerDrafts } from '../../lib/ticketComposerDrafts';
 // tickets:manage-gated; most tests run without it, delete tests opt in.
 type Perm = { resource: string; action: string };
 /** What a technician may do; a case with fewer or more sets its own. */
-const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
+const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'read' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[], accessToken: null as string | null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -1398,7 +1399,7 @@ describe('TicketWorkbench AI proposal card (#4211)', () => {
     await waitFor(() => expect(postCalls).toBe(1));
     // Card survives the failure — the technician can retry.
     await waitFor(() => {
-      expect(screen.getByTestId('ai-agent-run-triage-post-note')).not.toBeDisabled();
+      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toHaveAttribute('aria-disabled', 'false');
     });
     expect(screen.getByTestId('ai-agent-run-triage-summary')).toHaveTextContent('Spooler wedged.');
 
@@ -1425,7 +1426,7 @@ describe('TicketWorkbench AI proposal card (#4211)', () => {
     fireEvent.click(button);
 
     await waitFor(() => {
-      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toBeDisabled();
+      expect(screen.getByTestId('ai-agent-run-triage-post-note')).toHaveAttribute('aria-disabled', 'true');
     });
 
     resolvePost(makeJsonResponse({ success: true }));
@@ -2031,6 +2032,9 @@ describe('TicketWorkbench custom-status select (config path)', () => {
     });
     expect(screen.getByRole('option', { name: 'Waiting on customer' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Done & verified' })).toBeInTheDocument();
+    // The core status behind a custom name, for the browser tests.
+    expect(screen.getByRole('option', { name: 'Waiting on customer' })).toHaveAttribute('data-core-status', 'pending');
+    expect(screen.getByRole('option', { name: 'Done & verified' })).toHaveAttribute('data-core-status', 'resolved');
 
     // Pick the built-in Closed row → posts statusId, never status.
     fireEvent.change(select, { target: { value: 'st-closed' } });
@@ -3565,23 +3569,38 @@ describe('TicketWorkbench soft-delete (tickets:manage)', () => {
 describe('TicketWorkbench → TicketPartsCard currency (#3775)', () => {
   beforeEach(() => { vi.clearAllMocks(); partsCardProps.last = null; });
 
-  it('passes the ticket org\'s currencyCode from the org list to the parts card', async () => {
+  const openTicket = async (organizations: unknown[]) => {
     const ticket = makeTicket({ id: 'tk-1', orgId: 'org-2', orgName: 'Globex Inc' });
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.startsWith('/orgs/organizations')) {
-        return makeJsonResponse({ data: [
-          { id: 'org-1', name: 'Acme Corp', currencyCode: 'USD' },
-          { id: 'org-2', name: 'Globex Inc', currencyCode: 'EUR' },
-        ] });
-      }
+      if (url.startsWith('/orgs/organizations')) return makeJsonResponse({ data: organizations });
       if ((!init?.method || init.method === 'GET') && url === '/tickets/tk-1') return makeJsonResponse({ data: ticket });
       return makeJsonResponse({ success: true });
     });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
     await screen.findByTestId('ticket-parts-card-stub');
+  };
+  const askedOrgs = () => fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations')).length;
+  const USD = { id: 'org-1', name: 'Acme Corp', currencyCode: 'USD' };
+  const EUR = { id: 'org-2', name: 'Globex Inc', currencyCode: 'EUR' };
+  const before = useOrgStore.getState();
+  afterEach(() => useOrgStore.setState(before, true));
+
+  it('passes the ticket org\'s currencyCode from the list that the organization switcher has read', async () => {
+    useOrgStore.setState({ organizations: [USD, EUR] as Organization[], organizationsLoaded: true });
+    await openTicket([]);
+    expect(partsCardProps.last).toMatchObject({ currencyCode: 'EUR', ticketId: 'tk-1' });
+    expect(askedOrgs()).toBe(0);
+    // The switcher reads again: the new answer counts.
+    act(() => useOrgStore.setState({ organizations: [USD, { ...EUR, currencyCode: 'GBP' }] as Organization[] }));
+    expect(partsCardProps.last?.currencyCode).toBe('GBP');
+  });
+
+  it('reads the list itself when the one of the switcher failed', async () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false, organizationsFailure: 'failed' });
+    await openTicket([USD, EUR]);
     await waitFor(() => expect(partsCardProps.last?.currencyCode).toBe('EUR'));
-    expect(partsCardProps.last?.ticketId).toBe('tk-1');
+    expect(askedOrgs()).toBe(1);
   });
 });
 

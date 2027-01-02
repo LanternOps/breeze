@@ -50,6 +50,7 @@ describe('GET /config', () => {
     vi.stubEnv('BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED', undefined);
     vi.stubEnv('CALLER_VERIFICATION_ENABLED', 'false');
     vi.stubEnv('EMAIL_DOMAINS_PROVIDER', undefined);
+    vi.stubEnv('MCP_OAUTH_ENABLED', undefined);
     delete process.env.BREEZE_BILLING_URL;
     delete process.env.ENABLE_REGISTRATION;
     mocks.authRef.current = {
@@ -96,14 +97,14 @@ describe('GET /config', () => {
   it('returns both flags false when BREEZE_BILLING_URL unset', async () => {
     const { status, body } = await request();
     expect(status).toBe(200);
-    expect(body.features).toEqual({ billing: false, support: false, aiOperatorTasks: false, toolSources: false, flows: true, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, callerVerification: false, preAssignmentEnrollment: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false });
+    expect(body.features).toEqual({ billing: false, support: false, aiOperatorTasks: false, toolSources: false, flows: true, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, callerVerification: false, preAssignmentEnrollment: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false, mcpOAuth: false });
   });
 
   it('returns both flags true when BREEZE_BILLING_URL is set', async () => {
     process.env.BREEZE_BILLING_URL = 'http://localhost:4000';
     const { status, body } = await request();
     expect(status).toBe(200);
-    expect(body.features).toEqual({ billing: true, support: true, aiOperatorTasks: false, toolSources: false, flows: true, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, callerVerification: false, preAssignmentEnrollment: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false });
+    expect(body.features).toEqual({ billing: true, support: true, aiOperatorTasks: false, toolSources: false, flows: true, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, callerVerification: false, preAssignmentEnrollment: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false, mcpOAuth: false });
   });
 
   // #13229: per-org canary availability must never leak through the public
@@ -126,7 +127,7 @@ describe('GET /config', () => {
     expect(Object.keys(body.features)).toEqual([
       'billing', 'support', 'aiOperatorTasks', 'toolSources', 'flows', 'aiAgentsSweepAct',
       'aiAgentsPolicyDecide', 'callerVerification', 'preAssignmentEnrollment', 'sendingDomains',
-      'vendorUpdates', 'browserDesktop',
+      'vendorUpdates', 'browserDesktop', 'mcpOAuth',
     ]);
   });
 
@@ -139,6 +140,15 @@ describe('GET /config', () => {
     expect(text.toLowerCase()).not.toContain('checkpoint');
     expect(text).not.toContain('11111111-1111-4111-8111-111111111111');
   });
+
+  // index.ts mounts the OAuth routes on the exact word, so '1' has to read as off here too.
+  it.each([['true', true], ['1', false], ['false', false], [undefined, false]])(
+    'features.mcpOAuth for MCP_OAUTH_ENABLED=%s is %s', async (value, on) => {
+      vi.stubEnv('MCP_OAUTH_ENABLED', value);
+      const body = await (await configRoutes.request('/')).json();
+      expect(body.features.mcpOAuth).toBe(on);
+    },
+  );
 
   it('config exposes features.browserDesktop false by default', async () => {
     vi.stubEnv('BREEZE_BROWSER_DESKTOP_ENABLED', '');

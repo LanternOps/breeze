@@ -39,7 +39,9 @@ import { i18n } from '../../lib/i18n';
 import { invalidatePartnersMe } from '../../lib/api/partnersMe';
 
 const ALL: Perm[] = [{ resource: '*', action: '*' }];
-const AI_SESSIONS_ONLY: Perm[] = [{ resource: 'ai_sessions', action: 'use' }];
+// GET /orgs/partners/me asks for organizations:read.
+const READS_PARTNER: Perm = { resource: 'organizations', action: 'read' };
+const AI_SESSIONS_ONLY: Perm[] = [{ resource: 'ai_sessions', action: 'use' }, READS_PARTNER];
 const BILLING_ONLY: Perm[] = [{ resource: 'invoices', action: 'read' }];
 
 interface Gates {
@@ -162,7 +164,7 @@ describe('Sidebar — the AI section (#10135)', () => {
   it('keeps Breeze AI for Office outside the Workers group', async () => {
     // Partner scope, Office on, no AI permission at all: Office is the only
     // visible entry, and it is not a worker, so no heading sits over it.
-    state.user.permissions = BILLING_ONLY;
+    state.user.permissions = [...BILLING_ONLY, READS_PARTNER];
     mockServer({ aiForOfficeEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
     await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
@@ -170,7 +172,7 @@ describe('Sidebar — the AI section (#10135)', () => {
   });
 
   it('hides the whole AI section from a user with no AI permission and no Office', async () => {
-    state.user.permissions = BILLING_ONLY;
+    state.user.permissions = [...BILLING_ONLY, READS_PARTNER];
     mockServer({});
     const { container } = render(<Sidebar currentPath="/" />);
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/orgs/partners/me'));

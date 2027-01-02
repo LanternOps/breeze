@@ -11,6 +11,11 @@ import { asksBeforeLeaving } from "../settings/unsavedFormsFixture";
  */
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
+// Each row is also drawn as a card for a phone: mappingCards.test.tsx.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => table,
+}));
 vi.mock("../../stores/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../stores/auth")>()),
   fetchWithAuth,

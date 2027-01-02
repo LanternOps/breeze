@@ -1,4 +1,5 @@
 import type { useTranslation } from 'react-i18next';
+import type { LeftOutWork } from '../../lib/api/invoices';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
 import type { TicketPriority, TicketStatus } from './ticketConfig';
 import type { TicketReplyClass, TicketReplyHoldCode } from '@breeze/shared';
@@ -18,7 +19,9 @@ export interface MissingRateEntry { timeEntryId: string; ticketId: string | null
  *  are non-empty on a PARTIAL success: the draft exists but those rows were
  *  left out of it (review #3). */
 export interface AssembleInvoiceResponse {
-  data: { invoice: { id: string }; blockedByCurrency?: BlockedCurrencyGroup[]; missingRate?: MissingRateEntry[]; heldForHourBlock?: { count: number; hours: number } };
+  data: { invoice: { id: string }; blockedByCurrency?: BlockedCurrencyGroup[]; missingRate?: MissingRateEntry[]; heldForHourBlock?: { count: number; hours: number };
+    /** Absent on an older API. */
+    leftOut?: LeftOutWork };
 }
 /** Mirrors MoveCurrencyGuardDetails (ticketMoveCurrencyGuard.ts, #3776). */
 export interface MoveBlockedDetails {

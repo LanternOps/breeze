@@ -18,7 +18,8 @@ vi.mock('../../services/invoiceService', () => ({
   requireOrgAccess: vi.fn(),
   requireSiteAccess: vi.fn(),
   issueInvoice: vi.fn(),
-  getInvoiceTimeChanges: vi.fn(),
+  getInvoiceSourceChanges: vi.fn(),
+  takeOverSourceChanges: vi.fn(),
   takeOverTimeHours: vi.fn(),
   voidInvoice: vi.fn(),
   recordPayment: vi.fn(),
@@ -80,6 +81,7 @@ vi.mock('../../middleware/auth', () => ({
 const { dbAppendixState } = vi.hoisted(() => ({
   dbAppendixState: { callOrder: [] as string[] },
 }));
+vi.mock('../../services/invoiceSource', () => ({ readInvoiceSource: vi.fn(async () => null) })); // invoices.source.test.ts
 vi.mock('../../db', () => {
   const chain: Record<string, unknown> = {};
   for (const m of ['select', 'from', 'where', 'limit', 'orderBy', 'insert', 'values', 'delete', 'for', 'update', 'set']) {
@@ -305,6 +307,42 @@ describe('POST /:id/time-changes (#15335)', () => {
   it.each([[[]], [[{ lineId, entryQuantity: '-1' }]], [[{ lineId, entryQuantity: '2' }, { lineId, entryQuantity: '2' }]]])('refuses %j', async (lines) => {
     expect((await post(lines)).status).toBe(400);
     expect(svc.takeOverTimeHours).not.toHaveBeenCalled();
+  });
+});
+
+describe('the answer about everything that differs', () => {
+  const lineId = '44444444-4444-4444-8444-444444444444';
+  const gone = { lineId, kind: 'gone', lineQuantity: '1.00', lineUnitPrice: '100.00', lineTotal: '100.00', sourceQuantity: null, sourceUnitPrice: null, sourceTotal: null };
+  const post = (path: string, body: unknown) => app().request(`/${INV_ID}/${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  beforeEach(() => vi.clearAllMocks());
+
+  it('takes it over and audits that the line came off', async () => {
+    (svc.takeOverSourceChanges as any).mockResolvedValue({ invoiceId: INV_ID, orgId: ORG_ID, changes: [{ ...gone, description: 'private' }] });
+    expect((await post('time-changes', { changes: [gone] })).status).toBe(200);
+    expect(svc.takeOverSourceChanges).toHaveBeenCalledWith(INV_ID, [gone], expect.objectContaining({ userId: 'u1' }));
+    expect(svc.takeOverTimeHours).not.toHaveBeenCalled();
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'invoice.source_lines.taken_over',
+      details: { lines: [{ lineId, kind: 'gone', from: { quantity: '1.00', unitPrice: '100.00', total: '100.00' }, to: null }] },
+    }));
+  });
+
+  it.each([[{ changes: [] }], [{ changes: [gone, gone] }], [{ changes: [{ ...gone, lineTotal: undefined }] }], [{ changes: [{ ...gone, kind: 'x' }] }], [{}]])('refuses %j', async (body) => {
+    expect((await post('time-changes', body)).status).toBe(400);
+    expect(svc.takeOverSourceChanges).not.toHaveBeenCalled();
+  });
+
+  it('goes with the issue, and with issue and send', async () => {
+    (svc.issueInvoice as any).mockResolvedValue({ id: INV_ID });
+    (pdfSvc.sendInvoiceEmail as any).mockResolvedValue({ invoice: { id: INV_ID }, emailed: true });
+    const sourceChanges = { kept: [], taken: [gone] };
+    expect((await post('issue', { sourceChanges })).status).toBe(200);
+    expect(svc.issueInvoice).toHaveBeenCalledWith(INV_ID, expect.anything(), { sourceChanges });
+    expect((await post('send', { message: 'Hi', sourceChanges })).status).toBe(200);
+    expect(pdfSvc.sendInvoiceEmail).toHaveBeenCalledWith(INV_ID, expect.anything(), expect.objectContaining({ message: 'Hi' }), expect.objectContaining({ sourceChanges }));
+    expect((await post('issue', { sourceChanges: { kept: [] } })).status).toBe(400);
   });
 });
 
@@ -902,7 +940,7 @@ describe('billing master switch', () => {
     ['due date', 'PATCH', `/${INV_ID}/due-date`, { dueDate: '2026-12-01' }, () => svc.updateIssuedDueDate],
     ['refresh time lines', 'POST', `/${INV_ID}/refresh-time-lines`, undefined, () => svc.refreshDraftTimeLines],
     ['issue', 'POST', `/${INV_ID}/issue`, undefined, () => svc.issueInvoice],
-    ['time changes', 'GET', `/${INV_ID}/time-changes`, undefined, () => svc.getInvoiceTimeChanges],
+    ['time changes', 'GET', `/${INV_ID}/time-changes`, undefined, () => svc.getInvoiceSourceChanges],
     ['void', 'POST', `/${INV_ID}/void`, { reason: 'dup' }, () => svc.voidInvoice],
   ];
   beforeEach(() => vi.clearAllMocks());

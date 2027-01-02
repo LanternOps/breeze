@@ -726,14 +726,16 @@
     "placeholders": {
       "name": "ex.: Piloto, Geral",
       "description": "Opcional — para que este anel serve",
-      "noDeadline": "Sem prazo"
+      "noDeadline": "Quando a retenção termina"
     },
     "help": {
-      "rolloutOrder": "Números menores são implantados primeiro."
+      "rolloutOrder": "Define apenas a posição do anel na lista. Para que um anel espere mais do que outro, ative “Aprovar automaticamente” e dê a ele mais dias em “Reter após o lançamento”.",
+      "deadlineDays": "Dias após o fim do período em “Reter após o lançamento” ou, se o patch não for retido, após o lançamento. Depois disso, um patch aprovado que ainda falta conta como atrasado na conformidade de patches. Sem um valor, ele conta assim que deixa de ser retido. Sem data de lançamento (por exemplo, Linux, winget, Homebrew), o dia em que o patch ficou pendente no dispositivo pela primeira vez conta como lançamento. Nada é instalado sozinho quando os dias passam.",
+      "rebootGraceHours": "Salvo com o anel, mas ainda não usado. Por quanto tempo um usuário pode adiar uma reinicialização é definido nas configurações de patches da política de configuração."
     },
     "installEnforcement": {
       "title": "Obrigatoriedade de instalação",
-      "description": "Quanto tempo os dispositivos têm para instalar patches aprovados e por quanto tempo um usuário pode adiar a reinicialização. O comportamento de reinicialização em si é definido por política na aba Patch."
+      "description": "Quando os patches aprovados contam como atrasados e quais versões são retidas. Quando os patches são instalados e os dispositivos reiniciados é definido nas configurações de patches da política de configuração."
     },
     "featureUpdates": {
       "title": "Atualizações de recursos do Windows",

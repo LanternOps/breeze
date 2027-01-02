@@ -1,6 +1,6 @@
 import { i18n, loadLocale } from '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ScriptPickerModal from './ScriptPickerModal';
@@ -1076,6 +1076,133 @@ describe('ScriptPickerModal: Schedule… (#15666)', () => {
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), 'system', undefined, undefined);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSchedule).not.toHaveBeenCalled();
+  });
+
+  describe('devices whose system the script does not support', () => {
+    // Every script of the fixture is for Linux only.
+    const chosen = (macs: number, others: Array<{ id: string; name: string; os?: string }> = []) => [
+      { id: 'lin', name: 'pc-linux', os: 'linux' },
+      ...Array.from({ length: macs }, (_, i) => ({ id: `mac-${i + 1}`, name: `mac-book-${i + 1}`, os: 'macos' })),
+      ...others,
+    ];
+    const scheduleWithout = vi.fn();
+    const systems = (devices: ReturnType<typeof chosen>) => ({ chosen: { devices, onScheduleWithout: scheduleWithout } });
+    const MIXED = { deviceOs: ['linux', 'macos'] as Array<'linux' | 'macos'> };
+    const NOTICE = /^Each run of a schedule is marked as failed for devices whose system/;
+    const question = () => screen.queryByRole('dialog', { name: 'Some devices cannot run this script' });
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+    it('asks before the schedule, with their number and up to five names', async () => {
+      const { onSchedule } = await open(systems(chosen(7)), MIXED);
+      expect(screen.queryByText(NOTICE)).toBeNull();
+      fireEvent.click(rowSchedule('p1'));
+      expect(onSchedule).not.toHaveBeenCalled();
+      expect(question()).toHaveTextContent('7 chosen devices have a system that No Params does not support:');
+      expect(within(question()!).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'mac-book-1', 'mac-book-2', 'mac-book-3', 'mac-book-4', 'mac-book-5', 'and 2 more',
+      ]);
+      expect(question()).toHaveAccessibleDescription(/each run of the schedule is marked as failed for these devices/);
+    });
+
+    it('Leave them out of the schedule hands over which ones', async () => {
+      const { onSchedule, onClose } = await open(systems(chosen(2)), MIXED);
+      fireEvent.click(rowSchedule('p1'));
+      press('Leave them out of the schedule');
+      expect(scheduleWithout).toHaveBeenCalledExactlyOnceWith(['mac-1', 'mac-2'], expect.objectContaining({ id: 'p1' }), 'system', undefined);
+      expect(onSchedule).not.toHaveBeenCalled();
+      expect(question()).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('Keep them hands over the choice as it is', async () => {
+      const { onSchedule } = await open(systems(chosen(1)), MIXED);
+      fireEvent.click(rowSchedule('p1'));
+      press('Keep them');
+      expect(onSchedule).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'p1' }), 'system', undefined);
+      expect(question()).toBeNull();
+    });
+
+    it.each(['Cancel', 'Escape'])('%s schedules nothing and leaves the dialog open', async (how) => {
+      const { onSchedule, onClose } = await open(systems(chosen(1)), MIXED);
+      fireEvent.click(rowSchedule('p1'));
+      if (how === 'Escape') fireEvent.keyDown(question()!, { key: 'Escape' });
+      else fireEvent.click(within(question()!).getByRole('button', { name: 'Cancel' }));
+      expect(question()).toBeNull();
+      expect(onSchedule).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('asks after the parameters have been checked, and keeps them', async () => {
+      const { onSchedule } = await open(systems(chosen(1)), MIXED);
+      fireEvent.click(rowSchedule('p2'));
+      fireEvent.click(screen.getByTestId('script-picker-schedule'));
+      expect(question()).toBeNull();
+      fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'hello' } });
+      fireEvent.click(screen.getByTestId('script-picker-schedule'));
+      press('Leave them out of the schedule');
+      expect(scheduleWithout).toHaveBeenCalledExactlyOnceWith(['mac-1'], expect.objectContaining({ id: 'p2' }), 'system', { message: 'hello', count: 5 });
+      expect(onSchedule).not.toHaveBeenCalled();
+    });
+
+    it('the second half of a double click does not answer the question', async () => {
+      const { onSchedule } = await open(systems(chosen(1)), MIXED);
+      fireEvent.click(rowSchedule('p1'), { detail: 1 });
+      fireEvent.click(screen.getByRole('button', { name: 'Keep them' }), { detail: 2 });
+      expect(question()).not.toBeNull();
+      expect(onSchedule).not.toHaveBeenCalled();
+    });
+
+    it('a question that was open is gone when the dialog opens again', async () => {
+      const { again } = await open(systems(chosen(1)), MIXED);
+      fireEvent.click(rowSchedule('p1'));
+      again(systems(chosen(1)), false);
+      expect(question()).toBeNull();
+      again(systems(chosen(1)), true);
+      await screen.findByTestId('script-picker-row-p1');
+      expect(question()).toBeNull();
+    });
+
+    it('says how many other devices have a system that is not known', async () => {
+      await open(systems(chosen(1, [{ id: 'x', name: 'x' }])), MIXED);
+      fireEvent.click(rowSchedule('p1'));
+      expect(question()).toHaveTextContent('The system of 1 other device is not known here. It stays in the schedule and can fail as well.');
+    });
+
+    it('running asks nothing of it', async () => {
+      const { onSelect } = await open(systems(chosen(1)), MIXED);
+      fireEvent.click(row('p1'));
+      expect(question()).toBeNull();
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, Partial<ScheduleProp>, Partial<React.ComponentProps<typeof ScriptPickerModal>>]>([
+      ['a group', {}, MIXED],
+      ['devices whose system is not known', systems(chosen(0, [{ id: 'x', name: 'x' }])), { deviceOs: ['linux'] }],
+    ])('for %s it is one sentence without a number, in both steps, and nothing is asked', async (_what, change, props) => {
+      const { onSchedule } = await open(change, props);
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+      expect(rowSchedule('p1')).toHaveAccessibleDescription(NOTICE);
+      fireEvent.click(rowSchedule('p4'));
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('script-picker-schedule'));
+      expect(question()).toBeNull();
+      expect(onSchedule).toHaveBeenCalledTimes(1);
+    });
+
+    it('the sentence describes only the scripts it is about', async () => {
+      fetchWithAuthMock.mockResolvedValue(makeJsonResponse([...SCRIPTS_DATA, { ...SCRIPTS_DATA[0], id: 'every', name: 'Everywhere', osTypes: ['windows', 'macos', 'linux'] }]));
+      await open({}, MIXED);
+      expect(rowSchedule('p1')).toHaveAccessibleDescription(NOTICE);
+      expect(rowSchedule('every')).not.toHaveAccessibleDescription();
+    });
+
+    it('the sentence is not there where every system is supported, or nothing can be scheduled', async () => {
+      await open({}, { deviceOs: ['linux'] });
+      expect(screen.queryByText(NOTICE)).toBeNull();
+      cleanup();
+      await open({ blockFor: () => 'no_permission' }, MIXED);
+      expect(screen.queryByText(NOTICE)).toBeNull();
+    });
   });
 
   it('without schedule no button is drawn, in neither step', async () => {

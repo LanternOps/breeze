@@ -67,6 +67,18 @@ describe('ApiKeyList expiry column', () => {
   });
 });
 
+describe('ApiKeyList with long names', () => {
+  // One long name made its column 421 px wide, and every column from Scopes on lay under the fixed actions.
+  it('caps the width of the name, which wraps, and of the organization, which wraps too', async () => {
+    const name = 'Supercalifragilisticexpialidociousantidisestablish';
+    await renderKeys([{ id: 'k-long', name, orgId: 'org-1', orgName: 'Harbour office with a long name', keyPrefix: 'brz_abc', scopes: ['devices:read'],
+      createdAt: '2026-09-01T00:00:00.000Z', lastUsedAt: null, status: 'active', rateLimit: null, expiresAt: null }]);
+    expect(screen.getByText(name)).toHaveClass('block', 'break-words', 'sm:max-w-24', '2xl:max-w-48');
+    expect(screen.getByTestId('api-key-org-k-long')).toHaveClass('block', 'wrap-break-word', 'sm:max-w-20', '2xl:max-w-48');
+    expect(screen.getByTestId('api-key-org-k-long').textContent).toBe('Harbour office with a long name');
+  });
+});
+
 describe('ApiKeyList MCP domains badge (#6156)', () => {
   const base = {
     keyPrefix: 'brz_abc',

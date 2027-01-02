@@ -192,7 +192,7 @@ A contract with an **end date** can be set to renew itself automatically instead
 To enable it, give the contract an end date, then turn on **Auto-renew at end of term** and set:
 
 - **Renewal term (months)** — how far each renewal extends the end date (1 to 120; for example, 12 to renew for another year).
-- **Advance notice (days)** — how many days before the end date Breeze warns you that a renewal is coming (0 to 365). Defaults to 30.
+- **Advance notice (days)** — how many days before the end date Breeze warns you that a renewal is coming (0 to 365). Defaults to 30. If the notice is refused, auto-renew is not saved either; the reason stands under the field, and correcting it saves both.
 
 On the contract's detail page, the **Renewal** summary shows the current setting (the renewal term, the current end date, and the notice lead time) or that the contract does not auto-renew.
 
@@ -215,7 +215,7 @@ Actions run per-item in isolation, so partial success is possible.
 
 Service deliverables (v0.113.0+) track the recurring work a customer is paying for — the monthly patch report, the quarterly review, the annual DR test — so nothing is silently missed and the customer can see what was delivered. Deliverables live on the organization, optionally tied to a contract, and appear in three places:
 
-- the organization's **Service** tab (`Organizations → (organization) → Service`), with an **Upcoming 90 days** panel;
+- the organization's **Service** tab (`Organizations → (organization) → Service`), with an **Upcoming 90 days** panel that shows the first ten dates, and the rest under **Show all**;
 - a **Service deliverables** section on each contract's detail page, for deliverables tied to that contract;
 - the customer portal's **Service** page, when you turn it on for that customer (see [Customer Portal](/features/portal/#service)).
 
@@ -239,7 +239,7 @@ The **Service** tab also keeps the organization's **key dates** — insurance re
 
 ### Template sets
 
-Define a service tier once and apply it to any customer. Under **Settings → Deliverable Templates**, create a **template set** — owned by **All organizations (partner-wide)** or **This organization only** — and add the deliverables it contains. From an organization's **Service** tab, **Apply template set** creates every deliverable in the set for that organization (optionally tied to a contract, with an **Effective from** date) and reports what it created and what it skipped because it was already present. Managing partner-wide sets requires full partner organization access.
+Define a service tier once and apply it to any customer. Under **Settings → Deliverable Templates**, create a **template set** — owned by **All organizations** or **This organization only** — and add the deliverables it contains. From an organization's **Service** tab, **Apply template set** creates every deliverable in the set for that organization (optionally tied to a contract, with an **Effective from** date) and reports what it created and what it skipped because it was already present. Managing sets for all organizations requires full partner organization access.
 
 A template item's evidence source can also be set to one of the automated [evidence reports](/features/reports/#scheduled-auto-evidence) (identity & access review, vulnerability management, endpoint management review, threat detection review, [SLA performance](/features/reports/#sla-performance-report)). Every organization the template applies to then gets a period-correct evidence artifact generated automatically for that deliverable, instead of a technician needing to run and attach a report by hand each period.
 

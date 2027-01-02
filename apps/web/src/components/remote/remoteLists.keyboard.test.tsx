@@ -282,9 +282,12 @@ describe('on a phone', () => {
     expect(panes).toHaveClass('flex-col', 'md:flex-row');
   });
 
-  it('the actions of a row stay in view when its table is wider than the page', () => {
+  // On a phone the held cell would lie on the names, so there it scrolls with its row.
+  it('the actions of a row stay in view when its table is wider than the page, but not on a phone', () => {
     render(<ProcessManager deviceId="d" processes={[process(1, 'alpha', 1)]} />);
-    expect(screen.getByTitle('Kill Process').closest('td')).toHaveClass('max-xl:sticky', 'max-xl:right-0');
+    const cell = screen.getByTitle('Kill Process').closest('td');
+    expect(cell).toHaveClass('sm:max-xl:sticky', 'sm:max-xl:right-0');
+    expect(cell).not.toHaveClass('max-xl:sticky');
   });
 });
 

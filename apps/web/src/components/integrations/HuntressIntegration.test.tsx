@@ -21,6 +21,11 @@ vi.mock("../../stores/auth", () => ({
   resolveApiOrigin: vi.fn(() => "https://us.2breeze.app"),
 }));
 
+// Each row is also drawn as a card for a phone: mappingCards.test.tsx.
+vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../shared/ResponsiveTable")>()),
+  ResponsiveTable: ({ table }: { table: React.ReactNode }) => table,
+}));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(),
   useJwtClaims: () => ({ status: "resolved", claims: getJwtClaims() }),
@@ -1073,6 +1078,22 @@ describe("HuntressIntegration", () => {
         expect(screen.queryByText("Disconnect Huntress?")).not.toBeInTheDocument(),
       );
     });
+  });
+});
+
+describe("HuntressIntegration: the secret fields", () => {
+  it("have their label as their name, each its own", async () => {
+    getJwtClaimsMock.mockReturnValue(partnerClaims);
+    mockPartnerLoad({ integration: existingIntegration, mappings: [] });
+    render(<HuntressIntegration />);
+    const fields = [
+      await screen.findByLabelText(/^Deployment account key/i),
+      screen.getByLabelText(/^API key/i),
+      screen.getByLabelText(/^API secret/i),
+      screen.getByLabelText(/^Webhook secret/i),
+    ];
+    expect(new Set(fields).size).toBe(4);
+    for (const field of fields) expect(field).toHaveAttribute("type", "password");
   });
 });
 

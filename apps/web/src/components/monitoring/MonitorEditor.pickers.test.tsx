@@ -70,8 +70,8 @@ beforeEach(() => {
   });
 });
 
-const scriptSelect = () => document.getElementById('action-0-script')!;
-const softwareSelect = () => document.getElementById('action-1-catalog') as HTMLSelectElement;
+const scriptSelect = () => screen.getByTestId('action-0-script');
+const softwareSelect = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Software' });
 const agentSelect = () => screen.getByTestId('monitor-editor-ai-agent') as HTMLSelectElement;
 const shown = (select: HTMLSelectElement) => select.selectedOptions[0]?.textContent;
 

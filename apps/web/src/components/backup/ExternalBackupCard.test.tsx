@@ -144,7 +144,7 @@ describe('ExternalBackupCard', () => {
   it('a refusal says that access is missing, without Retry', async () => {
     fetchMock.mockResolvedValue(res({ error: 'Forbidden' }, false, 403));
     render(<ExternalBackupCard deviceId="device-1" />);
-    expect(await screen.findByTestId('external-backup-denied')).toHaveTextContent(/permission/);
+    expect(await screen.findByTestId('external-backup-denied')).toHaveTextContent(/^You don't have permission to view the external backup status\.$/);
     expect(screen.queryByRole('button')).toBeNull();
   });
 

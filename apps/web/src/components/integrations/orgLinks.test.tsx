@@ -54,7 +54,7 @@ async function opens(testId: string, page: ReactElement, prepare?: () => Promise
   expect(link.getAttribute("href")).toBe(`/organizations/${orgId}`);
 
   cleanup();
-  signIn("integrations:read", "organizations:write");
+  signIn("webhooks:read", "organizations:write");
   render(page);
   await prepare?.();
   const text = await screen.findByTestId(testId);
@@ -97,7 +97,7 @@ describe("the organization on an integration card", () => {
   });
 
   it("is the one that the page is set up for", async () => {
-    window.history.replaceState({}, "", "/integrations#m365");
+    window.history.replaceState({}, "", "/integrations#webhooks");
     await opens("integrations-scope-bar", <IntegrationsPage />);
   });
 

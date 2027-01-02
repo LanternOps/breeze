@@ -158,7 +158,13 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
         id: 'users',
         label: t('roleManager.users'),
         cell: (role) => (
-          <button type="button" aria-haspopup="dialog" onClick={() => onViewUsers(role)} className="whitespace-nowrap text-left text-primary hover:underline">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={t('rowAction', { action: t('roleManager.userCount', { count: role.userCount }), name: role.name })}
+            onClick={() => onViewUsers(role)}
+            className="whitespace-nowrap text-left text-primary hover:underline"
+          >
             {t('roleManager.userCount', { count: role.userCount })}
           </button>
         ),
@@ -182,9 +188,10 @@ export default function RoleManager({ roles, onEditRole, onDeleteRole, onCloneRo
     };
     // A built-in role cannot be edited or deleted, only copied.
     const own = (role: Role) => !role.isSystem;
+    const named = (action: string) => (role: Role) => t('rowAction', { action, name: role.name });
     const all: ObjectAction<Role, never>[] = [];
-    if (onEditRole) all.push({ id: 'edit', label: t('roleManager.edit'), visibleFor: own, appliesTo: () => true, run: on(onEditRole), surfaces: ['row'], primary: true });
-    if (onCloneRole) all.push({ id: 'clone', label: t('roleManager.clone'), appliesTo: () => true, run: on(onCloneRole), surfaces: ['row'], primary: true });
+    if (onEditRole) all.push({ id: 'edit', label: t('roleManager.edit'), visibleFor: own, appliesTo: () => true, run: on(onEditRole), surfaces: ['row'], primary: true, accessibleName: named(t('roleManager.edit')) });
+    if (onCloneRole) all.push({ id: 'clone', label: t('roleManager.clone'), appliesTo: () => true, run: on(onCloneRole), surfaces: ['row'], primary: true, accessibleName: named(t('roleManager.clone')) });
     if (onDeleteRole) {
       all.push({
         id: 'delete',

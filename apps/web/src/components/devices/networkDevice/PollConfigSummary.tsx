@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { MissingValue } from '../../shared/states/MissingValue';
 import { Section } from './primitives';
 import { formatLastPoll, type TFn } from './reachabilityCopy';
-import { buildDetailHash } from './settings/settingsHash';
 import type { Collection } from './types';
 import type { SnmpDeviceSummary } from './useAssetMonitoring';
 
@@ -31,7 +30,7 @@ export function PollConfigSummary({
   snmpDevice: SnmpDeviceSummary | null;
   templateName: string | null;
   timezone: string;
-  /** W04's `openSettings('monitoring')` when the page exposes it. */
+  /** Opens the monitoring settings. Left out for a person who may not change them: no Edit then. */
   onEdit?: () => void;
   templateError?: boolean;
   onRetry?: () => void;
@@ -45,17 +44,6 @@ export function PollConfigSummary({
   const noTemplateName = !snmpDevice && !collection?.templateId
     ? notPolled
     : <MissingValue reason={collection?.templateId ?? snmpDevice?.templateId ? 'unknown' : 'none'} />;
-
-  const handleEdit = () => {
-    if (onEdit) {
-      onEdit();
-      return;
-    }
-    // buildDetailHash returns the hash WITHOUT a leading '#'; the browser adds
-    // it. Never hand-build this string — parseDetailHash is the only thing that
-    // has to agree with the grammar, and it is W04's.
-    window.location.hash = buildDetailHash('monitoring', 'monitoring');
-  };
 
   return (
     <Section title={t('networkDeviceDetailPage.sections.pollConfiguration')} testId="network-detail-poll-config">
@@ -97,14 +85,14 @@ export function PollConfigSummary({
           </dd>
         </div>
       </dl>
-      <button
+      {onEdit && <button
         type="button"
         data-testid="network-detail-edit-poll-config"
-        onClick={handleEdit}
+        onClick={onEdit}
         className="mt-3 text-xs text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         {t('common:actions.edit')}
-      </button>
+      </button>}
     </Section>
   );
 }

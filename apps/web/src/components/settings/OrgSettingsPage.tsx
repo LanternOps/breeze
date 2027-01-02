@@ -69,7 +69,8 @@ import { usePageItemName } from '../layout/usePageItemName';
 import { EntityLink } from '../shared/EntityLink';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
 import AccessDenied from '../shared/AccessDenied';
-import PermissionFieldset, { ReadOnlyNote, lockedFields, useMayChange, useMayChangeAgentRules, useMayChangeOrganization } from './PermissionFieldset';
+import { useOrgSettingsTabAccess } from './orgSettingsTabAccess';
+import PermissionFieldset, { ReadOnlyNote, ReadOnlySaidAbove, lockedFields, useMayChange, useMayChangeAgentRules, useMayChangeOrganization } from './PermissionFieldset';
 
 type TabKey =
   | 'general' | 'contacts' | 'domains' | 'branding' | 'portal' | 'notifications' | 'security'
@@ -287,6 +288,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     jwt.status === 'unresolved'
       ? 'unresolved'
       : jwt.claims.scope === 'partner' || jwt.claims.scope === 'system' ? 'allowed' : 'denied';
+
+  const tabAccess = useOrgSettingsTabAccess(activeTab);
 
   // The cards of the open tab that hold unsaved edits, by name.
   const [dirtyCards, setDirtyCards] = useState<ReadonlySet<string>>(NO_CARDS);
@@ -729,7 +732,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     );
   }
 
-  if (deniedOrgId !== null && deniedOrgId === effectiveOrgId) return <AccessDenied testId="org-settings-denied" />;
+  if (deniedOrgId !== null && deniedOrgId === effectiveOrgId) {
+    const ofCustomer = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
+    return <AccessDenied testId="org-settings-denied" message={ofCustomer ? t('orgSettingsPage.errors.providerOnly') : undefined} />;
+  }
 
   // No organization selected
   if (!effectiveOrgId || !displayOrg) {
@@ -983,7 +989,6 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       default:
         return (
           <div className="space-y-6">
-            <ReadOnlyNote allowed={mayChangeOrg} className="" />
             <section className={`rounded-lg border bg-card p-6 shadow-xs ${lockedFields(mayChangeOrg)}`}>
               <div className="space-y-2">
                 <h2 className="text-lg font-semibold">{t('orgSettingsPage.overview.title')}</h2>
@@ -991,7 +996,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
                   {t('orgSettingsPage.overview.description')}
                 </p>
               </div>
-              <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+              <dl className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4 text-sm sm:grid-cols-2">
                 <div className="rounded-md border bg-muted/40 p-4">
                   <dt className="text-xs uppercase text-muted-foreground">{t('orgSettingsPage.overview.organizationName')}</dt>
                   <dd className="mt-2 flex items-center gap-2">
@@ -1213,11 +1218,13 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         </div>
       )}
 
+      {tabAccess.readOnly && <div data-testid="org-settings-read-only"><ReadOnlyNote allowed={false} className="" /></div>}
+
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <SettingsSectionNav
           groups={TAB_GROUPS.map(group => ({
             label: t(/* i18n-dynamic */ group.label),
-            items: group.items.filter(item => item.key !== 'domains' || domainsAccess === 'allowed').map(item => ({
+            items: group.items.filter(item => !tabAccess.hides(item.key) && (item.key !== 'domains' || domainsAccess === 'allowed')).map(item => ({
               ...item,
               href: item.key === 'contacts' ? `/organizations/${effectiveOrgId}#contacts` : undefined,
               label: t(/* i18n-dynamic */ item.label),
@@ -1231,7 +1238,9 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           testIdPrefix="org-settings"
         />
 
-        <div className="min-w-0 space-y-6">{renderContent()}</div>
+        <div className="min-w-0 space-y-6" data-testid="org-settings-content">
+          <ReadOnlySaidAbove.Provider value={tabAccess.readOnly}>{tabAccess.instead ?? renderContent()}</ReadOnlySaidAbove.Provider>
+        </div>
       </div>
       <ConfirmDialog
         open={leavingTo !== null}

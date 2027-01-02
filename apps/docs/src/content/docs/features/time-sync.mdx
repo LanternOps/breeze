@@ -82,7 +82,7 @@ display name or hostname, and select the column heading **Device**, **Organizati
 value, and devices with unknown health, stand last in both directions.
 
 **Columns** chooses which columns the list shows and in which order; the choice is saved with your
-account. The menu at the end of a row offers the actions of that device, as its own page does.
+account. **Role** and **Source** are hidden at first. The menu at the end of a row offers the actions of that device, as its own page does.
 Most of them work without leaving the report; **Remote Tools** and **Deploy software** open
 their own pages.
 
@@ -193,8 +193,8 @@ reported, and a line in place of the actions says which permission is missing.
 The fleet **Reports → Time Sync** page has **Resync selected devices** and **Set selected devices to
 their expected timezone**, which sets each device to its own expected timezone. Both need the
 `devices:execute` permission. Tick the devices in the list (only devices with time data can be ticked); the
-selection holds over more than one page and is cleared when the search or a filter changes or
-when you select **Refresh**, because the list can then hold other devices. A device that is moved
+selection holds over more than one page and is cleared when the search or a filter changes.
+**Refresh** keeps it: only a device that is no longer in the list loses its tick. A device that is moved
 to another organization is unticked, and no command goes to it. Both
 commands take up to 500 devices at once, and **Set selected devices to their
 expected timezone** asks first, with the number of devices. The outcome list keeps a

@@ -46,7 +46,10 @@ BEGIN
   WHERE ou.user_id = v_user_id
   LIMIT 1;
   IF v_org_id IS NULL THEN
-    SELECT id, partner_id INTO v_org_id, v_partner FROM organizations LIMIT 1;
+    -- Only this admin's partner: other specs seed organizations of a second partner.
+    SELECT id, partner_id INTO v_org_id, v_partner FROM organizations
+     WHERE partner_id = (SELECT partner_id FROM users WHERE id = v_user_id)
+     ORDER BY created_at, id LIMIT 1;
   END IF;
   IF v_org_id IS NULL THEN
     RAISE EXCEPTION 'seed: no organization found';

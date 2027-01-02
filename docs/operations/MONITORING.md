@@ -28,7 +28,7 @@ The Breeze monitoring stack provides:
 
 ## Native Health Tab (no Prometheus required)
 
-Platform administrators can see shared background-work status at **Administration → System → Health** (`/admin/system?tab=health`). It works without `ENABLE_MONITORING`.
+Platform administrators can see shared background-work status at **Administration → System → Health** (`/admin/system#health`). It works without `ENABLE_MONITORING`.
 
 - **Queues:** pending counts (`waiting`, `prioritized`, `delayed`, `active`) for the connection-health reconciler, the connection-health digest, alerts and event dispatch. Status is `unknown` until a threshold is defined for that queue, so counts are not a health verdict.
 - **Jobs:** the connection-health reconciler, the digest, and each per-kind heartbeat. A known failure streak shows as `degraded`; a stale or missing heartbeat shows as `unknown`.

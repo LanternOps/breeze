@@ -61,7 +61,7 @@ export default function AddDomainForm({ disabled, showRecommendation, onAdd }: A
         <button
           type="submit"
           {...state}
-          className="mt-5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className="mt-5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="sending-domains-add-submit"
         >
           {t('partnerSendingDomains.addSubmit')}

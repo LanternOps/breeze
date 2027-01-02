@@ -31,6 +31,12 @@ const helperLink = (enabled: boolean): FeatureLink => ({
 });
 
 describe('HelperTab', () => {
+  it('no switch is squeezed beside a long text', () => {
+    render(<HelperTab {...baseProps} />);
+    expect(screen.getAllByRole('switch')).toHaveLength(4);
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   // OD-11 (#10190): a helper policy being created deploys Breeze Assist unless
   // the technician turns it off. Existing links keep what they store.
   it('defaults deploy on for a new helper policy and saves enabled: true', async () => {

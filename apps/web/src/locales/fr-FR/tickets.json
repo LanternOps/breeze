@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Réponse préfabriquée"
+    "button": "Réponse préfabriquée",
+    "loadFailed": "Impossible de charger les réponses préfabriquées."
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -80,7 +81,7 @@
     },
     "loading": "Chargement des tickets...",
     "loadFailed": "Les tickets n’ont pas été chargés.",
-    "empty": "Pas de contraventions pour cet appareil.",
+    "empty": "Aucun ticket pour cet appareil.",
     "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
     "newestMatching": "Les {{shown}} tickets les plus récents sur {{count}} correspondants sont affichés.",
     "olderFailed": "Les tickets plus anciens n’ont pas pu être chargés.",
@@ -98,7 +99,7 @@
     "unreadReplies_other": "{{count}} réponses non lues",
     "emptyUnreadReplies": "Aucun ticket ne contient de réponse non lue.",
     "clearUnreadReplies": "Afficher tous les tickets",
-    "empty": "Match sans tickets.",
+    "empty": "Aucun ticket ne correspond.",
     "clearFilters": "Effacer les filtres",
     "ariaLabel": "File d’attente pour les tickets",
     "selectTicket": "Sélectionner {{ticket}}",
@@ -113,7 +114,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -225,7 +226,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -368,7 +369,7 @@
   },
   "inboundReviewQueue": {
     "title": "File d’attente pour les révisions",
-    "description": "Quarantaine (expéditeur inconnu) et e-mails entrants échoués. Convertissez en contravention ou rejetez.",
+    "description": "Quarantaine (expéditeur inconnu) et e-mails entrants échoués. Convertissez en ticket ou rejetez.",
     "loading": "Chargement.",
     "loadFailed": "La file d’attente de revue n’a pas réussi à se charger.",
     "adminsOnly": "La file d’attente de révision est accessible uniquement aux administrateurs.",
@@ -548,7 +549,7 @@
     },
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -676,7 +677,7 @@
     "linkedAlerts": "Alertes liées",
     "status": {
       "new": "Nouveau",
-      "open": "Ouvrir",
+      "open": "Ouvert",
       "pending": "En attente",
       "on_hold": "Suspendu",
       "resolved": "Résolu",
@@ -721,7 +722,14 @@
       "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si le ticket a été déplacé. Il est relu.",
       "blockedCurrency": "Ce ticket comporte {{timeCount}} saisies de temps non facturées et {{partCount}} pièces non facturées valorisées en {{sourceCurrency}}, mais {{targetOrg}} facture en {{targetCurrency}}. Facturez-les d’abord, ou déplacez quand même : les montants restent en {{sourceCurrency}} et ne peuvent être facturés que sur un brouillon en {{sourceCurrency}}.",
       "acceptCurrency": "Je comprends que ces montants restent en {{sourceCurrency}} et ne sont pas convertis.",
-      "moveAnyway": "Déplacer quand même"
+      "moveAnyway": "Déplacer quand même",
+      "loses": "Le déplacement retire de ce ticket :",
+      "losesDevice": "L’appareil {{device}}",
+      "losesDeviceUnnamed": "L’appareil lié",
+      "losesContact": "Le contact du demandeur. Son nom et son e-mail restent sur le ticket.",
+      "losesLinks": "Liens vers des tickets liés : {{count}}",
+      "losesLinksUnknown": "Liens vers des tickets liés, s’il y en a",
+      "draftsUnknown": "Impossible de vérifier s’il y a des brouillons de l’IA. S’il y en a, le déplacement les supprime."
     },
     "merge": {
       "open": "Fusionner avec…",
@@ -883,7 +891,11 @@
     },
     "resolve": {
       "noteLabel": "Note de résolution (visible pour le demandeur)",
-      "submit": "Résoudre le ticket"
+      "submit": "Résoudre le ticket",
+      "timerRunning": "Votre minuteur est toujours en cours sur ce ticket. La résolution ne l’arrête pas.",
+      "alertsOpen_one": "{{count}} alerte liée est encore ouverte. La résolution du ticket ne la ferme pas.",
+      "alertsOpen_other": "{{count}} alertes liées sont encore ouvertes. La résolution du ticket ne les ferme pas.",
+      "showAlerts": "Afficher les alertes liées"
     },
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",
@@ -1100,6 +1112,9 @@
     },
     "held": {
       "chip": "En attente d'approbation du client",
+      "declined": "Non approuvé",
+      "expired": "Approbation expirée",
+      "withdrawn": "Demande annulée",
       "writeOff": "Passer en perte",
       "writeOffTitle": "Passer en perte le temps en suspens ?",
       "writeOffMessage": "Ce temps est en suspens car le client ne l'a pas approuvé. Le passer en perte le marque sans frais : il ne sera pas facturé.",

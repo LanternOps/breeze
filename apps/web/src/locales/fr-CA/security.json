@@ -54,6 +54,7 @@
   },
   "aiRiskAiRiskDashboard": {
     "tabRefused": "Impossible d’afficher « {{tab}} » : votre rôle ne permet pas de lire les sessions d’IA d’autres personnes. Demandez l’accès à un administrateur si vous en avez besoin.",
+    "tabRefusedPermission": "Impossible d’afficher « {{tab}} » : il manque à votre rôle l’autorisation {{permission}}. Demandez l’accès à un administrateur si vous en avez besoin.",
     "aiRiskEngine": "Gouvernance de l'IA",
     "analytics": "Analytique",
     "approvals": "Approbations",
@@ -213,6 +214,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Durée moyenne par outil (ms)",
     "avgMs": "Moyenne ms",
+    "executions": "Exécutions",
     "executionsOverTime": "Exécutions au fil du temps",
     "mostUsedToolsTop10": "Outils les plus utilisés (Top 10)",
     "noDurationDataAvailable": "Aucune donnée de durée disponible",
@@ -338,7 +340,6 @@
     "iocScansLink": "Vous cherchez les balayages IOC de Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Autre EDR",
     "statusError": "Impossible de vérifier la présence d'autres fournisseurs EDR.",
     "title": "Détections des autres EDR",
     "loadFailed": "Impossible de charger les détections",
@@ -580,6 +581,8 @@
     "impact": "Impact : {{value}}",
     "markComplete": "Marque Complète",
     "reopen": "Rouvrir",
+    "actionNamed": "{{action}} : « {{title}} »",
+    "actionNamedOrg": "{{action}} : « {{title}} » pour {{org}}",
     "reopenDone": "« {{title}} » est de nouveau ouverte pour {{org}}.",
     "reopensOnReading": "Une recommandation terminée se rouvre lorsqu’un relevé ultérieur montre encore le problème. Une recommandation ignorée le reste jusqu’à ce que vous la rouvriez.",
     "loadFailed": "Impossible de charger les recommandations",
@@ -588,7 +591,7 @@
     "notMeasuredDescription": "Aucun appareil n'a envoyé de données de sécurité. Les recommandations apparaissent après le premier relevé.",
     "nothingToFixTitle": "Rien à corriger",
     "nothingToFixDescription": "Il n'y a aucune recommandation pour les appareils mesurés.",
-    "open": "Ouvrir",
+    "open": "Ouverte",
     "openPage": "Ouvrir {{page}}",
     "recommendation": "Recommandation",
     "mixedCauses": "Le nombre regroupe les appareils ayant une menace active, des ports ouverts à risque ou un ancien système d’exploitation.",
@@ -712,6 +715,7 @@
     "high": "Élevée",
     "low": "Faible",
     "medium": "Moyenne",
+    "viewAllFlagged": "Voir tous les appareils à risque",
     "moreDevices": "+{{count}} autres",
     "networkDefense": "Défense réseau",
     "noDevicesReportingYet": "Aucun appareil ne signale encore",
@@ -761,60 +765,14 @@
   "securitySecurityPageHeader": {
     "refresh": "Actualiser"
   },
-  "securitySecurityPolicyEditor": {
-    "actions": "Actions",
-    "add": "Ajouter",
-    "addPathOrProcess": "Ajouter un chemin ou un processus",
-    "allOrganizations": "Toutes les organisations",
-    "autoQuarantine": "Auto-quarantaine",
-    "behavioralMonitoring": "Surveillance comportementale",
-    "blockUntrustedUSBDevices": "Bloquer les périphériques USB non approuvés",
-    "cloudThreatLookup": "Recherche de menaces cloud",
-    "cron": "Cron :",
-    "dayOfMonth": "Jour du mois",
-    "dayOfWeek": "Jour de la semaine",
-    "description": "Description",
-    "detectSuspiciousProcessBehaviorAndScripts": "Détectez des comportements et scripts suspects de processus.",
-    "disabled": "Désactivé",
-    "enabled": "Activé",
-    "exclusions": "Exclusions",
-    "failedToLoadPolicy": "Impossible de charger la politique",
-    "failedToSavePolicy": "Impossible d’enregistrer la stratégie",
-    "fri": "ven.",
-    "hour": "Heure",
-    "minute": "Minute",
-    "mon": "lun.",
-    "moveThreatsToQuarantineImmediately": "Mettez les menaces en quarantaine immédiatement.",
-    "notifyUserOnDetection": "Notifier l’utilisateur lors de la détection",
-    "partnerWideTemplate": "(modèle à l’échelle du partenaire)",
-    "policyName": "Nom de la politique",
-    "preventUnknownRemovableMedia": "Empêcher les supports amovibles inconnus.",
-    "realTimeFileMonitoring": "Surveillance des fichiers en temps réel",
-    "realTimeProtection": "Protection en temps réel",
-    "sat": "sam.",
-    "savePolicy": "Enregistrer la stratégie",
-    "saving": "Enregistrement...",
-    "scanNewAndModifiedFilesContinuously": "Numérisez en continu les fichiers nouveaux et modifiés.",
-    "scheduledScans": "Scans programmés",
-    "scope": "Portée",
-    "securityPolicyEditor": "Rédacteur en chef des politiques de sécurité",
-    "sendDeviceNotificationsWhenThreatsAreFound": "Envoyez des notifications aux appareils lorsque des menaces sont détectées.",
-    "skipTrustedLocationsDuringScans": "Ignorer les emplacements approuvés pendant les analyses.",
-    "sun": "dim.",
-    "thisOrganizationOnly": "Cette organisation uniquement",
-    "thu": "jeu.",
-    "tue": "mar.",
-    "tuneProtectionSettingsForDeviceGroups": "Réglez les paramètres de protection pour les groupes d’appareils.",
-    "useCloudReputationForNewIndicators": "Utilisez la réputation du cloud pour de nouveaux indicateurs.",
-    "wed": "mer."
-  },
   "securitySecurityScanManager": {
     "scanStatus": {
       "cancelled": "Annulé",
       "expired": "Expiré"
     },
     "activeScans": "Scans actifs",
-    "allScanRequestsFailed": "Les {{count}} demandes d’analyse ont échoué",
+    "allScanRequestsFailed_one": "La demande d’analyse a échoué",
+    "allScanRequestsFailed_other": "Les {{count}} demandes d’analyse ont échoué",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "Annuler l'analyse sur {{device}} ?",
     "cancelMessage": "1 appareil : l'analyse n'a pas encore commencé et ne sera pas exécutée. Si l'appareil la commence avant, il la termine, et Breeze vous le signale.",
@@ -1107,6 +1065,7 @@
     "scoringQuality_other": "Qualité du score, {{count}} derniers jours",
     "switchedOff": {
       "onServer": "Le risque utilisateur est désactivé sur ce serveur Breeze, pour toutes les organisations. La personne qui gère le serveur peut l’activer.",
+      "title": "Le score de risque utilisateur est désactivé.",
       "inSettings": "Le risque utilisateur est désactivé dans les paramètres qui s’appliquent à cette organisation. Aucune page de paramètres ne propose cette option : demandez à la personne qui gère votre serveur Breeze de l’activer."
     },
     "judgement": {
@@ -1593,7 +1552,7 @@
       "disabled": "désactivé",
       "enabled": "activé"
     },
-    "description": "Les politiques logicielles sont d’abord évaluées — une correspondance par liste de permis ou de blocage décide avant ces règles. Les règles s’exécutent ensuite dans l’ordre de priorité (le plus bas en premier) ; Le premier match décide.",
+    "description": "Les politiques logicielles sont d’abord évaluées — une correspondance par liste de permis ou de blocage décide avant ces règles. Les règles s’exécutent ensuite dans l’ordre de priorité (le plus bas en premier) ; la première correspondance décide.",
     "requiresManagePolicy": "Seuls les utilisateurs disposant de l’autorisation pam.manage_policy peuvent modifier les règles et le verdict par défaut.",
     "actions": {
       "addRule": "Ajouter une règle",
@@ -1741,7 +1700,8 @@
         "signers": "Signataires",
         "signersHelp": "Un signataire Authenticode (sujet CN) par rangée ; correspondu à la casserie.",
         "signerPlaceholder": "par exemple Microsoft Corporation",
-        "signerNumber": "Signataire {{number}}"
+        "signerNumber": "Signataire {{number}}",
+        "fixedEntry": "Une entrée créée au moyen de l’API peut être liée à l’empreinte d’un certificat; elle peut donc seulement être supprimée ici. L’enregistrement la conserve telle quelle."
       },
       "actions": {
         "removeSigner": "Supprimer le signataire",
@@ -1952,13 +1912,23 @@
       "continue": "Continuer",
       "confirmSecureDelete": "Confirmer la suppression sécurisée"
     },
+    "actionNames": {
+      "encrypt": "Chiffrer",
+      "quarantine": "Mettre en quarantaine",
+      "secure_delete": "Supprimer de façon sécurisée",
+      "accept_risk": "Accepter le risque",
+      "false_positive": "Faux positif"
+    },
     "confirm": {
       "title": "Action destructrice",
-      "beforeAction": "Vous êtes sur le point d’effectuer cette action",
-      "findingCount": "{{count}} constats.",
-      "findingCount_one": "{{count}} constat.",
-      "findingCount_other": "{{count}} constats.",
-      "afterCount": "Cette action peut modifier ou supprimer des fichiers sur les appareils cibles."
+      "sentence": {
+        "encrypt_one": "Vous êtes sur le point de chiffrer {{formatted}} constat. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "encrypt_other": "Vous êtes sur le point de chiffrer {{formatted}} constats. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "quarantine_one": "Vous êtes sur le point de mettre en quarantaine {{formatted}} constat. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "quarantine_other": "Vous êtes sur le point de mettre en quarantaine {{formatted}} constats. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "secure_delete_one": "Vous êtes sur le point de supprimer de façon sécurisée {{formatted}} constat. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles.",
+        "secure_delete_other": "Vous êtes sur le point de supprimer de façon sécurisée {{formatted}} constats. Cette action peut modifier ou supprimer des fichiers sur les appareils cibles."
+      }
     },
     "secondApproval": {
       "notice": "La suppression sécurisée peut exiger un deuxième jeton d’approbation.",
@@ -2053,7 +2023,7 @@
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "Jeton API avec portée Zero Trust → Gateway → Lecture.",
+        "helpText": "Jeton d’API avec deux autorisations : « Account Analytics: Read » (pour lire les événements DNS) et « Zero Trust: Edit » (pour modifier les listes de blocage et d’autorisation).",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "hexagone de 32 caractères provenant du tableau de bord Cloudflare"
       },
@@ -2066,7 +2036,7 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Point de terminaison de l’API Pi-hole et clé API. Utilisez le nom d’hôte accessible sur le LAN.",
+        "helpText": "Adresse de l’API Pi-hole et sa clé. Breeze hébergé a besoin d’une adresse accessible depuis Internet ; il refuse les noms et les adresses du réseau local. Seul un Breeze auto-hébergé peut les utiliser.",
         "apiKeyPlaceholder": "clé API pihole à partir de /admin",
         "apiEndpointPlaceholder": "http://pihole.local",
         "versionHelp": "Choisissez la version majeure de votre Pi-hole. La v6 s’authentifie avec un mot de passe d’application.",
@@ -2226,6 +2196,7 @@
     },
     "coverage": {
       "with": "Organisations avec une intégration DNS active : {{covered}} sur {{total}}",
+      "withFailed": "Organisations avec une intégration DNS active : {{covered}} sur {{total}}, {{failed}} avec une synchronisation échouée",
       "sites": "Une intégration est configurée pour toute une organisation. Elle ne peut pas être limitée à un site.",
       "without": "Organisations sans intégration DNS active : {{total}}"
     },
@@ -2660,7 +2631,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Réhabilitations",
-    "searchPlaceholder": "Rechercher un contrôle, un appareil ou une référence CIS...",
+    "searchPlaceholder": "Contrôle, appareil ou référence",
     "tooltip": "Corrections automatisées pour les échecs des vérifications CIS. Chacun doit être approuvé avant l’exécution sur l’appareil cible.",
     "filters": {
       "allStatuses": "Tous les statuts",
@@ -3602,5 +3573,36 @@
     "epss": "Probabilité d’exploitation dans les 30 prochains jours (EPSS de FIRST.org).",
     "kev": "Figure au catalogue Known Exploited Vulnerabilities de la CISA : activement exploitée dans des attaques réelles.",
     "patch": "Prêt : un correctif géré est en attente sur l’appareil et approuvé; Corriger l’installe. Mettre à jour vers la dernière version : l’éditeur propose une solution, mais aucun correctif géré approuvé n’est en attente; mettez le logiciel à jour directement. — : aucune solution n’est encore connue."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "En attente",
+      "approved": "Approuvée",
+      "auto_approved": "Approuvée automatiquement",
+      "denied": "Refusée",
+      "expired": "Expirée",
+      "revoked": "Révoquée",
+      "actuating": "En cours d’application",
+      "withdrawn": "Retirée"
+    },
+    "elevation": "Élévation",
+    "flow": {
+      "uac_intercept": "Interception UAC",
+      "tech_jit_admin": "Administrateur JIT",
+      "ai_tool_action": "Action d’un outil d’IA"
+    },
+    "verdict": {
+      "auto_approve": "Approbation automatique",
+      "auto_deny": "Refus automatique",
+      "require_approval": "Besoin d’approbation",
+      "ignore": "Ignorer"
+    },
+    "decided": {
+      "by": "par {{name}}",
+      "policy": "Politique · {{name}}",
+      "rule": "Règle · {{name}}",
+      "somePolicy": "Politique logicielle",
+      "someRule": "Règle PAM"
+    }
   }
 }

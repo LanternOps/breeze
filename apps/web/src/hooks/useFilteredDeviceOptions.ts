@@ -5,6 +5,7 @@ import { combinePresetFilter, loadDevicePage } from '@/lib/deviceList/deviceList
 import type { DeviceRow } from '@/lib/deviceList/types';
 import { i18n } from '@/lib/i18n';
 import { getAmbientOrgId } from '../stores/auth';
+import { withRequestLimit } from './requestLimit';
 import type { UseDeviceOptionsResult } from './useDeviceOptions';
 
 const PAGE_SIZE = 200;
@@ -56,7 +57,7 @@ const statusCondition = (status: string) => (status === 'online'
 const toError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
 
 async function readPage(query: DeviceListQuery, before: Pages | null, signal: AbortSignal): Promise<Pages> {
-  const page = await loadDevicePage(query, signal);
+  const page = await withRequestLimit(signal, (limited) => loadDevicePage(query, limited));
   const byId = new Map((before?.options ?? []).map((option) => [option.id, option]));
   for (const row of page.rows) byId.set(row.id, toOption(row));
   return { query, options: [...byId.values()], total: page.total ?? Number.NaN };

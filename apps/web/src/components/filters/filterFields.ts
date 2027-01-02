@@ -105,7 +105,7 @@ const CATALOG: FilterFieldDefinition[] = [
   { key: 'software.installed', label: 'Software installed', category: 'software', type: 'string', operators: ['contains', 'notContains', 'equals', 'in', 'hasAny', 'hasAll'] },
   { key: 'software.notInstalled', label: 'Missing Software', category: 'software', type: 'string', operators: ['contains', 'equals', 'in', 'hasAny'] },
 
-  { key: 'software.version', label: 'Software Version', category: 'software', type: 'string', operators: ['below', 'atLeast', 'equals'] },
+  { key: 'software.version', label: 'Software Version', category: 'software', type: 'string', operators: ['equals', 'atLeast', 'below'] },
   { key: 'software.vendor', label: 'Software Vendor', category: 'software', type: 'string', operators: ['contains', 'equals'] },
 
   // Hierarchy

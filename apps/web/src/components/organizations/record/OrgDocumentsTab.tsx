@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/orgDocuments';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { ActionError, runAction } from '@/lib/runAction';
+import { formatBytes } from '@/lib/utils';
 import { useScopeChange } from '@/hooks/useScopeChange';
 import { showToast } from '@/components/shared/Toast';
 import { ObjectList, type ListColumn, type ObjectAction } from '@/components/shared/list';
@@ -57,12 +58,6 @@ const UPLOAD_ERROR_KEYS: Record<string, string> = {
   NOT_HEAD: 'errors.notHead',
   EMPTY_FILE: 'errors.emptyFile',
 };
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: string; orgName: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('organizations');

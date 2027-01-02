@@ -1,7 +1,9 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCheck, CheckCircle, PencilLine, PlayCircle, ShieldAlert, ShieldCheck, ThumbsDown, ThumbsUp, XCircle } from 'lucide-react';
 
 import { usePermissions } from '../../lib/permissions';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import { trackRecordText } from './suggestionGroups';
 import {
   canExecuteSuggestion,
@@ -11,6 +13,7 @@ import {
   parametersPreview,
   requiresExecutionApproval,
   riskClasses,
+  singleTargetDeviceId,
   targetDeviceLabel,
   targetIdentifier,
   targetLabel,
@@ -24,6 +27,10 @@ type SavingReviewed = { id: string; title: string; steps: string };
 
 export type SuggestionRowProps = {
   suggestion: RemediationSuggestion;
+  /** The device of the page, when it has one: named in the preview if it is the one that the fix is for. */
+  device?: { id: string; name: string | null | undefined } | null;
+  /** The title of the alert that the fix belongs to, when the page has it. */
+  sourceTitle?: string | null;
   approvalStatus: string | undefined;
   /** Non-null only while THIS row is being edited. */
   editDraft: EditDraft | null;
@@ -54,6 +61,39 @@ export type SuggestionRowProps = {
   onSaveReviewed: (suggestion: RemediationSuggestion) => void;
   onDraftScript: (suggestion: RemediationSuggestion) => void | Promise<void>;
 };
+
+const PREVIEW_ACTIONS = new Set(['reboot', 'restart_service', 'kill_process', 'disk_cleanup']);
+const PREVIEW_SOURCES = new Set(['alert', 'anomaly', 'correlation', 'rca']);
+
+/** Will run, where and for what: by name, or in words. An id says nothing to the person who decides. */
+function previewNames(
+  { suggestion, device, sourceTitle }: Pick<SuggestionRowProps, 'suggestion' | 'device' | 'sourceTitle'>,
+  t: (key: string, options?: Record<string, unknown>) => string,
+  can: ReturnType<typeof usePermissions>['can'],
+) {
+  const label = targetLabel(suggestion, t);
+  const { targetType, builtinAction, scriptId, sourceType } = suggestion;
+  const recordId = targetType === 'script' ? scriptId : targetType === 'script_template' ? suggestion.scriptTemplateId : suggestion.playbookId;
+  let willRun: ReactNode = label;
+  if (targetType === 'builtin_action' && builtinAction) {
+    willRun = `${label}: ${PREVIEW_ACTIONS.has(builtinAction)
+      ? t(/* i18n-dynamic */ `longTail.remediation.RemediationSuggestionsPanel.builtinActions.${builtinAction}`)
+      : builtinAction}`;
+  } else if (targetType === 'script' && scriptId) {
+    willRun = <EntityLink kind="script" id={can('scripts', 'read') ? scriptId : ''} name={label} />;
+  } else if (!recordId && (targetType === 'script' || targetType === 'script_template' || targetType === 'playbook')) {
+    willRun = `${label}: ${targetIdentifier(suggestion, t)}`;
+  }
+
+  const targetId = singleTargetDeviceId(suggestion);
+  const name = (targetId && device?.id === targetId && device.name) || targetDeviceLabel(suggestion, t);
+  const where = targetId ? <EntityLink kind="device" id={can('devices', 'read') ? targetId : ''} name={name} className={WHOLE_ENTITY_NAME} /> : name;
+
+  const source = sourceTitle || (PREVIEW_SOURCES.has(sourceType)
+    ? t(/* i18n-dynamic */ `longTail.remediation.RemediationSuggestionsPanel.sources.${sourceType}`)
+    : sourceType);
+  return { willRun, where, source };
+}
 
 /** Proven-fix track record text for a row whose evidence carries the memory stats. */
 export function provenTrackText(
@@ -96,6 +136,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
       const approvalPending = requiresExecutionApproval(suggestion) && suggestion.elevationRequestId && approvalStatus === 'pending';
     const editing = editDraft;
     const executionPreview = suggestion.status === 'accepted' || suggestion.status === 'edited';
+    const preview = previewNames(props, t, can);
     const parameterJson = parametersPreview(suggestion);
     return (
       <div key={suggestion.id} data-testid={`suggestion-row-${suggestion.id}`} className="rounded-md border p-3">
@@ -217,15 +258,15 @@ export default function SuggestionRow(props: SuggestionRowProps) {
                   <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
                     <div className="min-w-0">
                       <dt className="font-medium text-muted-foreground">{t('longTail.remediation.RemediationSuggestionsPanel.preview.willRun')}</dt>
-                      <dd className="wrap-break-word text-foreground">{targetLabel(suggestion, t)}: {targetIdentifier(suggestion, t)}</dd>
+                      <dd className="wrap-break-word text-foreground">{preview.willRun}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="font-medium text-muted-foreground">{t('longTail.remediation.RemediationSuggestionsPanel.preview.where')}</dt>
-                      <dd className="wrap-break-word text-foreground">{targetDeviceLabel(suggestion, t)}</dd>
+                      <dd className="wrap-break-word text-foreground">{preview.where}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="font-medium text-muted-foreground">{t('longTail.remediation.RemediationSuggestionsPanel.preview.source')}</dt>
-                      <dd className="wrap-break-word text-foreground">{suggestion.sourceType} {suggestion.sourceId}</dd>
+                      <dd className="wrap-break-word text-foreground">{preview.source}</dd>
                     </div>
                     <div className="min-w-0">
                       <dt className="font-medium text-muted-foreground">{t('longTail.remediation.RemediationSuggestionsPanel.preview.risk')}</dt>

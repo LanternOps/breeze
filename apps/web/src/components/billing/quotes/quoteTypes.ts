@@ -2,7 +2,7 @@
 // Mirrors invoiceTypes.ts. Money fields arrive from the API as numeric(12,2)
 // strings (e.g. '123.40'); tax rate is a numeric(6,3) FRACTION string ('0.07').
 
-import type { SellerSnapshot } from '../invoiceTypes';
+import type { InvoiceStatus, SellerSnapshot } from '../invoiceTypes';
 export type { SellerSnapshot } from '../invoiceTypes';
 export { sellerLines } from '../invoiceTypes';
 import { STATUS_PILL, type StatusPillRole } from '../invoiceTypes';
@@ -352,6 +352,10 @@ export interface QuoteDetail {
    *  that predate the recipient record. Optional: older payloads/fixtures omit
    *  it entirely, which must read as "unknown", not "sent to nobody". */
   recipients?: string[];
+  /** The invoice that counts now: a void one that was reissued leads to its
+   *  replacement. Null when there is none this reader may open; absent on
+   *  older API responses. */
+  liveInvoice?: { id: string; invoiceNumber: string | null; status: InvoiceStatus } | null;
   /** The latest acceptance record, or null when nobody has accepted. Optional:
    *  older payloads and list fixtures omit it entirely. */
   acceptance?: QuoteAcceptance | null;
@@ -463,7 +467,7 @@ export function statusLabel(quote: { status: QuoteStatus; sentAt: string | null 
 // Money/date formatters live in ../shared/format (the canonical copies, shared
 // with invoices + contracts); re-exported here so existing './quoteTypes' import
 // sites are unaffected.
-export { formatMoney, formatDate, sumByCurrency, amountsByCode, formatByCurrency } from '../shared/format';
+export { formatMoney, quantityText, formatDate, sumByCurrency, amountsByCode, formatByCurrency } from '../shared/format';
 
 /** Convert a stored tax-rate FRACTION (e.g. '0.07') to a percent string for an
  *  input ('7'), rounding to 3 decimals to match the numeric(6,3)-on-fraction
@@ -522,7 +526,8 @@ export function stripHtml(html: string): string {
  *  numeric(12,2) strings ('3.00'), which reads as a pricing artifact on a money
  *  document ("3.00 laptops"). Whole quantities render bare ('3'); genuinely
  *  fractional ones keep their significant decimals ('2.5'). Non-numeric input
- *  (defensive: fixtures/legacy payloads) passes through untouched. */
+ *  (defensive: fixtures/legacy payloads) passes through untouched. For a field, a
+ *  file or a plural; text on the page takes `quantityText`, in the reader's language. */
 export function formatQuantity(quantity: string | number): string {
   const n = Number(quantity);
   return Number.isFinite(n) ? String(n) : String(quantity);

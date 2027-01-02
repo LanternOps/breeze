@@ -8,7 +8,9 @@ vi.mock('recharts', () => {
   const Box = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ResponsiveContainer: Box,
-    BarChart: Box,
+    BarChart: ({ data, children }: { data: Array<Record<string, unknown>>; children?: ReactNode }) => (
+      <div>{data.map((entry, n) => <i key={n} data-testid="category">{String(entry.name ?? entry.date)}</i>)}{children}</div>
+    ),
     PieChart: Box,
     CartesianGrid: () => null,
     XAxis: () => null,
@@ -28,7 +30,7 @@ vi.mock('recharts', () => {
 });
 
 import { i18n, loadLocale } from '@/lib/i18n';
-import { ToolExecutionAnalytics } from './ToolExecutionAnalytics';
+import { shortName, ToolExecutionAnalytics } from './ToolExecutionAnalytics';
 import type { ToolExecData } from './AiRiskDashboard';
 
 const DATA: ToolExecData = {
@@ -69,7 +71,16 @@ describe('ToolExecutionAnalytics decision vocabulary (#10198)', () => {
     await act(async () => { await i18n.changeLanguage('de-DE'); });
     rerender(<ToolExecutionAnalytics data={stopped} loading={false} />);
     await waitFor(() => expect(words()[1]).toBe('Gestoppt'));
+    // Both charts of the tools name them in German too.
+    expect(screen.getAllByTestId('category').map((el) => el.textContent)).toEqual(['2026-10-25', 'Skript ausführen', 'Skript ausführen']);
     expect(words()[0]).toContain('Gestoppt');
     await act(async () => { await i18n.changeLanguage('en'); });
+  });
+});
+
+describe('the name of a tool on an axis', () => {
+  it('stays in one line: a long one is cut, a short one is whole', () => {
+    expect(shortName('Run a script')).toBe('Run\u00a0a\u00a0script');
+    expect(shortName('Zuweisung einer Konfigurationsrichtlinie entfernen')).toBe('Zuweisung\u00a0einer\u00a0Konfigu…');
   });
 });

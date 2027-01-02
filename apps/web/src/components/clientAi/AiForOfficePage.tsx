@@ -2,12 +2,16 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { usePageHistory } from "@/lib/usePageHistory";
 import { BarChart3, Building2, FileText, Loader2, MessagesSquare } from "lucide-react";
 import { useHashState } from "@/lib/useHashState";
+import { keepHashAcrossOrgSwitch } from "@/lib/orgSwitch";
 import { usePermissions } from "@/lib/permissions";
 import MaturityBadge from "@/components/shared/MaturityBadge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { OverflowTabs, overflowPanelId, overflowTabId } from "@/components/shared/OverflowTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
-import OrgsTab from "./OrgsTab";
+import { useRead } from "@/components/shared/states";
+import { navigateTo } from "@/lib/navigation";
+import { fetchWithAuth } from "../../stores/auth";
+import OrgsTab, { isServerOff, NotEnabledNotice, PARTNER_OFF } from "./OrgsTab";
 import PolicyEditor from "./PolicyEditor";
 import SessionsTab from "./SessionsTab";
 import UsageTab from "./UsageTab";
@@ -37,6 +41,22 @@ const TAB_ICONS: Record<SimpleTab, ReactNode> = {
   templates: <FileText className="h-4 w-4" aria-hidden="true" />,
 };
 
+/**
+ * Whether AI for Office is on. Every route of the admin group answers the same
+ * 404 while it is off, before it looks at permissions, so one read speaks for
+ * all tabs: the add-in files, which ask no database. Any other failure is not
+ * an "off": the open tab says what is wrong. Nor is a 404 of another kind: during
+ * an upgrade the server can be older than this page and not know the address yet.
+ */
+async function readSwitch(url: string, signal: AbortSignal): Promise<"on" | "partnerOff" | "serverOff"> {
+  const res = await fetchWithAuth(url, { signal });
+  if (res.status === 401) void navigateTo("/login", { replace: true });
+  if (res.status !== 404) return "on";
+  const body = (await res.json().catch(() => null)) as { code?: unknown; error?: unknown } | null;
+  if (body?.code === PARTNER_OFF) return "partnerOff";
+  return isServerOff(body) ? "serverOff" : "on";
+}
+
 /** `session`: the open session, as the address spells it. The sessions tab reads it from there itself. */
 export type TabState = { tab: SimpleTab; session?: string } | { tab: "policy"; orgId: string };
 
@@ -58,9 +78,19 @@ export function getStateFromHash(fullHash: string): TabState {
   return { tab: "orgs" };
 }
 
+/**
+ * What another organization at the top keeps of the address: the tab. An open
+ * session, a policy and the page or filter of a list belong to the one before.
+ */
+export function hashAcrossOrgSwitch(fullHash: string): SimpleTab {
+  const { tab } = getStateFromHash(fullHash.replace(/^#/, ""));
+  return tab === "policy" ? "orgs" : tab;
+}
+
 export default function AiForOfficePage() {
   usePageHistory();
   const { t } = useTranslation("ai");
+  useEffect(() => keepHashAcrossOrgSwitch(() => hashAcrossOrgSwitch(window.location.hash)), []);
   // The policy editor's unsaved edits. Its own guard covers links and leaving
   // the page; the tabs and the browser's Back swap it out here.
   const policyDirtyRef = useRef(false);
@@ -102,8 +132,12 @@ export default function AiForOfficePage() {
       canReadTemplates ||
       (permissions === undefined && state.tab === "templates"),
   );
+  const officeSwitch = useRead("/client-ai/admin/addin-manifests", readSwitch);
+  const off = officeSwitch.data === "partnerOff" || officeSwitch.data === "serverOff";
+  // No tab asks for its rows before it is known that the server answers them.
+  const ready = addressRead && !officeSwitch.loading && !off;
   const waiting =
-    !addressRead || (state.tab === "templates" && permissions === undefined);
+    !addressRead || officeSwitch.loading || (state.tab === "templates" && permissions === undefined);
   const templatesDenied =
     state.tab === "templates" && permissions !== undefined && !canReadTemplates;
   const view: TabState = templatesDenied ? { tab: "orgs" } : state;
@@ -140,6 +174,11 @@ export default function AiForOfficePage() {
         description={t("aiForOfficePage.description")}
       />
 
+      {/* Mounted before the answer, so that the notice is announced; out of the flow while it is empty. */}
+      <div role="status" data-testid="ai-office-switch-status" className={off ? undefined : "sr-only"}>
+        {off && <NotEnabledNotice partnerOff={officeSwitch.data === "partnerOff"} />}
+      </div>
+
       <OverflowTabs
         tabs={visibleTabs.map((tab) => ({
           id: tab,
@@ -169,7 +208,7 @@ export default function AiForOfficePage() {
       />
 
       <div role="tabpanel" id={overflowPanelId(openTab, TAB_TEST_ID)} aria-labelledby={overflowTabId(openTab, TAB_TEST_ID)}>
-        {waiting && (
+        {waiting && !off && (
           <div
             className="flex items-center justify-center py-12"
             data-testid="ai-office-tab-loading"
@@ -177,8 +216,8 @@ export default function AiForOfficePage() {
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         )}
-        {addressRead && view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
-        {addressRead && view.tab === "policy" && (
+        {ready && view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
+        {ready && view.tab === "policy" && (
           <PolicyEditor
             key={view.orgId}
             orgId={view.orgId}
@@ -186,9 +225,9 @@ export default function AiForOfficePage() {
             onDirtyChange={onPolicyDirtyChange}
           />
         )}
-        {addressRead && view.tab === "sessions" && <SessionsTab />}
-        {addressRead && view.tab === "usage" && <UsageTab />}
-        {addressRead && view.tab === "templates" && canReadTemplates && <TemplatesTab />}
+        {ready && view.tab === "sessions" && <SessionsTab />}
+        {ready && view.tab === "usage" && <UsageTab />}
+        {ready && view.tab === "templates" && canReadTemplates && <TemplatesTab />}
       </div>
     </div>
   );

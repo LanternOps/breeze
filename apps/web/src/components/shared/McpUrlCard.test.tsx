@@ -1,14 +1,20 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import { i18n } from '../../lib/i18n';
 
+const server = vi.hoisted(() => ({ features: {} as Record<string, unknown> | 'unreadable' }));
 const viewer = vi.hoisted(() => ({ user: null as { isPlatformAdmin?: boolean } | null }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(async () => {
+    if (server.features === 'unreadable') throw new TypeError('Failed to fetch');
+    return Response.json({ features: server.features });
+  }),
   useAuthStore: (select: (state: typeof viewer) => unknown) => select(viewer),
 }));
 
+import { useFeaturesStore } from '../../stores/featuresStore';
 import McpUrlCard from './McpUrlCard';
 
 function renderCard() {
@@ -20,7 +26,11 @@ function renderCard() {
 }
 
 describe('McpUrlCard', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => {
+    server.features = {};
+    useFeaturesStore.setState(useFeaturesStore.getInitialState(), true);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('the OAuth card heading carries no Beta badge: the page heading owns it', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
@@ -65,6 +75,42 @@ describe('McpUrlCard', () => {
       expect(note).toHaveTextContent('OAuth sign-in is switched off on this server. Ask your server administrator');
       expect(note).not.toHaveTextContent('MCP_OAUTH_ENABLED');
       expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('takes the word of a server that says it is off, without asking the address', async () => {
+      viewer.user = { isPlatformAdmin: false };
+      server.features = { mcpOAuth: false };
+      const fetchMock = vi.fn(() => answer(404));
+      vi.stubGlobal('fetch', fetchMock);
+      show();
+      expect(await screen.findByTestId('mcp-oauth-off')).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('shows and asks nothing on the sign-in page of a server that says it is off', async () => {
+      server.features = { mcpOAuth: false };
+      const fetchMock = vi.fn(() => answer(404));
+      vi.stubGlobal('fetch', fetchMock);
+      const { container } = show('compact');
+      await waitFor(() => expect(useFeaturesStore.getState().loaded).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(container).toBeEmptyDOMElement();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['says that it is on', { mcpOAuth: true }],
+      ['is older and does not say', { billing: true }],
+      ['did not say what it has', 'unreadable' as const],
+    ])('asks the address of a server that %s', async (_what, features) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      server.features = features;
+      const fetchMock = vi.fn((_url: string) => answer(200));
+      vi.stubGlobal('fetch', fetchMock);
+      show();
+      expect(await screen.findByText(/\/api\/v1\/mcp\/sse$/)).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(String(fetchMock.mock.calls[0]![0])).toMatch(/\.well-known\/oauth-authorization-server$/);
     });
 
     it('names the setting to an administrator of the server', async () => {

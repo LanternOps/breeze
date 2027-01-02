@@ -59,3 +59,23 @@ describe('WhatItDoesStep — maturity label', () => {
     expect(screen.queryByTestId('maturity-badge-ai_helpdesk')).toBeNull();
   });
 });
+
+describe('WhatItDoesStep — severities', () => {
+  const boxes = () => screen.getAllByTestId(/^ai-agent-severity-/);
+  const step = (severities: Draft['severities'], severitiesMissing?: boolean) => (
+    <WhatItDoesStep
+      draft={{ ...draftFrom(null, { ownerScope: 'organization', kind: 'triage' }), severities }}
+      patch={vi.fn()} catalog={null} ceiling={null} ceilingState="loading" catalogLoading={false}
+      severitiesMissing={severitiesMissing}
+    />
+  );
+
+  it('are marked as wrong once they were asked for, until one is chosen', () => {
+    const { rerender } = render(step([]));
+    for (const box of boxes()) expect(box).not.toHaveAttribute('aria-invalid');
+    rerender(step([], true));
+    for (const box of boxes()) expect(box).toHaveAttribute('aria-invalid', 'true');
+    rerender(step(['high'], true));
+    for (const box of boxes()) expect(box).not.toHaveAttribute('aria-invalid');
+  });
+});

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { eventTypeConfig, formatDateTime, type NetworkChangeEvent } from './networkTypes';
 import { CHIP_TONE } from '../shared/chipTones';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { EntityLink } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states';
 import { usePermissions } from '../../lib/permissions';
@@ -79,13 +80,21 @@ export default function NetworkChangeDetailModal({
     enabled: open && linkedDeviceId !== '',
   }).options.find(({ id }) => id === linkedDeviceId);
 
+  const canAcknowledgeThisEvent = canAcknowledge && event !== null && !event.acknowledged;
+  // `working` also lasts while the list is read again. The event says when the answer itself is there.
+  const unanswered = (working === 'ack' && !event?.acknowledged) || (working === 'link' && linkedDeviceId !== selectedDeviceId);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && canAcknowledgeThisEvent && ackNotes.trim() !== '',
+    busy: unanswered,
+    onClose,
+  });
+
   if (!event) return null;
 
   const typeInfo = eventTypeConfig[event.eventType];
   const assetType = event.assetType && Object.hasOwn(typeConfig, event.assetType)
     ? t(/* i18n-dynamic */ typeConfig[event.assetType as DiscoveredAssetType].labelKey)
     : event.assetType ?? t('common:states.unknown');
-  const canAcknowledgeThisEvent = canAcknowledge && !event.acknowledged;
 
   const handleAcknowledge = async () => {
     setWorking('ack');
@@ -119,7 +128,8 @@ export default function NetworkChangeDetailModal({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={event.hostname || event.ipAddress} maxWidth="4xl" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={event.hostname || event.ipAddress} maxWidth="4xl" className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -152,7 +162,7 @@ export default function NetworkChangeDetailModal({
           <button
             ref={closeButton}
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             {t('common:actions.close')}
@@ -295,5 +305,7 @@ export default function NetworkChangeDetailModal({
           </div>
         </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

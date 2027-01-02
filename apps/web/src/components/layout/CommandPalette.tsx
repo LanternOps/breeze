@@ -34,15 +34,19 @@ import { useAiStore } from '../../stores/aiStore';
 import { useJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
-import { hasPermission } from '../../lib/permissions';
+import { hasPermission, usePermissions } from '../../lib/permissions';
 import { dialogInHash, setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { currentSiteAddress } from '../../lib/siteAddress';
 import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
 import { identifierLookup } from '../../lib/paletteIdentifiers';
+import { modifierKey } from '../../lib/keyboard/shortcutKeys';
 import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useUiStore } from '../../stores/uiStore';
-import { useRecentsStore } from '../../stores/recentsStore';
+import { useRecentsStore, type RecentPage } from '../../stores/recentsStore';
+import { PALETTE_VIEWS } from '../../lib/palettePages';
+import { SETTINGS_CATALOG } from '../../lib/settingsCatalog';
+import { footerNav, navSections, topLevelNav } from './Sidebar';
 import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
 import { ticketStatusSchema, type FeatureKey, type PermissionAction, type PermissionResource } from '@breeze/shared';
 import type { NavGateContext } from '../../lib/navGates';
@@ -193,14 +197,14 @@ export type QuickAction = {
   icon: LucideIcon;
   /** Feature maturity registry key: a hidden key drops the action unless previewed. */
   feature?: FeatureKey;
-  /** Without this grant the page opens no such dialog. */
+  /** Without this grant the page opens no such dialog, or cannot be read. */
   permission?: { resource: PermissionResource; action: PermissionAction };
 };
 
 export const QUICK_ACTIONS: readonly QuickAction[] = [
   { key: 'action:new-device', id: 'newDevice', href: '/devices#add-device', icon: Plus, permission: { resource: 'organizations', action: 'write' } },
-  { key: 'action:run-script', id: 'runScript', href: '/scripts', icon: Terminal },
-  { key: 'action:manage-config-policies', id: 'alertRules', href: '/configuration-policies', icon: Bell },
+  { key: 'action:run-script', id: 'runScript', href: '/scripts', icon: Terminal, permission: { resource: 'scripts', action: 'read' } },
+  { key: 'action:manage-config-policies', id: 'alertRules', href: '/configuration-policies', icon: Bell, permission: { resource: 'devices', action: 'read' } },
   { key: 'action:keyboard-shortcuts', id: 'keyboardShortcuts', icon: Keyboard }
 ];
 
@@ -356,12 +360,15 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
   const mountedRef = useRef(true);
   const jwt = useJwtClaims();
   const isPartnerToken = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
+  // The route also asks for organizations:read. While the rights are not known, the server decides.
+  const { permissions, can } = usePermissions();
+  const mayAsk = isPartnerToken && (!permissions || can('organizations', 'read'));
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
   useEffect(() => {
-    if (!active || askedRef.current || !isPartnerToken) return;
+    if (!active || askedRef.current || !mayAsk) return;
     askedRef.current = true;
     getPartnersMe()
       .then((read) => {
@@ -387,7 +394,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
         askedRef.current = false;
         console.warn('[CommandPalette] reading partner AI flags failed', err);
       });
-  }, [active, isPartnerToken]);
+  }, [active, mayAsk]);
   return flags;
 }
 
@@ -411,6 +418,26 @@ const NO_ANSWER: SearchAnswer = {
 };
 
 const answerKey = (text: string, orgId: string | null, narrowed: boolean) => JSON.stringify([text, orgId, narrowed]);
+
+const pathnameOf = (path: string) => path.split('?')[0]!;
+
+/** One entry for one page: filters make no second one. The last visit stays; two records of one address with a name each do too. */
+function oncePerPage(pages: readonly RecentPage[]): RecentPage[] {
+  const once: RecentPage[] = [];
+  for (const page of pages) {
+    const at = once.findIndex((kept) => pathnameOf(kept.path) === pathnameOf(page.path) && (!kept.name || !page.name || kept.name === page.name));
+    if (at < 0) once.push(page);
+    else if (!once[at]!.name && page.name) once[at] = { ...once[at]!, name: page.name };
+  }
+  return once;
+}
+
+/** The menu's or the catalogue's name of a page that was remembered without a title, so with its address as one. */
+function listedName(path: string): { labelKey: string; name: string } | undefined {
+  const entry = [...topLevelNav, ...navSections.flatMap((section) => section.items), ...footerNav, ...SETTINGS_CATALOG, ...PALETTE_VIEWS]
+    .find(({ href }) => href === pathnameOf(path));
+  return entry?.labelKey ? { labelKey: entry.labelKey, name: entry.name } : undefined;
+}
 
 export default function CommandPalette() {
   const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets', 'billing', 'flows']);
@@ -485,7 +512,7 @@ export default function CommandPalette() {
 
   useEffect(() => {
     if (typeof navigator !== 'undefined') {
-      setModifierLabel(/mac/i.test(navigator.platform) ? 'Cmd' : 'Ctrl');
+      setModifierLabel(modifierKey());
     }
   }, []);
 
@@ -582,9 +609,7 @@ export default function CommandPalette() {
     return items;
   }, [canUseAi, openAiPanel, openShortcutsHelp, permissions, t, wispEnabled, previewFeatures]);
 
-  // Recents come from the shared store (sidebar shows the same devices). Pages
-  // carry their path as the description so two pages with one title (e.g. two
-  // organizations, both titled "Organization") stay distinguishable.
+  // Recents come from the shared store (sidebar shows the same devices).
   const recentDeviceItems = useMemo<CommandItem[]>(
     () =>
       recentDevices.map((device) => ({
@@ -601,17 +626,23 @@ export default function CommandPalette() {
   // A recent page under a hidden, un-previewed feature is not offered (#13308).
   const recentPageItems = useMemo<CommandItem[]>(
     () =>
-      recentPages.filter((page) => !isHrefHidden(page.path, previewFeatures)).map((page) => ({
-        key: `recent-page:${page.path}`,
-        // A detail page shows its item's name, with the page kind underneath
-        // instead of an id-laden path.
-        title: page.name ?? page.title,
-        description: page.name ? page.title : page.path,
-        href: page.path,
-        icon: Clock,
-        kind: 'recent'
-      })),
-    [recentPages, previewFeatures]
+      oncePerPage(recentPages.filter((page) => !isHrefHidden(page.path, previewFeatures))).flatMap((page) => {
+        const listed = page.title.startsWith('/') ? listedName(page.path) : undefined;
+        // An address is never the text: what has no other name is left out.
+        const title = !page.title.startsWith('/') ? page.title
+          : listed && t(/* i18n-dynamic */ listed.labelKey, { defaultValue: listed.name });
+        if (!page.name && !title) return [];
+        return [{
+          key: `recent-page:${page.path}`,
+          // A detail page shows its item's name, with the page kind underneath.
+          title: page.name ?? title!,
+          description: page.name ? title : undefined,
+          href: page.path,
+          icon: Clock,
+          kind: 'recent' as const
+        }];
+      }),
+    [recentPages, previewFeatures, t]
   );
 
   // Instant local matches while the server round-trip is still in flight.
@@ -628,7 +659,9 @@ export default function CommandPalette() {
 
   const localRecentMatches = useMemo<CommandItem[]>(() => {
     if (!trimmedQuery) return [];
-    return [...recentDeviceItems.filter(matchesQuery), ...recentPageItems.filter(matchesQuery)];
+    // A list is also found by its address (its filters), which is not shown; a named record is not, by its id.
+    const inAddress = (item: CommandItem) => !item.description && item.href?.toLowerCase().includes(trimmedQuery.toLowerCase());
+    return [...recentDeviceItems.filter(matchesQuery), ...recentPageItems.filter((item) => matchesQuery(item) || inAddress(item))];
   }, [matchesQuery, recentDeviceItems, recentPageItems, trimmedQuery]);
 
   // #10196: quick actions are searchable too ("breeze ai", "open wisp"). Built
@@ -1042,7 +1075,7 @@ export default function CommandPalette() {
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if ((event.metaKey || event.ctrlKey) && typeof event.key === 'string' && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         togglePalette();
       }

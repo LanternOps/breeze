@@ -2170,6 +2170,7 @@
       "unlinkedToast": "Appareil du fournisseur dissocié",
       "errorUnlink": "Impossible de dissocier l'appareil du fournisseur",
       "error": "Impossible de charger l'état de la sauvegarde externe",
+      "denied": "Vous n’avez pas l’autorisation de consulter l’état de la sauvegarde externe.",
       "alsoCheck": "Vérifiez aussi les connexions de sauvegarde tierces dans Intégrations."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",

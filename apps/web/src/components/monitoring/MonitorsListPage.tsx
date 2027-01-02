@@ -1,6 +1,7 @@
 import { useHashState } from '@/lib/useHashState';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useOrgStore } from '../../stores/orgStore';
+import { useReadOrgId } from '@/hooks/useReadOrgId';
 import ConversionLedger from './conversion/ConversionLedger';
 import ConversionPendingBanner from './conversion/ConversionPendingBanner';
 import PendingPoliciesList from './conversion/PendingPoliciesList';
@@ -46,7 +47,8 @@ const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 // Ascending is least severe first.
 const SEVERITY_RANK = ['info', 'low', 'medium', 'high', 'critical'];
-const DEFAULT_COLUMNS = ['name', 'kind', 'severity', 'deployedTo', 'owner', 'enabled'];
+// The switch stands beside the name: on a laptop the end of the row lies under the menu column.
+const DEFAULT_COLUMNS = ['name', 'enabled', 'kind', 'severity', 'deployedTo', 'owner'];
 const rowId = (row: MonitorRow) => row.id;
 const rowName = (row: MonitorRow) => row.name;
 const NO_ROWS: MonitorRow[] = [];
@@ -63,6 +65,7 @@ export default function MonitorsListPage() {
   // The list writes its own `&key=value` pairs after the view name.
   const [view] = useHashState<MonitorsView>('all', viewFromHash);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const readOrgId = useReadOrgId();
   const organizations = useOrgStore((s) => s.organizations);
   const namesLoaded = useOrgStore((s) => s.organizationsLoaded);
   const namesFailed = useOrgStore((s) => s.organizationsFailure) !== null;
@@ -93,18 +96,18 @@ export default function MonitorsListPage() {
 
   // Only the newest read may fill the list: an answer for the organization chosen before is dropped.
   const readSeq = useRef(0);
-  const listedOrg = useRef(currentOrgId);
+  const listedOrg = useRef(readOrgId);
   // For what was asked under one organization and ends under another.
-  const orgNow = useRef(currentOrgId);
-  orgNow.current = currentOrgId;
+  const orgNow = useRef(readOrgId);
+  orgNow.current = readOrgId;
   const { busy, begin, written, end, settle } = useRowWrites();
   const fetchMonitors = useCallback(async () => {
     // Asked for by a write of the organization chosen before: its rows are not of this list.
-    if (orgNow.current !== currentOrgId) return;
+    if (orgNow.current !== readOrgId) return;
     const seq = ++readSeq.current;
-    if (listedOrg.current !== currentOrgId) {
+    if (listedOrg.current !== readOrgId) {
       // The rows of the organization chosen before are gone at once, and their ticks with them.
-      listedOrg.current = currentOrgId;
+      listedOrg.current = readOrgId;
       setRows([]);
       setError(null);
     }
@@ -113,7 +116,7 @@ export default function MonitorsListPage() {
       setLoading(true);
       // The organization at the top goes with the request; with all of them chosen, none does.
       const response = await fetchWithAuth(
-        currentOrgId ? `/monitor-definitions?orgId=${encodeURIComponent(currentOrgId)}` : '/monitor-definitions',
+        readOrgId ? `/monitor-definitions?orgId=${encodeURIComponent(readOrgId)}` : '/monitor-definitions',
       );
       if (seq !== readSeq.current) return;
       if (!response.ok) {
@@ -141,7 +144,7 @@ export default function MonitorsListPage() {
         settle();
       }
     }
-  }, [stableT, currentOrgId, settle]);
+  }, [stableT, readOrgId, settle]);
 
   useEffect(() => {
     void fetchMonitors();
@@ -206,7 +209,7 @@ export default function MonitorsListPage() {
         errorFallback: t('monitoring:list.errors.toggle'),
         onUnauthorized: UNAUTHORIZED,
       });
-      if (orgNow.current !== currentOrgId) return end(row.id);
+      if (orgNow.current !== readOrgId) return end(row.id);
       written(row.id);
       // The row goes with the next read: say which one, and why.
       const state = parseListHash(window.location.hash);
@@ -346,7 +349,7 @@ export default function MonitorsListPage() {
         <LifecycleDefaultsCard />
       </div>
 
-      <ConversionPendingBanner orgId={currentOrgId} onReview={() => showView('needs-conversion')} onConverted={refreshAttached} revision={ledgerRevision} />
+      <ConversionPendingBanner orgId={readOrgId} onReview={() => showView('needs-conversion')} onConverted={refreshAttached} revision={ledgerRevision} />
       <OverflowTabs
         tabs={[
           { id: 'all', label: t('monitoring:list.views.all'), icon: null },
@@ -423,11 +426,11 @@ export default function MonitorsListPage() {
           />
 
           {/* #7626: Breeze-raised alerts (patch failures, reboot pending, policy violations) — on/off only. */}
-          <BuiltInAlertRules orgId={currentOrgId} />
+          <BuiltInAlertRules orgId={readOrgId} />
         </div>
       )}
 
-      <ConversionLedger orgId={currentOrgId ?? undefined} revision={ledgerRevision} onChanged={() => void fetchMonitors()} />
+      <ConversionLedger orgId={readOrgId ?? undefined} revision={ledgerRevision} onChanged={() => void fetchMonitors()} />
 
       {policiesOf && <MonitorPoliciesDialog monitor={policiesOf} onClose={() => setPoliciesOf(null)} />}
       {element}

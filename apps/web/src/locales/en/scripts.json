@@ -801,7 +801,8 @@
       "removedOutside_other": "{{count}} selected devices outside the filters were removed from the selection.",
       "tooManyConditions": "Advanced Filters can hold at most {{left}} conditions here. A filter has at most {{max}}, and the search, the status and the operating system use the others. Remove some conditions."
     },
-    "matchCount": "{{count}} match",
+    "matchCount_one": "{{count}} match",
+    "matchCount_other": "{{count}} matches",
     "empty": {
       "noCompatibleDevices": "No compatible devices found. This script requires {{os}}.",
       "offlineFiltered_one": "No {{status}} devices match. {{count}} compatible device is hidden by the status filter — show all devices to include it.",
@@ -815,9 +816,11 @@
     },
     "orSeparator": " or ",
     "progress": {
-      "submitting": "Submitting to {{count}} devices...",
+      "submitting_one": "Submitting to {{count}} device...",
+      "submitting_other": "Submitting to {{count}} devices...",
       "submitted": "Submitted to {{count}} devices",
-      "admitted": "{{admitted}} of {{count}} devices admitted to the queue",
+      "admitted_one": "{{admitted}} of {{count}} device admitted to the queue",
+      "admitted_other": "{{admitted}} of {{count}} devices admitted to the queue",
       "submittingTarget": "Submitting"
     },
     "admission": {
@@ -859,10 +862,15 @@
     },
     "confirm": {
       "title": "Confirm Execution",
-      "description": "Run “{{name}}” on {{count}} device(s) as {{runAs}}. Scripts are queued and begin executing immediately.",
-      "descriptionOffline": "Run “{{name}}” on {{count}} device(s) as {{runAs}}. Scripts are queued now: online devices start right away, and {{offline}} offline device(s) run when they come back online."
+      "question_one": "Run “{{name}}” on {{count}} device as {{runAs}}.",
+      "question_other": "Run “{{name}}” on {{count}} devices as {{runAs}}.",
+      "startsNow": "Scripts are queued and begin executing immediately.",
+      "offlineLater_one": "Scripts are queued now: online devices start right away, and {{count}} offline device runs when it comes back online.",
+      "offlineLater_other": "Scripts are queued now: online devices start right away, and {{count}} offline devices run when they come back online.",
+      "offlineUnknown": "Scripts are queued now: online devices start right away, and offline devices run when they come back online."
     },
-    "selectedCount": "{{count}} device(s) selected",
+    "selectedCount_one": "{{count}} device selected",
+    "selectedCount_other": "{{count}} devices selected",
     "executeBlocked": "Execute is unavailable: a selected device cannot run this script here (it may belong to a different organization than the one shown, or no longer be accessible).",
     "languages": {
       "powershell": "PowerShell",
@@ -883,38 +891,54 @@
     "groups": {
       "title": "Select device groups",
       "searchPlaceholder": "Search groups",
-      "selectedCount": "{{count}} group(s) selected",
+      "selectedCount_one": "{{count}} group selected",
+      "selectedCount_other": "{{count}} groups selected",
       "dynamic": "Dynamic",
-      "deviceCount": "{{count}} device(s)",
+      "deviceCount_one": "{{count}} device",
+      "deviceCount_other": "{{count}} devices",
       "loading": "Loading device groups...",
       "loadFailed": "Could not load device groups.",
       "retry": "Retry",
       "empty": "No device groups found.",
+      "allOrganizationsHint": "Groups of all organizations appear when the header shows All organizations.",
       "tooManyGroups": "A run can target at most {{max}} groups.",
       "countingMembers": "Counting members...",
       "countFailed": "Could not count the members of the selected groups. The server checks the limit when you run.",
       "detailsFailed": "Could not read which of these devices match the script's operating system and which are offline.",
-      "summaryUnique": "{{count}} unique device(s) in the selected groups",
-      "summaryCompatible": "{{count}} can run this script (matching operating system)",
-      "summaryOffline": "{{count}} of those are offline and run when the device is online",
+      "summaryUnique_one": "{{count}} unique device in the selected groups",
+      "summaryUnique_other": "{{count}} unique devices in the selected groups",
+      "summaryCompatible_one": "{{count}} can run this script (matching operating system)",
+      "summaryCompatible_other": "{{count}} can run this script (matching operating system)",
+      "summaryOffline_one": "{{count}} of those is offline and runs when the device is online",
+      "summaryOffline_other": "{{count}} of those are offline and run when the device is online",
       "membershipNote": "Dynamic group membership is as of the last evaluation and is read again when the run starts.",
       "overCap": "These groups contain {{count}} unique devices, above the limit of {{max}} per run. Deselect a group or split the run.",
-      "submitting": "Submitting to {{count}} group(s)...",
+      "submitting_one": "Submitting to {{count}} group...",
+      "submitting_other": "Submitting to {{count}} groups...",
       "warningsTitle": "Notes from the server",
-      "confirmDescription": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued and begin executing immediately.",
-      "confirmDescriptionOffline": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and {{offline}} offline device(s) run when they come back online.",
-      "confirmDescriptionUnknown": "Run “{{name}}” on {{groups}} device group(s) as {{runAs}}. Scripts are queued now: online devices start right away, and offline devices run when they come back online.",
-      "confirmMembers": "{{count}} unique device(s) are in these groups right now; membership is read again when you confirm.",
+      "question_one": "Run “{{name}}” on {{count}} device group as {{runAs}}.",
+      "question_other": "Run “{{name}}” on {{count}} device groups as {{runAs}}.",
+      "confirmMembers_one": "{{count}} unique device is in these groups right now; membership is read again when you confirm.",
+      "confirmMembers_other": "{{count}} unique devices are in these groups right now; membership is read again when you confirm.",
       "confirmMembersUnknown": "The number of devices is not known yet; membership is read when you confirm.",
+      "notReadAgain": "The selected groups could not be read again and may have changed. The server decides which devices the script runs on.",
       "errors": {
         "selectGroup": "Please select at least one device group",
         "tooManyTargets": "These groups resolve to {{count}} devices, above the limit of {{max}} per run. Deselect a group or split the run.",
         "perGroup": "Devices per group: {{groups}}.",
-        "groupNotFound": "{{count}} selected group(s) no longer exist or are not accessible. Reload the list and try again.",
+        "groupNotFound_one": "{{count}} selected group no longer exists or is not accessible. Check the selected groups and try again.",
+        "groupNotFound_other": "{{count}} selected groups no longer exist or are not accessible. Check the selected groups and try again.",
+        "takenOut_one": "This group no longer exists, or you have no access to it: {{groups}}. It was taken out of your selection.",
+        "takenOut_other": "These groups no longer exist, or you have no access to them: {{groups}}. They were taken out of your selection.",
         "noTargets": "The selected groups contain no devices this run can target; nothing was run.",
         "partnerGroupNeedsAllOrgs": "Running a script on a partner-wide device group requires access to all of the partner's organizations.",
         "partnerGroupNotForThisRun": "Partner-wide device groups cannot be used for this run."
-      }
+      },
+      "otherOrganizations": "Other organizations",
+      "unknownGroup": "Unknown device group",
+      "andMore_one": "and {{count}} more",
+      "andMore_other": "and {{count}} more",
+      "showFewer": "Show fewer"
     },
     "overDeviceCap": "{{count}} devices are selected, above the limit of {{max}} per run. Deselect devices or split the run."
   },
@@ -984,6 +1008,10 @@
       "selectOrganization": "Select an organization",
       "requiresFullPartnerAccess": "Requires full partner org access. Ask a partner admin with access to all organizations.",
       "partnerWideReadOnly": "This script applies to all your organizations. Editing it requires full partner org access."
+    },
+    "readOnly": {
+      "noWrite": "View only. To make changes here, you need permission to edit scripts.",
+      "provider": "View only. Your service provider shares this script with your organization, so only they can change it."
     },
     "fields": {
       "name": "Script name",
@@ -1282,6 +1310,10 @@
       "tooLate_one": "Too late to undo: “{{name}}” is already being deleted.",
       "tooLate_other": "Too late to undo: the {{formatted}} scripts are already being deleted."
     },
+    "copy": {
+      "target": "Copy into",
+      "message": "The copy belongs to one organization. Choose which one."
+    },
     "library": {
       "target": "Import into",
       "allOrgs": "All orgs (partner-wide)",
@@ -1305,6 +1337,9 @@
     "exportTitle": "Export script bundle",
     "exportDescription": "Select scripts to download as a portable JSON bundle.",
     "exportSelected": "Export {{count}} selected",
+    "exportSearch": "Search scripts",
+    "exportChosen": "{{chosen}} of {{total}} chosen. A bundle holds {{max}} scripts at most.",
+    "exportObjects": "scripts",
     "exportEmpty": "No scripts available to export.",
     "incomplete": "This list is not complete: it shows {{shown}} scripts, and there are more. “Select all” takes only the scripts shown.",
     "loadFailed": "The scripts could not be loaded",

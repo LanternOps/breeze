@@ -137,6 +137,14 @@ describe('useCursorPages', () => {
     expect(asked()).toHaveLength(1);
   });
 
+  it('a page whose time was up has failed, and was not replaced', async () => {
+    const { load } = open().result.current;
+    const limit = new AbortController();
+    const walk = load(at(5), limit.signal);
+    limit.abort(new DOMException('Request timed out after 60s', 'TimeoutError'));
+    await expect(walk).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
   it('knows the rows of every page it read, and forgets those of another organization', async () => {
     const hook = open();
     await hook.result.current.load(at(1), signal());

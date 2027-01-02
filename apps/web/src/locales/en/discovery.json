@@ -157,7 +157,8 @@
       "cron": "Cron schedule",
       "cronValue": "Cron: {{cron}}",
       "daily": "Daily at {{time}}",
-      "everyHours": "Every {{count}} hours",
+      "everyHours_one": "Every hour",
+      "everyHours_other": "Every {{count}} hours",
       "everyMinutes": "Every {{count}} min",
       "interval": "Interval schedule",
       "manual": "Manual",
@@ -254,7 +255,8 @@
       "scanAgent": "Scan agent"
     },
     "options": {
-      "everyHours": "Every {{count}} hours",
+      "everyHours_one": "Every hour",
+      "everyHours_other": "Every {{count}} hours",
       "selectSite": "Select a site...",
       "automaticAgent": "Automatic (prefer an agent on these subnets)",
       "agentOffline": "{{name}} (offline)",
@@ -578,7 +580,8 @@
       "loadProfileFilters": "Failed to load profile filters",
       "loadMore": "The next events could not be loaded"
     },
-    "eventsLoaded": "{{count}} events loaded",
+    "eventsLoaded_one": "{{count}} event loaded",
+    "eventsLoaded_other": "{{count}} events loaded",
     "pagerCountsLoaded": "Page numbers and totals count only the loaded events.",
     "fields": {
       "baseline": "Baseline",
@@ -590,7 +593,8 @@
     "oneBaseline": "Changes of one baseline",
     "beingRead": "The events for this filter are still loading",
     "messages": {
-      "acknowledgedCount": "Acknowledged {{count}} event(s).",
+      "acknowledgedCount_one": "Acknowledged {{count}} event.",
+      "acknowledgedCount_other": "Acknowledged {{count}} events.",
       "deviceLinked": "Device linked.",
       "eventAcknowledged": "Event acknowledged."
     },
@@ -644,7 +648,8 @@
     "adjacencyNote": "Connection lines appear only where real adjacency is measured (LLDP/CDP/SNMP). None has been collected yet, so assets are grouped by subnet without inferred links.",
     "allDevices": "All devices ({{count}})",
     "canvasAriaEmpty": "Network topology map: no devices discovered yet.",
-    "canvasAriaWithDevices": "Network topology map: {{count}} device{{suffix}}. Use the device list below to inspect each device with the keyboard.",
+    "canvasAriaWithDevices_one": "Network topology map: {{count}} device. Use the device list below to inspect it with the keyboard.",
+    "canvasAriaWithDevices_other": "Network topology map: {{count}} devices. Use the device list below to inspect each device with the keyboard.",
     "confidence": "{{confidence}} confidence",
     "connectHint": "Tap another node to connect",
     "connection": "Connection",

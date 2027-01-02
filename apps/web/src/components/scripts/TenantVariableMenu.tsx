@@ -35,8 +35,9 @@ const EDGE_PX = 8;
 /**
  * The menu of variables, for scripts and for software: a button, and a list of
  * rows in groups. Its keys are those of `ActionMenu` (which has no groups and
- * no empty state): focus goes into the menu when it opens, the arrows, Home and
- * End move between the rows that can be picked, Tab and Escape close it and go
+ * no empty state): focus goes to the first row that can be picked when it opens,
+ * the arrows, Home and End move between all rows, so that the reason of one that
+ * cannot be picked is read, Tab and Escape close it and go
  * back to the button, and ArrowDown on the button opens it. After a choice the
  * focus is on the button when `onSelect` runs; a caller with a field moves it on.
  *
@@ -66,17 +67,19 @@ export function VariableMenu({
   const close = () => setOpen(false);
   const { listRef, onKeyDown: onMenuKeyDown } = useMenuKeyboard(open, close);
   const shown = groups.filter((group) => group.rows.length > 0);
-  const nothingToPick = !shown.some((group) => group.rows.some((row) => !row.disabled));
   const pressedBy = useRef('mouse');
 
-  // With nothing to pick the menu itself has the focus, so that the reason is
-  // read and its keys work. Rows that are read while it is open can come or go.
+  // `useMenuKeyboard` goes to the first row, also to one that cannot be picked.
+  // Without a row the menu itself has the focus, so that its text is read and its
+  // keys work. Rows that are read while it is open can come or go.
+  const placed = useRef(false);
   useEffect(() => {
     const menu = listRef.current;
-    if (!open || !menu) return;
+    if (!open || !menu) { placed.current = false; return; }
     const active = document.activeElement;
-    if (active !== menu && menu.contains(active)) return;
-    (menu.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])') ?? menu).focus();
+    if (placed.current && active !== menu && menu.contains(active)) return;
+    placed.current = true;
+    (menu.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled])') ?? menu.querySelector<HTMLElement>('[role="menuitem"]') ?? menu).focus();
   }, [open, groups, listRef]);
 
   const [style, setStyle] = useState<CSSProperties>({ top: 0, left: 0 });
@@ -151,6 +154,7 @@ export function VariableMenu({
   };
 
   const choose = (row: VariableMenuRow, event: ReactMouseEvent) => {
+    if (row.disabled) return;
     // The rest of a double click or double tap must not press what lies under the menu.
     if (event.detail > 0) {
       armGestureTailGuard();
@@ -190,7 +194,7 @@ export function VariableMenu({
             ref={listRef}
             role="menu"
             aria-label={triggerTitle}
-            aria-describedby={nothingToPick ? `${menuId}-reason` : undefined}
+            aria-describedby={shown.length === 0 ? `${menuId}-reason` : undefined}
             tabIndex={-1}
             onKeyDown={onKeyDown}
             onPointerDownCapture={(event) => { pressedBy.current = event.pointerType || 'mouse'; }}
@@ -198,7 +202,8 @@ export function VariableMenu({
             style={style}
           >
             {shown.length === 0 && (
-              <p id={`${menuId}-reason`} className="px-2 py-2 text-xs text-muted-foreground">
+              // Live: the answer can come while the menu is open, and the focus stays on the menu.
+              <p id={`${menuId}-reason`} aria-live="polite" className="px-2 py-2 text-xs text-muted-foreground">
                 {emptyText}
               </p>
             )}
@@ -221,18 +226,15 @@ export function VariableMenu({
                     type="button"
                     role="menuitem"
                     tabIndex={-1}
-                    disabled={row.disabled}
+                    // Not `disabled`: the arrows stop here and its reason is read.
                     aria-disabled={row.disabled || undefined}
                     onClick={(event) => choose(row, event)}
-                    className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted focus:bg-muted focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:bg-transparent"
+                    className="block w-full rounded px-2 py-1.5 text-left hover:bg-muted focus:bg-muted focus:outline-hidden aria-disabled:cursor-not-allowed aria-disabled:opacity-70 aria-disabled:hover:bg-transparent aria-disabled:focus:bg-muted"
                   >
                     <span className="block truncate text-sm text-foreground">{row.label}</span>
                     <span className="block truncate font-mono text-[11px] text-muted-foreground">{row.detail}</span>
                     {row.reason && (
-                      <span
-                        id={nothingToPick && row === shown[0]?.rows[0] ? `${menuId}-reason` : undefined}
-                        className="mt-0.5 block text-[11px] text-amber-600 dark:text-amber-500"
-                      >
+                      <span className="mt-0.5 block text-[11px] text-amber-600 dark:text-amber-500">
                         {row.reason}
                       </span>
                     )}
@@ -266,7 +268,7 @@ export interface TenantVariableMenuProps {
    * content editor and the plain `tenantVariable` binding both reject secrets.
    * The `tenantSecret` binding (#3409 PR4c-2) inverts it (`v => v.isSecret`),
    * which is why this is a predicate rather than a boolean flag: exactly one
-   * rule decides both the `disabled` attribute and the reason line, so the two
+   * rule decides both the `aria-disabled` attribute and the reason line, so the two
    * can never disagree.
    */
   selectable?: (variable: TenantVariableEntry) => boolean;
@@ -275,6 +277,8 @@ export interface TenantVariableMenuProps {
    * secret-unavailable copy for secret rows and nothing for the rest.
    */
   disabledReason?: (variable: TenantVariableEntry) => string | undefined;
+  /** Why there is no row, when that is not because no variable exists: still loading, or not read. */
+  emptyText?: string;
   /** Trigger contents. Defaults to the Braces icon + the "Variables" label. */
   trigger?: ReactNode;
   triggerTitle?: string;
@@ -298,6 +302,7 @@ export default function TenantVariableMenu({
   formatDetail = variableToken,
   selectable = variable => !variable.isSecret,
   disabledReason,
+  emptyText,
   trigger,
   triggerTitle,
   triggerClassName,
@@ -323,7 +328,7 @@ export default function TenantVariableMenu({
         },
       ]}
       onSelect={onSelect}
-      emptyText={t('scriptForm.variables.empty')}
+      emptyText={emptyText ?? t('scriptForm.variables.empty')}
       trigger={
         trigger ?? (
           <>

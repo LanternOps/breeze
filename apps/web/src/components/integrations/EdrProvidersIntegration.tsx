@@ -24,6 +24,8 @@ import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import "@/lib/i18n";
 import { useMayChange } from "../settings/PermissionFieldset";
+import { useUnsavedForm } from "../settings/unsavedForms";
+import { CHIP_TONE } from "../shared/chipTones";
 
 /**
  * Blank = provider default (null); otherwise an integer 5-1440, else undefined (invalid).
@@ -98,6 +100,10 @@ export default function EdrProvidersIntegration() {
   }, [load]);
 
   const selected = providers.find((p) => p.key === form.provider) ?? providers[0];
+  const typed = adding && (selected?.key !== providers[0]?.key
+    || [form.name, form.baseUrl, form.detectionInterval, form.inventoryInterval, ...Object.values(form.creds)].some((value) => value !== ""));
+  useUnsavedForm(canManage && typed);
+  const firstField = useRef<HTMLSelectElement>(null);
   const fields = selected?.credentialFields ?? [];
   const policy = selected?.baseUrlPolicy ?? null;
   const detection = parseInterval(form.detectionInterval);
@@ -112,6 +118,11 @@ export default function EdrProvidersIntegration() {
     inventory !== undefined;
 
   const openAdd = () => {
+    // Cancel gives up what was typed; this button does not.
+    if (typed) {
+      firstField.current?.focus();
+      return;
+    }
     setAdding((v) => !v);
     setForm(EMPTY_FORM);
   };
@@ -173,8 +184,9 @@ export default function EdrProvidersIntegration() {
           <button
             type="button"
             data-testid="edr-providers-add"
+            disabled={submitting}
             onClick={openAdd}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             <Plus className="h-4 w-4" /> {t("edrProviders.addConnection")}
           </button>
@@ -182,7 +194,7 @@ export default function EdrProvidersIntegration() {
       </div>
 
       {!canManage && (
-        <div data-testid="edr-providers-readonly" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+        <div data-testid="edr-providers-readonly" className={`rounded-md border p-3 text-sm ${CHIP_TONE.warning}`}>
           {t("edrProviders.readOnly")}
         </div>
       )}
@@ -199,6 +211,7 @@ export default function EdrProvidersIntegration() {
                 <label className="text-sm">
                   <span className="text-xs text-muted-foreground">{t("edrProviders.providerLabel")}</span>
                   <select
+                    ref={firstField}
                     data-testid="edr-add-provider"
                     value={selected.key}
                     onChange={(e) => setForm({ ...EMPTY_FORM, provider: e.target.value, name: form.name })}
@@ -297,7 +310,7 @@ export default function EdrProvidersIntegration() {
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {t("common:actions.save")}
             </button>
-            <button type="button" data-testid="edr-add-cancel" onClick={() => { setAdding(false); setForm(EMPTY_FORM); }} className="rounded-md border px-3 py-1.5 text-sm font-medium">
+            <button type="button" data-testid="edr-add-cancel" disabled={submitting} onClick={() => { setAdding(false); setForm(EMPTY_FORM); }} className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               {t("common:actions.cancel")}
             </button>
           </div>
@@ -351,7 +364,7 @@ export default function EdrProvidersIntegration() {
           <div data-testid="edr-test-modal">
             <h3 id="edr-test-modal-title" className="text-lg font-semibold">{testTitle}</h3>
             {testResult.success ? (
-              <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+              <div className={`mt-4 rounded-md border p-4 text-sm ${CHIP_TONE.success}`}>
                 <p>{t("edrProviders.testSignedIn", { name: testResult.rootName ?? "" })}</p>
                 <p className="mt-1">{t("edrProviders.testVisible", { value: testResult.tenantCount ?? 0 })}</p>
               </div>

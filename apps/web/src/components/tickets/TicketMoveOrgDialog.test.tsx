@@ -9,6 +9,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login' }));
 
 import TicketMoveOrgDialog from './TicketMoveOrgDialog';
+import { makeTicketDetail } from './ticketRecordTestHelpers';
 
 const orgs = [{ id: 'org-1', name: 'Contoso' }, { id: 'org-2', name: 'Fabrikam' }];
 const res = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
@@ -16,7 +17,7 @@ const onClose = vi.fn();
 const onMoved = vi.fn();
 
 function open() {
-  render(<TicketMoveOrgDialog open onClose={onClose} ticketId="tk-1" currentOrgId="org-1" orgs={orgs as never} onMoved={onMoved} />);
+  render(<TicketMoveOrgDialog open onClose={onClose} ticket={makeTicketDetail()} orgs={orgs as never} onMoved={onMoved} />);
   fireEvent.change(screen.getByTestId('ticket-workbench-move-org-select'), { target: { value: 'org-2' } });
 }
 beforeEach(() => vi.clearAllMocks());
@@ -28,7 +29,7 @@ describe('TicketMoveOrgDialog (F9)', () => {
     act(() => { const b = screen.getByTestId('ticket-workbench-move-org-confirm'); b.click(); b.click(); });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Ticket moved to Fabrikam' }));
-    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
     expect(onMoved).toHaveBeenCalledTimes(1);
   });
 
@@ -58,5 +59,25 @@ describe('TicketMoveOrgDialog (F9)', () => {
     fireEvent.click(screen.getByTestId('ticket-workbench-move-org-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
     expect(showToast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what a move takes from the ticket', () => {
+  const show = (draftCount?: number) => render(
+    <TicketMoveOrgDialog open onClose={onClose} ticket={{ ...makeTicketDetail(), deviceId: null, requesterContactId: null } as never} orgs={orgs as never} draftCount={draftCount} onMoved={onMoved} />,
+  );
+
+  it('names drafts of the assistant that were not sent, also when nothing else is lost', async () => {
+    fetchWithAuth.mockResolvedValue(res({ data: [] }));
+    show(2);
+    await waitFor(() => expect(screen.queryByTestId('ticket-move-loses-links')).toBeNull());
+    expect(screen.getByTestId('ticket-move-loses-drafts')).toHaveTextContent('Drafts discarded: 2');
+    expect(screen.getByTestId('ticket-workbench-move-org-select')).toHaveAccessibleDescription(/Drafts discarded: 2/);
+  });
+
+  it('says nothing when there is nothing to lose', async () => {
+    fetchWithAuth.mockResolvedValue(res({ data: [] }));
+    show(0);
+    await waitFor(() => expect(screen.queryByTestId('ticket-move-loses')).toBeNull());
   });
 });

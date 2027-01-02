@@ -171,6 +171,20 @@ const openIncidents = [
   incident(2, 'huntress', COMPOUND, { orgId: null, condition: 'sync_failed', severity: 'transient', fixHref: '/integrations#huntress' }),
 ];
 const recentIncidents = [incident(3, 'pax8', COMPOUND, { orgId: null, fixHref: '/integrations#pax8', resolvedAt: NOW, resolution: 'recovered' })];
+const webhook = (n: number, name: string, more: Record<string, unknown> = {}) => ({
+  id: uid(410 + n), orgId: ID.org, partnerId: null, ownerScope: 'organization', name, url: URL_60, events: ['alert.triggered', 'device.offline', 'ticket.created'],
+  status: 'active', payloadVersion: 2, hasSecret: true, authType: 'hmac', headers: [], lastDeliveryAt: EARLIER, successCount: 1284, failureCount: 962,
+  ...stamps, ...more,
+});
+const webhooks = [
+  webhook(1, `${WORD} ${COMPOUND}`),
+  webhook(2, WORD, { orgId: null, partnerId: ID.partner, ownerScope: 'partner', status: 'paused' }),
+  webhook(3, 'Relay of the harbour office', { lastDeliveryAt: null, successCount: 0, failureCount: 0, events: [] }),
+];
+const delivery = (n: number, more: Record<string, unknown> = {}) => ({
+  id: uid(420 + n), webhookId: uid(411), orgId: ID.org, event: 'alert.triggered', status: 'delivered', responseStatus: 200, attempt: 1,
+  eventId: uid(430 + n), errorMessage: null, nextAttemptAt: null, createdAt: EARLIER, deliveredAt: EARLIER, ...more,
+});
 // ---- Settings ----
 const person = (n: number, name: string, email: string, more: Record<string, unknown> = {}) => ({
   id: n === 0 ? ID.user : uid(500 + n), name, email, roleName: FOUR_WORDS, status: 'active', lastLoginAt: EARLIER, mfaEnabled: true,
@@ -206,6 +220,20 @@ const variables = [
 const pinnable = { versions: ['0.135.0', '0.134.2', '0.134.1'], promoted: ['0.135.0'] };
 const named = (more: Record<string, unknown>) => [{ id: uid(601), name: WORD, ...more }, { id: uid(602), name: COMPOUND, ...more }];
 const enforcement = { enforceFrom: LATER, enforcedTiers: ['high', 'critical'] };
+
+// ---- Privileged access ----
+const elevation = (n: number, more: Record<string, unknown> = {}) => ({
+  id: uid(700 + n), orgId: ID.org, siteId: ID.site, deviceId: ID.device, deviceHostname: 'harbour-03', deviceDisplayName: null,
+  siteName: FOUR_WORDS, flowType: 'uac_intercept', subjectUsername: 'NORTHWIND\\frontdesk', reason: LONG_TEXT,
+  targetExecutablePath: `C:\\Program Files\\${FOUR_WORDS}\\${WORD}\\harbour-setup.exe`, targetExecutableSigner: COMPOUND,
+  status: 'pending', requestedAt: EARLIER, updatedAt: EARLIER, ...more,
+});
+const elevations = [
+  elevation(1),
+  elevation(2, { flowType: 'ai_tool_action', toolName: 'manage_services', riskTier: 3, targetExecutablePath: null, targetExecutableSigner: null, deviceHostname: COMPOUND }),
+  elevation(3, { status: 'approved', approvedAt: EARLIER, expiresAt: LATER, approvedByName: FOUR_WORDS, decisionSource: 'human' }),
+  elevation(4, { status: 'denied', flowType: 'tech_jit_admin', targetExecutablePath: null, deniedByName: FOUR_WORDS, denialReason: LONG_TEXT, decisionSource: 'human' }),
+];
 
 export const operationAnswers: Answers = {
   // ---- Scripts ----
@@ -383,6 +411,11 @@ export const operationAnswers: Answers = {
   'GET /connection-health/incidents': (url) => ({
     data: url.searchParams.get('status') === 'recent' ? recentIncidents : openIncidents, truncated: false,
   }),
+  // The list of the webhooks tab, and the history of the one that is open.
+  'GET /webhooks': paged(webhooks),
+  'GET /webhooks/:id/deliveries': paged([
+    delivery(1), delivery(2, { status: 'failed', responseStatus: 500, attempt: 5, errorMessage: LONG_TEXT }),
+  ]),
 
   // ---- Settings ----
   'GET /users': {
@@ -398,6 +431,11 @@ export const operationAnswers: Answers = {
   'GET /users/roles': {
     data: [FOUR_WORDS, COMPOUND].map((name, n) => ({ id: uid(513 - n), name, scope: 'partner', description: LONG_TEXT })),
   },
+  // The overview asks for it before the address leads to the requests.
+  'GET /pam/active': { active: [] },
+  'GET /pam/elevation-requests': (url) => ({
+    requests: elevations, pagination: { page: number(url, 'page', 1), limit: number(url, 'limit', 50), total: elevations.length },
+  }),
   'GET /roles': {
     data: [
       role(1, WORD, 'partner', { parentRoleId: uid(512), parentRoleName: COMPOUND }),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../../stores/auth';
 import { fetchAllSites } from '../../../lib/fetchAllSites';
+import { sharedRead } from '../../../lib/api/sharedRead';
 
 export interface OptionList<T> {
   items: T[];
@@ -12,16 +13,22 @@ export interface OptionList<T> {
 export interface DeviceGroupOption { id: string; name: string; type: string }
 export interface SiteOption { id: string; name: string }
 
-async function readGroups(orgId: string): Promise<DeviceGroupOption[]> {
-  const res = await fetchWithAuth(`/device-groups?orgId=${orgId}&limit=200`);
-  if (!res?.ok) throw new Error('device-group read failed');
-  const body = (await res.json()) as { data?: DeviceGroupOption[] } | null;
-  if (!Array.isArray(body?.data)) throw new Error('malformed device-group response');
-  return body.data;
+// Every block and every line of a quote asks for both as the quote opens: one read for all of them.
+function readGroups(orgId: string): Promise<DeviceGroupOption[]> {
+  const path = `/device-groups?orgId=${orgId}&limit=200`;
+  return sharedRead(path, async () => {
+    const res = await fetchWithAuth(path);
+    if (!res?.ok) throw new Error('device-group read failed');
+    const body = (await res.json()) as { data?: DeviceGroupOption[] } | null;
+    if (!Array.isArray(body?.data)) throw new Error('malformed device-group response');
+    return body.data;
+  });
 }
 
-const readSites = (orgId: string) =>
-  fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${orgId}`, undefined, { strictShape: true });
+function readSites(orgId: string): Promise<SiteOption[]> {
+  const path = `/orgs/sites?organizationId=${orgId}`;
+  return sharedRead(path, () => fetchAllSites<SiteOption>(path, undefined, { strictShape: true }));
+}
 
 function useOptionList<T>(orgId: string, enabled: boolean, read: (orgId: string) => Promise<T[]>): OptionList<T> {
   const [state, setState] = useState<{ orgId: string; items: T[]; status: OptionList<T>['status'] }>({ orgId, items: [], status: 'loading' });

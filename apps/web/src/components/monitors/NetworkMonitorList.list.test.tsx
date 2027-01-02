@@ -141,7 +141,6 @@ describe('what a person may do with a check', () => {
     render(<NetworkMonitorList />);
     await waitFor(() => expect(names()).toHaveLength(3));
     expect(run().length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: 'New check' })).toBeNull();
     expect(await dialogRun()).not.toBeNull();
   });
 
@@ -150,8 +149,14 @@ describe('what a person may do with a check', () => {
     render(<NetworkMonitorList />);
     await waitFor(() => expect(names()).toHaveLength(3));
     expect(run()).toEqual([]);
-    expect(screen.getByRole('button', { name: 'New check' })).toBeInTheDocument();
     expect(await dialogRun()).toBeNull();
+  });
+
+  it.each([['alerts:write', 1], ['devices:execute', 0]] as const)('the checks of one asset with %s: %i button for a new one', async (right, buttons) => {
+    signIn('devices:read', right);
+    render(<NetworkMonitorList assetId="asset-1" />);
+    await waitFor(() => expect(names().length).toBeGreaterThan(0));
+    expect(screen.queryAllByRole('button', { name: 'New check' })).toHaveLength(buttons);
   });
 
   it('a check that runs for all organizations is not run from here', async () => {

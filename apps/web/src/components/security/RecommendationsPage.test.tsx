@@ -95,7 +95,7 @@ describe('RecommendationsPage per-org actions (#9714)', () => {
   it('sends the sole org id for a single-org recommendation', async () => {
     const mock = mockList([{ orgId: ORG_A, status: 'open', affectedDevices: 3 }]);
     render(<RecommendationsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Dismiss:/ }));
     await waitFor(() => {
       const post = findPost(mock);
       expect(post).toBeTruthy();
@@ -239,7 +239,7 @@ describe('RecommendationsPage permission and words', () => {
     serveTwo();
     render(<RecommendationsPage />);
     await screen.findByText('Enable firewall');
-    for (const name of ['Mark Complete', 'Dismiss', 'Reopen']) {
+    for (const name of [/^Mark Complete:/, /^Dismiss:/, /^Reopen:/]) {
       expect(screen.queryAllByRole('button', { name })).toHaveLength(count);
     }
   });
@@ -312,7 +312,7 @@ describe('RecommendationsPage says more', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'success', message: expect.stringMatching(/"Turn on encryption" marked complete for Alpha Org\. It opens again/),
     })));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Dismiss:/ })[0]!);
     await waitFor(() => expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: '"Turn on encryption" dismissed for Alpha Org.' })));
   });
 

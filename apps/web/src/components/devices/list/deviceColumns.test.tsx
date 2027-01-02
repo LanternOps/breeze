@@ -1,4 +1,5 @@
 import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import deDevices from '@/locales/de-DE/devices.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import {
@@ -266,6 +267,23 @@ function cleanup() {
 }
 
 describe('status', () => {
+  it.each([
+    ['online', 'Responding'],
+    ['offline', 'Not responding'],
+    ['unknown', 'Unverified'],
+  ])('says of a network asset whose status is %s what its own page and Discovery say: %s', (status, word) => {
+    cell('status', row({ class: 'network', status }));
+    expect(screen.getByText(word)).toHaveAttribute('title', word);
+  });
+
+  it('keeps the words of a device and of a manual asset', () => {
+    cell('status', row({ status: 'offline' }));
+    expect(cellText()).toBe('Offline');
+    cleanup();
+    cell('status', row({ class: 'manual', status: 'unknown' }));
+    expect(cellText()).toBe('Unknown');
+  });
+
   it('shows the full status word', () => {
     cell('status', row({ status: 'online' }));
     expect(cellText()).toContain('Online');
@@ -627,10 +645,24 @@ describe('inventory columns', () => {
     expect(cellText()).toBe('Closet');
     cleanup();
     cell('source', row({ class: 'network', source: 'unifi' }));
-    expect(cellText()).toBe('unifi');
+    expect(cellText()).toBe('UniFi');
     expect(col('assetTag').exportValue?.(row({ class: 'manual', assetTag: 'AT-1' }))).toBe('AT-1');
     expect(col('location').exportValue?.(row({ class: 'manual', location: 'Closet' }))).toBe('Closet');
     expect(col('source').exportValue?.(row({ class: 'network', source: 'scan' }))).toBe('scan');
+  });
+
+  it.each([['manual', 'Manual', 'Manuell'], ['scan', 'Scan', 'Scan'], ['unifi', 'UniFi', 'UniFi']])(
+    'names the source %s in the language of the page, as plain text', (source, english, german) => {
+      cell('source', row({ class: 'network', source }));
+      const shown = screen.getByTestId(`device-${ID}-source`);
+      expect(shown).toHaveTextContent(new RegExp(`^${english}$`));
+      expect(shown.innerHTML).not.toMatch(/rounded|border|bg-/);
+      expect((deDevices.deviceList.source as Record<string, string>)[source]).toBe(german);
+    });
+
+  it('shows a source without a label as it is stored', () => {
+    cell('source', row({ class: 'network', source: 'later' }));
+    expect(cellText()).toBe('later');
   });
 
   it('draws the placeholder for assetTag, location and source when the row has none', () => {

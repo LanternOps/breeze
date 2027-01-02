@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { wasReplaced } from '../../hooks/requestLimit';
 import { fetchWithAuth } from '../../stores/auth';
 import { rowsIn } from '../security/readListBody';
 import type { ListLoadError, ListSource } from '../shared/list/types';
@@ -69,7 +70,7 @@ export function useFindingsSource(filters: string, search: string): {
         setReadSet((total ?? rows.length) > 0 ? setOf(query) : null);
         return { rows, total };
       } catch (err) {
-        if (signal.aborted) throw err;
+        if (wasReplaced(signal)) throw err;
         const error = loadErrorFromThrown(err);
         if (error?.kind === 'forbidden') setForbidden(true);
         // Rows that could not be refreshed stay on screen, under the list's own notice.

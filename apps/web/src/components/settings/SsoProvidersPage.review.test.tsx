@@ -111,6 +111,73 @@ describe('the lockout question', () => {
     expect(screen.getByTestId('enforce-lockout-confirm')).toHaveAttribute('aria-disabled', 'true');
   });
 
+  const STATUS = 'POST /sso/providers/org-p/status';
+  const confirmLockout = async () => {
+    const tick = await screen.findByTestId<HTMLInputElement>('enforce-lockout-ack');
+    // After a refusal it is still set.
+    if (!tick.checked) fireEvent.click(tick);
+    fireEvent.click(screen.getByTestId('enforce-lockout-confirm'));
+  };
+  const askActivate = async () => {
+    answers['GET /sso/providers'] = () => json({ data: [row({ enforceSSO: true })] });
+    answers['POST /sso/providers/enforcement-preflight'] = () => json({ data: PREFLIGHT });
+    const view = render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Activate:/ }));
+    return view;
+  };
+
+  it('stays until the activation is answered, and after a refusal, which can be tried again', async () => {
+    await askActivate();
+    const answer = pending(STATUS);
+    await confirmLockout();
+    // Nothing closes it, or sends it twice, while it is being sent.
+    fireEvent.click(screen.getByTestId('enforce-lockout-confirm'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
+    expect(calls(STATUS)).toHaveLength(1);
+    expect(screen.getByTestId('enforce-lockout-confirm')).toHaveAttribute('aria-busy', 'true');
+
+    await answer({ error: 'down' }, 500);
+    expect(toasts()).toEqual(['error: down']);
+    expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('enforce-lockout-ack')).toBeChecked();
+    expect(screen.getByTestId('enforce-lockout-confirm')).not.toHaveAttribute('aria-busy', 'true');
+
+    const second = pending(STATUS);
+    await confirmLockout();
+    expect(calls(STATUS)).toHaveLength(2);
+    await second({ data: {} });
+    expect(screen.queryByTestId('enforce-lockout-modal')).toBeNull();
+  });
+
+  it('can be closed after a refusal', async () => {
+    await askActivate();
+    answers[STATUS] = () => json({ error: 'down' }, 500);
+    await confirmLockout();
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('enforce-lockout-modal')).toBeNull();
+  });
+
+  it('stays over the form when the save is refused, and both go when it is saved', async () => {
+    answers['GET /sso/providers'] = () => json({ data: [row({ status: 'active' })] });
+    answers[DETAILS] = () => json({ data: details({ status: 'active' }) });
+    answers['POST /sso/providers/enforcement-preflight'] = () => json({ data: PREFLIGHT });
+    render(<SsoProvidersPage />);
+    await openEdit();
+    fireEvent.click(screen.getByLabelText(/Enforce SSO-only login/));
+    save();
+    const answer = pending(PATCH);
+    await confirmLockout();
+    await answer({ error: 'down' }, 500);
+    expect(screen.getByTestId('enforce-lockout-modal')).toBeInTheDocument();
+    answers[PATCH] = () => json({ data: {} });
+    await confirmLockout();
+    await waitFor(() => expect(screen.queryByTestId('enforce-lockout-modal')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('starts no second activation while one is being checked', async () => {
     answers['GET /sso/providers'] = () => json({ data: [row({ enforceSSO: true }), row({ id: 'p-2', name: 'Second', enforceSSO: true })] });
     const answer = pending('POST /sso/providers/enforcement-preflight');

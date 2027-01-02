@@ -20,8 +20,8 @@ describe('formatBytes', () => {
   it('renders exact bytes below a kibibyte and scales above it', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(512)).toBe('512 B');
-    expect(formatBytes(1024)).toBe('1.0 KB');
-    expect(formatBytes(1024 * 1024)).toBe('1.0 MB');
+    expect(formatBytes(1024)).toBe('1.00 KB');
+    expect(formatBytes(1024 * 1024)).toBe('1.00 MB');
     expect(formatBytes(1024 * 1024 * 1024)).toBe('1.00 GB');
     expect(formatBytes(1024 ** 4)).toBe('1.00 TB');
   });

@@ -48,8 +48,8 @@ type Loaded = { filters: string } & (
 // `aria-disabled`, never `disabled`: the pressed button keeps the focus while its page is read.
 const pagerButton = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 const rowId = (row: FleetTimeRow) => row.deviceId;
-/** What the newest answer says of a device; `asked`: the number of its request. */
-type Known = { asked: number; orgId: string; status: string };
+/** What the newest answer says of a device; `asked`: the number of its request; `reported`: it has data about its clock. */
+type Known = { asked: number; orgId: string; status: string; reported?: boolean };
 /** How many devices one request can name. */
 const IDS_AT_ONCE = 100;
 /** How many requests go out at a time where each names one device. */
@@ -65,10 +65,11 @@ export default function FleetTimeSyncReport() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false);
   const [sites, setSites] = useState<Array<{ id: string; name: string; orgId?: string | null }>>([]),
-    [siteError, setSiteError] = useState(false);
-  const [refresh, setRefresh] = useState(0),
-    // Reads the same list again and keeps its rows and ticks meanwhile.
-    [reread, setReread] = useState(0),
+    [siteError, setSiteError] = useState(false),
+    // Counts the reads after one that failed.
+    [siteReads, setSiteReads] = useState(0);
+  // Counts the reads of the same list again, which keep its rows and ticks meanwhile.
+  const [reread, setReread] = useState(0),
     [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState(false);
   const [from, setFrom] = useState(''),
@@ -80,8 +81,8 @@ export default function FleetTimeSyncReport() {
   // All but the search, the order and the page. While only those change, the rows stay until the
   // answer is here, so that the column or the button that was used keeps the focus.
   const filters = useMemo(
-    () => `${refresh}|${state.view}|${fleetQuery({ ...state, q: '', sort: '', page: 1 }, currentOrgId).toString()}`,
-    [state, currentOrgId, refresh],
+    () => `${state.view}|${fleetQuery({ ...state, q: '', sort: '', page: 1 }, currentOrgId).toString()}`,
+    [state, currentOrgId],
   );
   const org = currentOrgId || state.orgId;
   const opens = useOpensRecords();
@@ -99,7 +100,7 @@ export default function FleetTimeSyncReport() {
     setKnown(next);
   };
   const learnRows = (rows: FleetTimeRow[], asked: number) =>
-    learn(rows.map((row) => ({ id: row.deviceId, asked, orgId: row.orgId, status: row.status })));
+    learn(rows.map((row) => ({ id: row.deviceId, asked, orgId: row.orgId, status: row.status, reported: row.view.state === 'reported' })));
   const isSelectable = useCallback(
     (row: FleetTimeRow): true | { reason: string } => {
       const now = known.get(row.deviceId) ?? row;
@@ -109,11 +110,10 @@ export default function FleetTimeSyncReport() {
     },
     [t, known],
   );
-  // Ticks survive paging and sorting; other filters or another organization show other devices,
-  // and a refresh can take a ticked device off the list.
+  // Ticks survive paging, sorting and Refresh; other filters or another organization show other devices.
   const resetKey = useMemo(
-    () => `${refresh}|${fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString()}`,
-    [state, currentOrgId, refresh],
+    () => fleetQuery({ ...state, sort: '', page: 1 }, currentOrgId).toString(),
+    [state, currentOrgId],
   );
   const selection = useListSelection<FleetTimeRow>({ getRowId: rowId, isSelectable, resetKey });
   // For answers that come later than the render that asked.
@@ -127,13 +127,20 @@ export default function FleetTimeSyncReport() {
   const targets = [...selection.tickedRows().values()]
     .map(({ row }): TimeSyncTarget => ({ deviceId: row.deviceId, name: deviceDisplayLabel(row.displayName, row.hostname), orgId: row.orgId }))
     .filter(mayReceive);
-  /** Unticks the devices that are now known to be removed or in another organization. */
+  /** Unticks the devices that are now known to be removed, in another organization or without data about their clock. */
   const untickChanged = () => {
     const { tickedRows, untickRows } = now.current.selection;
     untickRows([...tickedRows().values()].flatMap(({ row }) => {
       const device = knownNow.current.get(row.deviceId);
-      return device && (device.orgId !== row.orgId || device.status === 'decommissioned') ? [row] : [];
+      return device && (device.orgId !== row.orgId || device.status === 'decommissioned' || device.reported === false) ? [row] : [];
     }));
+  };
+  // Refresh and Retry look for every ticked device, until an answer came: one on another page can have left the list too.
+  const checkTicked = useRef(false);
+  const refreshList = () => {
+    checkTicked.current = true;
+    setReread((n) => n + 1);
+    if (siteError) setSiteReads((n) => n + 1);
   };
   const here = useRef(true);
   useEffect(() => {
@@ -253,9 +260,13 @@ export default function FleetTimeSyncReport() {
         if (next.view === 'list') {
           learnRows(next.result.data, asked);
           untickChanged();
-          if (before?.view === 'list') {
+          const { selection: ticks } = now.current;
+          const looked = checkTicked.current ? [...ticks.tickedRows().values()].map(({ row }) => row)
+            : before?.view === 'list' ? before.result.data : [];
+          checkTicked.current = false;
+          if (looked.length > 0) {
             const still = new Set(next.result.data.map(rowId));
-            const gone = before.result.data.filter((row) => !still.has(rowId(row)) && now.current.selection.isSelected(rowId(row)));
+            const gone = looked.filter((row) => !still.has(rowId(row)) && ticks.isSelected(rowId(row)));
             if (gone.length > 0) void checkGone(gone, query);
           }
         }
@@ -308,7 +319,7 @@ export default function FleetTimeSyncReport() {
       active = false;
       controller.abort();
     };
-  }, [org, refresh]);
+  }, [org, siteReads]);
   const rangeDays =
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
       86_400_000 +
@@ -483,7 +494,7 @@ export default function FleetTimeSyncReport() {
           type="button"
           className="rounded border border-border px-3 py-2 text-sm"
           data-testid="time-refresh"
-          onClick={() => setRefresh((n) => n + 1)}
+          onClick={refreshList}
         >
           {t('timeFleet.refresh')}
         </button>
@@ -584,7 +595,7 @@ export default function FleetTimeSyncReport() {
           <button
             type="button"
             data-testid="time-retry"
-            onClick={() => setRefresh((n) => n + 1)}
+            onClick={refreshList}
           >
             {t('timeFleet.retry')}
           </button>

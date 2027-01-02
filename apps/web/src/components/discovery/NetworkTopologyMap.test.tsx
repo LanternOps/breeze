@@ -123,6 +123,15 @@ describe('NetworkTopologyMap', () => {
     return (cfg?.elements as Array<{ data: Record<string, unknown>; position?: { x: number; y: number } }>) ?? [];
   }
 
+  it.each([[1, '1 device.'], [2, '2 devices.']])('names the map with %i device(s) in whole words', async (count, words) => {
+    mockTopologyResponse({
+      subnets: [], edges: [], layout: [],
+      nodes: Array.from({ length: count }, (_, i) => ({ id: `n${i}`, label: `host-${i}`, type: 'workstation', status: 'online', ipAddress: `10.0.2.${i + 5}` })),
+    });
+    render(<NetworkTopologyMap />);
+    await waitFor(() => expect(screen.getByTestId('topology-cytoscape')).toHaveAccessibleName(expect.stringContaining(`map: ${words}`)));
+  });
+
   it('mounts a Cytoscape canvas and exposes Auto-arrange only in edit mode', async () => {
     canMock.mockReturnValue(true);
     mockTopologyResponse({
@@ -177,6 +186,8 @@ describe('NetworkTopologyMap', () => {
     expect(screen.getByTestId('topology-adjacency-note').textContent).toMatch(
       /appear only where real adjacency is measured/i
     );
+    // Outside the map, whose legend and palette would lie over it.
+    expect(screen.getByTestId('topology-canvas-wrap')).not.toContainElement(screen.getByTestId('topology-adjacency-note'));
   });
 
   it('groups nodes into subnet compound parents on the canvas', async () => {

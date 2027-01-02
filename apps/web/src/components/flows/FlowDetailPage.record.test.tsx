@@ -85,7 +85,7 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
   window.history.replaceState(null, '', `/flows/${ID}`);
   gate.value = { enabled: true, loaded: true };
-  perms.list = [{ resource: 'automations', action: '*' }];
+  perms.list = [{ resource: 'automations', action: '*' }, { resource: 'organizations', action: 'read' }];
   useOrgStore.setState({
     organizations: [{ id: 'org-1', name: 'Acme Dental' }] as never, organizationsLoaded: true, currentOrgId: 'org-1', allOrgs: false, error: null,
   });

@@ -76,7 +76,7 @@ export function usePromotedIncidents(type: NamedSource, findings: readonly Liste
       finding.id,
       same.length === 1 && certainFinding(same[0]!, known, others.complete)?.id === finding.id ? { id: same[0]!.id } : 'unsure' as const,
     ]));
-  }, { keepOnFailure: () => true });
+  }, { keepOnFailure: () => true, timeoutMs: 60_000 }); // Up to nine pages one after the other.
   const incidentOf = useCallback((findingId: string) => data?.get(findingId) ?? null, [data]);
   return { incidentOf, reload };
 }

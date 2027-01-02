@@ -45,7 +45,8 @@ beforeEach(() => {
 });
 
 const box = (id: string) => screen.queryByTestId(`cis-remediation-select-${id}`) as HTMLInputElement;
-const row = (id: string) => screen.getByTestId(`cis-remediation-row-${id}`);
+/** Why it was not decided: a line of its own under the row. */
+const refusal = (id: string) => screen.queryByTestId(`cis-remediation-refused-${id}`);
 const open = async () => { render(<CisRemediationsTab refreshKey={0} />); await screen.findByTestId('cis-remediation-row-a'); };
 const tick = (...ids: string[]) => { for (const id of ids) fireEvent.click(box(id)); };
 const press = (what: 'approve' | 'reject') => fireEvent.click(screen.getByTestId(`cis-remediations-bulk-action-${what}`));
@@ -67,7 +68,7 @@ describe('deciding several CIS requests', () => {
     await open();
     expect(box('q')).toBeDisabled();
     expect(box('q')).toHaveAttribute('title', 'Only requests that wait for approval can be selected');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on this page' }));
+    fireEvent.click(screen.getByTestId('cis-remediations-select-page'));
     expect(ticked()).toEqual(['a', 'b', 'c']);
     expect(screen.getByTestId('cis-remediations-bulk-count')).toHaveTextContent('3 selected');
   });
@@ -113,14 +114,14 @@ describe('deciding several CIS requests', () => {
     await settled();
     expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', message: '1 of 2 requests approved and queued.' })]]);
     await waitFor(() => expect(ticked()).toEqual(['b']));
-    expect(row('b')).toHaveTextContent('Could not be queued.');
-    expect(row('a')).not.toHaveTextContent('Could not be queued.');
+    expect(refusal('b')).toHaveTextContent('Could not be queued.');
+    expect(refusal('a')).toBeNull();
 
     press('approve');
     confirm();
     await settled();
     expect(sent()[1].actionIds).toEqual(['b']);
-    expect(row('b')).not.toHaveTextContent('Could not be queued.');
+    expect(refusal('b')).toBeNull();
   });
 
   it('says on its row that one was decided by somebody else meanwhile', async () => {
@@ -133,7 +134,7 @@ describe('deciding several CIS requests', () => {
     press('approve');
     confirm();
     await settled();
-    expect(row('b')).toHaveTextContent('It no longer waits for approval.');
+    expect(refusal('b')).toHaveTextContent('It no longer waits for approval.');
     await waitFor(() => expect(ticked()).toEqual([]));
   });
 
@@ -163,10 +164,10 @@ describe('deciding several CIS requests', () => {
     press('approve');
     confirm();
     await settled();
-    expect(row('b')).toHaveTextContent('Could not be queued.');
+    expect(refusal('b')).toHaveTextContent('Could not be queued.');
     server = server.map((r) => (r.id === 'b' ? { ...r, status: 'queued', approvalStatus: 'approved' } : r));
     rerender(<CisRemediationsTab refreshKey={1} />);
-    await waitFor(() => expect(row('b')).not.toHaveTextContent('Could not be queued.'));
+    await waitFor(() => expect(refusal('b')).toBeNull());
   });
 
   it('gives a single refused request its reason too', async () => {
@@ -176,7 +177,7 @@ describe('deciding several CIS requests', () => {
     press('approve');
     confirm();
     await settled();
-    expect(row('a')).toHaveTextContent('The device is outside your sites.');
+    expect(refusal('a')).toHaveTextContent('The device is outside your sites.');
     expect(ticked()).toEqual(['a']);
     expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: 'error', message: 'The device is outside your sites.' })]]);
   });
@@ -191,7 +192,7 @@ describe('deciding several CIS requests', () => {
     expect(sent().map((body) => body.actionIds)).toEqual([['a', 'b', 'c'], ['a', 'c']]);
     expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', message: '2 of 3 requests approved and queued.' })]]);
     await waitFor(() => expect(ticked()).toEqual(['b']));
-    expect(row('b')).toHaveTextContent('The request was not found');
+    expect(refusal('b')).toHaveTextContent('The request was not found');
   });
 
   it('keeps the question, its note and every tick when nothing was sent', async () => {
@@ -246,7 +247,7 @@ describe('deciding several CIS requests', () => {
     go('org-2');
     await settled();
     await act(async () => answer(json({ approved: true, queued: 1, actionIds: ['a'], skippedIds: [], failedActionIds: ['b'] })));
-    expect(row('b')).not.toHaveTextContent('Could not be queued.');
+    expect(refusal('b')).toBeNull();
     go('org-1');
     await settled();
     expect(screen.queryByRole('dialog')).toBeNull();

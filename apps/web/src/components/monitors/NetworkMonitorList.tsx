@@ -275,7 +275,8 @@ export default function NetworkMonitorList({ assetId, onClearAsset, siteId, onCl
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           {t('common:actions.refresh')}
         </button>
-        {mayCreate && (
+        {/* For all checks the head of the page has this button. */}
+        {mayCreate && filterAssetId && (
           <button
             type="button"
             onClick={newCheck}

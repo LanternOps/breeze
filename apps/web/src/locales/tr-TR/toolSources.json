@@ -75,7 +75,7 @@
     "lastDiscovered": "Son keşif",
     "discovering": "Araçlar keşfediliyor…",
     "loadFailed": "Bu araç kaynağı yüklenemedi.",
-    "skippedHeading": "Atlanan işlemler",
+    "skippedHeading": "Atlanan araçlar ve işlemler",
     "skippedBody": "Bu işlemler araca dönüştürülmedi. Breeze, güvenli biçimde çağıramadığı şeyleri tahmin yürütmek yerine atlar.",
     "skippedShowing": "{{total}} içinden {{shown}} gösteriliyor",
     "summaryAt": "{{at}} tarihli keşif çalıştırmasından.",
@@ -162,12 +162,17 @@
     "tierSaveFor": "Kaydet: {{name}} risk seviyesi",
     "tierDiscard": "Vazgeç",
     "tierDiscardFor": "Vazgeç: {{name}} risk seviyesi",
+    "confirmTier": "Seviyeyi onayla",
+    "confirmTierFor": "Seviyeyi onayla: {{name}}",
     "tierFirst": "Önce risk seviyesini kaydedin veya değişiklikten vazgeçin",
     "tierLeave": "Seçtiğiniz bir risk seviyesi kaydedilmedi. Bu sayfadan çıkılsın ve seçim atılsın mı?",
     "enabledFor": "Etkin: {{name}}",
     "testFor": "Test et: {{name}}",
+    "testOnlyEnabled": "Yalnızca etkin bir araç test edilebilir",
+    "testSourceInactive": "Kaynak etkin değil, bu nedenle araçları test edilemez",
     "tierDropped": "Seçiminiz korunmadı: araç değişti",
-    "tierDroppedStatus": "Bu arada değişti, bu nedenle risk seviyesi seçiminiz korunmadı: {{names}}"
+    "tierDroppedStatus": "Bu arada değişti, bu nedenle risk seviyesi seçiminiz korunmadı: {{names}}",
+    "tierChangedMeanwhile": "{{name}} bu arada değişti, bu nedenle risk seviyesi kaydedilmedi. Aracı yeniden inceleyin."
   },
   "test": {
     "title": "{{tool}} test et",

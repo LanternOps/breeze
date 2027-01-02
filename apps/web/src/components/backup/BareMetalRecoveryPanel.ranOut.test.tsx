@@ -93,6 +93,8 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
   it('says that it blocks a new one, and ends it after a question that names what ends and what stays', async () => {
     await show(recovery());
     expect(screen.getByTestId('bare-metal-recovery-ran-out')).toHaveTextContent(/ran out .*nobody used it.*no new recovery/i);
+    // As the time of its snapshot (SB20).
+    expect(screen.getByTestId('bare-metal-recovery-ran-out')).toHaveTextContent(/ran out on Mar 28, 2026, \d{2}:15:00 [AP]M/);
 
     const dialog = await ask();
     expect(dialog).toHaveTextContent('SRV01');
@@ -270,19 +272,81 @@ describe('a recovery code that nobody used and that ran out (V1)', () => {
     expect(screen.getByTestId('bare-metal-recovery-code-open')).not.toHaveTextContent(/cancel/);
   });
 
-  it('ends the recovery of a code that is still on screen, and takes the code away with it', async () => {
+  /** The server makes a code, and keeps what it says about it. */
+  const makes = (over: Record<string, unknown> = {}) => {
     onCreate = () => {
-      const made = recovery({ id: 'rec-new', codeExpiresAt: LATER });
+      const made = recovery({ id: 'rec-new', codeExpiresAt: LATER, ...over });
       store.set('rec-new', made);
       return answer({ ...made, code: 'ABC-DEF-GHJ' }, 201);
     };
+  };
+  const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const codeIsGone = () => {
+    expect(screen.queryByTestId('bare-metal-recovery-code')).toBeNull();
+    expect(screen.queryByText(/Enter this code when prompted/)).toBeNull();
+    expect(screen.queryByText(/Write the code down/)).toBeNull();
+  };
+
+  it('takes the code off the screen when it runs out, and the form has the focus the closed button had (SB11)', async () => {
+    makes();
     await show();
     await create();
-    expect(screen.getByTestId('bare-metal-recovery-code')).toBeTruthy();
-    await act(async () => { await vi.advanceTimersByTimeAsync(11 * 60_000); });
+    await wait(9 * 60_000);
+    expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
+    screen.getByTestId('bare-metal-recovery-next').focus();
+    await wait(2 * 60_000);
+    codeIsGone();
+    expect(screen.getByTestId('bare-metal-recovery-ran-out')).toBeTruthy();
+    expect(screen.getByLabelText('Snapshot')).toHaveFocus();
     await ask();
     await confirm();
-    expect(screen.queryByTestId('bare-metal-recovery-code')).toBeNull();
+    // What was chosen stays, so one press makes the next code.
+    expect(screen.getByLabelText('Snapshot')).toHaveValue('snap-1');
     expect(screen.getByLabelText('Snapshot')).toHaveFocus();
+  });
+
+  it('takes the code away in time also when the recovery cannot be read, and leaves the focus where it is (SB11)', async () => {
+    makes();
+    await show();
+    await create();
+    onRead = () => answer({ error: 'x' }, 500);
+    await wait(11 * 60_000);
+    codeIsGone();
+    expect(screen.getByTestId('bare-metal-recovery-ran-out')).toBeTruthy();
+    expect(screen.getByLabelText('Snapshot')).not.toHaveFocus();
+  });
+
+  it('keeps a new code on screen when the clock of the browser is ahead: it is shown only once (SB11)', async () => {
+    makes({ codeExpiresAt: PAST });
+    await show();
+    await create();
+    await wait(11_000);
+    expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
+  });
+
+  it.each([
+    ['ahead', -10],
+    ['behind', 10],
+  ])('counts the 15 minutes of a new code from its arrival when the clock of the browser is %s (SB11)', async (_, minutes) => {
+    const made = Date.now() + minutes * 60_000;
+    makes({ createdAt: new Date(made).toISOString(), codeExpiresAt: new Date(made + 15 * 60_000).toISOString() });
+    await show();
+    await create();
+    await wait(14 * 60_000);
+    expect(screen.getByTestId('bare-metal-recovery-code')).toHaveTextContent('ABC-DEF-GHJ');
+    await wait(90_000);
+    codeIsGone();
+  });
+
+  it('tells a screen reader that the code ran out (SB11)', async () => {
+    await show(recovery({ codeExpiresAt: new Date(Date.now() + 60_000).toISOString() }));
+    // There before its text, or a screen reader may miss it.
+    const region = screen.getByTestId('bare-metal-recovery-code-status');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    await wait(90_000);
+    expect(screen.getByTestId('bare-metal-recovery-ran-out')).toBeInTheDocument();
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent(/ran out|expired/i);
   });
 });

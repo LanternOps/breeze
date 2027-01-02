@@ -242,6 +242,24 @@ describe("GoogleWorkspaceIntegration", () => {
   });
 });
 
+describe("GoogleWorkspaceIntegration: the key field", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: "org-1", allOrgs: false });
+  });
+
+  it("blurs a key, and not the hint of the empty field", async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    render(<GoogleWorkspaceIntegration />);
+    const field = await screen.findByPlaceholderText("Paste the full service-account JSON key file here");
+    expect(field).not.toHaveClass("blur-[3px]");
+    fireEvent.change(field, { target: { value: "{}" } });
+    expect(field).toHaveClass("blur-[3px]");
+    fireEvent.click(screen.getByRole("button", { name: "Show key" }));
+    expect(field).not.toHaveClass("blur-[3px]");
+  });
+});
+
 describe("GoogleWorkspaceIntegration in another language", () => {
   beforeEach(async () => {
     await loadLocale("de-DE");
@@ -259,6 +277,18 @@ describe("GoogleWorkspaceIntegration in another language", () => {
     render(<GoogleWorkspaceIntegration />);
     expect(await screen.findByPlaceholderText("Fügen Sie hier die vollständige JSON-Schlüsseldatei des Dienstkontos ein")).toBeInTheDocument();
     expect(screen.getByText(/Zum Speichern ist eine MFA-Bestätigung erforderlich\.$/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["de-DE", "E-Mail des Superadministrators (in dessen Namen gehandelt wird)"],
+    ["fr-FR", "Email super-admin (au nom duquel Breeze agit)"],
+    ["fr-CA", "Courriel super-admin (au nom duquel Breeze agit)"],
+  ])("%s asks for the super-admin Breeze acts for, not for a forged address", async (locale, label) => {
+    await loadLocale(locale as "de-DE");
+    await i18n.changeLanguage(locale);
+    fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
+    render(<GoogleWorkspaceIntegration />);
+    expect(await screen.findByText(label)).toBeInTheDocument();
   });
 
   it("says that a key is stored", async () => {

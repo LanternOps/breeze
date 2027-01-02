@@ -391,7 +391,7 @@ export default function DnsSecurityIntegrationsTab() {
                   <td className="px-4 py-2 font-medium">{it.name}</td>
                   {showOrg && <td className="px-4 py-2"><RowOrganization orgId={it.orgId} /></td>}
                   <td className="px-4 py-2">{providerLabel(it.provider, t)}</td>
-                  <td className="px-4 py-2">
+                  <td className="min-w-48 px-4 py-2">
                     {/* 'partial': the last run hit the provider's request budget and the
                         rest resumes next run (#10018).
                         'truncated': some records were past the provider's paging limit and
@@ -442,7 +442,7 @@ export default function DnsSecurityIntegrationsTab() {
                     {t('dnsSecurityDnsSecurityIntegrationsTab.table.eventsTotal', { total: formatNumber(it.totalEventsProcessed ?? 0) })}
                   </td>
                   {mayWrite && (
-                    <td className="sticky right-0 bg-card px-4 py-2 text-right">
+                    <td className="sm:sticky sm:right-0 bg-card px-4 py-2 text-right">
                       <div className="inline-flex items-center gap-1">
                         {mayChange && <button
                           type="button"

@@ -28,9 +28,9 @@ export interface AdminPatchAdvisory {
   counts: { windowDays: number; partners: number; devices: number; attempts: number };
 }
 
-/** The list read was refused: the caller is not a platform admin. */
+/** The list read was refused: the session has ended (401), or the caller is not a platform admin (403). */
 export class AdvisoryListRefused extends Error {
-  constructor(status: number) {
+  constructor(readonly status: number) {
     super(`patch advisories: ${status}`);
     this.name = 'AdvisoryListRefused';
   }

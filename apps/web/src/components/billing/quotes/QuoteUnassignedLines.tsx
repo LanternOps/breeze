@@ -23,7 +23,7 @@ import '../../../lib/i18n';
 import {
   type QuoteLine,
   formatMoney,
-  formatQuantity,
+  quantityText,
   lineTitle,
 } from './quoteTypes';
 
@@ -77,7 +77,7 @@ export function UnassignedLines({
       <ul className="mt-3 divide-y divide-warning/25 border-t border-warning/25">
         {lines.map((line) => {
           const unit = t('quotes.editor.unassigned.qtyPrice', {
-            qty: formatQuantity(line.quantity),
+            qty: quantityText(line.quantity),
             price: formatMoney(line.unitPrice, currency),
           });
           const amount = formatMoney(line.lineTotal, currency);

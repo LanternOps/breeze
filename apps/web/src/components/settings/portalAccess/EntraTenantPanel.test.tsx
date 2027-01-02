@@ -150,6 +150,20 @@ describe('EntraTenantPanel', () => {
     expect(screen.getByTestId('entra-tenant-remove')).toBeInTheDocument();
   });
 
+  it('shows a reader the proof without a button', async () => {
+    mockRoutes({ [`GET ${BASE}`]: () => json({ data: status({ state: 'proven', tenantId: TENANT }) }) });
+    render(<EntraTenantPanel orgId={ORG} canEdit={false} />);
+    expect(await screen.findByTestId('entra-tenant-status')).toHaveTextContent('proven');
+    expect(screen.queryByTestId('entra-tenant-remove')).toBeNull();
+  });
+
+  it('shows a reader that nothing is proven, without the fields of a proof', async () => {
+    mockRoutes({ [`GET ${BASE}`]: () => json({ data: status({ connectionTenantId: TENANT }) }) });
+    render(<EntraTenantPanel orgId={ORG} canEdit={false} />);
+    expect(await screen.findByTestId('entra-tenant-status')).toBeInTheDocument();
+    for (const id of ['entra-tenant-hint', 'entra-tenant-create-link', 'entra-tenant-prove-connection']) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
   it('remove asks for confirmation naming AI for Office', async () => {
     mockRoutes({
       [`GET ${BASE}`]: () => json({ data: status({ tenantId: TENANT, state: 'proven', provenAt: '2026-11-09T10:00:00.000Z', provenVia: 'proof_run' }) }),
@@ -199,6 +213,13 @@ describe('EntraTenantPanel password-fallback notice (#11582)', () => {
     expect(rerun.tagName).toBe('BUTTON');
     fireEvent.click(rerun);
     expect(document.activeElement).toBe(screen.getByTestId('entra-tenant-hint'));
+  });
+
+  it('shows the notice to a reader too, with its buttons locked', async () => {
+    mockRoutes({ [`GET ${BASE}`]: () => json({ data: status({ passwordFallback: NOTICE }) }) });
+    render(<EntraTenantPanel orgId={ORG} canEdit={false} />);
+    expect(await screen.findByTestId('entra-tenant-password-fallback')).toHaveTextContent(/another organization proved/i);
+    for (const button of ['rerun', 'dismiss']) expect(screen.getByTestId(`entra-tenant-password-fallback-${button}`)).toBeDisabled();
   });
 
   it('no notice without passwordFallback, for a malformed one, or for a proven tenant', async () => {

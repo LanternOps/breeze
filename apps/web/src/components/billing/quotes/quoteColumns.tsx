@@ -39,8 +39,8 @@ export const QUOTE_SORTS: readonly string[] = ['created', 'total'];
 function depositBadge(q: Quote, t: TFunction<'billing'>): { label: string; className: string } | null {
   if (q.status === 'converted' && q.invoiceDepositDue != null) {
     return cents(q.invoiceAmountPaid) >= cents(q.invoiceDepositDue)
-      ? { label: t('billing:quotes.page.deposit.paid'), className: 'bg-success/10 text-success' }
-      : { label: t('billing:quotes.page.deposit.unpaid'), className: 'bg-warning/10 text-warning' };
+      ? { label: t('billing:quotes.page.deposit.paid'), className: 'bg-success/10 text-success-ink' }
+      : { label: t('billing:quotes.page.deposit.unpaid'), className: 'bg-warning/10 text-warning-ink' };
   }
   return (q.depositType ?? 'none') === 'none' ? null : { label: t('billing:quotes.page.deposit.deposit'), className: 'bg-muted text-muted-foreground' };
 }
@@ -83,7 +83,8 @@ export function quoteColumns(t: TFunction<'billing'>, orgName: (id: string) => s
     },
     {
       id: 'organization', label: t('common:labels.organization'), available: () => showOrg,
-      cell: (quote) => <EntityLink kind="org" id={quote.orgId} name={orgName(quote.orgId)} tone="muted" />,
+      // As in contractColumns: a long name takes no place from the other columns.
+      cell: (quote) => <div className="sm:max-w-48 2xl:max-w-sm"><EntityLink kind="org" id={quote.orgId} name={orgName(quote.orgId)} tone="muted" /></div>,
     },
     {
       id: 'status', label: t('common:labels.status'), card: 'subtitle',

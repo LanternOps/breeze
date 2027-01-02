@@ -12,6 +12,7 @@ import { useCanReattachDevice } from '../../lib/reattachCapability';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useDeviceTimezone } from './deviceTimezone';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -73,6 +74,7 @@ export default function PossibleReplacementBanner({
   sourceOrgId,
 }: PossibleReplacementBannerProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const oldDeviceId = possibleReplacementOfDeviceId ?? null;
   // #8318: the reattach read runs only where the banner shows and the caller
   // named the source. A refused or failed read just leaves the action out.
@@ -211,7 +213,10 @@ export default function PossibleReplacementBanner({
           data-testid="possible-replacement-message"
           className="mt-1 text-sm break-words text-muted-foreground"
         >
-          {t('possibleReplacementBanner.message', { hostname: label })}
+          {/* Only a person who may remove a device is asked to. */}
+          {mayRemove
+            ? t('possibleReplacementBanner.message', { hostname: label })
+            : t('possibleReplacementBanner.messageNoAction', { hostname: label })}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <a
@@ -262,8 +267,8 @@ export default function PossibleReplacementBanner({
         {reattachPending && (
           <p data-testid="possible-replacement-reattach-pending" className="mt-2 text-sm text-muted-foreground">
             {reattachPending.targetDeviceId === oldDeviceId
-              ? t('possibleReplacementBanner.reattachPending', { expiresAt: formatDateTime(reattachPending.expiresAt) })
-              : t('possibleReplacementBanner.reattachPendingOther', { expiresAt: formatDateTime(reattachPending.expiresAt) })}
+              ? t('possibleReplacementBanner.reattachPending', { expiresAt: formatDateTime(reattachPending.expiresAt, { timeZone: timezone }) })
+              : t('possibleReplacementBanner.reattachPendingOther', { expiresAt: formatDateTime(reattachPending.expiresAt, { timeZone: timezone }) })}
           </p>
         )}
         {reviewPending && (

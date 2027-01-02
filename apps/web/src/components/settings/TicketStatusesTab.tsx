@@ -68,7 +68,8 @@ const DEFAULT_COLOR = '#1c8a9e';
 const draftOf = (s: StatusRow): EditDraft => ({ name: s.name, coreStatus: s.coreStatus, color: s.color ?? DEFAULT_COLOR });
 
 export default function TicketStatusesTab() {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'tickets']);
+  const coreStateName = (status: TicketStatus) => t(/* i18n-dynamic */ `tickets:ticketsPage.status.${status}`);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const mayChange = useMayChangeTicketSetup();
   const friendlyCode = (code: string): string | undefined =>
@@ -289,7 +290,7 @@ export default function TicketStatusesTab() {
 
   return (
     <div ref={root} className="max-w-3xl" data-testid="ticket-statuses-tab">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t('ticketStatusesTab.ticketStatuses')}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -299,7 +300,7 @@ export default function TicketStatusesTab() {
           ref={addToggle}
           type="button"
           onClick={() => (addOpen ? addGuard.requestClose() : setAddOpen(true))}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+          className="shrink-0 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
           data-testid="status-add-toggle"
         >
           {addOpen ? t('ticketStatusesTab.cancel') : t('ticketStatusesTab.addStatus')}
@@ -339,7 +340,7 @@ export default function TicketStatusesTab() {
                 data-testid="status-form-core"
               >
                 {CORE_STATUS_ORDER.map((cs) => (
-                  <option key={cs} value={cs}>{statusConfig[cs].label}</option>
+                  <option key={cs} value={cs}>{coreStateName(cs)}</option>
                 ))}
               </select>
             </div>
@@ -364,7 +365,7 @@ export default function TicketStatusesTab() {
               type="submit"
               aria-disabled={!addName.trim() || adding}
               aria-describedby={addName.trim() ? undefined : 'status-form-missing'}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="status-form-submit"
             >
               {t('ticketStatusesTab.add')}</button>
@@ -396,14 +397,14 @@ export default function TicketStatusesTab() {
             return (
               <div key={coreStatus} data-testid={`status-group-${coreStatus}`}>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {statusConfig[coreStatus].label}
+                  {coreStateName(coreStatus)}
                 </h3>
                 <table className="min-w-full divide-y">
                   <tbody className="divide-y">
                     {groupStatuses.map((s) => (
                       <Fragment key={s.id}>
                         <tr data-testid={`status-row-${s.id}`} data-focus-row={s.id}>
-                          <td className="px-4 py-2 text-sm">
+                          <td className="[overflow-wrap:anywhere] px-4 py-2 text-sm">
                             <span
                               className="mr-1.5 inline-block h-3 w-3 rounded-full align-middle"
                               style={{ backgroundColor: s.color ?? undefined }}
@@ -494,7 +495,7 @@ export default function TicketStatusesTab() {
                                     data-testid={`status-edit-core-${s.id}`}
                                   >
                                     {CORE_STATUS_ORDER.map((cs) => (
-                                      <option key={cs} value={cs}>{statusConfig[cs].label}</option>
+                                      <option key={cs} value={cs}>{coreStateName(cs)}</option>
                                     ))}
                                   </select>
                                 </div>
@@ -519,7 +520,7 @@ export default function TicketStatusesTab() {
                                   onClick={() => void saveEdit(s.id, s.isSystem)}
                                   aria-disabled={saving || !draft.name.trim()}
                                   aria-describedby={draft.name.trim() ? undefined : `status-edit-missing-${s.id}`}
-                                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                   data-testid={`status-save-${s.id}`}
                                 >
                                   {t('ticketStatusesTab.save')}</button>

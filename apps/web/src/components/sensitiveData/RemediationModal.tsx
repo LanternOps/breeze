@@ -210,7 +210,7 @@ export default function RemediationModal({ findingIds, findingLabels, waiting = 
                   <ShieldAlert className="h-4 w-4 text-muted-foreground" />
                 )}
                 <div>
-                  <span className="text-sm font-medium">{a.label}</span>
+                  <span className="text-sm font-medium">{t(/* i18n-dynamic */ `sensitiveDataRemediationModal.actionNames.${a.value}`)}</span>
                   {a.destructive && (
                     <span className="ml-2 text-xs text-destructive">
                       {t('sensitiveDataRemediationModal.badges.destructive', {
@@ -262,18 +262,7 @@ export default function RemediationModal({ findingIds, findingLabels, waiting = 
                 </span>
               </div>
               <p className="mt-2 text-sm">
-                {t('sensitiveDataRemediationModal.confirm.beforeAction', {
-                  defaultValue: 'You are about to',
-                })}{' '}
-                <strong>{selectedAction?.label.toLowerCase()}</strong>{' '}
-                {t('sensitiveDataRemediationModal.confirm.findingCount', {
-                  defaultValue: '{{count}} finding.',
-                  defaultValue_plural: '{{count}} findings.',
-                  count: sendIds.length,
-                })}{' '}
-                {t('sensitiveDataRemediationModal.confirm.afterCount', {
-                  defaultValue: 'This action may modify or remove files on target devices.',
-                })}
+                {t(/* i18n-dynamic */ `sensitiveDataRemediationModal.confirm.sentence.${action}`, { count: total, formatted: formatNumber(total) })}
               </p>
               {leftOut > 0 && (
                 <p className="mt-2 text-sm" data-testid="remediation-left-out">

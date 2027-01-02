@@ -26,9 +26,10 @@ import { sourceBadgeLabelKey } from '../time/timeEntrySource';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
+import { useReadOnReturn } from './useReadOnReturn';
 import { Trash2 } from 'lucide-react';
-import { billedLaborMinutes, laborHours } from '@breeze/shared';
-import { laborBreakdown } from '../time/laborBreakdown';
+import { billedLaborMinutes } from '@breeze/shared';
+import { laborBreakdown, shownHours } from '../time/laborBreakdown';
 
 /** Mirrors the API's `CurrencyAmount` — money is reported per currency, never summed across. */
 interface CurrencyAmount {
@@ -98,8 +99,8 @@ function billedVsWorked(
   durationMinutes: number | null,
   billableMinutes: number | null | undefined
 ): string | null {
-  const worked = laborHours(durationMinutes ?? 0);
-  const billed = laborHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
+  const worked = shownHours(durationMinutes ?? 0);
+  const billed = shownHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
   if (worked === billed) return null;
   return t('ticketTimeBilling.billedVsWorked', { worked, billed });
 }
@@ -255,11 +256,12 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   latestTicketId.current = ticketId;
 
   const loadSeq = useRef(0);
-  const refresh = useCallback(async () => {
+  /** `quiet`: nobody asked for the read, so only a full answer changes anything and a later read goes before it. */
+  const refresh = useCallback(async (quiet = false) => {
     const requested = ticketId;
     // A mutation started on an earlier ticket asks for that ticket's totals.
     if (orgScope || requested !== latestTicketId.current) return;
-    const seq = ++loadSeq.current;
+    const seq = quiet ? loadSeq.current : ++loadSeq.current;
     const load = (url: string) =>
       fetchWithAuth(url)
         .then(async (r) => ({ forbidden: r.status === 403, body: r.ok ? await r.json() : null }))
@@ -288,6 +290,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     // Applying it would prefill the rate box with another org's number under
     // another org's currency (#5321 review) — drop it instead.
     if (seq !== loadSeq.current || requested !== latestTicketId.current) return;
+    if (quiet && (!sumRes.body?.data || listRes.rows === null)) return;
     const denied = sumRes.forbidden || listRes.forbidden;
     setTimeAccessDenied(denied);
     if (denied) {
@@ -311,6 +314,8 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     const unsubBilling = onBillingChanged(() => void refresh());
     return () => { unsubTimer(); unsubBilling(); };
   }, [refresh]);
+
+  useReadOnReturn(() => refresh(true));
 
   // The same timer as in the header. It can be stopped or started in another
   // tab or on the phone: the rows of this ticket are then read again.
@@ -436,7 +441,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           </div>
           {(summary.time.includedMinutes ?? 0) > 0 && (
             <div className="flex justify-end text-xs text-muted-foreground" data-testid="ticket-billing-included">
-              {t('ticketTimeBilling.includedMinutes', { hours: laborHours(summary.time.includedMinutes ?? 0) })}
+              {t('ticketTimeBilling.includedMinutes', { hours: shownHours(summary.time.includedMinutes ?? 0) })}
             </div>
           )}
           <div className="flex justify-between text-xs">
@@ -451,18 +456,18 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
               billable-hours figure. Rendered BELOW the amount row it refers
               to ("not counted in the amount above") — must stay below it. */}
           {(summary.time.missingRateCount ?? 0) > 0 && (
-            <div className="flex justify-end text-xs text-muted-foreground" data-testid="ticket-billing-missing-rate">
+            <div className="flex justify-end text-right text-xs text-muted-foreground" data-testid="ticket-billing-missing-rate">
               {t('ticketTimeBilling.missingRateCount', { count: summary.time.missingRateCount })}
             </div>
           )}
           {/* #9561: the amount above is a sum of per-entry figures, each billed
               at its minutes rounded to 2-decimal hours × rate (by design). */}
           {(summary.time.billableAmounts?.length ?? 0) > 0 && (
-            <div className="flex justify-end text-right text-[11px] text-muted-foreground" data-testid="ticket-billing-labor-rule">
+            <div className="flex justify-end text-right text-xs text-muted-foreground" data-testid="ticket-billing-labor-rule">
               {t('ticketTimeBilling.laborRule')}
             </div>
           )}
-          <div className="flex justify-end">
+          <div className="flex justify-end text-right">
             <ApproximateMoneyLine byCurrency={toReportingGroups(summary.time.billableAmounts ?? [])} testId="ticket-labor-approx" />
           </div>
           <div className="flex justify-between text-xs">
@@ -471,7 +476,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
               <CurrencyAmounts amounts={summary.parts.billableTotals ?? []} testIdPrefix="ticket-billing-parts-total" empty={t('ticketTimeBilling.noAmount')} />
             </dd>
           </div>
-          <div className="flex justify-end">
+          <div className="flex justify-end text-right">
             <ApproximateMoneyLine byCurrency={toReportingGroups(summary.parts.billableTotals ?? [])} testId="ticket-parts-approx" />
           </div>
         </dl>
@@ -480,7 +485,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       {canWriteTime && <>
       {/* It is chosen for a start, never when stopping. */}
       {!runsHere && (
-        <label className="mt-2 block text-[11px] text-muted-foreground">
+        <label className="mt-2 block text-xs text-muted-foreground">
           {t('workType.label')}
           <WorkTypeSelect value={timerWorkTypeId === undefined ? summary?.defaults?.workTypeId ?? null : timerWorkTypeId} onChange={setTimerWorkTypeId} testId="timer-work-type" disabled={startingTimer || readOnly} />
         </label>
@@ -489,12 +494,14 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
         {/* One button, so that the focus stays on it when Start becomes Stop. */}
         <button
           type="button"
-          onClick={(event) => { if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
+          onClick={(event) => { if (startingTimer) return; if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
           // Enter held down in the window of the header would go on here, as Start.
-          onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
-          disabled={startingTimer || readOnly}
+          onKeyDown={(event) => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault(); }}
+          disabled={readOnly}
+          // Not `disabled` while it starts: the focus would go from it.
+          aria-disabled={startingTimer || undefined}
           aria-haspopup={runsHere ? 'dialog' : undefined}
-          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50"
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid={runsHere ? 'ticket-billing-stop-timer' : 'ticket-billing-start-timer'}
         >
           {runsHere ? t('ticketTimeBilling.stopTimer') : startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
@@ -556,8 +563,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       {entries.length > 0 && (
         <ul className="mt-2 space-y-1" data-testid="ticket-billing-entries">
           {entries.map((entry) => (
-            <li key={entry.id} className="flex items-start justify-between gap-1 text-xs">
-              <span className="min-w-0 text-muted-foreground">
+            // In the narrow rail the figures and buttons go below the words, not over them.
+            <li key={entry.id} className="flex flex-wrap items-start justify-end gap-1 text-xs">
+              <span className="min-w-0 grow basis-40 text-muted-foreground">
                 <span className="block truncate">
                   {entry.userName ?? t('ticketTimeBilling.techFallback')}
                   {entry.description ? ` — ${entry.description}` : ''}
@@ -573,52 +581,55 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
                       {t('ticketTimeBilling.invoiced')}
                     </span>
                   )}
-                  {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} />}
+                  {isAwaitingApproval(entry) && <AwaitingApprovalChip entry={{ ...entry, ticketId }} />}
                   {sourceBadgeLabelKey(entry.source) && (
                     <span
                       data-testid={`time-entry-source-${entry.id}`}
-                      className="rounded-full bg-muted px-1.5 py-0.5 text-xs"
+                      className="rounded-full bg-muted px-1.5 py-0.5 text-xs text-foreground"
                     >
                       {t(/* i18n-dynamic */ `common:${sourceBadgeLabelKey(entry.source)!}`)}
                     </span>
                   )}
                 </span>
               </span>
-              <span className="shrink-0 text-right">
-                {entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes)}
-                {entry.endedAt != null && billedVsWorked(t, entry.durationMinutes, entry.billableMinutes) && (
-                  <span className="block text-xs text-muted-foreground" data-testid={`time-entry-billed-vs-worked-${entry.id}`}>
-                    {billedVsWorked(t, entry.durationMinutes, entry.billableMinutes)}
-                  </span>
-                )}
-                {laborBreakdown(t, entry) && (
-                  <span className="block text-xs tabular-nums text-muted-foreground" data-testid={`ticket-billing-entry-labor-${entry.id}`}>
-                    {laborBreakdown(t, entry)}
-                  </span>
+              {/* One group, or the button alone would take a further line of a phone. */}
+              <span className="flex min-w-0 max-w-full items-start justify-end gap-1">
+                <span className="min-w-0 text-right">
+                  {entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes)}
+                  {entry.endedAt != null && billedVsWorked(t, entry.durationMinutes, entry.billableMinutes) && (
+                    <span className="block text-xs text-muted-foreground" data-testid={`time-entry-billed-vs-worked-${entry.id}`}>
+                      {billedVsWorked(t, entry.durationMinutes, entry.billableMinutes)}
+                    </span>
+                  )}
+                  {laborBreakdown(t, entry) && (
+                    <span className="block text-xs tabular-nums text-muted-foreground" data-testid={`ticket-billing-entry-labor-${entry.id}`}>
+                      {laborBreakdown(t, entry)}
+                    </span>
+                  )}
+                </span>
+                {isAwaitingApproval(entry) && !readOnly && <WriteOffHeldButton entry={{ ...entry, ticketId }} className="shrink-0 !px-1.5 !py-0.5" />}
+                {canWriteTime && !readOnly && entry.billingStatus !== 'billed' && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete(entry)}
+                    data-testid={`ticket-billing-delete-${entry.id}`}
+                    aria-label={entry.description
+                      ? t('ticketTimeBilling.deleteEntryWithDescription', {
+                          duration: entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes),
+                          tech: entry.userName ?? t('ticketTimeBilling.techFallback'),
+                          description: entry.description,
+                        })
+                      : t('ticketTimeBilling.deleteEntry', {
+                          duration: entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes),
+                          tech: entry.userName ?? t('ticketTimeBilling.techFallback'),
+                        })}
+                    title={t('common:actions.delete')}
+                    className="shrink-0 rounded px-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                  </button>
                 )}
               </span>
-              {isAwaitingApproval(entry) && !readOnly && <WriteOffHeldButton entry={{ ...entry, ticketId }} className="shrink-0 !px-1.5 !py-0.5" />}
-              {canWriteTime && !readOnly && entry.billingStatus !== 'billed' && (
-                <button
-                  type="button"
-                  onClick={() => setPendingDelete(entry)}
-                  data-testid={`ticket-billing-delete-${entry.id}`}
-                  aria-label={entry.description
-                    ? t('ticketTimeBilling.deleteEntryWithDescription', {
-                        duration: entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes),
-                        tech: entry.userName ?? t('ticketTimeBilling.techFallback'),
-                        description: entry.description,
-                      })
-                    : t('ticketTimeBilling.deleteEntry', {
-                        duration: entry.endedAt == null ? t('ticketTimeBilling.running') : formatMinutes(entry.durationMinutes),
-                        tech: entry.userName ?? t('ticketTimeBilling.techFallback'),
-                      })}
-                  title={t('common:actions.delete')}
-                  className="shrink-0 rounded px-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                >
-                  <Trash2 className="h-3 w-3" aria-hidden="true" />
-                </button>
-              )}
             </li>
           ))}
         </ul>

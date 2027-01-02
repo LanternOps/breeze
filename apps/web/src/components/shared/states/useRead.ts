@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createCancellableRequest } from '../../../lib/cancellableRequest';
 import { orgScopeStamp } from '../../../lib/orgScopeStamp';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from './loadError';
 
@@ -31,6 +32,17 @@ export interface UseReadOptions<T> {
    * is in view, nothing stays.
    */
   keepOnFailure?(data: T): boolean;
+  /**
+   * How long the whole read may take, all its requests together, before it counts as
+   * failed: 30 seconds, as `fetchWithAuth` waits, which sets no limit of its own once it
+   * is given a signal. Longer only where the server is known to need it.
+   */
+  timeoutMs?: number;
+  /**
+   * For a loader that sends one request after another and gives each of them the limit
+   * (`withRequestLimit`, around the request and its body): the whole read then has none.
+   */
+  eachRequest?: boolean;
 }
 
 /** The parsed body of a response, or its `LoadError` thrown for `useRead` to draw. */
@@ -42,7 +54,8 @@ export async function readBody<T>(res: Response): Promise<T> {
 /**
  * One read of one page part. `key` names what is read (its URL will do): what
  * was read for another key is never shown, and an answer that comes after the
- * key changed is dropped. A null key reads nothing.
+ * key changed is dropped. A null key reads nothing. A read without an answer
+ * fails as a timeout (`timeoutMs`, `eachRequest`).
  */
 export function useRead<T>(key: string | null, load: (key: string, signal: AbortSignal) => Promise<T>, options: UseReadOptions<T> = {}): Read<T> {
   const [attempt, setAttempt] = useState(0);
@@ -60,29 +73,42 @@ export function useRead<T>(key: string | null, load: (key: string, signal: Abort
       setLoading(false);
       return undefined;
     }
-    const controller = new AbortController();
+    const request = createCancellableRequest(optionsRef.current.timeoutMs);
+    if (optionsRef.current.eachRequest) request.settle();
     const scope = orgScopeStamp();
     setLoading(true);
+    // Once: what the loader says after the time was up is no answer any more.
+    let over = false;
+    const end = (show: () => void) => {
+      if (over) return;
+      over = true;
+      request.settle();
+      show();
+    };
+    const fail = (err: unknown) => {
+      // Null: the session ended and the auth redirect takes over, so nothing is drawn.
+      const error = loadErrorFromThrown(err);
+      const gone = error?.kind === 'forbidden' || error?.kind === 'notFound';
+      setSettled((prev) =>
+        !gone && prev?.key === key && prev.scope === orgScopeStamp() && prev.data !== null && optionsRef.current.keepOnFailure?.(prev.data)
+          ? { ...prev, error }
+          : { key, data: null, error, loadedAt: null, scope });
+      setLoading(error === null);
+    };
+    // Not left to the loader, which may not look at the signal.
+    request.signal.addEventListener('abort', () => end(() => fail(request.signal.reason)));
     // Async, so a loader that throws at once is a failed read as well.
-    void (async () => loadRef.current(key, controller.signal))().then(
-      (data) => {
-        if (controller.signal.aborted) return;
+    void (async () => loadRef.current(key, request.signal))().then(
+      (data) => end(() => {
         setSettled({ key, data, error: null, loadedAt: new Date(), scope });
         setLoading(false);
-      },
-      (err: unknown) => {
-        if (controller.signal.aborted) return;
-        // Null: the session ended and the auth redirect takes over, so nothing is drawn.
-        const error = loadErrorFromThrown(err);
-        const gone = error?.kind === 'forbidden' || error?.kind === 'notFound';
-        setSettled((prev) =>
-          !gone && prev?.key === key && prev.scope === orgScopeStamp() && prev.data !== null && optionsRef.current.keepOnFailure?.(prev.data)
-            ? { ...prev, error }
-            : { key, data: null, error, loadedAt: null, scope });
-        setLoading(error === null);
-      },
+      }),
+      (err: unknown) => end(() => fail(err)),
     );
-    return () => controller.abort();
+    return () => {
+      over = true;
+      request.cancel();
+    };
   }, [key, attempt]);
 
   const reload = useCallback(() => {

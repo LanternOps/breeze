@@ -469,3 +469,90 @@ describe('Delete', () => {
     expect(screen.getByRole('dialog', { name: 'Delete SSO Provider' })).toBeInTheDocument();
   });
 });
+
+describe('the list cannot be read again after a save', () => {
+  const ORG = 'GET /sso/providers';
+  const TEAM = 'GET /sso/providers?scope=partner';
+  const team = () => json({ data: [row({ id: 'pp', name: 'Team Login', partnerId: 'p-1' })] });
+  const down = () => json({ error: 'down' }, 500);
+  const lost = () => Promise.reject(new Error('Failed to fetch'));
+  /** Activates the provider of the organization; the reads behind it get `then`. */
+  const activate = async (then: Record<string, () => Response | Promise<Response>>) => {
+    answers[TEAM] = team;
+    render(<SsoProvidersPage />);
+    await screen.findByText('Contoso Okta');
+    Object.assign(answers, then);
+    const before = calls('GET', '/sso/providers').length;
+    fireEvent.click(screen.getByRole('button', { name: /^Activate:.*Contoso/ }));
+    await waitFor(() => expect(calls('GET', '/sso/providers').length).toBe(before + 1));
+    await act(async () => {});
+  };
+
+  it.each([
+    ['the organization', { [ORG]: down }],
+    ['the organization, without an answer', { [ORG]: lost }],
+    ['the partner', { [ORG]: () => json({ data: [row({ status: 'active' })] }), [TEAM]: down }],
+    ['both', { [ORG]: down, [TEAM]: lost }],
+  ])('keeps the providers when those of %s fail, the saved one as it was saved', async (_whose, then) => {
+    await activate(then);
+    expect(screen.getByText('Team Login')).toBeInTheDocument();
+    expect(screen.getByText('Contoso Okta')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Deactivate:.*Contoso/ })).toBeInTheDocument();
+    expect(screen.getByTestId('sso-providers-stale')).toHaveTextContent('What is shown may be out of date.');
+    expect(screen.queryByTestId('sso-providers-error')).toBeNull();
+  });
+
+  it('Retry keeps the providers on screen, takes one press, and ends the notice', async () => {
+    await activate({ [ORG]: down });
+    let arrive!: (res: Response) => void;
+    answers[ORG] = () => new Promise((resolve) => { arrive = resolve; });
+    const before = calls('GET', '/sso/providers').length;
+    fireEvent.click(screen.getByTestId('sso-providers-stale-retry'));
+    fireEvent.click(screen.getByTestId('sso-providers-stale-retry'));
+    expect(calls('GET', '/sso/providers')).toHaveLength(before + 1);
+    expect(screen.getByText('Contoso Okta')).toBeInTheDocument();
+    await act(async () => arrive(json({ data: [row({ name: 'Contoso Entra' })] })));
+    expect(screen.getByText('Contoso Entra')).toBeInTheDocument();
+    expect(screen.queryByTestId('sso-providers-stale')).toBeNull();
+  });
+
+  it.each([403, 404])('keeps no provider of the part that answers %s', async (status) => {
+    await activate({ [ORG]: () => json({ error: 'no' }, status), [TEAM]: lost });
+    expect(screen.queryByText('Contoso Okta')).toBeNull();
+    expect(screen.getByText('Team Login')).toBeInTheDocument();
+    expect(screen.getByTestId('sso-providers-error')).toBeInTheDocument();
+  });
+
+  it('keeps nothing once another organization is in view', async () => {
+    answers[TEAM] = team;
+    const { rerender } = render(<SsoProvidersPage />);
+    await screen.findByText('Contoso Okta');
+    Object.assign(answers, { [ORG]: down, [TEAM]: down });
+    scopeRef.current = org('org-2');
+    rerender(<SsoProvidersPage />);
+    expect(await screen.findByTestId('sso-providers-error')).toBeInTheDocument();
+    expect(screen.queryByText('Contoso Okta')).toBeNull();
+    expect(screen.queryByText('Team Login')).toBeNull();
+  });
+
+  it.each([
+    ['after another one', () => { scopeRef.current = org('org-1'); }, 'org-2'],
+    ['when it was still being chosen at first', () => {
+      scopeRef.current = { ready: false, status: 'loading', scope: null, orgId: null, org: null, error: null };
+      answers[ORG] = () => json({ error: 'Organization ID required' }, 400);
+    }, 'org-1'],
+  ])('says that the providers of an organization were never read, %s', async (_when, first, next) => {
+    answers[TEAM] = team;
+    first();
+    const { rerender } = render(<SsoProvidersPage />);
+    await waitFor(() => expect(calls('GET', '/sso/providers?scope=partner')).toHaveLength(1));
+    await act(async () => {});
+    answers[ORG] = down;
+    scopeRef.current = org(next);
+    rerender(<SsoProvidersPage />);
+    expect(await screen.findByTestId('sso-providers-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('sso-providers-stale')).toBeNull();
+    expect(screen.getByText('Team Login')).toBeInTheDocument();
+    expect(screen.queryByText('Contoso Okta')).toBeNull();
+  });
+});

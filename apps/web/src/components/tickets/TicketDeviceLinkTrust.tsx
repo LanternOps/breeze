@@ -49,7 +49,7 @@ export default function TicketDeviceLinkTrust({ ticket, readOnly, onConfirm }: P
 
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" data-testid="ticket-device-link-trust">
-      <span>{line}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{line}</span>
       {showButton && (
         <button
           type="button"

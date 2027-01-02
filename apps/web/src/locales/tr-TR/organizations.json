@@ -144,7 +144,8 @@
       }
     },
     "archived": {
-      "banner": "Bu kuruluş arşivlendi ve salt okunur. Değişiklik yapmak için geri yükleyin."
+      "banner": "Bu kuruluş arşivlendi ve salt okunur. Değişiklik yapmak için geri yükleyin.",
+      "bannerReadOnly": "Bu kuruluş arşivlendi ve salt okunur."
     },
     "lifecycle": {
       "inaccessible": "Bu kuruluş {{status}} durumunda, bu nedenle canlı verileri kullanılamıyor. Yine de kuruluşlar listesinde görebilirsiniz.",
@@ -424,6 +425,7 @@
         "unpublished": "Yayımlanmadı",
         "published": "{{date}} tarihinde yayımlandı",
         "publicUrl": "Herkese açık sayfa",
+        "urlAfterPublish": "Yayımladıktan sonra çalışır",
         "copy": "Bağlantıyı kopyala",
         "copied": "Bağlantı kopyalandı",
         "copyFailed": "Bağlantı kopyalanamadı.",
@@ -528,6 +530,7 @@
       },
       "content": {
         "introLabel": "Giriş",
+        "introCount": "{{used}} / {{max}} karakter, biçimlendirme dahil",
         "contactLabel": "Güvenlik iletişim e-postası",
         "contactInvalid": "Geçerli bir e-posta adresi girin.",
         "websiteLabel": "Web sitesi",
@@ -823,8 +826,6 @@
       "devices_other": "{{count}} cihaz",
       "sites_one": "{{count}} site",
       "sites_other": "{{count}} site",
-      "archivedBadge": "Arşivlendi",
-      "archivingBadge": "Arşivleniyor…",
       "keptIndefinitely": "Süresiz olarak saklanıyor",
       "purgeToday": "Bugün kalıcı olarak silinecek",
       "purgeCountdown_one": "{{count}} gün içinde kalıcı olarak silinecek",

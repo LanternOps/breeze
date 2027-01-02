@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { DeliverOccurrenceInput } from '@breeze/shared';
@@ -22,6 +22,8 @@ import { listOrgSignedAgreements, type ContractDocument } from '../../lib/api/co
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { formatDate } from '../billing/shared/format';
 import { Drawer } from '../shared/Drawer';
+import { focusLost } from '../shared/overlayFocus';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { runClientAction } from '../../lib/runClientAction';
 import { usePermissions } from '../../lib/permissions';
 import TicketChecklistCard from '../tickets/TicketChecklistCard';
@@ -158,8 +160,27 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
     };
   }, [fetcher, orgId, deliverable.id, stableT]);
 
+  // Where the keyboard goes on after a press whose button goes away: the form that
+  // opens, the same form once Save was refused or, once Reopen is answered, the
+  // actions that the row then has.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const goOnAt = useRef<{ part: string; late?: true } | null>(null);
+  useEffect(() => {
+    const next = goOnAt.current;
+    if (!next || busy) return;
+    goOnAt.current = null;
+    const part = document.getElementById(next.part);
+    // Not when the person went elsewhere during the wait. The drawer itself takes a focus that was lost.
+    if (!part || (next.late && !focusLost() && !document.activeElement?.matches('[role="dialog"]') && !part.contains(document.activeElement))) return;
+    part.querySelector<HTMLElement>('textarea, input, button')?.focus({ preventScroll: true });
+    // One that is in view stays where the pointer is.
+    const { top, bottom } = part.getBoundingClientRect();
+    if (bottom > window.innerHeight || top < (bodyRef.current?.getBoundingClientRect().top ?? 0)) scrollWithinNearest(part);
+  }, [action, busy]);
+
   const openAction = (id: string, kind: ActionKind, current?: Occurrence) => {
     setAction({ id, kind });
+    goOnAt.current = { part: `${uid}-form` };
     setInlineError(null);
     setNote('');
     setReportRunId('');
@@ -196,19 +217,24 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
   const submitAction = () => {
     if (!action) return;
     const { id, kind } = action;
+    // Save is switched off while it runs, which takes the focus from it. After a refusal the form is still there.
+    const save = (label: string, work: () => Promise<Occurrence>) => {
+      goOnAt.current = { part: `${uid}-form`, late: true };
+      void run(label, work);
+    };
     if (kind === 'deliver') {
       const body: DeliverOccurrenceInput = {
         note: note.trim() ? note.trim() : undefined,
         ...(reportRunId ? { evidence: [{ kind: 'report_run' as const, reportRunId }] } : {}),
       };
-      void run(t('toast.delivered'), () => deliverOccurrence(fetcher, orgId, id, body));
+      save(t('toast.delivered'), () => deliverOccurrence(fetcher, orgId, id, body));
     } else if (kind === 'waive') {
       const trimmed = reason.trim();
       if (!trimmed) return;
-      void run(t('toast.waived'), () => waiveOccurrence(fetcher, orgId, id, { reason: trimmed }));
+      save(t('toast.waived'), () => waiveOccurrence(fetcher, orgId, id, { reason: trimmed }));
     } else {
       if (!dueAt) return;
-      void run(t('toast.rescheduled'), () => rescheduleOccurrence(fetcher, orgId, id, { dueAt }));
+      save(t('toast.rescheduled'), () => rescheduleOccurrence(fetcher, orgId, id, { dueAt }));
     }
   };
 
@@ -325,7 +351,10 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
     }
   };
 
-  const reopen = (id: string) => void run(t('toast.reopened'), () => reopenOccurrence(fetcher, orgId, id));
+  const reopen = (id: string) => {
+    goOnAt.current = { part: `${uid}-actions-${id}`, late: true };
+    void run(t('toast.reopened'), () => reopenOccurrence(fetcher, orgId, id));
+  };
   const remove = (id: string, evidenceId: string) =>
     void run(t('toast.evidenceRemoved'), () => removeEvidence(fetcher, orgId, id, evidenceId));
 
@@ -356,416 +385,418 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
       dataTestId="occurrence-drawer"
       closeDisabled={busy}
     >
-      {loading ? (
-        <div className="flex items-center justify-center py-8" data-testid="occurrence-drawer-loading">
-          <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-        </div>
-      ) : error ? (
-        <div className="px-3 py-6 text-center text-sm text-destructive" data-testid="occurrence-drawer-error">
-          {error}
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="px-3 py-8 text-center text-sm text-muted-foreground" data-testid="occurrence-empty">
-          {firstDue
-            ? t('drawer.emptyWithDate', { count: deliverable.leadDays, date: formatDate(firstDue) })
-            : t('drawer.empty', { count: deliverable.leadDays })}
-        </div>
-      ) : (
-        <ul className="divide-y" data-testid="occurrence-list">
-          {rows.map((occ) => {
-            const active = action?.id === occ.id ? action : null;
-            const rescheduled = occ.originalDueAt !== occ.dueAt;
-            return (
-              <li key={occ.id} className="space-y-2 px-1 py-3" data-testid={`occurrence-row-${occ.id}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-sm">
-                    <div className="font-medium">
-                      {formatDate(occ.periodStart)} – {formatDate(occ.periodEnd)}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {t('table.nextDue')}: {formatDate(occ.dueAt)}
-                      {rescheduled && (
-                        <span className="ml-1">({t('drawer.rescheduledFrom', { date: formatDate(occ.originalDueAt) })})</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {occ.late && occ.status !== 'missed' && <span className={LATE_PILL}>{t('drawer.late')}</span>}
-                    {occ.status === 'awaiting_evidence' && (
-                      <span className="text-xs text-amber-700 dark:text-amber-400" data-testid={`occurrence-awaiting-evidence-hint-${occ.id}`}>
-                        {t('drawer.awaitingEvidenceHint')}
-                      </span>
-                    )}
-                    {occ.checklist !== null && (
-                      <span
-                        className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                        data-testid={`occurrence-checklist-chip-${occ.id}`}
-                      >
-                        {t('drawer.checklistProgress', { done: occ.checklist.done, total: occ.checklist.total })}
-                      </span>
-                    )}
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_PILL[occ.status]}`}
-                      data-testid={`occurrence-status-${occ.id}`}
-                    >
-                      {t(/* i18n-dynamic */ `occurrence.status.${occ.status}`)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="text-muted-foreground">{t('drawer.evidence')}:</span>
-                  {occ.evidence.length === 0 ? (
-                    <span className="text-muted-foreground">{t('drawer.noEvidence')}</span>
-                  ) : (
-                    occ.evidence.map((ev) => (
-                      <span
-                        key={ev.id}
-                        className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary"
-                        data-testid={`evidence-chip-${ev.id}`}
-                      >
-                        {t(/* i18n-dynamic */ EVIDENCE_KIND_KEY[ev.kind])}
-                        {ev.label ? (
-                          <span className="max-w-[16rem] truncate" title={ev.label}>{ev.label}</span>
-                        ) : (
-                          <span className="font-mono">{evidenceRef(ev)}</span>
+      <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {loading ? (
+          <div className="flex items-center justify-center py-8" data-testid="occurrence-drawer-loading">
+            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+          </div>
+        ) : error ? (
+          <div className="px-3 py-6 text-center text-sm text-destructive" data-testid="occurrence-drawer-error">
+            {error}
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="px-3 py-8 text-center text-sm text-muted-foreground" data-testid="occurrence-empty">
+            {firstDue
+              ? t('drawer.emptyWithDate', { count: deliverable.leadDays, date: formatDate(firstDue) })
+              : t('drawer.empty', { count: deliverable.leadDays })}
+          </div>
+        ) : (
+          <ul className="divide-y" data-testid="occurrence-list">
+            {rows.map((occ) => {
+              const active = action?.id === occ.id ? action : null;
+              const rescheduled = occ.originalDueAt !== occ.dueAt;
+              return (
+                <li key={occ.id} className="space-y-2 px-1 py-3" data-testid={`occurrence-row-${occ.id}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm">
+                      <div className="font-medium">
+                        {formatDate(occ.periodStart)} – {formatDate(occ.periodEnd)}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {t('drawer.due')}: {formatDate(occ.dueAt)}
+                        {rescheduled && (
+                          <span className="ml-1">({t('drawer.rescheduledFrom', { date: formatDate(occ.originalDueAt) })})</span>
                         )}
-                        {canWrite && (
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {occ.late && occ.status !== 'missed' && <span className={LATE_PILL}>{t('drawer.late')}</span>}
+                      {occ.status === 'awaiting_evidence' && (
+                        <span className="text-xs text-amber-700 dark:text-amber-400" data-testid={`occurrence-awaiting-evidence-hint-${occ.id}`}>
+                          {t('drawer.awaitingEvidenceHint')}
+                        </span>
+                      )}
+                      {occ.checklist !== null && (
+                        <span
+                          className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                          data-testid={`occurrence-checklist-chip-${occ.id}`}
+                        >
+                          {t('drawer.checklistProgress', { done: occ.checklist.done, total: occ.checklist.total })}
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_PILL[occ.status]}`}
+                        data-testid={`occurrence-status-${occ.id}`}
+                      >
+                        {t(/* i18n-dynamic */ `occurrence.status.${occ.status}`)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="text-muted-foreground">{t('drawer.evidence')}:</span>
+                    {occ.evidence.length === 0 ? (
+                      <span className="text-muted-foreground">{t('drawer.noEvidence')}</span>
+                    ) : (
+                      occ.evidence.map((ev) => (
+                        <span
+                          key={ev.id}
+                          className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary"
+                          data-testid={`evidence-chip-${ev.id}`}
+                        >
+                          {t(/* i18n-dynamic */ EVIDENCE_KIND_KEY[ev.kind])}
+                          {ev.label ? (
+                            <span className="max-w-[16rem] truncate" title={ev.label}>{ev.label}</span>
+                          ) : (
+                            <span className="font-mono">{evidenceRef(ev)}</span>
+                          )}
+                          {canWrite && (
+                            <button
+                              type="button"
+                              onClick={() => remove(occ.id, ev.id)}
+                              disabled={busy}
+                              aria-label={t('actions.removeEvidence')}
+                              className="ml-0.5 rounded-full px-1 leading-none hover:bg-primary/20 disabled:opacity-50"
+                              data-testid={`evidence-remove-${ev.id}`}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      ))
+                    )}
+                  </div>
+
+                  {canWrite && occ.status !== 'waived' && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {canUpload && (
+                        <>
+                          <label className="sr-only" htmlFor={`${uid}-evidence-file-${occ.id}`}>
+                            {t('drawer.uploadEvidence')}
+                          </label>
+                          <input
+                            id={`${uid}-evidence-file-${occ.id}`}
+                            type="file"
+                            accept="application/pdf,image/jpeg,image/png,image/webp"
+                            className="max-w-[16rem] text-xs"
+                            data-testid={`occurrence-evidence-file-${occ.id}`}
+                            onChange={(e) =>
+                              setEvidenceFiles((prev) => ({ ...prev, [occ.id]: e.target.files?.[0] ?? null }))}
+                          />
                           <button
                             type="button"
-                            onClick={() => remove(occ.id, ev.id)}
-                            disabled={busy}
-                            aria-label={t('actions.removeEvidence')}
-                            className="ml-0.5 rounded-full px-1 leading-none hover:bg-primary/20 disabled:opacity-50"
-                            data-testid={`evidence-remove-${ev.id}`}
+                            onClick={() => void uploadEvidenceFile(occ.id)}
+                            disabled={busy || !evidenceFiles[occ.id]}
+                            className={ACTION_BTN}
+                            data-testid={`occurrence-evidence-upload-${occ.id}`}
                           >
-                            ×
+                            {t('drawer.upload')}
                           </button>
-                        )}
-                      </span>
-                    ))
+                          <span className="text-muted-foreground">{t('drawer.uploadEvidenceHint')}</span>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => toggleLink(occ.id, 'document')}
+                        disabled={busy}
+                        aria-expanded={linking?.id === occ.id && linking.source === 'document'}
+                        className={ACTION_BTN}
+                        data-testid={`occurrence-evidence-link-${occ.id}`}
+                      >
+                        {t('drawer.linkDocument')}
+                      </button>
+                      {canCiteAgreement && (
+                        <button
+                          type="button"
+                          onClick={() => toggleLink(occ.id, 'agreement')}
+                          disabled={busy}
+                          aria-expanded={linking?.id === occ.id && linking.source === 'agreement'}
+                          className={ACTION_BTN}
+                          data-testid={`occurrence-evidence-link-agreement-${occ.id}`}
+                        >
+                          {t('drawer.linkAgreement')}
+                        </button>
+                      )}
+                    </div>
                   )}
-                </div>
 
-                {canWrite && occ.status !== 'waived' && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    {canUpload && (
-                      <>
-                        <label className="sr-only" htmlFor={`${uid}-evidence-file-${occ.id}`}>
-                          {t('drawer.uploadEvidence')}
-                        </label>
-                        <input
-                          id={`${uid}-evidence-file-${occ.id}`}
-                          type="file"
-                          accept="application/pdf,image/jpeg,image/png,image/webp"
-                          className="max-w-[16rem] text-xs"
-                          data-testid={`occurrence-evidence-file-${occ.id}`}
-                          onChange={(e) =>
-                            setEvidenceFiles((prev) => ({ ...prev, [occ.id]: e.target.files?.[0] ?? null }))}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void uploadEvidenceFile(occ.id)}
-                          disabled={busy || !evidenceFiles[occ.id]}
-                          className={ACTION_BTN}
-                          data-testid={`occurrence-evidence-upload-${occ.id}`}
-                        >
-                          {t('drawer.upload')}
-                        </button>
-                        <span className="text-muted-foreground">{t('drawer.uploadEvidenceHint')}</span>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => toggleLink(occ.id, 'document')}
-                      disabled={busy}
-                      aria-expanded={linking?.id === occ.id && linking.source === 'document'}
-                      className={ACTION_BTN}
-                      data-testid={`occurrence-evidence-link-${occ.id}`}
-                    >
-                      {t('drawer.linkDocument')}
-                    </button>
-                    {canCiteAgreement && (
-                      <button
-                        type="button"
-                        onClick={() => toggleLink(occ.id, 'agreement')}
-                        disabled={busy}
-                        aria-expanded={linking?.id === occ.id && linking.source === 'agreement'}
-                        className={ACTION_BTN}
-                        data-testid={`occurrence-evidence-link-agreement-${occ.id}`}
+                  {canCiteAgreement && occ.status !== 'waived' && linking?.id === occ.id && linking.source === 'agreement' && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs" data-testid={`occurrence-evidence-agreement-panel-${occ.id}`}>
+                      <label className="sr-only" htmlFor={`${uid}-agreement-${occ.id}`}>
+                        {t('drawer.linkAgreementSelect')}
+                      </label>
+                      <select
+                        id={`${uid}-agreement-${occ.id}`}
+                        className="max-w-[20rem] rounded-md border bg-background px-2 py-1 text-xs"
+                        value={linkAgreementId}
+                        onChange={(e) => setLinkAgreementId(e.target.value)}
+                        disabled={agreementsLoading || busy}
+                        data-testid={`occurrence-evidence-agreement-select-${occ.id}`}
                       >
-                        {t('drawer.linkAgreement')}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {canCiteAgreement && occ.status !== 'waived' && linking?.id === occ.id && linking.source === 'agreement' && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs" data-testid={`occurrence-evidence-agreement-panel-${occ.id}`}>
-                    <label className="sr-only" htmlFor={`${uid}-agreement-${occ.id}`}>
-                      {t('drawer.linkAgreementSelect')}
-                    </label>
-                    <select
-                      id={`${uid}-agreement-${occ.id}`}
-                      className="max-w-[20rem] rounded-md border bg-background px-2 py-1 text-xs"
-                      value={linkAgreementId}
-                      onChange={(e) => setLinkAgreementId(e.target.value)}
-                      disabled={agreementsLoading || busy}
-                      data-testid={`occurrence-evidence-agreement-select-${occ.id}`}
-                    >
-                      <option value="">
-                        {agreementsLoading ? t('drawer.linkAgreementLoading') : t('drawer.linkAgreementPlaceholder')}
-                      </option>
-                      {(agreements ?? []).map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {agreementLabel(a)}
+                        <option value="">
+                          {agreementsLoading ? t('drawer.linkAgreementLoading') : t('drawer.linkAgreementPlaceholder')}
                         </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => void linkAgreement(occ.id)}
-                      disabled={busy || !linkAgreementId}
-                      className={ACTION_BTN}
-                      data-testid={`occurrence-evidence-agreement-save-${occ.id}`}
-                    >
-                      {t('drawer.link')}
-                    </button>
-                    {agreementsError === 'forbidden' && (
-                      <span className="text-destructive" role="alert">
-                        {t('errors.agreementsForbidden')}
-                      </span>
-                    )}
-                    {agreementsError === 'failed' && (
-                      <span className="inline-flex items-center gap-1.5 text-destructive" role="alert">
-                        {t('errors.agreementsLoadFailed')}
-                        <button
-                          type="button"
-                          onClick={() => void loadAgreements()}
-                          disabled={agreementsLoading}
-                          className={ACTION_BTN}
-                          data-testid={`occurrence-evidence-agreement-retry-${occ.id}`}
-                        >
-                          {t('actions.retry')}
-                        </button>
-                      </span>
-                    )}
-                    {agreements !== null && agreements.length === 0 && (
-                      <span className="text-muted-foreground">{t('drawer.linkAgreementEmpty')}</span>
-                    )}
-                  </div>
-                )}
+                        {(agreements ?? []).map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {agreementLabel(a)}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void linkAgreement(occ.id)}
+                        disabled={busy || !linkAgreementId}
+                        className={ACTION_BTN}
+                        data-testid={`occurrence-evidence-agreement-save-${occ.id}`}
+                      >
+                        {t('drawer.link')}
+                      </button>
+                      {agreementsError === 'forbidden' && (
+                        <span className="text-destructive" role="alert">
+                          {t('errors.agreementsForbidden')}
+                        </span>
+                      )}
+                      {agreementsError === 'failed' && (
+                        <span className="inline-flex items-center gap-1.5 text-destructive" role="alert">
+                          {t('errors.agreementsLoadFailed')}
+                          <button
+                            type="button"
+                            onClick={() => void loadAgreements()}
+                            disabled={agreementsLoading}
+                            className={ACTION_BTN}
+                            data-testid={`occurrence-evidence-agreement-retry-${occ.id}`}
+                          >
+                            {t('actions.retry')}
+                          </button>
+                        </span>
+                      )}
+                      {agreements !== null && agreements.length === 0 && (
+                        <span className="text-muted-foreground">{t('drawer.linkAgreementEmpty')}</span>
+                      )}
+                    </div>
+                  )}
 
-                {canWrite && occ.status !== 'waived' && linking?.id === occ.id && linking.source === 'document' && (
-                  <div className="flex flex-wrap items-center gap-2 text-xs" data-testid={`occurrence-evidence-link-panel-${occ.id}`}>
-                    <label className="sr-only" htmlFor={`${uid}-doc-${occ.id}`}>
-                      {t('drawer.linkDocumentSelect')}
-                    </label>
-                    <select
-                      id={`${uid}-doc-${occ.id}`}
-                      className="max-w-[16rem] rounded-md border bg-background px-2 py-1 text-xs"
-                      value={linkDocId}
-                      onChange={(e) => setLinkDocId(e.target.value)}
-                      disabled={libraryLoading || busy}
-                      data-testid={`occurrence-evidence-doc-select-${occ.id}`}
-                    >
-                      <option value="">
-                        {libraryLoading ? t('drawer.linkDocumentLoading') : t('drawer.linkDocumentPlaceholder')}
-                      </option>
-                      {(library ?? []).map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.title} ({d.originalFilename})
+                  {canWrite && occ.status !== 'waived' && linking?.id === occ.id && linking.source === 'document' && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs" data-testid={`occurrence-evidence-link-panel-${occ.id}`}>
+                      <label className="sr-only" htmlFor={`${uid}-doc-${occ.id}`}>
+                        {t('drawer.linkDocumentSelect')}
+                      </label>
+                      <select
+                        id={`${uid}-doc-${occ.id}`}
+                        className="max-w-[16rem] rounded-md border bg-background px-2 py-1 text-xs"
+                        value={linkDocId}
+                        onChange={(e) => setLinkDocId(e.target.value)}
+                        disabled={libraryLoading || busy}
+                        data-testid={`occurrence-evidence-doc-select-${occ.id}`}
+                      >
+                        <option value="">
+                          {libraryLoading ? t('drawer.linkDocumentLoading') : t('drawer.linkDocumentPlaceholder')}
                         </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => void linkDocument(occ.id)}
-                      disabled={busy || !linkDocId}
-                      className={ACTION_BTN}
-                      data-testid={`occurrence-evidence-link-save-${occ.id}`}
-                    >
-                      {t('drawer.link')}
-                    </button>
-                    {libraryError && (
-                      <span className="inline-flex items-center gap-1.5 text-destructive" role="alert">
-                        {t('errors.libraryLoadFailed')}
+                        {(library ?? []).map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.title} ({d.originalFilename})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => void linkDocument(occ.id)}
+                        disabled={busy || !linkDocId}
+                        className={ACTION_BTN}
+                        data-testid={`occurrence-evidence-link-save-${occ.id}`}
+                      >
+                        {t('drawer.link')}
+                      </button>
+                      {libraryError && (
+                        <span className="inline-flex items-center gap-1.5 text-destructive" role="alert">
+                          {t('errors.libraryLoadFailed')}
+                          <button
+                            type="button"
+                            onClick={() => void loadLibrary()}
+                            disabled={libraryLoading}
+                            className={ACTION_BTN}
+                            data-testid={`occurrence-evidence-library-retry-${occ.id}`}
+                          >
+                            {t('actions.retry')}
+                          </button>
+                        </span>
+                      )}
+                      {library !== null && library.length === 0 && (
+                        <span className="text-muted-foreground">{t('drawer.linkDocumentEmpty')}</span>
+                      )}
+                    </div>
+                  )}
+
+                  {occ.checklist !== null && occ.ticketId && (
+                    <div className="text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId((cur) => (cur === occ.id ? null : occ.id))}
+                        className="text-muted-foreground underline hover:text-foreground"
+                        data-testid={`occurrence-checklist-expand-${occ.id}`}
+                      >
+                        {expandedId === occ.id ? t('drawer.hideChecklist') : t('drawer.showChecklist')}
+                      </button>
+                      {expandedId === occ.id && (
+                        <TicketChecklistCard ticketId={occ.ticketId} mode="compact" />
+                      )}
+                    </div>
+                  )}
+
+                  {occ.deliveryNote && <p className="text-xs text-muted-foreground">{occ.deliveryNote}</p>}
+                  {occ.waivedReason && <p className="text-xs text-muted-foreground">{occ.waivedReason}</p>}
+
+                  {canWrite && !active && (
+                    <div id={`${uid}-actions-${occ.id}`} className="flex flex-wrap gap-1.5">
+                      {CAN_DELIVER_OR_WAIVE.has(occ.status) && (
                         <button
                           type="button"
-                          onClick={() => void loadLibrary()}
-                          disabled={libraryLoading}
+                          onClick={() => openAction(occ.id, 'deliver', occ)}
+                          disabled={busy}
                           className={ACTION_BTN}
-                          data-testid={`occurrence-evidence-library-retry-${occ.id}`}
+                          data-testid={`occurrence-deliver-${occ.id}`}
                         >
-                          {t('actions.retry')}
+                          {t('actions.deliver')}
                         </button>
-                      </span>
-                    )}
-                    {library !== null && library.length === 0 && (
-                      <span className="text-muted-foreground">{t('drawer.linkDocumentEmpty')}</span>
-                    )}
-                  </div>
-                )}
+                      )}
+                      {CAN_DELIVER_OR_WAIVE.has(occ.status) && (
+                        <button
+                          type="button"
+                          onClick={() => openAction(occ.id, 'waive', occ)}
+                          disabled={busy}
+                          className={ACTION_BTN}
+                          data-testid={`occurrence-waive-${occ.id}`}
+                        >
+                          {t('actions.waive')}
+                        </button>
+                      )}
+                      {CAN_REOPEN.has(occ.status) && (
+                        <button
+                          type="button"
+                          onClick={() => reopen(occ.id)}
+                          disabled={busy}
+                          className={ACTION_BTN}
+                          data-testid={`occurrence-reopen-${occ.id}`}
+                        >
+                          {t('actions.reopen')}
+                        </button>
+                      )}
+                      {CAN_RESCHEDULE.has(occ.status) && (
+                        <button
+                          type="button"
+                          onClick={() => openAction(occ.id, 'reschedule', occ)}
+                          disabled={busy}
+                          className={ACTION_BTN}
+                          data-testid={`occurrence-reschedule-${occ.id}`}
+                        >
+                          {t('actions.reschedule')}
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-                {occ.checklist !== null && occ.ticketId && (
-                  <div className="text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setExpandedId((cur) => (cur === occ.id ? null : occ.id))}
-                      className="text-muted-foreground underline hover:text-foreground"
-                      data-testid={`occurrence-checklist-expand-${occ.id}`}
-                    >
-                      {expandedId === occ.id ? t('drawer.hideChecklist') : t('drawer.showChecklist')}
-                    </button>
-                    {expandedId === occ.id && (
-                      <TicketChecklistCard ticketId={occ.ticketId} mode="compact" />
-                    )}
-                  </div>
-                )}
-
-                {occ.deliveryNote && <p className="text-xs text-muted-foreground">{occ.deliveryNote}</p>}
-                {occ.waivedReason && <p className="text-xs text-muted-foreground">{occ.waivedReason}</p>}
-
-                {canWrite && !active && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {CAN_DELIVER_OR_WAIVE.has(occ.status) && (
-                      <button
-                        type="button"
-                        onClick={() => openAction(occ.id, 'deliver', occ)}
-                        disabled={busy}
-                        className={ACTION_BTN}
-                        data-testid={`occurrence-deliver-${occ.id}`}
-                      >
-                        {t('actions.deliver')}
-                      </button>
-                    )}
-                    {CAN_DELIVER_OR_WAIVE.has(occ.status) && (
-                      <button
-                        type="button"
-                        onClick={() => openAction(occ.id, 'waive', occ)}
-                        disabled={busy}
-                        className={ACTION_BTN}
-                        data-testid={`occurrence-waive-${occ.id}`}
-                      >
-                        {t('actions.waive')}
-                      </button>
-                    )}
-                    {CAN_REOPEN.has(occ.status) && (
-                      <button
-                        type="button"
-                        onClick={() => reopen(occ.id)}
-                        disabled={busy}
-                        className={ACTION_BTN}
-                        data-testid={`occurrence-reopen-${occ.id}`}
-                      >
-                        {t('actions.reopen')}
-                      </button>
-                    )}
-                    {CAN_RESCHEDULE.has(occ.status) && (
-                      <button
-                        type="button"
-                        onClick={() => openAction(occ.id, 'reschedule', occ)}
-                        disabled={busy}
-                        className={ACTION_BTN}
-                        data-testid={`occurrence-reschedule-${occ.id}`}
-                      >
-                        {t('actions.reschedule')}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {canWrite && active && (
-                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3" data-testid={`occurrence-action-${occ.id}`}>
-                    {active.kind === 'deliver' && (
-                      <>
+                  {canWrite && active && (
+                    <div id={`${uid}-form`} className="space-y-2 rounded-lg border bg-muted/30 p-3" data-testid={`occurrence-action-${occ.id}`}>
+                      {active.kind === 'deliver' && (
+                        <>
+                          <div>
+                            <label htmlFor={`${uid}-note`} className="block text-xs font-medium text-muted-foreground">
+                              {t('drawer.deliveryNote')}
+                            </label>
+                            <textarea
+                              id={`${uid}-note`}
+                              rows={2}
+                              className={INPUT}
+                              value={note}
+                              onChange={(e) => setNote(e.target.value)}
+                              maxLength={4000}
+                            />
+                          </div>
+                          {canCiteRun && (
+                            <ReportRunField
+                              fetcher={fetcher}
+                              orgId={orgId}
+                              value={reportRunId}
+                              onChange={setReportRunId}
+                              disabled={busy}
+                              className={INPUT}
+                              labelClassName="block text-xs font-medium text-muted-foreground"
+                            />
+                          )}
+                        </>
+                      )}
+                      {active.kind === 'waive' && (
                         <div>
-                          <label htmlFor={`${uid}-note`} className="block text-xs font-medium text-muted-foreground">
-                            {t('drawer.deliveryNote')}
+                          <label htmlFor={`${uid}-reason`} className="block text-xs font-medium text-muted-foreground">
+                            {t('drawer.waivedReason')}
                           </label>
                           <textarea
-                            id={`${uid}-note`}
+                            id={`${uid}-reason`}
                             rows={2}
                             className={INPUT}
-                            value={note}
-                            onChange={(e) => setNote(e.target.value)}
-                            maxLength={4000}
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            maxLength={2000}
                           />
                         </div>
-                        {canCiteRun && (
-                          <ReportRunField
-                            fetcher={fetcher}
-                            orgId={orgId}
-                            value={reportRunId}
-                            onChange={setReportRunId}
-                            disabled={busy}
+                      )}
+                      {active.kind === 'reschedule' && (
+                        <div>
+                          <label htmlFor={`${uid}-due`} className="block text-xs font-medium text-muted-foreground">
+                            {t('drawer.newDueDate')}
+                          </label>
+                          <input
+                            id={`${uid}-due`}
+                            type="date"
                             className={INPUT}
-                            labelClassName="block text-xs font-medium text-muted-foreground"
+                            value={dueAt}
+                            onChange={(e) => setDueAt(e.target.value)}
                           />
-                        )}
-                      </>
-                    )}
-                    {active.kind === 'waive' && (
-                      <div>
-                        <label htmlFor={`${uid}-reason`} className="block text-xs font-medium text-muted-foreground">
-                          {t('drawer.waivedReason')}
-                        </label>
-                        <textarea
-                          id={`${uid}-reason`}
-                          rows={2}
-                          className={INPUT}
-                          value={reason}
-                          onChange={(e) => setReason(e.target.value)}
-                          maxLength={2000}
-                        />
+                        </div>
+                      )}
+                      {inlineError && (
+                        <p className="text-sm text-destructive" role="alert" data-testid="occurrence-action-error">
+                          {inlineError}
+                        </p>
+                      )}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={closeAction}
+                          disabled={busy}
+                          className={ACTION_BTN}
+                          data-testid="occurrence-action-cancel"
+                        >
+                          {t('actions.cancel')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={submitAction}
+                          disabled={saveDisabled}
+                          className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                          data-testid="occurrence-action-save"
+                        >
+                          {t('actions.save')}
+                        </button>
                       </div>
-                    )}
-                    {active.kind === 'reschedule' && (
-                      <div>
-                        <label htmlFor={`${uid}-due`} className="block text-xs font-medium text-muted-foreground">
-                          {t('drawer.newDueDate')}
-                        </label>
-                        <input
-                          id={`${uid}-due`}
-                          type="date"
-                          className={INPUT}
-                          value={dueAt}
-                          onChange={(e) => setDueAt(e.target.value)}
-                        />
-                      </div>
-                    )}
-                    {inlineError && (
-                      <p className="text-sm text-destructive" role="alert" data-testid="occurrence-action-error">
-                        {inlineError}
-                      </p>
-                    )}
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={closeAction}
-                        disabled={busy}
-                        className={ACTION_BTN}
-                        data-testid="occurrence-action-cancel"
-                      >
-                        {t('actions.cancel')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={submitAction}
-                        disabled={saveDisabled}
-                        className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                        data-testid="occurrence-action-save"
-                      >
-                        {t('actions.save')}
-                      </button>
                     </div>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </Drawer>
   );
 }

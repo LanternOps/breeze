@@ -11,11 +11,12 @@ import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useOrgStore } from '../../stores/orgStore';
 import { Trans, useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import AnomalyEpisodeCard from './AnomalyEpisodeCard';
+import AnomalyEpisodeCard, { anomalyKindLabel } from './AnomalyEpisodeCard';
 import { formatMetricValue } from './anomalyEpisodeSentence';
 import '../../lib/i18n';
 import { ReadRegion, readBody, useRead } from '../shared/states';
 import { useListFocus } from '../shared/list/useListFocus';
+import { useDeviceTimezone } from './deviceTimezone';
 
 type DeviceAnomaliesPanelProps = {
   deviceId: string;
@@ -53,6 +54,7 @@ export default function DeviceAnomaliesPanel({
   deviceId, compact = false, focusedAnomalyId, onChanged,
 }: DeviceAnomaliesPanelProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const recordOrgId = useRecordOrgId();
   const mlFlags = useMlFeatureFlags(recordOrgId);
   const headerOrgId = useOrgStore((state) => state.currentOrgId);
@@ -252,9 +254,9 @@ export default function DeviceAnomaliesPanel({
                 // A9: read-only — the web UI offers no per-row actions (spec §8.4).
                 <div data-testid="anomaly-legacy-detection" className="rounded-md border border-primary/60 bg-primary/5 p-4 ring-2 ring-primary/20">
                   <p className="text-sm font-medium">
-                    {legacyRow.anomalyType.replace(/_/g, ' ')} · <span className="font-mono text-xs">{legacyRow.metricName}</span>
+                    {anomalyKindLabel(legacyRow.anomalyType, t)} · <span className="font-mono text-xs">{legacyRow.metricName}</span>
                     {' · '}
-                    {formatDateTime(new Date(legacyRow.windowStart), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    {formatDateTime(new Date(legacyRow.windowStart), { timeZone: timezone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                   </p>
                   <p className="mt-1 text-sm tabular-nums">
                     {formatMetricValue(legacyRow.metricName, legacyRow.observedValue)}

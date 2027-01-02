@@ -498,7 +498,7 @@ export default function FleetDesignPage() {
 
       <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-4">
         <div>
-          <label className="text-xs font-medium text-muted-foreground" htmlFor="fleet-design-org-select">
+          <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="fleet-design-org-select">
             {t("page.orgLabel")}
           </label>
           <select
@@ -530,7 +530,7 @@ export default function FleetDesignPage() {
         )}
         {sites.length > 0 && (
           <div>
-            <label className="text-xs font-medium text-muted-foreground" htmlFor="fleet-design-site-select">
+            <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="fleet-design-site-select">
               {t("page.siteLabel")}
             </label>
             <select

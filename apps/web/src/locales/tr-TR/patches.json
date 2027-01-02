@@ -712,7 +712,7 @@
       "autoApprove": "Otomatik onaylama",
       "manual": "Kılavuz"
     },
-    "holdAfterRelease": "Serbest bırakıldıktan sonra basılı tutun",
+    "holdAfterRelease": "Yayından sonra bekletme süresi",
     "days": "gün",
     "fields": {
       "name": "Ad",
@@ -726,14 +726,16 @@
     "placeholders": {
       "name": "ör. Pilot, Geniş",
       "description": "İsteğe bağlı — bu yüzük ne işe yarar?",
-      "noDeadline": "Son tarih yok"
+      "noDeadline": "Bekletme süresi bitince"
     },
     "help": {
-      "rolloutOrder": "Önce düşük sayılar ortaya çıkar."
+      "rolloutOrder": "Yalnızca halkanın listedeki yerini belirler. Bir halkanın diğerinden daha uzun beklemesi için “Otomatik onaylama” seçeneğini açın ve “Yayından sonra bekletme süresi” alanına daha fazla gün girin.",
+      "deadlineDays": "“Yayından sonra bekletme süresi” bittikten, bekletme yoksa yayından sonraki gün sayısı. Bundan sonra hâlâ eksik olan onaylı bir yama, yama uyumluluğunda gecikmiş sayılır. Değer yoksa bekletme süresi biter bitmez sayılır. Yayın tarihi yoksa (örneğin Linux, winget, Homebrew) yamanın cihazda ilk kez beklemede olduğu gün yayın günü sayılır. Günler dolduğunda hiçbir şey kendiliğinden yüklenmez.",
+      "rebootGraceHours": "Halkayla birlikte kaydedilir ancak henüz kullanılmaz. Bir kullanıcının yeniden başlatmayı ne kadar erteleyebileceği, yapılandırma politikasının yama ayarlarında belirlenir."
     },
     "installEnforcement": {
       "title": "Yaptırımı yükle",
-      "description": "Cihazların onaylı yamaları ne kadar süreyle yüklemesi gerektiği ve kullanıcının yeniden başlatmayı ne kadar süreyle erteleyebileceği. Yeniden başlatma davranışının kendisi, Yama sekmesindeki politikaya göre ayarlanır."
+      "description": "Onaylı yamaların ne zaman gecikmiş sayılacağı ve hangi sürümlerin bekletileceği. Yamaların ne zaman yükleneceği ve cihazların ne zaman yeniden başlatılacağı, yapılandırma politikasının yama ayarlarında belirlenir."
     },
     "featureUpdates": {
       "title": "Windows özellik güncellemeleri",

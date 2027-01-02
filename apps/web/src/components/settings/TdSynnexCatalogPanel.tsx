@@ -510,7 +510,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
           type="button"
           onClick={() => void saveConfig()}
           disabled={saving || !config.baseUrl.trim()}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           data-testid="td-synnex-save"
         >
           {saving ? t('tdSynnexCatalogPanel.saving') : t('tdSynnexCatalogPanel.saveSettings')}
@@ -657,7 +657,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                 type="button"
                 onClick={() => void importProduct()}
                 disabled={importing || !importForm.name.trim() || toMoney(importForm.unitPrice) === null}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
                 data-testid="td-synnex-import-save"
               >
                 {importing ? t('tdSynnexCatalogPanel.importing') : t('tdSynnexCatalogPanel.importItem')}

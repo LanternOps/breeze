@@ -109,7 +109,7 @@ describe('TemplatesPage — agreement template library', () => {
     api.getTemplateUsage.mockResolvedValue(resp({ data: { quoteCount: 3, signedCount: 7 } }));
   });
 
-  it('renders a row per template with an "All orgs" badge on partner-owned ones', async () => {
+  it('renders a row per template with an "All organizations" badge on partner-owned ones', async () => {
     render(<TemplatesPage />);
     await screen.findByTestId('contract-templates-tab');
 
@@ -118,9 +118,9 @@ describe('TemplatesPage — agreement template library', () => {
     expect(within(rows[0]).getByText('MSA (All orgs)')).toBeInTheDocument();
     expect(within(rows[1]).getByText('Acme SOW')).toBeInTheDocument();
 
-    // Partner-owned row shows the "All orgs" badge; org-owned one does not.
+    // Partner-owned row shows the "All organizations" badge; org-owned one does not.
     const partnerRow = within(rows[0]);
-    expect(partnerRow.getByTestId('contract-template-all-orgs-badge')).toBeInTheDocument();
+    expect(partnerRow.getByTestId('contract-template-all-orgs-badge')).toHaveTextContent(/^All organizations$/);
     expect(within(rows[1]).queryByTestId('contract-template-all-orgs-badge')).not.toBeInTheDocument();
   });
 

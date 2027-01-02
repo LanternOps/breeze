@@ -13,6 +13,7 @@ import InvoiceDetail from './InvoiceDetail';
 import InvoiceDocumentPreview from './InvoiceDocument';
 import InvoiceActions from './InvoiceActions';
 import { useStaleRead } from './shared/useStaleRead';
+import type { DropRemovals, SendRemovals } from './shared/pendingRemovals';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, STATUS_ROLES } from './invoiceTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { UnsavedDraft, type DraftState } from './shared/draftWork';
@@ -89,13 +90,19 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
   // calls it when Issue is clicked while edits are pending — so a held Issue
   // fires as soon as the deferred DELETE lands instead of waiting out the
   // remainder of the undo window (mirrors QuoteWorkspace's Send bridge).
-  const pendingDeleteFlushRef = useRef<(() => void) | null>(null);
-  const registerPendingDeleteFlush = useCallback((flush: (() => void) | null) => {
+  const pendingDeleteFlushRef = useRef<SendRemovals | null>(null);
+  const pendingDeleteDropRef = useRef<DropRemovals | null>(null);
+  const registerPendingDeleteFlush = useCallback((flush: SendRemovals | null, drop?: DropRemovals) => {
     pendingDeleteFlushRef.current = flush;
+    pendingDeleteDropRef.current = drop ?? null;
   }, []);
-  const flushEditorPendingDeletes = useCallback(() => {
-    pendingDeleteFlushRef.current?.();
-  }, []);
+  const flushEditorPendingDeletes = useCallback<SendRemovals>(async () => (await pendingDeleteFlushRef.current?.()) ?? true, []);
+  const [removalsWaiting, setRemovalsWaiting] = useState(false);
+  // A removal that still waits would be sent when the page closes, for a document that is gone.
+  const documentDone = () => {
+    pendingDeleteDropRef.current?.();
+    draft.documentDone();
+  };
 
   // Set when the invoice on screen could not be read again.
   const { stale, readingSaved, reads } = useStaleRead();
@@ -141,6 +148,12 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  // A removal that goes through reads the page again by itself. Where that read had failed
+  // before, nothing is left to send, and this is the read.
+  const showWithoutRemoved = async () => {
+    if (await flushEditorPendingDeletes() && stale) await retryReload();
+  };
+
   const isDraft = detail?.invoice.status === 'draft';
 
   const selectTab = useCallback((next: string) => {
@@ -182,7 +195,7 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
         />
       )}
       {(detail?.unappliedCount ?? 0) > 0 && (
-        <div role="status" data-testid="autopay-unapplied-banner" className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-amber-950">
+        <div role="status" data-testid="autopay-unapplied-banner" className="rounded-lg border border-warning/40 bg-warning/10 p-4 text-warning-foreground dark:text-warning">
           {t('autopay.unapplied', { count: detail?.unappliedCount })}
         </div>
       )}
@@ -243,13 +256,13 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
                 <InvoiceActions
                   detail={d}
                   onChanged={reload}
-                  onDocumentDone={draft.documentDone}
+                  onDocumentDone={documentDone}
                   variant="header"
                   savePending={editorSavePending || readingSaved}
                   unsavedFieldLabel={draft.refused?.name ?? null}
                   onShowUnsaved={showRefused}
                   saveFailureNonce={saveFailureNonce}
-                  onIssueWhilePending={flushEditorPendingDeletes}
+                  sendRemovals={flushEditorPendingDeletes}
                   stale={stale !== null}
                 />
               </>
@@ -277,10 +290,11 @@ function InvoiceRecord({ id, draft }: Props & { draft: DraftState }) {
                   onPendingEditsChange={setEditorSavePending}
                   onSaveFailure={reportSaveFailure}
                   onRegisterPendingDeleteFlush={registerPendingDeleteFlush}
+                  onRemovalsWaitingChange={setRemovalsWaiting}
                   showMargin={showMargin}
                 />
               )}
-              {value === 'preview' && <InvoiceDocumentPreview detail={d} />}
+              {value === 'preview' && <InvoiceDocumentPreview detail={d} removalsWaiting={removalsWaiting} sendRemovals={flushEditorPendingDeletes} onShowWithoutRemoved={showWithoutRemoved} />}
               {/* Passed through so that its promise is the read's:
                   the accounting-sync watch can await the refetch it triggers and never
                   overlap two polls — see AccountingSyncCard. */}

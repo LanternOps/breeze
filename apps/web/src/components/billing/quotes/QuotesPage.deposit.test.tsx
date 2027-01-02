@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuotesPage from './QuotesPage';
 import { fetchWithAuth } from '../../../stores/auth';
+import { expectReadable, QUEUE_BASES } from '../../../testUtils/themeContrast';
 
 vi.mock('../../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
@@ -66,5 +67,17 @@ describe('QuotesPage deposit badge', () => {
     render(<QuotesPage />);
     await waitFor(() => expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-deposit-badge-qu')).toHaveTextContent('Deposit unpaid'));
     expect(within(screen.getByTestId('quotes-table')).getByTestId('quotes-deposit-badge-qp')).toHaveTextContent('Deposit paid');
+  });
+
+  it('words both money states so that they can be read in light and dark', async () => {
+    wire([
+      quote({ id: 'qu', status: 'converted', depositType: 'percent', invoiceDepositDue: '300.00', invoiceAmountPaid: '0.00' }),
+      quote({ id: 'qp', status: 'converted', depositType: 'percent', invoiceDepositDue: '300.00', invoiceAmountPaid: '300.00' }),
+    ]);
+    render(<QuotesPage />);
+    await waitFor(() => expect(screen.getByTestId('quotes-table-row-qu')).toBeInTheDocument());
+    for (const id of ['qu', 'qp']) {
+      expectReadable(id, within(screen.getByTestId('quotes-table')).getByTestId(`quotes-deposit-badge-${id}`).className, [], QUEUE_BASES);
+    }
   });
 });

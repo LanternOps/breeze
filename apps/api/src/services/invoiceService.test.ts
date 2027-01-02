@@ -2333,7 +2333,7 @@ describe('getInvoice — accountingSync (QuickBooks Phase C, Task 5)', () => {
       syncStatus: 'synced',
       lastSyncedAt: new Date('2026-09-01T12:00:00.000Z'),
       lastError: null,
-      remoteDocNumber: '1042',
+      remoteDocNumber: '1042', remoteEntityId: '310', connectionStatus: 'connected',
     }]); // accounting_entity_mappings ⋈ accounting_connections
     const out = await svc.getInvoice('i1', partnerActor);
     expect(out.accountingSync).toEqual({
@@ -2344,6 +2344,7 @@ describe('getInvoice — accountingSync (QuickBooks Phase C, Task 5)', () => {
       remoteDocNumber: '1042',
       remoteDeleted: false,
       question: null,
+      inBooks: true,
     });
   });
 

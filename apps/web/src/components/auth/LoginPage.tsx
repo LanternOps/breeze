@@ -224,10 +224,17 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
       if (safeNext !== '/' && destination === safeNext) await waitForPartnerPreviews();
       await navigateTo(destination);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t('login.completeSignInFailed', { defaultValue: 'Unable to complete sign in' }));
+      setError(redirectFailedText(caught));
       setWelcomeUser(null);
       setLoading(false);
     }
+  };
+
+  // Neither the browser's own words for a lost connection nor the English text
+  // of the bootstrap error is for the person; both go to the log.
+  const redirectFailedText = (caught: unknown): string => {
+    console.warn('[login] the sign-in redirect could not start', caught);
+    return t('login.completeSignInFailed', { defaultValue: 'Unable to complete sign in' });
   };
 
   // Partner SSO: the (memoized) login context tells us whether this deployment
@@ -278,7 +285,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
           await bootstrapThenNavigate(`/api/v1/auth/cf-access-login${nextParam}`);
         } catch (caught) {
           if (!cancelled) {
-            setError(caught instanceof Error ? caught.message : 'Authentication bootstrap failed');
+            setError(redirectFailedText(caught));
             setCfAccessRedirectChecked(true);
           }
         }
@@ -421,7 +428,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     try {
       await bootstrapThenNavigate(url);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Authentication bootstrap failed');
+      setError(redirectFailedText(caught));
       setSsoBootstrapping(false);
     }
   };
@@ -434,7 +441,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     try {
       await bootstrapThenNavigate(url);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Authentication bootstrap failed');
+      setError(redirectFailedText(caught));
       setSsoBootstrapping(false);
     }
   };
@@ -535,7 +542,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
           onClick={handlePartnerSso}
           aria-disabled={ssoBootstrapping || undefined}
           data-testid="partner-sso-button"
-          className="mb-4 flex w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          className="mb-4 flex w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium [overflow-wrap:anywhere] hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {t('login.signInWithProvider', {
             defaultValue: `Sign in with ${partnerSso.providerName}`,
@@ -565,7 +572,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
           </button>
         </div>
       ) : (
-        <div ref={formRef}>
+        <div ref={formRef} className="[overflow-wrap:anywhere]">
           <LoginForm
             onSubmit={handleLogin}
             errorMessage={error}

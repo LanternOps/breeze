@@ -39,6 +39,7 @@ import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useJwtClaims } from '../../lib/authScope';
+import { useShortcutKeys } from '../../lib/keyboard/shortcutKeys';
 import { claimDock, releaseDock, useDockStore } from '../../stores/dockStore';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useHelpStore } from '../../stores/helpStore';
@@ -76,6 +77,7 @@ interface LogoutBearerLease {
 
 export default function Header() {
   const { t } = useTranslation('common');
+  const keys = useShortcutKeys();
   const [mounted, setMounted] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>('system');
   // Interface density: account-wide preference (breeze.density) shared with
@@ -89,11 +91,13 @@ export default function Header() {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutFailure, setLogoutFailure] = useState<{ message: string } | null>(null);
   const features = useFeaturesStore((s) => s.features);
-  // The billing portal opens for partner and system sessions only (the route
-  // refuses organization scope), so the menu offers it to those alone.
+  const { can } = usePermissions();
+  // The billing portal and the partner's service principals open for partner and
+  // system sessions only (the routes refuse organization scope).
   const jwt = useJwtClaims();
-  const offerBillingPortal = features.billing === true && jwt.status === 'resolved'
+  const aboveOrganizations = jwt.status === 'resolved'
     && (jwt.claims.scope === 'partner' || jwt.claims.scope === 'system');
+  const offerBillingPortal = features.billing === true && aboveOrganizations && can('billing', 'manage');
   const loadFeatures = useFeaturesStore((s) => s.load);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const themeRef = useRef<HTMLDivElement>(null);
@@ -117,7 +121,6 @@ export default function Header() {
   const { isOpen: isAiOpen, toggle: toggleAi } = useAiStore();
   // #6396: POST /ai/sessions requires ai_sessions:use — don't show a button
   // that can only 403 for roles without it (UX only; the route re-checks).
-  const { can } = usePermissions();
   const canUseAi = can('ai_sessions', 'use');
   const replyOpen = useDockStore(s => s.active === 'ticketReply');
   const carried = useTicketSessionStore(s => s.carried);
@@ -455,8 +458,9 @@ export default function Header() {
             data-testid="ai-assistant-toggle"
             onClick={toggleAi}
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
-            title={t('layout.header.aiTitle')}
+            title={t('layout.header.aiTitle', { keys: keys('Shift+A') })}
             aria-label={t('layout.header.ai')}
+            data-dock-toggle
             aria-pressed={isAiOpen}
           >
             <Sparkles className="h-5 w-5" />
@@ -472,8 +476,9 @@ export default function Header() {
             type="button"
             onClick={toggleHelp}
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
-            title={t('layout.header.helpTitle')}
+            title={t('layout.header.helpTitle', { keys: keys('Shift+H') })}
             aria-label={t('layout.header.help')}
+            data-dock-toggle
             aria-pressed={isHelpOpen}
           >
             <BookOpen className="h-5 w-5" />
@@ -496,6 +501,7 @@ export default function Header() {
             className="relative rounded-md p-2 hover:bg-muted transition-colors"
             title={t('layout.header.ticketReply')}
             aria-label={t('layout.header.ticketReply')}
+            data-dock-toggle
             aria-pressed={replyOpen}
           >
             <MessageSquareReply className="h-5 w-5" />
@@ -683,22 +689,22 @@ export default function Header() {
               <div className="border-t p-1">
                 <p className="px-3 pb-1 pt-1.5 chart-legend-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {t('nav.sectionSecurity')}</p>
-                <a
+                {can('organizations', 'read') && <a
                   href="/settings/api-keys"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"
                   onClick={() => setShowUserMenu(false)}
                 >
                   <Key className="h-4 w-4 text-muted-foreground" />
                   <span>{t('layout.header.apiKeys')}</span>
-                </a>
-                <a
+                </a>}
+                {aboveOrganizations && can('organizations', 'read') && <a
                   href="/settings/partner-service-principals"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"
                   onClick={() => setShowUserMenu(false)}
                 >
                   <Shield className="h-4 w-4 text-muted-foreground" />
                   <span>{t('layout.header.partnerServicePrincipals')}</span>
-                </a>
+                </a>}
                 <a
                   href="/account/devices"
                   className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition hover:bg-muted"

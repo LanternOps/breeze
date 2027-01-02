@@ -70,54 +70,40 @@ const networkPrinter: Device = {
 // Terminal / Run Script / Reboot / Settings / Remove for network-discovered
 // assets. A network row's `id` is a `discovered_assets.id`, NOT a `devices.id`
 // (#1322) — every one of those actions posts a foreign id at a /devices/:id
-// endpoint. The list row already collapses to a single "View" button
-// (DeviceList.tsx), and the grid card must match it.
+// endpoint. The card draws the menu every list of network assets draws.
 describe('DeviceCard network-class guard (#4014)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ metrics: [] }));
   });
 
-  it('renders a View button instead of the actions kebab for a network row', () => {
-    render(<DeviceCard device={networkPrinter} />);
+  const menu = () => screen.getByTestId(`network-row-menu-${networkPrinter.id}`);
 
-    expect(screen.getByTestId(`device-${networkPrinter.id}-open-network`)).toBeInTheDocument();
-    // The kebab trigger itself must be gone — not merely emptied — so there is
-    // no path to the agent menu at all.
+  it('draws the menu of a network asset, not that of an agent', () => {
+    const onAction = vi.fn();
+    render(<DeviceCard device={{ ...networkPrinter, lanIp: '192.0.2.7' }} onAction={onAction} />);
+
     expect(screen.queryByTestId(`device-${networkPrinter.id}-actions-menu`)).toBeNull();
-    expect(screen.queryByLabelText(`Actions for ${networkPrinter.hostname}`)).toBeNull();
+    fireEvent.click(menu());
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
+      'Open network asset', 'Open Web UI', 'Edit monitoring settings',
+    ]);
+    expect(screen.getByTestId(`network-row-open-${networkPrinter.id}`)).toHaveAttribute('href', `/devices/network/${networkPrinter.id}`);
+    expect(onAction).not.toHaveBeenCalled();
   });
 
-  it('reuses the list row\'s "View" copy (deviceList.view), not a new string', () => {
-    render(<DeviceCard device={networkPrinter} />);
-
-    expect(screen.getByTestId(`device-${networkPrinter.id}-open-network`).textContent?.trim()).toBe('View');
+  it('offers no web page for an asset without an address', () => {
+    render(<DeviceCard device={{ ...networkPrinter, lanIp: null }} />);
+    fireEvent.click(menu());
+    expect(screen.queryByTestId(`network-row-web-ui-${networkPrinter.id}`)).toBeNull();
+    expect(screen.queryByTestId(`network-row-open-web-ui-${networkPrinter.id}`)).toBeNull();
   });
 
-  it('routes the View button to onClick (the network detail page) with the device', () => {
+  it('a press on the menu does not open the asset as a press on the card does', () => {
     const onClick = vi.fn();
     render(<DeviceCard device={networkPrinter} onClick={onClick} />);
-
-    fireEvent.click(screen.getByTestId(`device-${networkPrinter.id}-open-network`));
-
-    expect(onClick).toHaveBeenCalledTimes(1);
-    expect(onClick).toHaveBeenCalledWith(networkPrinter);
-  });
-
-  it('exposes exactly one control on a network card, and it is View — never an agent action', () => {
-    const onAction = vi.fn();
-    render(<DeviceCard device={networkPrinter} onAction={onAction} />);
-
-    // Asserting the *count and identity* of controls (rather than the absence
-    // of the menu items) keeps this non-vacuous: before the fix there is also
-    // exactly one button, but it is the kebab trigger, not View.
-    const controls = screen.getAllByRole('button');
-    expect(controls).toHaveLength(1);
-    expect(controls[0]).toHaveAttribute('data-testid', `device-${networkPrinter.id}-open-network`);
-
-    // The one control that does exist cannot dispatch an agent action.
-    fireEvent.click(controls[0]);
-    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(menu());
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it('does not fetch /devices/:id/metrics with a discovered_assets id', async () => {
@@ -125,7 +111,7 @@ describe('DeviceCard network-class guard (#4014)', () => {
 
     // Give the mount effect a turn to fire before asserting it did not.
     await waitFor(() => {
-      expect(screen.getByTestId(`device-${networkPrinter.id}-open-network`)).toBeInTheDocument();
+      expect(screen.getByTestId(`network-row-menu-${networkPrinter.id}`)).toBeInTheDocument();
     });
     expect(fetchWithAuthMock).not.toHaveBeenCalled();
   });
@@ -144,7 +130,7 @@ describe('DeviceCard network-class guard (#4014)', () => {
   it('leaves the agent card untouched: full kebab, no View button, metrics still fetched', async () => {
     render(<DeviceCard device={agentDevice} onAction={vi.fn()} />);
 
-    expect(screen.queryByTestId(`device-${agentDevice.id}-open-network`)).toBeNull();
+    expect(screen.queryByTestId(`network-row-menu-${agentDevice.id}`)).toBeNull();
     fireEvent.click(screen.getByLabelText(`Actions for ${agentDevice.hostname}`));
 
     expect(screen.getByRole('menuitem', { name: /remote terminal/i })).toBeInTheDocument();
@@ -197,7 +183,22 @@ describe('DeviceCard network-class guard (#4014)', () => {
     const legacy: Device = { ...agentDevice, deviceClass: undefined };
     render(<DeviceCard device={legacy} onAction={vi.fn()} />);
 
-    expect(screen.queryByTestId(`device-${legacy.id}-open-network`)).toBeNull();
+    expect(screen.queryByTestId(`network-row-menu-${legacy.id}`)).toBeNull();
     expect(screen.getByTestId(`device-${legacy.id}-actions-menu`)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['online', 'Responding'],
+    ['offline', 'Not responding'],
+    ['unknown', 'Unverified'],
+  ] as const)('says of a network asset whose status is %s what its own page and Discovery say: %s', (status, word) => {
+    render(<DeviceCard device={{ ...networkPrinter, status }} />);
+    expect(screen.getByText(word)).toBeInTheDocument();
+    expect(screen.queryByText(/^(online|offline|unknown)$/i)).toBeNull();
+  });
+
+  it('keeps Online and Offline for a device with an agent', () => {
+    render(<DeviceCard device={{ ...agentDevice, status: 'offline' }} />);
+    expect(screen.getByText('Offline')).toBeInTheDocument();
   });
 });

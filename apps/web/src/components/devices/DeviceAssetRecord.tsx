@@ -6,6 +6,8 @@
 // about the device joins this section, not the bottom of Overview.
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import { usePermissions } from '@/lib/permissions';
 import ContactResponsibilitiesCard from '../shared/ContactResponsibilitiesCard';
 import PhysicalPlacementCard from './PhysicalPlacementCard';
 import DeviceBillingCard from './DeviceBillingCard';
@@ -24,6 +26,10 @@ export default function DeviceAssetRecord({
   onPlacementSaved?: () => void;
 }) {
   const { t } = useTranslation('devices');
+  const opens = useOpensRecords();
+  const { can } = usePermissions();
+  // `PATCH /orgs/organizations/:id/contacts/:contactId`, which assigns, asks for organizations:write.
+  const mayAssign = opens.org && can('organizations', 'write');
   return (
     <section data-testid="device-asset-record" aria-labelledby="device-asset-record-title" className="space-y-4">
       <div>
@@ -36,7 +42,7 @@ export default function DeviceAssetRecord({
         orgId={device.orgId}
         siteId={device.siteId}
         deviceId={device.id}
-        assignHref={device.orgId ? `/organizations/${device.orgId}#contacts` : undefined}
+        assignHref={device.orgId && mayAssign ? `/organizations/${device.orgId}#contacts` : undefined}
       />
       <DeviceGroupsCard device={device} workingOrgId={workingOrgId} />
       <div className="grid gap-4 xl:grid-cols-2">

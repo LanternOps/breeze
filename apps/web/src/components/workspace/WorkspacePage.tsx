@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
@@ -9,6 +9,7 @@ import { useOrgStore } from '@/stores/orgStore';
 import { abortHandoff, completeHandoff, takeHandoff } from '@/stores/aiConversationHandoff';
 import AccessDenied from '../shared/AccessDenied';
 import { showToast } from '../shared/Toast';
+import { useFillAvailableHeight } from '../tickets/useFillAvailableHeight';
 import WorkspaceTabBar from './WorkspaceTabBar';
 import WorkspaceChatPanel from './WorkspaceChatPanel';
 import WorkspaceEmptyState from './WorkspaceEmptyState';
@@ -142,6 +143,29 @@ function useOpenPastConversation() {
   return { openPicker, picker };
 }
 
+/** The dock's 400px beside the padding that `<main>` has (`md:p-6`). */
+const ROOM_FOR_DOCK = 'lg:pr-[424px]';
+/** The room comes and goes as the dock slides. */
+const ROOM_SLIDES = ['transition-[padding]', 'duration-300'];
+
+/** What the suggestions of a chat without messages and its text field need. They do not scroll, so `<main>` does in a lower window. */
+const NEW_CHAT_HEIGHT = 576;
+
+/** Ends at the bottom of `<main>`, below the notices of the frame. A part of its own: it measures as it mounts, which waits for the permissions. */
+function WorkspaceFrame({ rootRef, minHeight, children }: { rootRef: RefObject<HTMLDivElement | null>; minHeight?: number; children: ReactNode }) {
+  const height = useFillAvailableHeight(rootRef, minHeight);
+  return (
+    <div
+      ref={rootRef}
+      data-testid="workspace-page"
+      className="flex h-full flex-col bg-white print:h-auto! dark:bg-gray-900"
+      style={height ? { height } : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
 export default function WorkspacePage() {
   const {
     tabs,
@@ -171,9 +195,18 @@ export default function WorkspacePage() {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   // #9840 W5: the right dock (Breeze AI, Help, Ticket reply) is `fixed right-0
   // w-[400px]` with no backdrop on lg+, so while it is open it covers the right end of the chat header
-  // ("Continue in side panel", "Create Ticket"). Reserve its width there; below
-  // lg it is an overlay with a backdrop and nothing shifts.
+  // ("Continue in side panel", "Create Ticket") and of the notices of the frame above it. Reserve its
+  // width in `<main>`, which holds both; below lg it is an overlay with a backdrop and nothing shifts.
   const dockOpen = useDockStore((s) => s.shown !== null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const main = rootRef.current?.closest('main');
+    main?.classList.add(...ROOM_SLIDES);
+    return () => main?.classList.remove(...ROOM_SLIDES, ROOM_FOR_DOCK);
+  }, [canUseAi]);
+  useLayoutEffect(() => {
+    rootRef.current?.closest('main')?.classList.toggle(ROOM_FOR_DOCK, dockOpen);
+  }, [dockOpen, canUseAi]);
   const { continueInPanel, replaceDialog } = useContinueInPanel();
   const { openPicker, picker } = useOpenPastConversation();
 
@@ -235,10 +268,7 @@ export default function WorkspacePage() {
   }
 
   return (
-    <div
-      data-testid="workspace-page"
-      className={`flex h-full flex-col bg-white transition-[padding] duration-300 dark:bg-gray-900${dockOpen ? ' lg:pr-[400px]' : ''}`}
-    >
+    <WorkspaceFrame rootRef={rootRef} minHeight={activeTab && !activeTab.messages?.length ? NEW_CHAT_HEIGHT : undefined}>
       <WorkspaceSessionLink />
       {tabs.length > 0 ? (
         <>
@@ -265,6 +295,6 @@ export default function WorkspacePage() {
       )}
       {picker}
       {replaceDialog}
-    </div>
+    </WorkspaceFrame>
   );
 }

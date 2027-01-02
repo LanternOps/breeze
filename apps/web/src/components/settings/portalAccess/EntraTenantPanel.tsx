@@ -16,10 +16,13 @@ import {
   type PortalEntraTenantView,
 } from './types';
 import { PasswordFallbackNotice } from './PasswordFallbackNotice';
+import PermissionFieldset from '../PermissionFieldset';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 
 export interface EntraTenantPanelProps {
   orgId: string;
+  /** False for a person who may only read: the proof stands there without its buttons. */
+  canEdit?: boolean;
   /** After a proof or a removal: the policy view's `entraTenantProven` has changed. */
   onChanged?: () => void;
   /** Takes the keyboard focus once the tenant is removed, where that remounts this panel. */
@@ -109,7 +112,7 @@ export function EntraTenantPanel(props: EntraTenantPanelProps) {
  * while the deployment has no portal Entra app (the routes answer 404
  * `PORTAL_ENTRA_NOT_CONFIGURED`).
  */
-function OrgEntraTenant({ orgId, onChanged, focusHome }: EntraTenantPanelProps) {
+function OrgEntraTenant({ orgId, canEdit = true, onChanged, focusHome }: EntraTenantPanelProps) {
   const { t } = useTranslation('settings');
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [hint, setHint] = useState('');
@@ -274,17 +277,20 @@ function OrgEntraTenant({ orgId, onChanged, focusHome }: EntraTenantPanelProps) 
   return shell(
     <>
       {passwordFallback && (
-        <PasswordFallbackNotice
-          orgId={orgId}
-          notice={passwordFallback}
-          testIdPrefix={ID}
-          // The proof controls are right below: bring the tenant field into view rather than navigate.
-          rerun={{ onClick: () => {
-            hintRef.current?.focus();
-            if (hintRef.current) scrollWithinNearest(hintRef.current, { block: 'center' });
-          } }}
-          onDismissed={() => setState({ status: 'ready', tenant: { ...tenant, passwordFallback: null } })}
-        />
+        // For everybody who reads the page; only its buttons need the permission.
+        <PermissionFieldset allowed={canEdit} note={false} className="[&_button:disabled]:opacity-50">
+          <PasswordFallbackNotice
+            orgId={orgId}
+            notice={passwordFallback}
+            testIdPrefix={ID}
+            // The proof controls are right below: bring the tenant field into view rather than navigate.
+            rerun={{ onClick: () => {
+              hintRef.current?.focus();
+              if (hintRef.current) scrollWithinNearest(hintRef.current, { block: 'center' });
+            } }}
+            onDismissed={() => setState({ status: 'ready', tenant: { ...tenant, passwordFallback: null } })}
+          />
+        </PermissionFieldset>
       )}
       <p data-testid={`${ID}-status`} data-state={tenant.state} className={proven ? 'text-foreground' : 'text-muted-foreground'}>
         {statusText}
@@ -298,19 +304,21 @@ function OrgEntraTenant({ orgId, onChanged, focusHome }: EntraTenantPanelProps) 
               <p className="mt-1 text-xs text-muted-foreground">{t('portalAccessPolicy.entraTenant.consentHelp')}</p>
             </div>
           )}
-          <button
-            type="button"
-            data-testid={`${ID}-remove`}
-            disabled={busy !== null}
-            onClick={() => setConfirmRemove(true)}
-            className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
-          >
-            {t('portalAccessPolicy.entraTenant.remove')}
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              data-testid={`${ID}-remove`}
+              disabled={busy !== null}
+              onClick={() => setConfirmRemove(true)}
+              className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
+            >
+              {t('portalAccessPolicy.entraTenant.remove')}
+            </button>
+          )}
         </>
       )}
 
-      {!proven && (
+      {!proven && canEdit && (
         <>
           {tenant.connectionTenantId && (
             <button

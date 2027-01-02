@@ -178,7 +178,7 @@
     "unflagConversation": "Konuşmanın işaretini kaldır",
     "flagConversation": "Konuşmayı incelenmek üzere işaretle",
     "flaggedLocked": "İncelenmek üzere işaretlendi. İşareti yalnızca hizmet sağlayıcınız kaldırabilir.",
-    "closeShortcut": "Kapat (Cmd+Shift+A)",
+    "closeShortcut": "Kapat ({{keys}})",
     "searchPlaceholder": "Konuşmaları arayın...",
     "noResults": "Sonuç bulunamadı",
     "untitledConversation": "Başlıksız görüşme",
@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office bu örnekte etkin değil.",
       "description": "<code>CLIENT_AI_ENTRA_CLIENT_ID</code> (Entra eklenti uygulaması kaydı) API üzerinde ayarlayın ve yeniden yükleyin."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office iş ortağınız için kapalı.",
+      "description": "Bu Breeze sunucusunun işletmecisi bunu her iş ortağı için ayrı ayrı açar. İşletmeciden açmasını isteyin, ardından bu sayfayı yeniden yükleyin."
+    },
     "title": "Müşteri kuruluşları",
     "description": "Müşteri kuruluşu başına Breeze AI for Office'i sağlayın: Entra kiracısını eşleyin, yönetici onayı verin, politikayı etkinleştirin, eklentileri dağıtın.",
     "object": "kuruluş",
@@ -303,7 +307,8 @@
     },
     "manage": "Yönet",
     "setUp": "Kurulum",
-    "policy": "Politika",
+    "editPolicy": "Politikayı düzenle",
+    "viewPolicy": "Politikayı görüntüle",
     "unmap": "Haritayı kaldır",
     "noOrganizations": "Kuruluş yok",
     "removeMapping": {
@@ -509,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Tüm uygulamalar",
-    "allOrgs": "İş ortağı çapında",
+    "allOrgs": "Tüm kuruluşlar",
     "org": "Kuruluş",
     "errors": {
       "delete": "Şablon silinemedi",
@@ -544,7 +549,7 @@
     "linkFailed": "Bu bağlantıdaki şablon açılamadı. Şablon artık mevcut olmayabilir veya erişiminiz olmayabilir.",
     "categoryPlaceholder": "ör. finans",
     "promptBody": "Hızlı yanıt",
-    "partnerWide": "Tüm kuruluşlar (iş ortağı çapında)",
+    "partnerWide": "Tüm kuruluşlar",
     "scopeImmutable": "Kapsam oluşturulduktan sonra değiştirilemez; taşımak için silin ve yeniden oluşturun.",
     "appsHint": "Bu şablonun her uygulamada gösterilmesi için tümünü işaretlemeden bırakın.",
     "saveChanges": "Değişiklikleri kaydet",
@@ -616,14 +621,14 @@
     "renameHint": "Yeniden adlandırmak için çift tıklayın"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Yeni sekme (Cmd+Shift+N)",
+    "newTabShortcut": "Yeni sekme ({{keys}})",
     "new": "Yeni"
   },
   "createTicketFromChatModal": {
     "title": "Konuşmadan bilet oluştur",
     "subject": "Konu",
     "problem": "Sorun",
-    "open": "Aç",
+    "open": "Açık",
     "resolved": "Çözüldü",
     "resolution": "Çözüm",
     "resolutionRequired": "Çözüm için bir çözüm notu gereklidir.",

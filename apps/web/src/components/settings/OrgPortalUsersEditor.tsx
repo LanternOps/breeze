@@ -12,6 +12,7 @@ import { isValidEmail } from '@/lib/email';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import { EmptyState } from '../shared/EmptyState';
+import { MailAddress } from '../shared/MailAddress';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from '../shared/list';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -77,6 +78,14 @@ function matchesPortalUser(u: PortalUser, { search }: ListQueryState): boolean {
   return u.email.toLowerCase().includes(wanted) || (u.name ?? '').toLowerCase().includes(wanted);
 }
 
+/** What a row shows of an account once the server has changed it. One without a way to sign in is invited again. */
+function accountState(status: unknown): Partial<PortalUser> {
+  // Who disabled it and the mail of an invitation belong to the former state.
+  if (status === 'disabled') return { status, effectiveStatus: 'disabled', inviteMail: null };
+  if (status === 'invited') return { status, effectiveStatus: 'pending_setup', disabledBy: null };
+  return status === 'active' ? { status, effectiveStatus: 'active', disabledBy: null, inviteMail: null } : {};
+}
+
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-users`;
 
 /** Nothing of one organization, not even an open question, stays for the next. */
@@ -97,7 +106,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  // A change went through and the reading after it did not: the rows are from before it.
+  // A change went through and the reading after it did not: the other rows may be old.
   const [stale, setStale] = useState(false);
   const canAct = canWrite && !stale;
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -125,12 +134,14 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const offersPending = canAct && pendingCount > 0;
   const inviteRef = useRef<HTMLButtonElement>(null);
   const invitePressed = useRef(false);
+  const [readingInvited, setReadingInvited] = useState(false);
+  const invitedReads = useRef(0);
   // "Invite pending" can go once it was pressed; the button beside it takes its focus.
   useLayoutEffect(() => {
     if (!offersPending && invitePressed.current && document.activeElement === document.body) inviteRef.current?.focus();
   }, [offersPending]);
   // After the one above: both can come with the same answer.
-  useEffect(() => { if (!invitingPending) invitePressed.current = false; }, [invitingPending]);
+  useEffect(() => { if (!invitingPending && !readingInvited) invitePressed.current = false; }, [invitingPending, readingInvited]);
 
   // `silent` reloads (after a change) keep the section mounted, so that the
   // request list with its ticks and the page on screen stay. A failed silent reload
@@ -187,6 +198,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
         errorFallback: t('orgPortalUsersEditor.errors.sendInvite'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      closeInvite();
       // `emailSent: false` (e.g. Redis down, no email provider configured) means
       // the portal user row exists but nothing was ever delivered — a plain
       // success toast here told the tech "Invite sent" for an invite that never
@@ -205,7 +217,6 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
       } else {
         showToast({ message: t('orgPortalUsersEditor.toasts.inviteSent'), type: 'success' });
       }
-      closeInvite();
       void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
@@ -217,10 +228,14 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   /** Unlocks only its own row: another row's request can still be running. */
   const release = (userId: string) => setBusyId((current) => (current === userId ? null : current));
 
+  /** The row shows what the server saved, before the list is read again. */
+  const showSaved = (userId: string, saved: (u: PortalUser) => Partial<PortalUser>) =>
+    setUsers((shown) => shown.map((u) => (u.id === userId ? { ...u, ...saved(u) } : u)));
+
   const mutate = async (userId: string, path: string, method: string, body?: unknown, successMessage?: string) => {
     setBusyId(userId);
     try {
-      await runAction({
+      const result = await runAction<{ data?: { status?: string; browserAccess?: PortalUser['browserAccess'] } } | null>({
         request: () => fetchWithAuth(`${base(orgId)}${path}`, {
           method,
           headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -230,7 +245,9 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
         successMessage,
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await load(true);
+      const { status, browserAccess } = result?.data ?? {};
+      showSaved(userId, () => ({ ...accountState(status), ...(browserAccess ? { browserAccess } : {}) }));
+      void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
@@ -242,24 +259,30 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const answerQuestion = async (
     userId: string,
     path: string,
-    { method, body, successMessage, close }: { method: string; body?: unknown; successMessage: string; close: () => void },
+    { method, body, successMessage, close, show }: {
+      method: string; body?: unknown; successMessage: string; close: () => void;
+      /** Puts what was saved into the list. */
+      show: (answer: { status?: string; accountStatus?: string }) => void;
+    },
   ) => {
     setBusyId(userId);
     setQuestionError(null);
     try {
-      await runAction({
+      const result = await runAction<{ data?: { status?: string; accountStatus?: string } } | null>({
         request: () => fetchWithAuth(`${base(orgId)}${path}`, {
           method,
           headers: body ? { 'Content-Type': 'application/json' } : undefined,
           body: body ? JSON.stringify(body) : undefined
         }),
         errorFallback: t('orgPortalUsersEditor.errors.action'),
-        successMessage,
         suppressErrorToast: () => true,
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
+      // The question goes, the row shows what was saved, then the message; the list is read behind them.
       close();
-      await load(true);
+      show(result?.data ?? {});
+      showToast({ message: successMessage, type: 'success' });
+      void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
       if (err.status !== 401) setQuestionError(err.message);
@@ -287,12 +310,14 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
     body: { status: 'disabled' },
     successMessage: t('orgPortalUsersEditor.toasts.disabled'),
     close: () => setPendingDisable(null),
+    show: () => showSaved(target.id, () => ({ ...accountState('disabled'), disabledBy: 'msp' })),
   });
 
   const remove = (target: PortalUser) => answerQuestion(target.id, `/${target.id}`, {
     method: 'DELETE',
     successMessage: t('orgPortalUsersEditor.toasts.removed'),
     close: () => setPendingRemove(null),
+    show: () => setUsers((shown) => shown.filter((u) => u.id !== target.id)),
   });
 
   // The invitation answers say what was sent: an account can be invited without
@@ -307,7 +332,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
       });
       if (result?.emailSent === true) showToast({ message: t('orgPortalUsersEditor.toasts.inviteResent'), type: 'success' });
       else showToast({ message: t('orgPortalUsersEditor.toasts.resendEmailFailed'), type: 'warning' });
-      await load(true);
+      void load(true);
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
@@ -338,7 +363,9 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
       } else {
         showToast({ message: t('orgPortalUsersEditor.toasts.pendingInvitedPartly', { sent, failed, skipped }), type: 'warning' });
       }
-      await load(true);
+      const read = ++invitedReads.current;
+      setReadingInvited(true);
+      void load(true).finally(() => { if (read === invitedReads.current) setReadingInvited(false); });
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
@@ -358,7 +385,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
       card: 'title',
       sortKey: 'email',
       exportValue: portalUserEmail,
-      cell: (u) => <span className="break-all">{u.email}</span>,
+      cell: (u) => <span className="wrap-anywhere"><MailAddress email={u.email} /></span>,
     },
     { id: 'name', label: t('common:labels.name'), card: 'subtitle', sortKey: 'name', exportValue: (u) => u.name, cell: (u) => u.name ?? '—' },
     {
@@ -454,6 +481,12 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
       body: choice,
       successMessage: t('portalDirectory.toasts.restored'),
       close: () => setRestoreTarget(null),
+      show: ({ accountStatus }) => showSaved(user.id, (u) => ({
+        ...accountState(accountStatus),
+        identities: u.identities?.map((shown) => (shown.id === identity.id
+          ? { ...shown, disabledAt: null, disabledBlockers: [], disabledReason: null }
+          : shown)),
+      })),
     });
 
   const removeIdentity = ({ user, identity }: IdentityTarget) =>
@@ -461,6 +494,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
       method: 'DELETE',
       successMessage: t('portalDirectory.toasts.removed'),
       close: () => setRemoveIdentityTarget(null),
+      show: () => showSaved(user.id, (u) => ({ identities: u.identities?.filter(({ id }) => id !== identity.id) })),
     });
 
   if (loading) {

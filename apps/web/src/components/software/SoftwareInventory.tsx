@@ -36,6 +36,7 @@ import { TitleRemovalNotice, TitleRemovalSiteContext, TitleRowsCurrentContext, u
 import type { ActionTargets, ObjectAction } from "../shared/list/types";
 import type { SettledRows } from "../shared/list/useListSelection";
 import { useSiteLimited } from "./titles/useSiteLimited";
+import { wasReplaced } from "@/hooks/requestLimit";
 
 // The site key in `#inventory&site=<id>` (#14521), resolved before any read.
 const SITE_FROM_HASH: SiteFromHashOptions = {
@@ -217,7 +218,7 @@ export default function SoftwareInventory({
         } catch (err) {
           // A quiet re-read would keep the rows from before the change without a word:
           // the list is mounted again, which reads once more and says when it cannot.
-          if (!signal.aborted && readAfter.current !== seen) {
+          if (!wasReplaced(signal) && readAfter.current !== seen) {
             readAfter.current = seen;
             refresh();
           }

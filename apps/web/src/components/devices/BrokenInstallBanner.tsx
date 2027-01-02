@@ -118,7 +118,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       : t('brokenInstall.titleNoPrevious', { name, failedVersion: record.failedVersion ?? '?' })}
                   </p>
                   {displayName && (
-                    <p className="font-mono text-xs text-muted-foreground" data-testid={`broken-install-package-${record.id}`}>
+                    <p className="break-all font-mono text-xs text-muted-foreground" data-testid={`broken-install-package-${record.id}`}>
                       {record.packageId}
                     </p>
                   )}

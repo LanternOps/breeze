@@ -395,4 +395,40 @@ describe('RecordSignedAgreementDialog', () => {
     expect(picker).toBeEnabled();
     expect(picker).not.toHaveTextContent(/loading/i);
   });
+
+  describe('a template whose newest version is a draft', () => {
+    const version = (versionNumber: number, status: string, declaredVariables: unknown[] = []) =>
+      ({ id: `v-${versionNumber}`, templateId: 't-1', versionNumber, status, declaredVariables });
+    const list = (...templates: unknown[]) => templatesApi.listContractTemplates.mockResolvedValue(resp({ data: templates }));
+    const offered = () => Array.from(screen.getByTestId<HTMLSelectElement>('agreements-record-template').options).map((o) => o.text).slice(1);
+
+    it('is recorded with its published version: its number, its variables and its id', async () => {
+      list({
+        ...TEMPLATE,
+        latestVersion: version(5, 'draft', [{ name: 'custom.new', kind: 'manual', label: 'Of the draft' }]),
+        latestPublishedVersion: version(4, 'published', [{ name: 'custom.po', kind: 'manual', label: 'Purchase order' }]),
+      });
+      renderDialog();
+      await pickTemplate();
+      expect(offered()).toEqual(['MSA — v4']);
+      fill();
+      expect(screen.queryByLabelText('Of the draft')).toBeNull();
+      fireEvent.change(screen.getByLabelText('Purchase order'), { target: { value: '4471' } });
+      fireEvent.click(screen.getByTestId('agreements-record-submit'));
+      await waitFor(() => expect(requestsApi.recordSignedAgreement).toHaveBeenCalledWith(expect.objectContaining({
+        templateVersionId: 'v-4', variableValues: { 'custom.po': '4471' },
+      })));
+    });
+
+    it('is not offered when nothing is published, or when an older server does not say', async () => {
+      list(
+        { ...TEMPLATE, id: 't-2', name: 'NDA', latestVersion: version(2, 'draft'), latestPublishedVersion: null },
+        { ...TEMPLATE, id: 't-3', name: 'DPA', latestVersion: version(2, 'draft') },
+        TEMPLATE,
+      );
+      renderDialog();
+      await pickTemplate();
+      expect(offered()).toEqual(['MSA — v3']);
+    });
+  });
 });

@@ -4,11 +4,11 @@ import { ChevronRight, Lock } from "lucide-react";
 import type { FilterCondition } from "@breeze/shared";
 import "@/lib/i18n";
 import { formatNumber, widthPercentClass } from "@/lib/utils";
-import { useOrgStore } from "@/stores/orgStore";
+import { useReadOrgId } from "@/hooks/useReadOrgId";
 import { loadDeviceListCounts, toDeviceListQuery } from "../../lib/deviceList/deviceListClient";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import ReadFailed from "../shared/ReadFailed";
-import { useRead, type Read } from "../shared/states";
+import { StateRegion, useRead, type Read } from "../shared/states";
 import { securityListHref } from "./securityListHref";
 
 // The conditions of the Encryption page's own tiles (ENCRYPTION_TILES), which
@@ -27,7 +27,7 @@ type Counts = Record<State, number>;
 
 /** The states of the devices in view, whatever encrypts them: BitLocker, FileVault, LUKS or another. */
 export function useEncryptionCounts(): Read<Counts> {
-  const orgId = useOrgStore((state) => state.currentOrgId);
+  const orgId = useReadOrgId();
   return useRead<Counts>(`security-overview-encryption|${orgId ?? ""}`, async (_key, signal) => {
     const query = toDeviceListQuery(
       { filter: null, search: "", sort: null, page: 1, pageSize: 25, cls: "agent" },
@@ -37,6 +37,19 @@ export function useEncryptionCounts(): Read<Counts> {
     const counts = STATES.map((key) => ({ key, filter: { operator: "AND" as const, conditions: [CONDITIONS[key]] } }));
     return (await loadDeviceListCounts({ query, counts }, signal)) as Counts;
   }, { keepOnFailure: () => true });
+}
+
+/** A card without its counts: they are on their way, or their read failed, which Retry makes again unless it was refused. Read out with the name of its card: several can fail at once. */
+export function CountsMissing({ read, title }: { read: Read<unknown>; title: string }) {
+  const { t } = useTranslation("security");
+  if (!read.loading && read.error?.retryable) {
+    return <ReadFailed message={<><span className="sr-only">{title}: </span>{t("securitySecurityDashboard.dataUnavailable")}</>} onRetry={read.reload} />;
+  }
+  return (
+    <p className="text-xs text-muted-foreground" data-state-loading={read.loading ? "" : undefined}>
+      {read.loading ? t("common:states.loading") : t("securitySecurityDashboard.dataUnavailable")}
+    </p>
+  );
 }
 
 export default function EncryptionOverviewCard({ read }: { read: Read<Counts> }) {
@@ -67,7 +80,7 @@ export default function EncryptionOverviewCard({ read }: { read: Read<Counts> })
           <Lock className="h-4 w-4 text-muted-foreground" />
         </div>
       </div>
-      <div className="mt-4 space-y-3">
+      <StateRegion label={t("securitySecurityDashboard.encryptionStatus")} className="mt-4 space-y-3">
         {counts ? (
           <>
             {read.error && (
@@ -97,11 +110,9 @@ export default function EncryptionOverviewCard({ read }: { read: Read<Counts> })
             </div>
           </>
         ) : (
-          <p className="text-xs text-muted-foreground">
-            {read.loading ? t("common:states.loading") : t("securitySecurityDashboard.dataUnavailable")}
-          </p>
+          <CountsMissing read={read} title={t("securitySecurityDashboard.encryptionStatus")} />
         )}
-      </div>
+      </StateRegion>
       <div className="mt-4 flex items-center justify-between text-xs">
         <span className="text-muted-foreground">{t("securitySecurityDashboard.diskProtection")}</span>
         <a href="/security/encryption" className="inline-flex items-center gap-1 text-primary hover:underline">

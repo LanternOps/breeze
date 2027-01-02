@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Building2, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useOrgStore } from '@/stores/orgStore';
@@ -27,6 +27,10 @@ export function OrgRequiredState({
   const { t } = useTranslation('common');
   const organizations = useOrgStore((s) => s.organizations);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [shortcut, setShortcut] = useState('Ctrl+O');
+  useEffect(() => {
+    if (/mac/i.test(navigator.platform)) setShortcut('⌘O');
+  }, []);
 
   const quickPick = organizations.slice(0, QUICK_PICK_LIMIT);
 
@@ -67,9 +71,9 @@ export function OrgRequiredState({
               )}
             >
               {switchingId === org.id ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
               ) : (
-                <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               )}
               {org.name}
             </button>
@@ -78,7 +82,7 @@ export function OrgRequiredState({
       )}
 
       {organizations.length > QUICK_PICK_LIMIT && (
-        <p className="mt-3 text-xs text-muted-foreground">{t('layout.orgRequired.moreHint')}</p>
+        <p className="mt-3 text-xs text-muted-foreground">{t('layout.orgRequired.moreHint', { shortcut })}</p>
       )}
     </div>
   );

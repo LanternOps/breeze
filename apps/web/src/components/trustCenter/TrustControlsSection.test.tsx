@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import '@/lib/i18n';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { applyLocale } from '@/lib/i18n';
 const api = vi.hoisted(() => ({ updateTrustPage: vi.fn(), getTrustPage: vi.fn() }));
 const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => toast);
@@ -54,6 +54,16 @@ describe('TrustControlsSection', () => {
     expect(screen.getByTestId('trust-control-row-edr_coverage')).toHaveTextContent('92%');
     expect(screen.getByTestId('trust-control-row-edr_coverage')).toHaveTextContent('9 of 10 assessed');
     expect(screen.getByTestId('trust-control-row-edr_coverage')).toHaveTextContent('CIS v8');
+  });
+  it('says the status in the language of the person', async () => {
+    await act(async () => { await applyLocale('de-DE'); });
+    try {
+      mount();
+      expect(screen.getByTestId('trust-control-pill-edr_coverage')).toHaveTextContent('Erfüllt');
+      expect(screen.getByTestId('trust-control-pill-disk_encryption')).toHaveTextContent('Handlungsbedarf');
+    } finally {
+      await act(async () => { await applyLocale('en'); });
+    }
   });
   it('hiding a control sends the updated hiddenControlIds, then reloads', async () => {
     const onReload = mount();

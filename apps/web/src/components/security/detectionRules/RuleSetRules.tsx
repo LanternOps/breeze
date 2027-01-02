@@ -43,7 +43,8 @@ export default function RuleSetRules({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
+    // Scrolls sideways on a small screen, where the buttons of a rule are beyond the edge.
+    <div className="overflow-x-auto rounded-lg border bg-card" role="region" aria-label={t("detectionRules.editor.tabs.rules")} tabIndex={0}>
       <table className="w-full text-sm">
         <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
           <tr>
@@ -137,7 +138,12 @@ export default function RuleSetRules({
                     <td colSpan={5} className="px-4 py-3">
                       <pre
                         data-testid={`rule-source-${rule.id}`}
-                        className="max-h-96 overflow-auto whitespace-pre rounded-md border bg-background p-3 font-mono text-xs"
+                        role="group"
+                        aria-label={rule.name}
+                        // Else the keyboard could not scroll it in every browser.
+                        tabIndex={0}
+                        // No width of its own: a long line scrolls in here and does not widen the table.
+                        className="max-h-96 w-0 min-w-full overflow-auto whitespace-pre rounded-md border bg-background p-3 font-mono text-xs"
                       >
                         {rule.source}
                       </pre>

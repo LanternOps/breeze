@@ -48,7 +48,7 @@ Remote Desktop streams the device's screen to the Breeze Viewer app on your comp
 
 <Steps>
 
-1. Download the viewer from the card. This ends the waiting connection attempt, and the card says so. The card stays open with the steps.
+1. Download the viewer from the card. If the connection attempt is still waiting, this ends it, and the card says so. The card stays open with the steps.
 
 2. Install it:
 
@@ -388,11 +388,11 @@ Network Proxy lets you access web-based admin UIs on an agent's local network wi
 
 1. Go to **Devices & Assets → Network** and open the discovered device's detail page.
 
-2. Click **Open Web UI** at the top of the page, or on a port in the **Open ports** list. Breeze offers this only for the web pages that the network scan found. If the scan found none, or has not looked for them yet, the page says so. Lists that show the asset, such as the discovered assets list, have the same button on its row; a list that does not know the pages looks them up when you click, and tells you if there are none.
+2. Click **Open Web UI** at the top of the page, or on a port in the **Open ports** list. Breeze offers this only for the web pages that the network scan found. The button needs the `devices:execute` and `remote:access` permissions. If the scan found none, or has not looked for them yet, the page says so. Lists that show the asset, such as the discovered assets list, have the same button on its row; a list that does not know the pages looks them up when you click, and tells you if there are none.
 
 3. In the **Proxy to `ip:port`** popover, check the port and protocol, for example **443 · HTTPS**. If the device has more than one page, choose one. A port that the scan has not checked for a web page says so, and there you can change the protocol. Then pick the agent to proxy **through**. This defaults to the agent that discovered the device on its network — not any device you've linked to this asset for identity purposes, since bridging traffic through the identity-linked device would be a loopback. Choose a different online agent if needed. If the scan could not verify the certificate of the device for this address, the popover says so. This is common for printers, iLO/IPMI, and switches: the certificate can be self-signed, or name a host instead of the IP address. Check **Allow self-signed certificate** to connect; the box is never checked for you, and closing the popover clears it. If the device was last seen more than a day ago, the popover shows when.
 
-4. Click **Connect**. The LAN device's web UI opens in a new tab. The agent you connect through must be at the same site as the device. If a configuration policy sets **Remote Access** for that agent, **Enable proxy through managed devices** must be on; it is off when you first configure the feature.
+4. Click **Connect**. The LAN device's web UI opens in a new tab. If your browser blocks the tab, the popover stays open and offers a link to the page. The link works for about 10 minutes, and clicking **Connect** again with the same choices opens the same session. The agent you connect through must be at the same site as the device. If a configuration policy sets **Remote Access** for that agent, **Enable proxy through managed devices** must be on; it is off when you first configure the feature.
 
 </Steps>
 
@@ -506,7 +506,7 @@ The **Device status** panel on the tab counts the devices the policy governs by 
 
 ### Pluggable Remote-Desktop Launcher
 
-By default, **Connect Desktop** opens the built-in Breeze WebRTC desktop session. MSPs that standardise on a third-party tool (RustDesk, ScreenConnect, TeamViewer, AnyDesk, and similar) can configure Breeze to hand off to that tool instead, per partner.
+By default, **Connect Desktop** opens Breeze Viewer, the built-in remote desktop. MSPs that standardise on a third-party tool (RustDesk, ScreenConnect, TeamViewer, AnyDesk, and similar) can configure Breeze to hand off to that tool instead, per partner.
 
 **Configuring a provider:**
 
@@ -514,7 +514,7 @@ By default, **Connect Desktop** opens the built-in Breeze WebRTC desktop session
 
 1. Go to **Settings → Partner → Remote Access** and find **Remote-Tool Providers** (partner-level access required).
 
-2. Keep the built-in WebRTC desktop session (the default, which cannot be deleted), or click **Add provider**.
+2. Keep **Built-in (Breeze Viewer)** (the default, which cannot be deleted), or click **Add provider**.
 
 3. Enter a **Display name** and a **URL template**. The template must contain `{id}`. It supports placeholders that Breeze substitutes at click time:
    - `{id}` — the device's per-tool identifier, read from a device custom field

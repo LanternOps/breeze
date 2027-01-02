@@ -75,7 +75,7 @@
     "lastDiscovered": "Última descoberta",
     "discovering": "Descobrindo ferramentas…",
     "loadFailed": "Não foi possível carregar esta fonte de ferramentas.",
-    "skippedHeading": "Operações ignoradas",
+    "skippedHeading": "Ferramentas e operações ignoradas",
     "skippedBody": "Estas operações não foram transformadas em ferramentas. O Breeze ignora o que não consegue chamar com segurança em vez de adivinhar.",
     "skippedShowing": "Mostrando {{shown}} de {{total}}",
     "summaryAt": "Da execução de descoberta de {{at}}.",
@@ -162,12 +162,17 @@
     "tierSaveFor": "Salvar: nível de risco de {{name}}",
     "tierDiscard": "Descartar",
     "tierDiscardFor": "Descartar: nível de risco de {{name}}",
+    "confirmTier": "Confirmar nível",
+    "confirmTierFor": "Confirmar nível: {{name}}",
     "tierFirst": "Salve ou descarte primeiro o nível de risco",
     "tierLeave": "Um nível de risco escolhido não foi salvo. Sair desta página e descartá-lo?",
     "enabledFor": "Habilitada: {{name}}",
     "testFor": "Testar: {{name}}",
+    "testOnlyEnabled": "Só é possível testar uma ferramenta habilitada",
+    "testSourceInactive": "A fonte não está ativa, por isso não é possível testar suas ferramentas",
     "tierDropped": "Sua escolha não foi mantida: a ferramenta mudou",
-    "tierDroppedStatus": "Alterada nesse meio-tempo, por isso sua escolha de nível de risco não foi mantida: {{names}}"
+    "tierDroppedStatus": "Alterada nesse meio-tempo, por isso sua escolha de nível de risco não foi mantida: {{names}}",
+    "tierChangedMeanwhile": "{{name}} mudou nesse meio-tempo, por isso seu nível de risco não foi salvo. Verifique-a novamente."
   },
   "test": {
     "title": "Testar {{tool}}",

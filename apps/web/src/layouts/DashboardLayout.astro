@@ -45,44 +45,49 @@ const accentClass = getAccentClass(currentPath);
 ---
 
 <Layout title={title} titleKey={titleKey} ownMain>
+  {/* Every part of the frame says what it is in `data-frame`, and styles/print.css
+      says for each one what becomes of it on paper (dashboardPrint.test.ts). The
+      wrappers are `display: contents`, so they change nothing on the screen. */}
   {/* The first control of the page: nothing that takes the focus goes above it. */}
-  <SkipLink client:load transition:persist />
-  <AuthOverlay client:load transition:persist />
-  <AccountInactiveGuard client:load transition:persist />
-  <AdminSessionManager client:load transition:persist />
+  <div data-frame="skip-link" class="contents"><SkipLink client:load transition:persist /></div>
+  <div data-frame="cover" class="contents"><AuthOverlay client:load transition:persist /></div>
+  <div data-frame="cover" class="contents"><AccountInactiveGuard client:load transition:persist /></div>
+  <div data-frame="session" class="contents"><AdminSessionManager client:load transition:persist /></div>
   {/* The frame and the column clip rather than hide (#14038): a hidden box
       is still a scroll container that script can scroll, and scrollIntoView
       scrolls every ancestor, so the top bar could be shifted out of view with
       no scrollbar to bring it back. Browsers without overflow: clip keep
       overflow: hidden. A clipped flex item is no scroll container, so the
       column needs min-w-0 to stay as wide as the space left by the sidebar. */}
-  <div class="flex h-screen overflow-hidden supports-[overflow:clip]:overflow-clip">
-    <Sidebar currentPath={currentPath} client:load transition:persist />
-    <div class="flex min-w-0 flex-1 flex-col overflow-hidden supports-[overflow:clip]:overflow-clip">
-      <Header client:load transition:persist />
-      <main class="relative flex-1 overflow-y-auto p-4 focus:outline-hidden md:p-6" id={MAIN_ID}>
-        {accentClass && <div class={`h-0.5 -mt-4 md:-mt-6 -mx-4 md:-mx-6 mb-4 md:mb-6 ${accentClass}`} aria-hidden="true" />}
-        {/* Registry-driven page-scope statement — mounted here so every page
-            gets it and none can forget it (see routeScope.ts). */}
-        <ContextScopeLine client:load />
-        <TrustProbationBanner client:load transition:persist />
-        <MfaEnrollmentGraceBanner client:load transition:persist />
-        {/* Partner policy-managers whose partner does not require MFA (spec
-            2026-09-18 D4). Per-day dismissible; clears itself once the
-            setting is saved on. */}
-        <MfaPolicyOffBanner client:load transition:persist />
-        {/* Persistent self-host agent-migration notice — mounted here so it
-            shows on every authenticated page (see MigrationRequiredBanner). */}
-        <MigrationRequiredBanner client:load />
+  <div class="flex h-screen overflow-hidden supports-[overflow:clip]:overflow-clip" data-frame="window">
+    <div data-frame="sidebar" class="contents"><Sidebar currentPath={currentPath} client:load transition:persist /></div>
+    <div class="flex min-w-0 flex-1 flex-col overflow-hidden supports-[overflow:clip]:overflow-clip" data-frame="column">
+      <div data-frame="top-bar" class="contents"><Header client:load transition:persist /></div>
+      <main class="relative flex-1 overflow-y-auto p-4 focus:outline-hidden md:p-6" id={MAIN_ID} data-frame="page">
+        {accentClass && <div class={`h-0.5 -mt-4 md:-mt-6 -mx-4 md:-mx-6 mb-4 md:mb-6 ${accentClass}`} aria-hidden="true" data-frame="accent" />}
+        <div data-frame="notices" class="contents">
+          {/* Registry-driven page-scope statement — mounted here so every page
+              gets it and none can forget it (see routeScope.ts). */}
+          <ContextScopeLine client:load />
+          <TrustProbationBanner client:load transition:persist />
+          <MfaEnrollmentGraceBanner client:load transition:persist />
+          {/* Partner policy-managers whose partner does not require MFA (spec
+              2026-09-18 D4). Per-day dismissible; clears itself once the
+              setting is saved on. */}
+          <MfaPolicyOffBanner client:load transition:persist />
+          {/* Persistent self-host agent-migration notice — mounted here so it
+              shows on every authenticated page (see MigrationRequiredBanner). */}
+          <MigrationRequiredBanner client:load />
+        </div>
         <slot />
       </main>
     </div>
   </div>
-  <DockShell client:load transition:persist />
+  <div data-frame="dock" class="contents"><DockShell client:load transition:persist /></div>
   {/* Keyboard shortcuts (g-chords, /, ?, [), the recents recorder and the
       shortcuts cheat sheet — see GlobalShortcuts.tsx. */}
-  <GlobalShortcuts client:load transition:persist />
-  <ToastContainer client:load transition:persist />
-  <WhatsNewSplash client:load transition:persist />
-  <OnboardingTour client:idle />
+  <div data-frame="shortcuts" class="contents"><GlobalShortcuts client:load transition:persist /></div>
+  <div data-frame="messages" class="contents"><ToastContainer client:load transition:persist /></div>
+  <div data-frame="news" class="contents"><WhatsNewSplash client:load transition:persist /></div>
+  <div data-frame="tour" class="contents"><OnboardingTour client:idle /></div>
 </Layout>

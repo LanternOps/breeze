@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const getPolicyMock = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/authenticatorPolicy', () => ({ getAuthenticatorPolicyState: getPolicyMock }));
 const user = vi.hoisted(() => ({ current: {} as { permissions?: { resource: string; action: string }[] } }));
+const tokens = vi.hoisted(() => ({ current: null as { accessToken: string } | null }));
 vi.mock('@/stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: Object.assign((select: (s: unknown) => unknown) => select({ user: user.current }), { getState: () => ({ user: user.current }) }),
+  useAuthStore: Object.assign((select: (s: unknown) => unknown) => select({ user: user.current, tokens: tokens.current }), { getState: () => ({ user: user.current, tokens: tokens.current }) }),
 }));
 
 import { OrgApprovalSecurityTab } from './OrgApprovalSecurityTab';
@@ -22,6 +23,7 @@ const inForce = (effective: Record<string, unknown>, floorOverrides: Record<stri
 beforeEach(() => {
   getPolicyMock.mockReset().mockResolvedValue(inForce({}));
   user.current = { permissions: [{ resource: 'users', action: 'read' }] };
+  tokens.current = null;
 });
 
 describe('Approval security in an organization', () => {
@@ -69,5 +71,17 @@ describe('Approval security in an organization', () => {
     render(<OrgApprovalSecurityTab />);
     expect(await screen.findByTestId('approval-security-denied')).toBeTruthy();
     expect(getPolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('does not show the platform default as the rule to an administrator without a partner', async () => {
+    tokens.current = { accessToken: `x.${btoa(JSON.stringify({ scope: 'system', partnerId: null, orgId: null }))}.x` };
+    getPolicyMock.mockResolvedValue(inForce({ source: 'platform_default' }));
+    render(<OrgApprovalSecurityTab canOpenPartnerSettings />);
+    expect(await screen.findByTestId('approval-security-no-partner')).toHaveTextContent(/belongs to no partner/);
+    // Nor what the card says about the person's own partner.
+    expect(screen.queryByTestId('approval-security-scope-note')).toBeNull();
+    expect(screen.queryByTestId('approval-security-partner-link')).toBeNull();
+    expect(getPolicyMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('approval-security-device')).toBeNull();
   });
 });

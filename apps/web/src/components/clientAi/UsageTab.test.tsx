@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import UsageTab from './UsageTab';
@@ -55,6 +55,10 @@ const TOTALS = {
   outputTokens: 3000,
   costCents: 225,
 };
+
+/** The phone draws the same report as cards, and jsdom shows both. */
+const inTable = () => within(screen.getByTestId('responsive-table-desktop'));
+const inCards = () => within(screen.getByTestId('responsive-table-cards'));
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -116,14 +120,46 @@ describe('UsageTab', () => {
     expect(screen.queryAllByTestId('ai-office-usage-user-row')).toHaveLength(0);
     fireEvent.click(screen.getByTestId(`ai-office-usage-org-${ORG_ID}`));
     expect(screen.getAllByTestId('ai-office-usage-user-row')).toHaveLength(2);
-    expect(screen.getByText('finance.user@contoso.com')).toBeInTheDocument();
-    expect(screen.getByText('ap.clerk@contoso.com')).toBeInTheDocument();
+    expect(inTable().getByText('finance.user@contoso.com')).toBeInTheDocument();
+    expect(inTable().getByText('ap.clerk@contoso.com')).toBeInTheDocument();
+  });
+
+  it('draws the report as cards for a phone: the organization with its sums, its people on a press, and the total', async () => {
+    mockApi();
+    render(<UsageTab />);
+    const card = await screen.findByTestId(`ai-office-usage-card-${ORG_ID}`);
+    for (const text of ['Contoso Accounting', '2 rows', 'Messages', '58', 'Sessions', '6', 'Tokens (in/out)', '15.0K / 3.0K', 'Cost', '$2.25']) {
+      expect(within(card).getByText(text)).toBeInTheDocument();
+    }
+    const button = within(card).getByRole('button', { name: 'Contoso Accounting' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(within(card).queryByText('finance.user@contoso.com')).toBeNull();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(within(card).getByText('finance.user@contoso.com')).toBeInTheDocument();
+    expect(within(card).getAllByText('2026-06')).toHaveLength(2);
+    expect(within(card).getByText('$0.75')).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('ai-office-usage-card-totals')).toHaveTextContent('Total');
+    expect(screen.getByTestId('ai-office-usage-card-totals')).toHaveTextContent('$2.25');
+  });
+
+  it('says on a phone as well that nothing was used, outside the table that is too wide for it', async () => {
+    mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).startsWith('/client-ai/admin/usage?') ? makeJsonResponse({ rows: [], totals: TOTALS }) : answer(input, init));
+    render(<UsageTab />);
+    await waitFor(() => expect(inCards().getByText('No usage recorded in this range')).toBeInTheDocument());
+    expect(screen.queryByTestId('ai-office-usage-card-totals')).toBeNull();
   });
 
   it('opens and closes an organization from the keyboard, and says which it is', async () => {
     mockApi();
     render(<UsageTab />);
-    const button = await screen.findByRole('button', { name: 'Contoso Accounting' });
+    await screen.findByTestId(`ai-office-usage-org-${ORG_ID}`);
+    const button = inTable().getByRole('button', { name: 'Contoso Accounting' });
     expect(button).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(button); // what Enter and Space do on a button
     expect(button).toHaveAttribute('aria-expanded', 'true');

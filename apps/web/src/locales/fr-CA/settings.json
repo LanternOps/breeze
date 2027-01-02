@@ -625,8 +625,8 @@
         "partner": "Valeur par défaut du partenaire",
         "none": "Aucune valeur par défaut"
       },
-      "noCrossFunding": "Ne pas basculer entre les crédits Breeze et la clé propre du partenaire",
-      "crossFundingLocked": "Non autorisé par le partenaire",
+      "noCrossFunding": "Utiliser uniquement des modèles de secours payés de la même façon : avec les crédits Breeze ou avec la clé propre du partenaire",
+      "crossFundingLocked": "Toujours activé : le partenaire n’autorise pas le passage de l’un à l’autre",
       "fallbackInherit_one": "Hériter — {{count}} modèle de secours (partenaire)",
       "fallbackInherit_other": "Hériter — {{count}} modèles de secours (partenaire)",
       "fallbackOnlyThese": "Seulement ces modèles de secours",
@@ -1242,10 +1242,10 @@
   },
   "partnerRemoteAccess": {
     "title": "Fournisseurs d’outils à distance",
-    "description": "Configurez des outils tiers de bureau à distance (RustDesk, TeamViewer, AnyDesk, etc.) pour qu’ils se lancent lorsque les utilisateurs cliquent sur <connect>Connect Desktop</connect> sur un appareil. Chaque appareil doit définir l’identifiant correspondant par appareil dans ses champs personnalisés sous la clé configurée. Sans fournisseur par défaut, la session de bureau intégrée WebRTC est utilisée.",
+    "description": "Configurez des outils tiers de bureau à distance (RustDesk, TeamViewer, AnyDesk, etc.) pour qu’ils se lancent lorsque les utilisateurs cliquent sur <connect>Se connecter au bureau</connect> sur un appareil. Chaque appareil doit définir l’identifiant correspondant par appareil dans ses champs personnalisés sous la clé configurée. Sans fournisseur par défaut, Breeze Viewer est utilisé.",
     "addProvider": "Ajouter le fournisseur",
-    "builtIn": "Intégré (session de bureau Breeze WebRTC)",
-    "builtInDescription": "Le défaut. Connect Desktop ouvre une session WebRTC dans le navigateur vers l’appareil. Aucun outil tiers impliqué.",
+    "builtIn": "Intégré (Breeze Viewer)",
+    "builtInDescription": "Le choix par défaut. « Se connecter au bureau » ouvre l’application Breeze Viewer et la connecte à l’appareil. Aucun outil tiers n’intervient.",
     "empty": "Aucun fournisseur d’outils à distance supplémentaire n’est configuré. Cliquez sur <add>Ajouter fournisseur</add> pour intégrer RustDesk, ScreenConnect, TeamViewer, etc.",
     "default": "Par défaut",
     "removeProvider": "Supprimer le fournisseur",
@@ -1693,54 +1693,6 @@
     "previewHeadline": "Connectez-vous à votre compte",
     "previewDescription": "Aperçu approximatif de l’écran de connexion du technicien.",
     "save": "Enregistrer l’identité visuelle"
-  },
-  "brandingEditor": {
-    "imagePreview": "{{title}} aperçu",
-    "selectedFile": "Sélectionné : {{fileName}}",
-    "fetchFailed": "Impossible de récupérer l’identité visuelle",
-    "loadFailed": "Impossible de charger l’identité visuelle",
-    "noOrganization": "Aucune organisation sélectionnée",
-    "saveFailed": "Impossible d’enregistrer la marque",
-    "uploadFailed": "Impossible de téléverser les éléments de l’identité visuelle",
-    "saved": "Paramètres de branding enregistrés.",
-    "saveError": "Quelque chose a mal tourné en sauvant la marque.",
-    "resetSuccess": "Les changements se réinitialisent à l’état de enregistrement précédent.",
-    "loading": "Chargement des paramètres de marque...",
-    "title": "Éditeur de la marque",
-    "description": "Personnalisez les logos, les couleurs et le style pour {{name}}.",
-    "reset": "Réinitialiser",
-    "save": "Enregistrer l’identité visuelle",
-    "logos": "Logos",
-    "lightLogo": "Logo en mode lumière",
-    "lightLogoDescription": "Affiché sur des fonds clairs dans les courriels et le portail.",
-    "logoHelp": "SVG ou PNG, recommandé 512x512.",
-    "darkLogo": "Logo en mode sombre",
-    "darkLogoDescription": "Affiché sur des fonds sombres et en mode sombre.",
-    "favicon": "Favicon",
-    "browserIcon": "Icône du navigateur",
-    "browserIconDescription": "Utilisé dans les onglets et favoris du navigateur.",
-    "browserIconHelp": "ICO, PNG ou SVG (au moins 32x32).",
-    "primaryColor": "Couleur primaire",
-    "secondaryColor": "Couleur secondaire",
-    "customCss": "Personnalisé CSS (avancé)",
-    "customCssHelp": "Le CSS est injecté dans votre portail et vos modèles de courriel après l’enregistrement.",
-    "livePreview": "Aperçu en direct",
-    "emailPreview": "Aperçu du modèle de courriel",
-    "lightLogoPreview": "Aperçu du logo de la lumière",
-    "weeklySummary": "Résumé hebdomadaire des activités",
-    "helloPreview": "Bonjour Priya,",
-    "emailBodyPreview": "Vous avez fermé 12 billets cette semaine. Votre temps de réponse moyen était de 23 minutes.",
-    "viewDashboard": "Voir tableau de bord",
-    "questions": "Des questions? {{email}}",
-    "portalPreview": "Aperçu du branding du portail",
-    "faviconPreview": "Aperçu de Favicon",
-    "portalLogoPreview": "Aperçu du logo du portail",
-    "newRequest": "Nouvelle demande",
-    "openRequests": "Demandes ouvertes",
-    "csatScore": "Score CSAT",
-    "darkLogoPreview": "Aperçu du logo sombre",
-    "darkHeader": "En-tête en mode sombre",
-    "darkAssetsPreview": "Aperçu des éléments pour thème sombre"
   },
   "enrollmentKeys": {
     "createFailed": "Impossible de créer une clé d’inscription",
@@ -2223,6 +2175,7 @@
       "load": "Impossible de charger la politique d’approbation-sécurité.",
       "save": "Impossible d’enregistrer la politique d’approbation-sécurité."
     },
+    "noPartner": "Votre compte n'appartient à aucun partenaire : la règle du partenaire de cette organisation ne peut donc pas être affichée ici.",
     "scopeNote": "Votre compte partenaire définit cette règle pour toutes les organisations. Elle se modifie uniquement dans les paramètres du partenaire.",
     "partnerSettingsLink": "Ouvrir la sécurité de l’approbation dans les paramètres du partenaire"
   },
@@ -2997,7 +2950,7 @@
     "disabled": "Désactivé",
     "managedByPartner": "Géré par un partenaire",
     "approvalMode": "Mode d’approbation",
-    "perStepDefault": "Par étape (par défaut)",
+    "perStepDefault": "Par étape",
     "actionPlan": "Plan d’action",
     "autoApprove": "Approbation automatique",
     "hybridPlanAbort": "Plan hybride + Abandon",
@@ -3072,12 +3025,12 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Balayages planifiés",
-      "description": "Horaires cron qui exécutent le balayage du parc de cet agent. Les partenaires définissent la référence; les organisations peuvent seulement la restreindre.",
-      "partnerOnly": "Les horaires de balayage ne peuvent être associés qu'à un agent valable pour tout le partenaire.",
+      "title": "Horaires",
+      "description": "Horaires cron qui lancent cet agent. Les partenaires définissent la référence; les organisations peuvent seulement la restreindre.",
+      "partnerOnly": "Les horaires ne peuvent être associés qu'à un agent valable pour tout le partenaire.",
       "loading": "Chargement des horaires…",
-      "loadFailed": "Impossible de charger les horaires de balayage.",
-      "empty": "Aucun horaire de balayage pour l'instant.",
+      "loadFailed": "Impossible de charger les horaires.",
+      "empty": "Aucun horaire pour l'instant.",
       "add": "Ajouter un horaire",
       "edit": "Modifier",
       "save": "Enregistrer l'horaire",
@@ -3115,9 +3068,9 @@
       "overrideHint": "La dérogation de cette organisation à la référence du partenaire. Elle suit toujours la cadence de la référence.",
       "overrideSummary": "Cette organisation : {{state}} · {{kinds}}",
       "overrideSummaryNarrative": "Cette organisation : {{state}}",
-      "tightenOnly": "Une dérogation ne peut que restreindre la référence : elle peut désactiver le balayage ou retirer des contrôles, jamais en ajouter.",
+      "tightenOnly": "Une dérogation ne peut que restreindre la référence : elle peut désactiver les exécutions ou retirer des contrôles, jamais en ajouter.",
       "noKinds": "Aucun contrôle",
-      "lastRun": "Dernière exécution {{at}} · {{admitted}} organisations balayées sur {{total}}, {{skipped}} ignorées.",
+      "lastRun": "Dernière exécution {{at}} · lancée pour {{admitted}} organisations sur {{total}}, {{skipped}} ignorées.",
       "nextRun": "Prochaine exécution {{at}} ({{timezone}})",
       "nextRunInvalid": "Horaire invalide",
       "nextRunNone": "Aucune exécution dans la prochaine année.",
@@ -3146,7 +3099,7 @@
         "baselineIsOverride": "Cet horaire est déjà une dérogation. Les dérogations ne peuvent pas être enchaînées.",
         "baselineNotPartnerRow": "Cette référence n'a pas de propriétaire et ne peut pas faire l'objet d'une dérogation.",
         "baselineAgentMismatch": "Cette référence appartient à un autre agent.",
-        "agentNotPartnerWide": "Les horaires de balayage exigent un agent valable pour tout le partenaire.",
+        "agentNotPartnerWide": "Les horaires ne peuvent être associés qu'à un agent valable pour tout le partenaire.",
         "agentKindNotTriage": "Seul un agent de triage peut être planifié.",
         "agentKindNotDesigner": "Une planification de conception du parc doit cibler un agent Concepteur du parc.",
         "agentKindNotPatch": "Une planification de plan de correctifs doit cibler un agent Correctifs.",
@@ -3362,6 +3315,7 @@
       "severities": "Sélectionnez au moins une gravité d’alerte.",
       "org": "Sélectionnez une organisation avant de créer un agent appartenant à l’organisation.",
       "allKindsTaken": "Chaque type d’agent possède déjà un agent pour ce propriétaire. Modifiez plutôt un agent existant.",
+      "actAck": "Confirmez d’abord la déclaration sous « Ce que cet agent peut faire ».",
       "unsavedSchedule": "Vous avez une planification non enregistrée. Enregistrez-la ou annulez-la avant d’enregistrer l’agent."
     },
     "editor": {
@@ -3371,7 +3325,8 @@
       "scopeLegend": "S’applique à",
       "allOrgs": "Toutes les organisations",
       "allOrgsHint": "(référence à l’échelle du partenaire)",
-      "thisOrg": "Cette organisation uniquement"
+      "thisOrg": "Cette organisation uniquement",
+      "thisOrgNeedsOrg": "Choisissez d’abord une organisation dans l’en-tête."
     },
     "sections": {
       "scope": "Quand il s’exécute",
@@ -5587,6 +5542,7 @@
         "read_only": "Lecture seule: toujours accessible à l'agent, donc cette entrée n'a aucun effet."
       },
       "remove": "Retirer",
+      "removeFor": "Retirer : {{name}}",
       "operationsCount_one": "{{selected}} opération sur {{total}}",
       "operationsCount_other": "{{selected}} opérations sur {{total}}",
       "capabilityCount_one": "{{count}} capacité",
@@ -5596,9 +5552,11 @@
       "ungrantedOperations_one": "{{count}} opération non accordée à examiner",
       "ungrantedOperations_other": "{{count}} opérations non accordées à examiner",
       "ungrantedOperationsReview": "Examiner",
+      "ungrantedOperationsReviewFor": "Examiner : {{name}}",
       "ungrantedOperationsHint": "Cette capacité a été choisie en entier, mais cet agent n’a pas ces opérations. Cochez celles qu’il doit avoir, puis enregistrez. « Ne plus suivre » retire cette mention et n’accorde rien.",
       "ungrantedOperationTag": "Non accordée",
       "ungrantedOperationsStopTracking": "Ne plus suivre",
+      "ungrantedOperationsStopTrackingFor": "Ne plus suivre : {{name}}",
       "highImpactConfirm": {
         "title": "Accorder les opérations de {{capability}}?",
         "message_one": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opération que cet agent peut utiliser.",
@@ -6719,10 +6677,6 @@
       "use": "Utiliser"
     }
   },
-  "roleSelector": {
-    "currentRole": "Rôle actuel",
-    "assignNewRole": "Attribuer un nouveau rôle"
-  },
   "rolesPage": {
     "loadingRoles": "Chargement des rôles...",
     "accessDenied": "Vous n’êtes pas autorisé à gérer les rôles.",
@@ -7579,12 +7533,14 @@
       "settingsSaved": "Paramètres enregistrés",
       "typeSaved": "Type d’organisation enregistré"
     },
+    "extensionsEmpty": "Aucune extension n’ajoute de paramètres à une organisation.",
     "errors": {
       "fetchDetails": "Impossible de récupérer les détails de l’organisation",
       "generic": "Une erreur s’est produite",
       "saveName": "Impossible d’enregistrer le nom de l’organisation",
       "saveSettings": "Impossible d’enregistrer les paramètres",
-      "saveType": "Impossible d’enregistrer le type d’organisation"
+      "saveType": "Impossible d’enregistrer le type d’organisation",
+      "providerOnly": "Cette page est réservée à l’équipe de votre prestataire de services, qui peut consulter ou modifier ces paramètres pour vous."
     }
   },
   "pax8": {
@@ -8636,7 +8592,7 @@
     },
     "orgAccess": {
       "title": "Accès à l’organisation",
-      "description": "Choisissez les organisations auxquelles un partenaire peut accéder.",
+      "description": "Choisissez les organisations auxquelles cette personne peut accéder.",
       "level": "Niveau d’accès",
       "all": "Toutes les organisations",
       "selected": "Organisations spécifiques",
@@ -9735,6 +9691,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "Impossible d’afficher « {{tab}} » : il manque à votre rôle l’autorisation {{permission}}. Demandez l’accès à un administrateur si vous en avez besoin.",
+    "tabRefusedAllOrganizations": "Impossible d’afficher « {{tab}} » : cet onglet est réservé aux personnes qui ont accès à toutes les organisations. Demandez l’accès à un administrateur si vous en avez besoin.",
     "title": "Mémoire de Wisp",
     "description": "Examinez ce que Wisp a retenu pour vous, un client ou toute votre équipe, puis confirmez-le ou retirez-le.",
     "tabs": {

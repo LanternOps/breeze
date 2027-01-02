@@ -7,7 +7,7 @@ import '@/lib/i18n';
 import { json, serveDeviceList, summary, uuid } from '../devices/list/deviceListTestKit';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
-import { exitMaintenanceMode, sendBulkCommand } from '@/services/deviceActions';
+import { exitMaintenanceMode, sendDeviceCommand } from '@/services/deviceActions';
 
 // #13852: the security and OneDrive list pages offer the Devices list's bulk
 // actions, through the Devices page's own handlers (HostedDeviceList).
@@ -23,7 +23,7 @@ vi.mock('./RecoveryKeysPanel', () => ({ default: () => null }));
 // The Devices page's command client: the handler the bulk bar must reach.
 vi.mock('@/services/deviceActions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/deviceActions')>()),
-  sendBulkCommand: vi.fn(),
+  sendDeviceCommand: vi.fn(),
   exitMaintenanceMode: vi.fn(),
 }));
 
@@ -128,7 +128,7 @@ async function offeredActions(list: string): Promise<{ inline: string[]; more: s
 
 beforeEach(() => {
   fetchMock.mockReset();
-  vi.mocked(sendBulkCommand).mockReset();
+  vi.mocked(sendDeviceCommand).mockReset();
   vi.mocked(exitMaintenanceMode).mockReset();
   window.history.replaceState(null, '', '/security');
   window.localStorage.clear();
@@ -193,16 +193,16 @@ describe.each(PAGES)('$name page: the Devices list bulk actions (#13852)', (page
     }
   });
 
-  it('Reboot runs through the Devices page handler: its confirmation, then the bulk command', async () => {
-    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
+  it('Reboot runs through the Devices page handler: its confirmation, then the command', async () => {
+    vi.mocked(sendDeviceCommand).mockResolvedValue({ delivery: 'delivered' } as never);
     serve(page);
     render(<Component />);
     await tick();
     fireEvent.click(await screen.findByTestId(`${list}-bulk-more`));
     fireEvent.click(await screen.findByTestId(`${list}-bulk-action-reboot`));
-    expect(sendBulkCommand).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
-    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([uuid(1)], 'reboot'));
+    expect(sendDeviceCommand).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
+    await waitFor(() => expect(sendDeviceCommand).toHaveBeenCalledWith(uuid(1), 'reboot'));
   });
 
   it('after an action that changes devices, the list and the tiles read again', async () => {
@@ -221,7 +221,7 @@ describe.each(PAGES)('$name page: the Devices list bulk actions (#13852)', (page
       fireEvent.click(await screen.findByTestId(`${list}-bulk-action-maintenance-off`));
     }
     // The Devices page's own confirmation, as on the Devices list.
-    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
     await waitFor(() => expect(exitMaintenanceMode).toHaveBeenCalledWith(uuid(1)));
     await waitFor(() => expect(server.queries.length).toBeGreaterThan(queries));
     await waitFor(() => expect(countsCalls()).toBeGreaterThan(counts));
@@ -370,7 +370,7 @@ describe('Antivirus page: after an action that changes devices', () => {
       fireEvent.click(within(bar).getByTestId(`${page.list}-bulk-more`));
       fireEvent.click(await screen.findByTestId(`${page.list}-bulk-action-maintenance-off`));
     }
-    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    fireEvent.click(await screen.findByTestId('confirm-device-action'));
     await waitFor(() => expect(exitMaintenanceMode).toHaveBeenCalledWith(uuid(1)));
     await waitFor(() => expect(providerCalls()).toBeGreaterThan(before));
   });

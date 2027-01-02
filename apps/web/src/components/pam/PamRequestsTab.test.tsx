@@ -1,10 +1,13 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamRequestsTab from './PamRequestsTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import type { ElevationRequest } from './types';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -97,6 +100,36 @@ describe('PamRequestsTab', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Failed to load requests');
     });
+  });
+
+  it('has the columns in the order of the audit tab, the state before the flow', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(listResponse([pendingRequest]));
+    render(<PamRequestsTab liveTick={0} />);
+    await screen.findByTestId('pam-request-row-req-1');
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual(['Requested', 'Device', 'User', 'Target', 'Status', 'Flow', '']);
+    expect(screen.getAllByRole('cell')[4]).toHaveTextContent('Pending');
+  });
+
+  it.each([
+    ['C:\\Program Files\\Northwind\\driver-setup.exe', 'driver-setup.exe'],
+    ['/usr/local/bin/harbour', 'harbour'],
+  ])('shows the name of the file of %s first, and the whole path under it', async (path, file) => {
+    fetchWithAuthMock.mockResolvedValueOnce(listResponse([{ ...pendingRequest, targetExecutablePath: path }]));
+    render(<PamRequestsTab liveTick={0} />);
+    const row = await screen.findByTestId('pam-request-row-req-1');
+    expect(within(row).getByText(file)).toHaveAttribute('title', path);
+    expect(within(row).getByTestId('pam-request-path-req-1')).toHaveTextContent(path);
+  });
+
+  it('shows a program without a folder, and a tool, once', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(listResponse([
+      { ...pendingRequest, targetExecutablePath: 'setup.exe' },
+      { ...pendingRequest, id: 'req-2', flowType: 'ai_tool_action', toolName: 'read/file', targetExecutablePath: null },
+    ]));
+    render(<PamRequestsTab liveTick={0} />);
+    expect(await screen.findByText('setup.exe')).toBeInTheDocument();
+    expect(screen.getByText('Read/File')).toBeInTheDocument();
+    expect(screen.queryByTestId(/^pam-request-path-/)).toBeNull();
   });
 
   it('renders a pending request row with a respond action', async () => {

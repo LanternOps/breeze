@@ -19,6 +19,7 @@ vi.mock('./invoiceService', () => ({
   deleteDraftInvoice: vi.fn().mockResolvedValue(undefined),
   assembleDraftFromOrg: vi.fn().mockResolvedValue({ invoice: { id: 'inv-1' }, lines: [] }),
   assembleDraftFromTicket: vi.fn().mockResolvedValue({ invoice: { id: 'inv-1' }, lines: [] }),
+  getInvoiceSourceChanges: vi.fn().mockResolvedValue({ lines: [], changes: [] }),
   issueInvoice: vi.fn().mockResolvedValue({ id: 'inv-1', status: 'sent', invoiceNumber: 'INV-100' }),
   recordPayment: vi.fn().mockResolvedValue({ invoice: { id: 'inv-1', status: 'paid' } }),
   voidPayment: vi.fn().mockResolvedValue({ invoice: { id: 'inv-1', status: 'sent' } }),
@@ -501,6 +502,7 @@ describe('manage_invoices', () => {
     expect(invoiceService.issueInvoice).toHaveBeenCalledWith(
       'inv-1',
       expect.objectContaining({ userId: 'u-1' }),
+      expect.anything(),
     );
   });
 
@@ -691,6 +693,57 @@ describe('manage_invoices', () => {
     const parsed = JSON.parse(await getTool().handler({ action: 'refresh_time_lines', invoiceId: 'inv-1' }, auth));
     expect(parsed.issueBlockedByLineIds).toEqual(['line-9']);
     expect(parsed.warning).toMatch(/SOURCE_ALREADY_BILLED/);
+  });
+
+  describe('what changed since the draft was made', () => {
+    const shown = {
+      lineId: '11111111-1111-4111-8111-111111111111', kind: 'changed', lineQuantity: '1.00', lineUnitPrice: '100.00', lineTotal: '100.00',
+      sourceQuantity: '1.00', sourceUnitPrice: '50.00', sourceTotal: '50.00',
+    };
+    const change = { ...shown, sourceType: 'time_entry', keepable: true, description: 'Work', workDate: null };
+    const changed = (...changes: object[]) => vi.mocked(invoiceService.getInvoiceSourceChanges).mockResolvedValueOnce({ lines: [], changes } as never);
+    beforeEach(() => { vi.mocked(invoiceService.issueInvoice).mockClear(); });
+
+    it('issue without an answer returns the changes and issues nothing', async () => {
+      changed(change);
+      const out = JSON.parse(await getTool().handler({ action: 'issue', invoiceId: 'inv-1' }, auth));
+      expect(out).toMatchObject({ code: 'TIME_ENTRY_CHANGED', changes: [change] });
+      expect(invoiceService.issueInvoice).not.toHaveBeenCalled();
+    });
+
+    it('issue when nothing changed has the service check that this is still so', async () => {
+      await getTool().handler({ action: 'issue', invoiceId: 'inv-1' }, auth);
+      expect(invoiceService.issueInvoice).toHaveBeenCalledWith('inv-1', expect.anything(), { sourceChanges: { kept: [], taken: [] } });
+    });
+
+    it('the answer goes to the service as the page sends it, and a malformed one is refused', async () => {
+      await getTool().handler({ action: 'issue', invoiceId: 'inv-1', sourceChanges: { kept: [change], taken: [] } }, auth);
+      expect(invoiceService.issueInvoice).toHaveBeenCalledWith('inv-1', expect.anything(), { sourceChanges: { kept: [shown], taken: [] } });
+      vi.mocked(invoiceService.issueInvoice).mockClear();
+      const out = JSON.parse(await getTool().handler({ action: 'issue', invoiceId: 'inv-1', sourceChanges: { kept: [{ lineId: 'x' }] } }, auth));
+      expect(out.code).toBe('VALIDATION_ERROR');
+      expect(invoiceService.issueInvoice).not.toHaveBeenCalled();
+    });
+
+    it('get_invoice names them on a draft, before anyone approves the issue', async () => {
+      const draft = (status: string) => vi.mocked(invoiceService.getInvoice).mockResolvedValueOnce({ invoice: { id: 'inv-1', status }, lines: [] } as never);
+      draft('draft'); changed(change);
+      expect(JSON.parse(await getReadTool('get_invoice').handler({ invoiceId: 'inv-1' }, auth)).sourceChanges).toEqual([change]);
+      draft('draft');
+      vi.mocked(invoiceService.getInvoiceSourceChanges).mockRejectedValueOnce(new InvoiceServiceError('off', 404, 'BILLING_DISABLED' as never));
+      expect(JSON.parse(await getReadTool('get_invoice').handler({ invoiceId: 'inv-1' }, auth))).toMatchObject({ invoice: { id: 'inv-1' } });
+      draft('sent');
+      expect(JSON.parse(await getReadTool('get_invoice').handler({ invoiceId: 'inv-1' }, auth))).not.toHaveProperty('sourceChanges');
+    });
+
+    it('both schemas let the answer through', async () => {
+      const { toolInputSchemas } = await import('./aiToolSchemas');
+      const input = { action: 'issue', invoiceId: shown.lineId, sourceChanges: { kept: [shown], taken: [] } };
+      expect(toolInputSchemas.manage_invoices!.parse(input)).toEqual(input);
+      const { buildBreezeSdkTools } = await import('./aiAgentSdkTools');
+      const tool = buildBreezeSdkTools(() => { throw new Error('not run'); }).find((t) => t.name === 'manage_invoices')!;
+      expect(Object.keys(tool.inputSchema)).toContain('sourceChanges');
+    }, 60_000);
   });
 
   it('refresh_time_lines without invoiceId is refused before the service', async () => {

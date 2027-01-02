@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { HardwareComponentView } from './types';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { useDeviceTimezone } from '../deviceTimezone';
 
 const text = (value: unknown): string => typeof value === 'string' && value.trim() ? value : '—';
 const object = (value: unknown): Record<string, unknown> =>
@@ -9,6 +10,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export default function ManagementControllerCard({ component }: { component: HardwareComponentView }) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const link = object(component.attributes.bmcLink);
   const assetId = typeof link.assetId === 'string' && UUID_RE.test(link.assetId) ? link.assetId : null;
   const linked = (link.status === 'linked' || link.status === 'already_linked') && assetId;
@@ -33,7 +35,7 @@ export default function ManagementControllerCard({ component }: { component: Har
       {t('hardwareHealth.bmcOtherSite', { defaultValue: 'Management controller found in site {{site}}', site: link.siteName })}
     </p>}
     <p className="text-xs text-muted-foreground">
-      {t('hardwareHealth.bmcObserved', { defaultValue: 'Last reported {{time}}; collected daily.', time: formatDateTime(component.lastSeenAt) })}
+      {t('hardwareHealth.bmcObserved', { defaultValue: 'Last reported {{time}}; collected daily.', time: formatDateTime(component.lastSeenAt, { timeZone: timezone }) })}
     </p>
   </section>;
 }

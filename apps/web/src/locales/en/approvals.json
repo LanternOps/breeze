@@ -38,8 +38,8 @@
     "moreHostnames": "+{{count}} more",
     "denyConfirmSummary": "This denies {{count}} requests for {{org}}.",
     "crossOrg": {
-      "summary_one": "{{count}} {{tool}} request across {{orgCount}} organizations",
-      "summary_other": "{{count}} {{tool}} requests across {{orgCount}} organizations",
+      "summary_one": "{{count}} request across {{orgCount}} organizations · {{tool}}",
+      "summary_other": "{{count}} requests across {{orgCount}} organizations · {{tool}}",
       "reviewHint": "One verification decides every request listed below. Check each organization before you decide.",
       "review": "Review",
       "hideReview": "Hide",

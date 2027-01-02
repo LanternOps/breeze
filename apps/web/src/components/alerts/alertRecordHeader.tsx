@@ -86,7 +86,7 @@ function alertFacts(t: TFunction<'alerts'>, alert: AlertRecord): ReactNode[] {
     <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="text-sm" />,
     <AlertStaleNote explain status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="basis-full text-sm" />,
     ...(lifecycleLine ? [<p data-testid="alert-lifecycle-line" className="basis-full text-sm text-muted-foreground">{lifecycleLine}</p>] : []),
-    ...(verdict ? [<p className="max-w-2xl basis-full text-sm text-muted-foreground">{verdict.rationale}</p>] : []),
+    ...(verdict ? [<p className="max-w-2xl basis-full [overflow-wrap:anywhere] text-sm text-muted-foreground">{verdict.rationale}</p>] : []),
     ...(verdict?.suggestedIntentId
       ? [
           <a href="/approvals" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">

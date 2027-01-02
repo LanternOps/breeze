@@ -672,4 +672,54 @@ describe('BackupHealthOverview', () => {
     expect(screen.queryByTestId('backup-health-empty')).toBeNull();
     expect(screen.queryByTestId('backup-health-error')).toBeNull();
   });
+
+  describe('when the server refuses the list', () => {
+    const refuse = () => fetchMock.mockResolvedValue(res({ error: 'Permission denied' }, false, 403));
+
+    it('says that access is missing, and offers neither Retry nor filters', async () => {
+      refuse();
+      render(<BackupHealthOverview orgId="org-1" />);
+      expect(await screen.findByTestId('backup-health-denied')).toBeInTheDocument();
+      expect(screen.queryByTestId('backup-health-error')).toBeNull();
+      expect(screen.queryByRole('combobox')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    });
+
+    it('takes away the rows of a person whose access ended', async () => {
+      respond({ nextCursor: 'c1' });
+      render(<BackupHealthOverview orgId="org-1" />);
+      expect(await screen.findAllByText('SRV01')).not.toHaveLength(0);
+      refuse();
+      fireEvent.click(screen.getByTestId('backup-health-load-more'));
+      expect(await screen.findByTestId('backup-health-denied')).toBeInTheDocument();
+      expect(screen.queryByText('SRV01')).toBeNull();
+    });
+
+    it('also when the page reads again by itself', async () => {
+      respond({});
+      const { rerender } = render(<BackupHealthOverview orgId="org-1" readAgain={1} />);
+      expect(await screen.findAllByText('SRV01')).not.toHaveLength(0);
+      refuse();
+      rerender(<BackupHealthOverview orgId="org-1" readAgain={2} />);
+      expect(await screen.findByTestId('backup-health-denied')).toBeInTheDocument();
+      expect(screen.queryByText('SRV01')).toBeNull();
+    });
+
+    it('reads again for another organization', async () => {
+      refuse();
+      const { rerender } = render(<BackupHealthOverview orgId="org-1" />);
+      await screen.findByTestId('backup-health-denied');
+      respond({});
+      rerender(<BackupHealthOverview orgId="org-2" />);
+      expect(await screen.findAllByText('SRV01')).not.toHaveLength(0);
+      expect(screen.queryByTestId('backup-health-denied')).toBeNull();
+    });
+
+    it('still says that the list could not be read after another failure', async () => {
+      fetchMock.mockResolvedValue(res({}, false, 500));
+      render(<BackupHealthOverview orgId="org-1" />);
+      expect(await screen.findByTestId('backup-health-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('backup-health-denied')).toBeNull();
+    });
+  });
 });

@@ -242,6 +242,19 @@ describe('SendAgreementDialog', () => {
       expect(await screen.findByText(/DPA — v4/)).toBeInTheDocument();
     });
 
+    it('a server that names the published version is not asked for each template', async () => {
+      templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [
+        { ...TEMPLATE, latestPublishedVersion: TEMPLATE.latestVersion },
+        { ...DPA, latestPublishedVersion: version('t-2', 4, 'published') },
+        template('t-4', 'SLA', version('t-4', 2, 'draft'), { latestPublishedVersion: null }),
+      ] }));
+      renderDialog();
+      await waitFor(() => expect(offered()).toEqual(['MSA — v3', 'DPA — v4']));
+      expect(screen.getByTestId('agreements-send-templates-unpublished')).toHaveTextContent(/^1 template /);
+      expect(screen.queryByTestId('agreements-send-templates-error')).toBeNull();
+      expect(templatesApi.getContractTemplate).not.toHaveBeenCalled();
+    });
+
     it('with nothing published it is not offered, and the field says why', async () => {
       const MORE_DRAFTS = template('t-4', 'SLA', version('t-4', 2, 'draft'));
       templatesApi.listContractTemplates.mockResolvedValue(resp({ data: [TEMPLATE, NDA] }));

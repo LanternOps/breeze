@@ -119,6 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Scegli un’organizzazione per vedere questa scheda",
     "chooseOrgToAdd": "Scegli un’organizzazione per aggiungere un asset di rete",
+    "addNeedsPermission": "Per aggiungere un asset di rete serve l’autorizzazione a modificare i dispositivi.",
     "chooseOrgToScan": "Scegli un’organizzazione per avviare una scansione",
     "chooseOrgForUse": "Scegli un’organizzazione per vederlo",
     "useUnknown": "Scegli un’organizzazione per vedere chi usa questo modello prima di eliminarlo",

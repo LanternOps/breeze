@@ -407,7 +407,7 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
             </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-4">
             {/* #9962 (settings rules 3 + 4): the ORG level of the one document
                 accent chain (resolveDocumentBrand) — it overrides the partner's
                 Branding colour on this org's quotes and invoices, and while

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ScimProvisioningPanel } from './ScimProvisioningPanel';
 import type { PortalScimStatusView, PortalScimTokenView } from './types';
@@ -219,4 +220,80 @@ describe('ScimProvisioningPanel: a token is created and the status is still bein
     held[1]!();
     expect(await screen.findByTestId('portal-scim-token-row')).toBeInTheDocument();
   });
+});
+
+it('the focus goes to the label when the form opens, and back to the button after Cancel', async () => {
+  mockStatus(view());
+  render(<ScimProvisioningPanel orgId={ORG} canEdit />);
+  const create = await screen.findByTestId('portal-scim-create');
+  expect(document.body).toHaveFocus();
+  create.focus();
+  fireEvent.click(create);
+  expect(screen.getByTestId('portal-scim-label')).toHaveFocus();
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  fireEvent.click(cancel);
+  expect(screen.getByTestId('portal-scim-create')).toHaveFocus();
+});
+
+describe('the focus after a window of the panel', () => {
+  const SECOND = token({ id: '44444444-4444-4444-8444-444444444444', label: 'Second' });
+  const revokes = () => screen.getAllByTestId('portal-scim-revoke');
+  const ask = async (status: number) => {
+    let tokens = [token(), SECOND];
+    fetchWithAuthMock.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method !== 'DELETE') return json({ data: view({ tokens }) });
+      if (status !== 204) return json({ error: 'x' }, status);
+      tokens = [SECOND];
+      return json(null, 204);
+    });
+    render(<ScimProvisioningPanel orgId={ORG} canEdit />);
+    await screen.findAllByTestId('portal-scim-revoke');
+    revokes()[0]!.focus();
+    fireEvent.click(revokes()[0]!);
+  };
+
+  it('a question that is closed, also after a refusal, gives it back to its button', async () => {
+    await ask(500);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(revokes()[0]).toHaveFocus();
+    fireEvent.click(revokes()[0]!);
+    fireEvent.click(screen.getByTestId('portal-scim-revoke-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('portal-scim-revoke-confirm')).toHaveAttribute('aria-disabled', 'false'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(revokes()[0]).toHaveFocus();
+  });
+
+  it('a revoked token took its button along: the heading of the panel has it', async () => {
+    await ask(204);
+    fireEvent.click(screen.getByTestId('portal-scim-revoke-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('portal-scim-revoke-dialog')).toBeNull());
+    expect(screen.getByRole('heading', { level: 3 })).toHaveFocus();
+  });
+
+  it.each([[true, 'on "Create token"'], [false, 'on the heading when that has gone']])('the secret is put away (still creatable: %s): %s', async (proven) => {
+    let created = false;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { created = true; return json({ data: { token: SECRET } }, 201); }
+      return json({ data: view({ tokens: [], tenant: { proven: proven || !created, tenantId: TID } }) });
+    });
+    render(<ScimProvisioningPanel orgId={ORG} canEdit />);
+    fireEvent.click(await screen.findByTestId('portal-scim-create'));
+    fireEvent.change(screen.getByTestId('portal-scim-label'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByTestId('portal-scim-create-submit'));
+    const done = await screen.findByTestId('portal-scim-secret-done');
+    if (!proven) await waitFor(() => expect(screen.queryByTestId('portal-scim-create')).toBeNull());
+    done.focus();
+    fireEvent.click(done);
+    expect(screen.queryByTestId('portal-scim-secret')).toBeNull();
+    expect(proven ? screen.getByTestId('portal-scim-create') : screen.getByRole('heading', { level: 3 })).toHaveFocus();
+  });
+});
+
+it('writes when a token was last used in the language of the person', async () => {
+  formatsIn('de-DE');
+  mockStatus(view({ tokens: [token({ lastUsedAt: '2026-11-15T10:00:00.000Z' })] }));
+  render(<ScimProvisioningPanel orgId={ORG} canEdit />);
+  expect(await screen.findByTestId('portal-scim-token-row')).toHaveTextContent(/15\.11\.2026, \d/);
 });

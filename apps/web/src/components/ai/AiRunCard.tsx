@@ -9,6 +9,7 @@ import { showToast } from '@/components/shared/Toast';
 import MaturityBadge from '@/components/shared/MaturityBadge';
 import { downloadArtifact } from '@/lib/downloadArtifact';
 import { formatCurrency } from '@/lib/i18n/format';
+import { formatBytes } from '@/lib/utils';
 import type { ChatRunProgressEntry, ChatRunState } from '@/stores/processStreamEvent';
 import { ApprovalReauthEntry } from '../approvals/ApprovalReauthField';
 import { useApprovalReauth } from '../approvals/useApprovalReauth';
@@ -145,12 +146,6 @@ function isSettled(status: string | undefined): boolean {
 
 function isTerminal(status: string): boolean {
   return TERMINAL_BY_STATUS[status as AiAgentRunStatus] === true;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /**
@@ -363,11 +358,26 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
       return { ...cur, [id]: message };
     });
 
+  // A step that asks for the password takes the person to its field once it is
+  // drawn, unless they went on to another control while the answer was away.
+  const fieldWanted = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const button = fieldWanted.current;
+    fieldWanted.current = null;
+    // Safari gives a pressed button no focus: then it is on what stands around it.
+    if (!button || !document.activeElement?.contains(button)) return;
+    button.closest('li')?.querySelector('input')?.focus();
+  }, [stepErrors]);
+  const askReauth = (id: string, button: HTMLElement) => {
+    fieldWanted.current = button;
+    setStepError(id, reauth.message('reauthRequired'));
+  };
+
   const decide = async (intent: PolledIntent & { id: string }, decision: 'approve' | 'deny', button: HTMLElement) => {
     const requestId = intent.approvalRequestId;
     if (!requestId || decidingIds.has(intent.id)) return;
     if (decision === 'approve' && !reauth.ready(intent.id)) {
-      setStepError(intent.id, reauth.message('reauthRequired'));
+      askReauth(intent.id, button);
       return;
     }
     hold(button);
@@ -399,10 +409,12 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
       if (copy) showToast({ type: 'error', message: t(/* i18n-dynamic */ copy) });
     } catch (err) {
       // #13279: the critical re-auth's own failures, in the inbox's copy, on
-      // the step itself (runAction has already toasted the server's refusal).
+      // the step itself (runAction has already toasted the server's refusal,
+      // except `reauth_required`: that is said at the field alone).
       const reauthKind = reauth.failure(intent.id, err, secret, secretSent);
       if (reauthKind) {
-        setStepError(intent.id, reauth.message(reauthKind));
+        if (reauthKind === 'reauthRequired') askReauth(intent.id, button);
+        else setStepError(intent.id, reauth.message(reauthKind));
         return;
       }
       // #13572: the request's target was removed (the 410, or the 409 once

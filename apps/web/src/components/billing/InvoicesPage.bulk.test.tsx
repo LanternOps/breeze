@@ -172,7 +172,7 @@ describe('InvoicesPage bulk actions', () => {
       const draft = screen.getByTestId(`invoices-bulk-issue-hours-${I1}`);
       expect(draft).toHaveTextContent('Work a');
       expect(draft).toHaveTextContent('On the invoice: 2 h ($200.00)');
-      expect(draft).toHaveTextContent('On the timesheet: 1.5 h ($150.00)');
+      expect(draft).toHaveTextContent('On the timesheet or part now: 1.5 h ($150.00)');
       expect(screen.queryByTestId(`invoices-bulk-issue-hours-${I2}`)).toBeNull();
       expect(screen.getByTestId(`invoices-bulk-issue-leaveOut-${I1}`)).toBeChecked();
       expect(question).toHaveTextContent('1 draft is left out and not issued.');
@@ -239,7 +239,7 @@ describe('InvoicesPage bulk actions', () => {
       hoursAnswer = failed as () => Promise<Response>;
       await open();
       const notice = await screen.findByTestId('invoices-bulk-issue-hours-failed');
-      expect(notice).toHaveTextContent('Could not check whether time entries changed');
+      expect(notice).toHaveTextContent('Could not check whether time or parts changed');
       expect(notice).not.toHaveTextContent(/can issue now/i);
       expect(confirmButton()).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(confirmButton());
@@ -284,7 +284,7 @@ describe('InvoicesPage bulk actions', () => {
       answer(issued({ total: 2, skipped: 1, hoursTakenNotIssued: [I1], notIssued: [I1] }));
       fireEvent.click(confirmButton());
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'warning', message: expect.stringMatching(/bill the hours of the timesheet, but could not be issued.*11111111/i),
+        type: 'warning', message: expect.stringMatching(/were updated, but could not be issued.*11111111/i),
       })));
       // Named once, and still ticked.
       expect(showToast.mock.calls.filter(([toast]) => String(toast.message).includes('11111111'))).toHaveLength(1);
@@ -367,16 +367,23 @@ describe('InvoicesPage bulk actions', () => {
     };
     const note = () => screen.getByTestId('invoices-bulk-delete-contract');
 
-    it('says that the billing period stays billed, and deletes only then', async () => {
+    it('says what happens to a billing period if the draft billed one, and deletes only then', async () => {
       let answer!: (r: Response) => void;
       contractAnswer = () => new Promise((resolve) => { answer = resolve; });
       const confirm = await ask();
       fireEvent.click(confirm);
       expect(deletes()).toEqual([]);
       await act(async () => { answer(json({ data: [I2] })); });
-      expect(note()).toHaveTextContent(/does not release the contract's billing period: it stays billed and no new invoice is made/);
+      // A contract's line can be on a draft that billed no period: nothing is claimed of it.
+      expect(note()).toHaveTextContent(/If one of them billed the contract's period, deleting it does not release that period: it stays billed and no new invoice is made/);
       fireEvent.click(confirm);
       await waitFor(() => expect(deletes()).toHaveLength(1));
+    });
+
+    it('names each draft with its organization and its amount: a draft has no number', async () => {
+      contractAnswer = () => Promise.resolve(json({ data: [I1, I2] }));
+      await ask();
+      await waitFor(() => expect(note()).toHaveTextContent('Draft invoice 11111111 (o1 · $10.00), Draft invoice 22222222 (o1 · $20.00).'));
     });
 
     it('says nothing about contracts when none of the drafts bills one', async () => {
@@ -394,6 +401,73 @@ describe('InvoicesPage bulk actions', () => {
         fireEvent.click(confirm);
         await waitFor(() => expect(deletes()).toHaveLength(1));
       });
+  });
+
+  describe('deleting a draft that replaced the invoice of a quote', () => {
+    const I3 = '33333333-3333-3333-3333-333333333333';
+    const I4 = '44444444-4444-4444-4444-444444444444';
+    const note = () => screen.getByTestId('invoices-bulk-delete-contract');
+    const reads = () => fetchWithAuth.mock.calls.map((c) => String(c[0])).filter((url) => /^\/invoices\/\d{8}-/.test(url));
+    const of = (id: string, source?: unknown) => () => Promise.resolve(json({ data: { invoice: { id }, lines: [], source } }));
+    /** I1 replaced nothing; I4 is issued already, so it is not deleted. */
+    const ask = async (details: Record<string, () => Promise<Response>>, contracts: () => Promise<Response> = () => Promise.resolve(json({ data: [] }))) => {
+      const rows = [
+        INVOICES[0]!,
+        { ...INVOICES[1]!, replacesInvoiceId: 'void-2' },
+        { ...INVOICES[1]!, id: I3, replacesInvoiceId: 'void-3' },
+        { ...INVOICES[1]!, id: I4, status: 'sent', invoiceNumber: 'INV-4', replacesInvoiceId: 'void-4' },
+      ];
+      const before = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+        const detail = details[String(url).replace('/invoices/', '')];
+        if (detail) return detail();
+        if (String(url).startsWith('/invoices/drafts/of-contracts')) return contracts();
+        return /^\/invoices(\?|$)/.test(String(url)) ? Promise.resolve(json({ data: rows })) : before(url, init);
+      });
+      render(<InvoicesPage />);
+      for (const id of [I1, I2, I3, I4]) fireEvent.click(await screen.findByTestId(`invoices-table-select-${id}`));
+      fireEvent.click(screen.getByTestId('invoices-bulk-action-delete'));
+      return screen.findByTestId('invoices-bulk-delete-confirm');
+    };
+
+    it('says that the lines of the quote cannot be billed again, with the drafts it is true for', async () => {
+      const confirm = await ask({ [I2]: of(I2, { fromQuote: true }), [I3]: of(I3, { fromQuote: false }) });
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(note()).toHaveTextContent(/replaced the invoice of an accepted quote: Draft invoice 22222222 \(o1 · \$20\.00\)\. .*the lines of the quote cannot be billed again with "Reissue as a new draft"/);
+      expect(note()).not.toHaveTextContent(/33333333|could not be checked/);
+      // Only a draft that replaced an invoice is asked about.
+      expect(reads().sort()).toEqual([`/invoices/${I2}`, `/invoices/${I3}`]);
+    });
+
+    it('waits for the answer before it deletes', async () => {
+      let answer!: () => void;
+      const confirm = await ask({ [I2]: () => new Promise((resolve) => { answer = () => void of(I2, { fromQuote: true })().then(resolve); }), [I3]: of(I3, { fromQuote: false }) });
+      await waitFor(() => expect(reads()).toHaveLength(2));
+      fireEvent.click(confirm);
+      expect(fetchWithAuth.mock.calls.filter((c) => String(c[0]).includes('/bulk-delete'))).toEqual([]);
+      await act(async () => { answer(); });
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
+    });
+
+    it('says nothing about quotes when none of the drafts came from one', async () => {
+      const confirm = await ask({ [I2]: of(I2, { fromQuote: false }), [I3]: of(I3, { fromQuote: false }) });
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(reads()).toHaveLength(2);
+      expect(note()).toBeEmptyDOMElement();
+    });
+
+    it.each([
+      ['a refused read', () => Promise.resolve(json({ error: 'x' }, 500))],
+      ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['an older API', of(I3)],
+    ])('says that it could not be checked after %s, names the draft it knows, and still deletes', async (_name, unread) => {
+      const confirm = await ask({ [I2]: of(I2, { fromQuote: true }), [I3]: unread });
+      await waitFor(() => expect(note()).toHaveTextContent(/could not be checked whether one of these drafts replaced the invoice of an accepted quote/));
+      expect(note()).toHaveTextContent(/accepted quote: Draft invoice 22222222 \(o1 · \$20\.00\)\./);
+      expect(note()).not.toHaveTextContent(/bills a contract/);
+      fireEvent.click(confirm);
+      await waitFor(() => expect(fetchWithAuth.mock.calls.some((c) => String(c[0]).includes('/bulk-delete'))).toBe(true));
+    });
   });
 
   it('selects rows and posts ids to /invoices/bulk-delete', async () => {
@@ -439,8 +513,9 @@ describe('InvoicesPage bulk actions', () => {
     // Void dialog should appear.
     await screen.findByTestId('invoices-bulk-void-dialog');
 
-    // What is not released: the period of a contract.
+    // What is not released: the period of a contract, and the lines of a quote.
     expect(screen.getByTestId('invoices-bulk-void-dialog')).toHaveTextContent('billing period of a contract stays billed');
+    expect(screen.getByTestId('invoices-bulk-void-dialog')).toHaveTextContent('The lines of a quote are not released');
 
     // Submit is disabled while reason is empty.
     expect(screen.getByTestId('invoices-bulk-void-submit')).toBeDisabled();

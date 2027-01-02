@@ -8,7 +8,9 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
-import { priorityConfig, type TicketPriority } from '../tickets/ticketConfig';
+import type { TicketPriority } from '../tickets/ticketConfig';
+import { PRIORITY_OPTIONS, translatedPriorityLabel, type TFunction } from '../tickets/ticketWorkbenchTypes';
+import { fetchTicketConfig, type TicketConfig } from '../../lib/ticketConfigApi';
 import { parseSlaMinutes } from './slaMinutes';
 import { useDiscardGuard } from './useDiscardGuard';
 import { useUnsavedForm } from './unsavedForms';
@@ -100,9 +102,9 @@ export function moveWithinSiblings(cats: Category[], id: string, dir: -1 | 1): s
   return order;
 }
 
-function defaultsSummary(c: Category): string {
+function defaultsSummary(c: Category, config: TicketConfig | null, t: TFunction): string {
   const parts: string[] = [];
-  if (c.defaultPriority) parts.push(priorityConfig[c.defaultPriority as TicketPriority]?.label ?? c.defaultPriority);
+  if (c.defaultPriority) parts.push(translatedPriorityLabel(config, c.defaultPriority as TicketPriority, t));
   if (c.responseSlaMinutes != null) parts.push(i18n.t('settings:ticketCategoriesPage.responseMinutes', { count: c.responseSlaMinutes }));
   if (c.resolutionSlaMinutes != null) parts.push(i18n.t('settings:ticketCategoriesPage.resolveMinutes', { count: c.resolutionSlaMinutes }));
   return parts.length > 0 ? parts.join(' · ') : '—';
@@ -118,6 +120,8 @@ export default function TicketCategoriesPage() {
   const mayChange = useMayChange('tickets', 'write', { partnerWide: true }) && !ofOneOrganization;
   const [categories, setCategories] = useState<Category[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
+  /** The partner's own names of the priorities; null falls back to the general words. */
+  const [config, setConfig] = useState<TicketConfig | null>(null);
   // False until the first answer: a list that is read again stays, also an empty one.
   const [everRead, setEverRead] = useState(false);
   // Counts the reads that failed since the last good one: each is said anew.
@@ -147,6 +151,11 @@ export default function TicketCategoriesPage() {
   // As the edit was opened: only what differs from it can be lost.
   const opened = useRef(draft);
   const editDirty = editingId !== null && JSON.stringify(draft) !== JSON.stringify(opened.current);
+  /** A target that was stored is taken as it is, also one that could not be typed any more. */
+  const targetOf = (field: (typeof SLA_FIELDS)[number]['field']) => {
+    const text = draft[field];
+    return text !== '' && text === opened.current[field] ? Number(text) : slaOf(text);
+  };
   useUnsavedForm(editDirty);
   useUnsavedForm(name.trim() !== '');
   // What takes the place of the open edit once its text may go.
@@ -222,6 +231,12 @@ export default function TicketCategoriesPage() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void fetchTicketConfig().then((read) => { if (!cancelled) setConfig(read); });
+    return () => { cancelled = true; };
+  }, []);
+
   const create = useCallback(async () => {
     if (adding) return;
     if (!name.trim()) {
@@ -290,7 +305,7 @@ export default function TicketCategoriesPage() {
 
   const saveEdit = useCallback(async (id: string) => {
     if (!draft.name.trim() || saving) return;
-    const invalidField = SLA_FIELDS.find(({ field }) => slaOf(draft[field]) === undefined)?.id
+    const invalidField = SLA_FIELDS.find(({ field }) => targetOf(field) === undefined)?.id
       ?? (validDefaultTimeEntryMinutes ? undefined : 'edit-time-entry-minutes');
     if (invalidField) {
       setShowInvalid(true);
@@ -302,8 +317,8 @@ export default function TicketCategoriesPage() {
       color: draft.color,
       parentId: draft.parentId || null,
       defaultPriority: draft.defaultPriority || null,
-      responseSlaMinutes: slaOf(draft.responseSlaMinutes),
-      resolutionSlaMinutes: slaOf(draft.resolutionSlaMinutes),
+      responseSlaMinutes: targetOf('responseSlaMinutes'),
+      resolutionSlaMinutes: targetOf('resolutionSlaMinutes'),
       defaultTimeEntryMinutes: draft.defaultTimeEntryMinutes === '' ? null : Number(draft.defaultTimeEntryMinutes),
       defaultWorkTypeId: draft.defaultWorkTypeId,
     };
@@ -372,8 +387,8 @@ export default function TicketCategoriesPage() {
         {t('ticketCategoriesPage.intro')}</p>
 
       <ReadOnlyNote allowed={mayChange} className="mt-4" />
-      {mayChange && <div className="mt-4 flex items-end gap-2">
-        <div className="flex-1">
+      {mayChange && <div className="mt-4 flex flex-wrap items-end gap-2">
+        <div className="min-w-40 flex-1">
           <label className="text-sm font-medium" htmlFor="cat-name">{t('ticketCategoriesPage.newCategory')}</label>
           <input
             ref={nameInput}
@@ -396,7 +411,7 @@ export default function TicketCategoriesPage() {
         <select
           value={createParentId}
           onChange={(e) => setCreateParentId(e.target.value)}
-          className="rounded-md border bg-background px-2.5 py-1.5 text-sm"
+          className="min-w-0 max-w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
           aria-label={t('ticketCategoriesPage.parentCategory')}
           data-testid="ticket-categories-parent-input"
         >
@@ -410,7 +425,7 @@ export default function TicketCategoriesPage() {
           onClick={() => void create()}
           aria-disabled={!name.trim() || adding}
           aria-describedby={name.trim() ? undefined : 'category-add-missing'}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-categories-create-button"
         >
           {t('ticketCategoriesPage.add')}</button>
@@ -418,7 +433,8 @@ export default function TicketCategoriesPage() {
         <div className="sr-only"><MissingFieldsHint id="category-add-missing" fields={name.trim() ? [] : [t('ticketCategoriesPage.newCategory')]} /></div>
       </div>}
 
-      <table className="mt-4 min-w-full divide-y" data-testid="ticket-categories-table">
+      <div className="mt-4 overflow-x-auto">
+      <table className="min-w-full divide-y" data-testid="ticket-categories-table">
         <thead className="bg-muted/40">
           <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             <th className="px-4 py-2">{t('ticketCategoriesPage.name')}</th>
@@ -451,13 +467,13 @@ export default function TicketCategoriesPage() {
                 <td className="px-4 py-2 text-sm">
                   {/* Indent here, not on the cell: the density rules set the cell's
                       px-4 padding with !important and would flatten the hierarchy. */}
-                  <div className={c.depth > 0 ? 'pl-6' : undefined} data-testid={`ticket-category-name-${c.id}`}>
+                  <div className={`min-w-32 [overflow-wrap:anywhere] ${c.depth > 0 ? 'pl-6' : ''}`} data-testid={`ticket-category-name-${c.id}`}>
                     {c.depth > 0 && <span className="mr-1.5 text-muted-foreground" aria-hidden="true">└</span>}
                     <span className="mr-1.5 inline-block h-3 w-3 rounded-sm align-middle" style={{ backgroundColor: c.color }} />
                     {c.name}
                   </div>
                 </td>
-                <td className="px-4 py-2 text-sm text-muted-foreground">{defaultsSummary(c)}</td>
+                <td className="px-4 py-2 text-sm text-muted-foreground">{defaultsSummary(c, config, t)}</td>
                 <td className="px-4 py-2 text-sm">{c.isActive ? t('ticketCategoriesPage.active') : t('ticketCategoriesPage.inactive')}</td>
                 <td className="px-4 py-2 text-right space-x-2">
                   {mayChange && <>
@@ -554,16 +570,16 @@ export default function TicketCategoriesPage() {
                           data-testid="ticket-category-edit-priority"
                         >
                           <option value="">{t('ticketCategoriesPage.none')}</option>
-                          {(Object.keys(priorityConfig) as TicketPriority[]).map((p) => (
-                            <option key={p} value={p}>{priorityConfig[p].label}</option>
+                          {PRIORITY_OPTIONS.map((p) => (
+                            <option key={p} value={p}>{translatedPriorityLabel(config, p, t)}</option>
                           ))}
                         </select>
                       </div>
-                      <p className="col-span-2 text-xs text-amber-700" data-testid="ticket-category-sla-direction-note">
+                      <p className="col-span-2 text-xs text-warning-ink" data-testid="ticket-category-sla-direction-note">
                         {t('ticketCategoriesPage.categorySlaOverridesOrgNote')}
                       </p>
                       {SLA_FIELDS.map(({ field, id, testId, label }) => {
-                        const invalid = showInvalid && slaOf(draft[field]) === undefined;
+                        const invalid = showInvalid && targetOf(field) === undefined;
                         return (
                           <div key={field}>
                             <label className="text-xs font-medium" htmlFor={id}>{t(/* i18n-dynamic */ label)}</label>
@@ -621,7 +637,7 @@ export default function TicketCategoriesPage() {
                         onClick={() => void saveEdit(c.id)}
                         aria-disabled={saving || !draft.name.trim()}
                         aria-describedby={draft.name.trim() ? undefined : 'category-edit-missing'}
-                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         data-testid={`ticket-category-save-${c.id}`}
                       >
                         {t('ticketCategoriesPage.save')}</button>
@@ -641,6 +657,7 @@ export default function TicketCategoriesPage() {
           ))}
         </tbody>
       </table>
+      </div>
       {discardDialog}
     </div>
   );

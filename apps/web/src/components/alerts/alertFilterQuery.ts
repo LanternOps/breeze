@@ -29,6 +29,9 @@ const isDeviceEntry = (entry: Entry): boolean =>
 /** Whether a condition on a device is in the entry at any depth; `deviceId` names one too. */
 export const namesDevice = (entry: Entry): boolean =>
   isGroup(entry) ? entry.conditions.some(namesDevice) : isDeviceField(entry.field) || entry.field === 'deviceId';
+/** A condition on a custom field: its chip needs the field's name at once. */
+export const namesCustomField = (entry: Entry): boolean =>
+  isGroup(entry) ? entry.conditions.some(namesCustomField) : isDeviceField(entry.field) && entry.field.startsWith(`${DEVICE_PREFIX}custom.`);
 
 function mapFields<T extends Entry>(entry: T, map: (field: string) => string): T {
   if (Array.isArray((entry as Partial<FilterConditionGroup> | null)?.conditions)) {

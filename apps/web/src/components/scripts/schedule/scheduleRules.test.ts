@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ownerOf, prefillFor, scheduleBlock,
+  ownerOf, prefillFor, scheduleBlock, systemCheck,
   type ScheduleRights, type ScheduleScript, type ScheduleTarget,
 } from './scheduleRules';
 
@@ -111,6 +111,31 @@ describe('scheduleBlock', () => {
     expect(scheduleBlock(worst, groups(PARTNER), { ...none, mayWrite: true, managesPartnerWide: true })).toBe('partner_script');
     expect(scheduleBlock(worst, devices(ORG_B), { ...none, mayWrite: true })).toBe('script_other_owner');
     expect(scheduleBlock({ ...worst, orgId: null }, groups(PARTNER), { ...none, mayWrite: true, managesPartnerWide: true })).toBe('elevated');
+  });
+});
+
+describe('systemCheck', () => {
+  const rows = (...systems: Array<string | undefined>) => systems.map((os, i) => ({ id: `d${i + 1}`, name: `PC-${i + 1}`, os }));
+  const all = ['windows', 'macos', 'linux'];
+
+  it('finds the chosen devices whose system the script does not support', () => {
+    const devices = rows('windows', 'macos', 'linux', 'windows');
+    expect(systemCheck(['windows'], devices)).toEqual({ unsupported: [devices[1], devices[2]], unknown: 0, unnamed: false });
+    expect(systemCheck(all, devices)).toEqual({ unsupported: [], unknown: 0, unnamed: false });
+  });
+
+  it('claims nothing of a device whose system is not known, and says that there is one', () => {
+    const devices = rows('windows', undefined, '');
+    expect(systemCheck(['windows'], devices)).toEqual({ unsupported: [], unknown: 2, unnamed: true });
+    expect(systemCheck(['linux'], devices)).toEqual({ unsupported: [devices[0]], unknown: 2, unnamed: false });
+    // Whatever it is, the script supports it.
+    expect(systemCheck(all, devices)).toEqual({ unsupported: [], unknown: 0, unnamed: false });
+  });
+
+  it('for a target without a list of devices, goes by the systems in it', () => {
+    expect(systemCheck(['windows'], undefined, ['windows', 'macos'])).toEqual({ unsupported: [], unknown: 0, unnamed: true });
+    expect(systemCheck(['windows'], undefined, ['windows'])).toMatchObject({ unnamed: false });
+    expect(systemCheck(['windows'], undefined)).toMatchObject({ unnamed: false });
   });
 });
 

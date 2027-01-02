@@ -66,6 +66,8 @@ configRoutes.get('/', (c) => {
       // off. A temporary rollout flag; W7 of the browser remote desktop plan
       // removes it. Nothing reads it yet.
       browserDesktop: browserDesktopEnabled(),
+      // OAuth sign-in for programs (MCP): the same test as in index.ts, which mounts its routes.
+      mcpOAuth: process.env.MCP_OAUTH_ENABLED === 'true',
     },
     // Feature maturity registry: hidden features this server un-hides
     // (BREEZE_PREVIEW_FEATURES ∩ registry hidden keys), registry order. Absent

@@ -8,7 +8,7 @@ vi.mock('../../lib/permissions', () => ({
   hasPermission: (_p: unknown, r: string, a: string) => h.granted.has(`${r}:${a}`),
 }));
 vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => null }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [] }) }) }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [] }) }), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import AlertDetails from './AlertDetails';

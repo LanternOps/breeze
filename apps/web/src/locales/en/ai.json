@@ -178,7 +178,7 @@
     "unflagConversation": "Unflag conversation",
     "flagConversation": "Flag conversation for review",
     "flaggedLocked": "Flagged for review. Only your service provider can remove the flag.",
-    "closeShortcut": "Close (Cmd+Shift+A)",
+    "closeShortcut": "Close ({{keys}})",
     "searchPlaceholder": "Search conversations...",
     "noResults": "No results found",
     "untitledConversation": "Untitled conversation",
@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office is not enabled on this instance.",
       "description": "Set <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (the Entra add-in app registration) on the API and reload."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office is turned off for your partner.",
+      "description": "Whoever runs this Breeze server turns it on for each partner separately. Ask them to turn it on, then reload this page."
+    },
     "title": "Client organizations",
     "description": "Provision Breeze AI for Office per client org: map the Entra tenant, grant admin consent, enable the policy, deploy the add-ins.",
     "object": "organizations",
@@ -303,7 +307,8 @@
     },
     "manage": "Manage",
     "setUp": "Set up",
-    "policy": "Policy",
+    "editPolicy": "Edit policy",
+    "viewPolicy": "View policy",
     "unmap": "Unmap",
     "noOrganizations": "No organizations",
     "removeMapping": {
@@ -509,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "All apps",
-    "allOrgs": "Partner-wide",
+    "allOrgs": "All organizations",
     "org": "Org",
     "errors": {
       "delete": "Failed to delete template",
@@ -523,7 +528,7 @@
       "created": "Template created"
     },
     "title": "Prompt templates",
-    "description": "Shown in the add-in's empty-chat picker. \"All orgs\" templates reach every client org; org templates only theirs.",
+    "description": "Shown in the add-in's empty-chat picker. \"All organizations\" templates reach every client org; org templates only theirs.",
     "newTemplate": "New template",
     "object": "templates",
     "search": "Search by name, description, category or organization",
@@ -544,7 +549,7 @@
     "linkFailed": "The template in this link could not be opened. It may be gone, or you may not have access to it.",
     "categoryPlaceholder": "e.g. finance",
     "promptBody": "Prompt body",
-    "partnerWide": "All organizations (partner-wide)",
+    "partnerWide": "All organizations",
     "scopeImmutable": "Scope can't change after creation — delete and recreate to move it.",
     "appsHint": "Leave all unchecked to show this template in every app.",
     "saveChanges": "Save changes",
@@ -616,7 +621,7 @@
     "renameHint": "Double-click to rename"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "New tab (Cmd+Shift+N)",
+    "newTabShortcut": "New tab ({{keys}})",
     "new": "New"
   },
   "createTicketFromChatModal": {

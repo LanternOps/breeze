@@ -5,7 +5,8 @@ import { Loader2, Play, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
-import { runAction } from "@/lib/runAction";
+import { extractApiError } from "@/lib/apiError";
+import { ActionError, runAction } from "@/lib/runAction";
 import { useHashState } from "@/lib/useHashState";
 import { showToast } from "../shared/Toast";
 import { useDeviceOptions } from "../../hooks/useDeviceOptions";
@@ -70,7 +71,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
   const chosenIds = optionsKnown ? selectedIds.filter((id) => optionIds.has(id)) : selectedIds;
   const showAllScans = () => { window.location.hash = allScansHash(window.location.hash); };
   const startScan = async () => {
-    if (!optionsKnown || chosenIds.length === 0) return;
+    if (runningScan || !optionsKnown || chosenIds.length === 0) return;
     if (scanType === "custom" && customPath.trim() === "") {
       setPathMissing(true);
       pathRef.current?.focus();
@@ -95,6 +96,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     });
     let completedCount = 0;
     let failedCount = 0;
+    const reasons = new Set<string>();
     try {
       const body = {
         scanType,
@@ -119,10 +121,14 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                   body: JSON.stringify(body),
                 }),
               errorFallback: t("securitySecurityScanManager.scanRequestFailed"),
+              // Told once, under the button. A refusal keeps its own: a device that is not trusted is explained there.
+              suppressErrorToast: (status) => status !== 403,
             });
             completedCount++;
             itemMap.set(deviceId, "success");
-          } catch {
+          } catch (err) {
+            // The body holds what the server said: nothing without an answer.
+            if (err instanceof ActionError && err.status !== 403 && extractApiError(err.body, "")) reasons.add(err.message);
             failedCount++;
             itemMap.set(deviceId, "failed");
           }
@@ -148,16 +154,16 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
       }
       if (failedCount > 0 && completedCount === 0) {
         setError(
-          t("securitySecurityScanManager.allScanRequestsFailed", {
+          [t("securitySecurityScanManager.allScanRequestsFailed", {
             count: failedCount,
-          }),
+          }), ...reasons].join("\n"),
         );
       } else if (failedCount > 0) {
         setError(
-          t("securitySecurityScanManager.someScanRequestsFailed", {
+          [t("securitySecurityScanManager.someScanRequestsFailed", {
             failed: failedCount,
             total,
-          }),
+          }), ...reasons].join("\n"),
         );
       }
       scans.reload();
@@ -218,12 +224,6 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
     <div className="space-y-6">
       {managerHeader}
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {canScan && (
         <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="scan-start">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -261,7 +261,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
             </div>
           </div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="rounded-md border bg-muted/20 p-4">
               <p className="text-xs uppercase text-muted-foreground">
                 {t("securitySecurityScanManager.devices")}
@@ -346,8 +346,11 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                 <button
                   type="button"
                   onClick={startScan}
-                  disabled={!optionsKnown || chosenIds.length === 0 || runningScan}
-                  className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={!runningScan && (!optionsKnown || chosenIds.length === 0)}
+                  // Not `disabled`: the button keeps its focus while the requests are sent.
+                  aria-disabled={runningScan || undefined}
+                  aria-busy={runningScan || undefined}
+                  className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                 >
                   {runningScan ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -361,6 +364,15 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
                     "securitySecurityScanManager.scansAreQueuedImmediatelyOnSelectedDevices",
                   )}
                 </div>
+              </div>
+
+              {/* Always there, so that an error that appears in it is read out. */}
+              <div role="alert" data-testid="scan-start-error">
+                {error && (
+                  <div className="mt-4 whitespace-pre-line break-words rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                    {error}
+                  </div>
+                )}
               </div>
 
               {/* Scan submission progress */}

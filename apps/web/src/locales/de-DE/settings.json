@@ -625,8 +625,8 @@
         "partner": "Partner-Standard",
         "none": "Kein Standard"
       },
-      "noCrossFunding": "Nicht zwischen Breeze-Guthaben und dem eigenen Schlüssel des Partners ausweichen",
-      "crossFundingLocked": "Vom Partner nicht erlaubt",
+      "noCrossFunding": "Nur Ausweichmodelle verwenden, die gleich bezahlt werden: mit Breeze-Guthaben oder mit dem eigenen Schlüssel des Partners",
+      "crossFundingLocked": "Immer an: Der Partner erlaubt keinen Wechsel zwischen beiden",
       "fallbackInherit_one": "Erben — {{count}} Ausweichmodell (Partner)",
       "fallbackInherit_other": "Erben — {{count}} Ausweichmodelle (Partner)",
       "fallbackOnlyThese": "Nur diese Ausweichmodelle",
@@ -1063,7 +1063,7 @@
     "description": "Abzurechnende Zeiteinträge und Teile ab CSV (bis zu 366 Tage). Beinhaltet den Genehmigungsstatus.",
     "columnsNote": "Enthält für jeden Zeiteintrag die Tätigkeitsart und die vertraglich enthaltenen Minuten.",
     "from": "Von",
-    "to": "Zu",
+    "to": "Bis",
     "allOrganizations": "Alle Organisationen",
     "exporting": "Exportieren…",
     "downloadCsv": "Laden Sie CSV herunter",
@@ -1242,10 +1242,10 @@
   },
   "partnerRemoteAccess": {
     "title": "Anbieter von Remote-Tools",
-    "description": "Remote-Desktop-Tools von Drittanbietern (RustDesk, TeamViewer, AnyDesk usw.) konfigurieren, die gestartet werden, wenn auf einem Gerät <connect>Desktop verbinden</connect> ausgewählt wird. Für jedes Gerät muss in den benutzerdefinierten Feldern unter dem konfigurierten Schlüssel die passende gerätespezifische Kennung hinterlegt sein. Ohne Standardanbieter wird die integrierte WebRTC-Desktopsitzung verwendet.",
+    "description": "Remote-Desktop-Tools von Drittanbietern (RustDesk, TeamViewer, AnyDesk usw.) konfigurieren, die gestartet werden, wenn auf einem Gerät <connect>Desktop verbinden</connect> ausgewählt wird. Für jedes Gerät muss in den benutzerdefinierten Feldern unter dem konfigurierten Schlüssel die passende gerätespezifische Kennung hinterlegt sein. Ohne Standardanbieter wird Breeze Viewer verwendet.",
     "addProvider": "Anbieter hinzufügen",
-    "builtIn": "Integriert (Breeze WebRTC-Desktopsitzung)",
-    "builtInDescription": "Die Standardeinstellung. Connect Desktop öffnet eine browserinterne WebRTC-Sitzung mit dem Gerät. Kein Drittanbieter-Tool beteiligt.",
+    "builtIn": "Integriert (Breeze Viewer)",
+    "builtInDescription": "Die Standardeinstellung. „Desktop verbinden“ öffnet die App Breeze Viewer und verbindet sie mit dem Gerät. Kein Drittanbieter-Tool beteiligt.",
     "empty": "Keine zusätzlichen Remote-Tool-Anbieter konfiguriert. Klicken Sie auf <add>Anbieter hinzufügen</add>, um RustDesk, ScreenConnect, TeamViewer usw. zu integrieren.",
     "default": "Standard",
     "removeProvider": "Anbieter entfernen",
@@ -1693,54 +1693,6 @@
     "previewHeadline": "Melden Sie sich bei Ihrem Konto an",
     "previewDescription": "Ungefähre Vorschau des Techniker-Anmeldebildschirms.",
     "save": "Branding speichern"
-  },
-  "brandingEditor": {
-    "imagePreview": "{{title}} Vorschau",
-    "selectedFile": "Ausgewählt: {{fileName}}",
-    "fetchFailed": "Branding konnte nicht abgerufen werden",
-    "loadFailed": "Branding konnte nicht geladen werden",
-    "noOrganization": "Keine Organisation ausgewählt",
-    "saveFailed": "Branding konnte nicht gespeichert werden",
-    "uploadFailed": "Branding-Assets konnten nicht hochgeladen werden",
-    "saved": "Branding-Einstellungen gespeichert.",
-    "saveError": "Beim Speichern des Brandings ist ein Fehler aufgetreten.",
-    "resetSuccess": "Änderungen werden auf den zuletzt gespeicherten Zustand zurückgesetzt.",
-    "loading": "Branding-Einstellungen werden geladen...",
-    "title": "Branding-Redakteur",
-    "description": "Passen Sie Logos, Farben und Stil für {{name}} an.",
-    "reset": "Zurücksetzen",
-    "save": "Branding speichern",
-    "logos": "Logos",
-    "lightLogo": "Lichtmodus-Logo",
-    "lightLogoDescription": "Wird in E-Mails und im Portal auf hellem Hintergrund angezeigt.",
-    "logoHelp": "SVG oder PNG, empfohlen 512x512.",
-    "darkLogo": "Logo für den dunklen Modus",
-    "darkLogoDescription": "Wird auf dunklem Hintergrund und im dunklen Modus angezeigt.",
-    "favicon": "Favicon",
-    "browserIcon": "Browser-Symbol",
-    "browserIconDescription": "Wird in Browser-Registerkarten und Lesezeichen verwendet.",
-    "browserIconHelp": "ICO, PNG oder SVG (mindestens 32x32).",
-    "primaryColor": "Primärfarbe",
-    "secondaryColor": "Sekundärfarbe",
-    "customCss": "Benutzerdefiniertes CSS (erweitert)",
-    "customCssHelp": "CSS wird nach dem Speichern in Ihr Portal und Ihre E-Mail-Vorlagen eingefügt.",
-    "livePreview": "Live-Vorschau",
-    "emailPreview": "Vorschau der E-Mail-Vorlage",
-    "lightLogoPreview": "Leichte Logo-Vorschau",
-    "weeklySummary": "Zusammenfassung der wöchentlichen Aktivitäten",
-    "helloPreview": "Hallo Priya,",
-    "emailBodyPreview": "Sie haben diese Woche 12 Tickets geschlossen. Ihre durchschnittliche Antwortzeit betrug 23 Minuten.",
-    "viewDashboard": "Dashboard anzeigen",
-    "questions": "Fragen? {{email}}",
-    "portalPreview": "Vorschau des Portal-Brandings",
-    "faviconPreview": "Favicon-Vorschau",
-    "portalLogoPreview": "Vorschau des Portal-Logos",
-    "newRequest": "Neue Anfrage",
-    "openRequests": "Offene Anfragen",
-    "csatScore": "CSAT Punkte",
-    "darkLogoPreview": "Vorschau des dunklen Logos",
-    "darkHeader": "Header für den Dunkelmodus",
-    "darkAssetsPreview": "Vorschau auf Dark Assets"
   },
   "enrollmentKeys": {
     "createFailed": "Der Registrierungsschlüssel konnte nicht erstellt werden",
@@ -2223,6 +2175,7 @@
       "load": "Die Genehmigungssicherheitsrichtlinie konnte nicht geladen werden.",
       "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden."
     },
+    "noPartner": "Ihr Konto gehört zu keinem Partner. Die Regel des Partners dieser Organisation kann hier deshalb nicht angezeigt werden.",
     "scopeNote": "Ihr Partnerkonto legt diese Regel für alle Organisationen fest. Sie kann nur in den Partnereinstellungen geändert werden.",
     "partnerSettingsLink": "Genehmigungssicherheit in den Partnereinstellungen öffnen"
   },
@@ -2997,7 +2950,7 @@
     "disabled": "Deaktiviert",
     "managedByPartner": "Verwaltet durch Partner",
     "approvalMode": "Genehmigungsmodus",
-    "perStepDefault": "Pro Schritt (Standard)",
+    "perStepDefault": "Pro Schritt",
     "actionPlan": "Aktionsplan",
     "autoApprove": "Automatisch genehmigen",
     "hybridPlanAbort": "Hybridplan + Abbruch",
@@ -3072,12 +3025,12 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Geplante Sweeps",
-      "description": "Cron-Zeitpläne, die den Flotten-Sweep dieses Agenten ausführen. Partner legen die Basis fest; Organisationen können sie nur einschränken.",
-      "partnerOnly": "Sweep-Zeitpläne können nur an einen partnerweiten Agenten angehängt werden.",
+      "title": "Zeitpläne",
+      "description": "Cron-Zeitpläne, die diesen Agenten starten. Partner legen die Basis fest; Organisationen können sie nur einschränken.",
+      "partnerOnly": "Zeitpläne können nur an einen partnerweiten Agenten angehängt werden.",
       "loading": "Zeitpläne werden geladen …",
-      "loadFailed": "Sweep-Zeitpläne konnten nicht geladen werden.",
-      "empty": "Noch keine Sweep-Zeitpläne.",
+      "loadFailed": "Die Zeitpläne konnten nicht geladen werden.",
+      "empty": "Noch keine Zeitpläne.",
       "add": "Zeitplan hinzufügen",
       "edit": "Bearbeiten",
       "save": "Zeitplan speichern",
@@ -3115,9 +3068,9 @@
       "overrideHint": "Die Ausnahme dieser Organisation zur Partner-Basis. Sie läuft immer im Takt der Basis.",
       "overrideSummary": "Diese Organisation: {{state}} · {{kinds}}",
       "overrideSummaryNarrative": "Diese Organisation: {{state}}",
-      "tightenOnly": "Eine Ausnahme kann die Basis nur einschränken: Sie kann den Sweep deaktivieren oder Prüfungen entfernen, aber nie hinzufügen.",
+      "tightenOnly": "Eine Ausnahme kann die Basis nur einschränken: Sie kann die Läufe deaktivieren oder Prüfungen entfernen, aber nie hinzufügen.",
       "noKinds": "Keine Prüfungen",
-      "lastRun": "Letzter Lauf {{at}} · {{admitted}} von {{total}} Organisationen geprüft, {{skipped}} übersprungen.",
+      "lastRun": "Letzter Lauf {{at}} · für {{admitted}} von {{total}} Organisationen gestartet, {{skipped}} übersprungen.",
       "nextRun": "Nächster Lauf {{at}} ({{timezone}})",
       "nextRunInvalid": "Ungültiger Zeitplan",
       "nextRunNone": "Im nächsten Jahr fällt kein Lauf an.",
@@ -3146,7 +3099,7 @@
         "baselineIsOverride": "Dieser Zeitplan ist bereits eine Ausnahme. Ausnahmen können nicht verkettet werden.",
         "baselineNotPartnerRow": "Diese Basis hat keinen Eigentümer und kann nicht überschrieben werden.",
         "baselineAgentMismatch": "Diese Basis gehört zu einem anderen Agenten.",
-        "agentNotPartnerWide": "Sweep-Zeitpläne erfordern einen partnerweiten Agenten.",
+        "agentNotPartnerWide": "Zeitpläne können nur an einen partnerweiten Agenten angehängt werden.",
         "agentKindNotTriage": "Nur ein Triage-Agent kann geplant werden.",
         "agentKindNotDesigner": "Ein Flottendesign-Zeitplan muss auf einen Flottendesigner-Agenten abzielen.",
         "agentKindNotPatch": "Ein Patch-Plan-Zeitplan muss auf einen Patch-Agenten abzielen.",
@@ -3362,6 +3315,7 @@
       "severities": "Wählen Sie mindestens einen Schweregrad aus.",
       "org": "Wählen Sie eine Organisation aus, bevor Sie einen organisationseigenen Agenten anlegen.",
       "allKindsTaken": "Für diesen Eigentümer gibt es bereits zu jeder Art einen Agenten. Bearbeiten Sie stattdessen einen vorhandenen Agenten.",
+      "actAck": "Bestätigen Sie zuerst die Aussage unter „Was dieser Agent tun darf“.",
       "unsavedSchedule": "Sie haben einen nicht gespeicherten Zeitplan. Speichern oder verwerfen Sie ihn, bevor Sie den Agenten speichern."
     },
     "editor": {
@@ -3371,7 +3325,8 @@
       "scopeLegend": "Gilt für",
       "allOrgs": "Alle Organisationen",
       "allOrgsHint": "(partnerweite Grundlinie)",
-      "thisOrg": "Nur diese Organisation"
+      "thisOrg": "Nur diese Organisation",
+      "thisOrgNeedsOrg": "Wählen Sie zuerst in der Kopfzeile eine Organisation aus."
     },
     "sections": {
       "scope": "Wann er ausgeführt wird",
@@ -5587,6 +5542,7 @@
         "read_only": "Schreibgeschützt: für den Agenten immer verfügbar, daher hat dieser Eintrag keine Wirkung."
       },
       "remove": "Entfernen",
+      "removeFor": "Entfernen: {{name}}",
       "operationsCount_one": "{{selected}} von {{total}} Vorgang",
       "operationsCount_other": "{{selected}} von {{total}} Vorgängen",
       "capabilityCount_one": "{{count}} Fähigkeit",
@@ -5596,9 +5552,11 @@
       "ungrantedOperations_one": "{{count}} nicht gewährter Vorgang zu prüfen",
       "ungrantedOperations_other": "{{count}} nicht gewährte Vorgänge zu prüfen",
       "ungrantedOperationsReview": "Prüfen",
+      "ungrantedOperationsReviewFor": "Prüfen: {{name}}",
       "ungrantedOperationsHint": "Diese Fähigkeit wurde vollständig gewählt, aber dieser Agent hat diese Vorgänge nicht. Haken Sie die an, die er haben soll, und speichern Sie dann. „Nicht mehr verfolgen“ entfernt diesen Hinweis und gewährt nichts.",
       "ungrantedOperationTag": "Nicht gewährt",
       "ungrantedOperationsStopTracking": "Nicht mehr verfolgen",
+      "ungrantedOperationsStopTrackingFor": "Nicht mehr verfolgen: {{name}}",
       "highImpactConfirm": {
         "title": "Vorgänge aus „{{capability}}“ gewähren?",
         "message_one": "„{{capability}}“ ist eine Fähigkeit mit hoher Auswirkung. Damit kommt {{count}} Vorgang hinzu, den dieser Agent ausführen kann.",
@@ -6729,10 +6687,6 @@
       "use": "Verwenden"
     }
   },
-  "roleSelector": {
-    "currentRole": "Aktuelle Rolle",
-    "assignNewRole": "Weisen Sie eine neue Rolle zu"
-  },
   "rolesPage": {
     "loadingRoles": "Rollen werden geladen...",
     "accessDenied": "Sie haben keine Berechtigung, Rollen zu verwalten.",
@@ -7523,12 +7477,14 @@
       "settingsSaved": "Einstellungen gespeichert",
       "typeSaved": "Organisationstyp gespeichert"
     },
+    "extensionsEmpty": "Keine Erweiterung fügt Einstellungen für eine Organisation hinzu.",
     "errors": {
       "fetchDetails": "Organisationsdetails konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten",
       "saveName": "Der Name der Organisation konnte nicht gespeichert werden",
       "saveSettings": "Einstellungen konnten nicht gespeichert werden",
-      "saveType": "Der Organisationstyp konnte nicht gespeichert werden"
+      "saveType": "Der Organisationstyp konnte nicht gespeichert werden",
+      "providerOnly": "Diese Seite ist für das Team Ihres Dienstleisters. Es kann diese Einstellungen für Sie nachsehen oder ändern."
     }
   },
   "pax8": {
@@ -7609,7 +7565,7 @@
       "targetQuantity": "Zielmenge für {{product}}",
       "target": "Zielmenge",
       "typeQuantity": "Geben Sie zuerst eine andere Menge ein.",
-      "stageChange": "Änderung vormerken",
+      "stageChange": "Vormerken",
       "cancel": "Kündigen",
       "actionUnavailable": "Dieses Abonnement vor einer Änderung mit einer manuellen Vertragszeile verknüpfen.",
       "commitmentUnavailable": "Die aktive Bindung kann nicht sicher ermittelt werden. Pax8-Daten vor der Bestellung aktualisieren.",
@@ -8580,7 +8536,7 @@
     },
     "orgAccess": {
       "title": "Organisationszugriff",
-      "description": "Wählen Sie aus, auf welche Organisationen ein Partner zugreifen kann.",
+      "description": "Wählen Sie aus, auf welche Organisationen diese Person zugreifen kann.",
       "level": "Zugriffsebene",
       "all": "Alle Organisationen",
       "selected": "Spezifische Organisationen",
@@ -9735,6 +9691,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "„{{tab}}“ kann nicht angezeigt werden: Ihrer Rolle fehlt die Berechtigung {{permission}}. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
+    "tabRefusedAllOrganizations": "„{{tab}}“ kann nicht angezeigt werden: Der Bereich ist nur für Personen mit Zugriff auf alle Organisationen. Wenden Sie sich an einen Administrator, wenn Sie den Zugriff brauchen.",
     "title": "Wisp-Gedächtnis",
     "description": "Prüfen Sie, was Wisp sich für Sie, einen Kunden oder Ihr ganzes Team gemerkt hat, und bestätigen oder widerrufen Sie es.",
     "tabs": {

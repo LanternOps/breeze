@@ -17,6 +17,7 @@ import { isCount, parsePagedAnswer, shownPage, usePagedRead } from '../shared/li
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
 import { STATE_BUTTON } from '../shared/states/stateButton';
 import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 const STATUSES = ['compliant', 'non_compliant', 'pending', 'error'] as const;
 type Status = (typeof STATUSES)[number];
@@ -175,7 +176,7 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
                 <th className="px-4 py-3">{t('configurationPolicies.complianceStatusTab.check')}</th>
                 <th className="px-4 py-3">{t('common:labels.status')}</th>
                 <th className="px-4 py-3">{t('configurationPolicies.complianceStatusTab.lastChecked')}</th>
-                <th className="sticky right-0 bg-muted px-4 py-3"><span className="sr-only">{t('common:labels.actions')}</span></th>
+                <th className={`sticky right-0 px-4 py-3 ${STICKY_HEAD_SHADE}`}><span className="sr-only">{t('common:labels.actions')}</span></th>
               </tr>
             </thead>
             <tbody className="divide-y">

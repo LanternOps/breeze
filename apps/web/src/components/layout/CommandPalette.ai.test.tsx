@@ -148,6 +148,15 @@ describe('CommandPalette — Wisp and AI for Office gates (#10135)', () => {
     await waitFor(() => expect(titlesIn('settings')).toContain('Wisp memory'));
   });
 
+  it('never asks for a person without organizations:read, whom the route refuses', async () => {
+    setPermissions([{ resource: 'devices', action: 'read' }]);
+    mockPartner({ wispEnabled: true });
+    render(<CommandPalette />);
+    openPalette();
+    await act(async () => { await Promise.resolve(); });
+    expect(partnersMeCalls()).toBe(0);
+  });
+
   it('never asks for an org-scoped token (the route is partner-level)', async () => {
     claimsMock.mockReturnValue({ scope: 'organization' });
     mockPartner({ wispEnabled: true });
@@ -183,7 +192,7 @@ describe('CommandPalette — the AI doors as commands (#10135)', () => {
   });
 
   it('offers neither AI door without ai_sessions:use', async () => {
-    setPermissions([{ resource: 'devices', action: 'read' }]);
+    setPermissions([{ resource: 'devices', action: 'read' }, { resource: 'organizations', action: 'read' }]);
     mockPartner({ wispEnabled: true });
     render(<CommandPalette />);
     openPalette();
@@ -261,7 +270,7 @@ describe('CommandPalette — quick actions are searchable (#10196)', () => {
   });
 
   it('offers neither AI door for a query without ai_sessions:use', async () => {
-    setPermissions([{ resource: 'devices', action: 'read' }]);
+    setPermissions([{ resource: 'devices', action: 'read' }, { resource: 'organizations', action: 'read' }]);
     mockPartner({ wispEnabled: true });
     render(<CommandPalette />);
     openPalette();

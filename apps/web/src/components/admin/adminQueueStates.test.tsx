@@ -38,8 +38,8 @@ const QUEUES: Queue[] = [
     name: 'account deletion requests', Page: AccountDeletionRequestsList,
     reading: 'deletion-requests-state-loading',
     failed: ['deletion-requests-state-error', 'boom'],
-    empty: ['deletion-requests-empty', 'No Pending requests'], none: { requests: [], total: 0 },
-    search: { hash: '#class=completed', finds: { requests: [], total: 0 }, says: ['deletion-requests-empty', 'No Completed requests'] },
+    empty: ['deletion-requests-empty', 'No requests with the status “Pending”'], none: { requests: [], total: 0 },
+    search: { hash: '#class=completed', finds: { requests: [], total: 0 }, says: ['deletion-requests-empty', 'No requests with the status “Completed”'] },
     refused: 'Not allowed',
   },
   {
@@ -48,14 +48,14 @@ const QUEUES: Queue[] = [
     failed: ['sending-domains-admin-state-error', 'boom'],
     empty: ['sending-domains-admin-empty', 'No partner has added a sending domain yet.'], none: { data: [], total: 0 },
     search: { hash: '#q=zzz', finds: { data: [], total: 0 }, says: ['sending-domains-admin-state-no-match', 'No sending domains match'] },
-    refused: 'Sign in as a platform admin',
+    refused: 'Only platform administrators can open this page.',
   },
   {
     name: 'trust queue', Page: TrustQueue,
     reading: 'trust-queue-loading',
     failed: ['trust-queue-error', 'Unable to load the partner trust queue'],
     empty: ['trust-queue-empty', 'The trust queue is empty'], none: { partners: [], nextCursor: null },
-    refused: 'Sign in as a platform admin',
+    refused: 'Only platform administrators can open this page.',
   },
   {
     name: 'Wisp', Page: WispAdminPage,
@@ -63,7 +63,7 @@ const QUEUES: Queue[] = [
     failed: ['wisp-admin-error', 'Failed to load the Wisp overview'],
     empty: ['wisp-admin-empty', 'No partners have Wisp grants yet'], none: { partners: [] },
     search: { hash: '#q=zzz', finds: { partners: [wispPartner()] }, says: ['wisp-admin-state-no-match', 'No partners match'] },
-    refused: 'Platform admin only',
+    refused: 'Only platform administrators can open this page.',
   },
 ];
 

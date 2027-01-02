@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ActionError } from '../../lib/runAction';
 import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
+import { formatNumber } from '@/lib/i18n/format';
 import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
@@ -15,6 +16,9 @@ import TicketInvoiceLinks from './TicketInvoiceLinks';
 import { NO_DRAFTS_SEEN, WORK_ON_DRAFT, countLeftOut, leftOutOf, workOnDraftsOf, type LeftOutWork, type WorkOnDrafts } from '../../lib/api/invoices';
 import type { BillingReadState } from './TicketTimeBilling';
 import type { AssembleInvoiceResponse, BlockedCurrencyGroup, MissingRateEntry } from './ticketWorkbenchTypes';
+
+/** 1.5 -> "1.5", 2 -> "2": hours have two decimals at most, never padded. */
+const hoursText = (hours: number | string): string => formatNumber(Number(hours), { maximumFractionDigits: 2 });
 
 const TITLE_ID = 'ticket-invoice-blocked-title';
 
@@ -65,6 +69,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
     if (creatingInvoice || (unavailable && draftsSeen === NO_DRAFTS_SEEN)) return;
     setCreatingInvoice(true);
     const text = messageText();
+    // What an earlier answer left out is still left out when this one makes nothing.
+    const before = { blocked: invoiceBlocked, missing: invoiceMissingRate, leftOut: invoiceLeftOut, draftId: partialInvoiceId, dismissed };
     setInvoiceBlocked([]);
     setInvoiceMissingRate([]);
     setInvoiceLeftOut(undefined);
@@ -77,7 +83,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       const result = await runAction<AssembleInvoiceResponse>({
         request: () => fetchWithAuth(path, { method: 'POST', body: JSON.stringify({ draftsSeen }) }),
         errorFallback: t('ticketWorkbench.invoice.createFailed'),
-        successMessage: t('ticketWorkbench.invoice.created'),
+        // Once the ticket has left the screen, the message below says it, with the way to the draft.
+        successMessage: () => (shown.current ? t('ticketWorkbench.invoice.created') : ''),
         // Asked about below; once the ticket has left the screen a message has to say it.
         suppressErrorToast: (_status, code) => code === WORK_ON_DRAFT && shown.current,
         friendly: (code) => (code === WORK_ON_DRAFT ? t('billing:workOnDraft.notMade') : undefined),
@@ -86,15 +93,24 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       setOnDraft(null);
       setInvoicesMade((n) => n + 1);
       const newId = result?.data?.invoice?.id;
-      const leftOut = (result?.data as { leftOut?: LeftOutWork } | undefined)?.leftOut;
+      const leftOut = result?.data?.leftOut;
       const blocked = result?.data?.blockedByCurrency ?? [];
       const missing = result?.data?.missingRate ?? [];
       // Entries inside a block-hours window are held until the block period closes (#4547).
       const held = result?.data?.heldForHourBlock;
       if (held && held.count > 0) {
-        showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
+        showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: hoursText(held.hours) })) });
       }
-      if (blocked.length === 0 && missing.length === 0 && countLeftOut(leftOut) === 0) {
+      const complete = blocked.length === 0 && missing.length === 0 && countLeftOut(leftOut) === 0;
+      if (!shown.current) {
+        showToast({
+          type: complete ? 'success' : 'warning',
+          message: text(complete ? t('ticketWorkbench.invoice.created') : t('ticketWorkbench.invoice.partialLeftOut')),
+          ...(newId ? { action: { label: t('ticketWorkbench.invoice.openDraft'), onClick: () => void navigateTo(`/billing/invoices/${newId}`) } } : {}),
+        });
+        return;
+      }
+      if (complete) {
         if (newId) void navigateTo(`/billing/invoices/${newId}`);
         return;
       }
@@ -108,13 +124,22 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       setPartialInvoiceId(newId ?? null);
     } catch (err) {
       const drafts = workOnDraftsOf(err);
+      const leftOut = leftOutOf(err);
+      const answered = !drafts && err instanceof ActionError
+        && (leftOut || ['ALL_BLOCKED_BY_CURRENCY', 'ALL_MISSING_RATE', 'NOTHING_TO_INVOICE'].includes(err.code ?? ''));
       setOnDraft(drafts && { drafts, currencyCode });
-      if (drafts) {
-        setInvoicesMade((n) => n + 1); // the list on screen may not know them yet
-        return;
+      if (drafts) setInvoicesMade((n) => n + 1); // the list on screen may not know them yet
+      if (!answered) {
+        setInvoiceBlocked(before.blocked);
+        setInvoiceMissingRate(before.missing);
+        setInvoiceLeftOut(before.leftOut);
+        setPartialInvoiceId(before.draftId);
+        setDismissed(before.dismissed);
       }
+      if (drafts) return;
       if (!(err instanceof ActionError)) throw err;
-      setInvoiceLeftOut(leftOutOf(err));
+      if (!answered) return;
+      setInvoiceLeftOut(leftOut);
       // Already toasted by runAction; offer the per-currency shortcuts and
       // list the rate-less entries. ALL_BLOCKED_BY_CURRENCY details also carry
       // missingRate; ALL_MISSING_RATE carries only missingRate.
@@ -127,15 +152,15 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
         // runAction already toasted the server's message; add WHY when the work is merely held for a block.
         const held = (err.body as { details?: { heldForHourBlock?: { count: number; hours: number } } } | undefined)?.details?.heldForHourBlock;
         if (held && held.count > 0) {
-          showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: Number(Number(held.hours).toFixed(2)) })) });
+          showToast({ type: 'warning', message: text(t('ticketWorkbench.invoice.heldForHourBlock', { count: held.count, hours: hoursText(held.hours) })) });
         }
       }
     } finally {
       setCreatingInvoice(false);
     }
-  }, [ticketId, creatingInvoice, unavailable, messageText, runAction, t]);
+  }, [ticketId, creatingInvoice, unavailable, invoiceBlocked, invoiceMissingRate, invoiceLeftOut, partialInvoiceId, dismissed, messageText, runAction, t]);
 
-  const blockedOpen = !dismissed && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0 || countLeftOut(invoiceLeftOut) > 0);
+  const blockedOpen = !dismissed && !onDraft && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0 || countLeftOut(invoiceLeftOut) > 0);
 
   return (
     <>
@@ -143,9 +168,11 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       <button
         type="button"
         onClick={() => void createInvoice()}
-        disabled={creatingInvoice || unavailable}
+        // Not `disabled` while it sends, which would drop the focus that the question gives back.
+        disabled={unavailable}
+        aria-disabled={creatingInvoice || undefined}
         title={unavailableReason}
-        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+        className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         data-testid="ticket-workbench-create-invoice"
       >
         {creatingInvoice ? t('ticketWorkbench.invoice.creating') : t('ticketWorkbench.invoice.create')}

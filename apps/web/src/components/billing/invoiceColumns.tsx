@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 import type { ListColumn } from '../shared/list';
 import { EntityLink } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states/MissingValue';
+import { titleWhileCut } from '../shared/titleWhileCut';
 import { invoiceStateLabel } from './invoiceListFilter';
 import { type InvoiceSummary, STATUS_ROLES, formatDate, formatMoney } from './invoiceTypes';
 import { ROW_LINK_CLASS } from './shared/listChrome';
@@ -17,7 +18,8 @@ export const INVOICE_SORTS: readonly string[] = ['issued', 'due', 'total', 'bala
 
 /** Deposit badge (as in the portal): unpaid while amountPaid < depositDue, none without a deposit. Compared in cents. */
 function DepositBadge({ invoice, t }: { invoice: InvoiceSummary; t: TFunction<'billing'> }) {
-  if (invoice.depositDue == null) return null;
+  // A reissued draft and a void invoice keep their deposit, but nobody can pay it.
+  if (invoice.depositDue == null || invoice.status === 'draft' || invoice.status === 'void') return null;
   const unpaid = cents(invoice.amountPaid) < cents(invoice.depositDue);
   return (
     <span
@@ -39,16 +41,18 @@ export function invoiceColumns(t: TFunction<'billing'>, orgName: (id: string) =>
           <a
             href={`/billing/invoices/${inv.id}`}
             data-testid={`invoices-row-link-${inv.id}`}
-            className={cn(ROW_LINK_CLASS, 'whitespace-nowrap')}
+            className={cn(ROW_LINK_CLASS, 'min-w-0')}
           >
-            {inv.invoiceNumber ?? t('billing:invoicesPage.table.draftInvoice')}
+            <span className="block truncate" onPointerEnter={titleWhileCut}>
+              {inv.invoiceNumber ?? t('billing:invoicesPage.table.draftInvoice')}
+            </span>
           </a>
         </span>
       ),
     },
     {
       id: 'organization', label: t('common:labels.organization'), available: () => showOrg,
-      cell: (inv) => <EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" />,
+      cell: (inv) => <div className="sm:max-w-48 2xl:max-w-sm"><EntityLink kind="org" id={inv.orgId} name={orgName(inv.orgId)} tone="muted" /></div>,
     },
     { id: 'issued', label: t('billing:invoicesPage.table.issued'), sortKey: 'issued', cell: (inv) => <span className="text-muted-foreground">{formatDate(inv.issueDate)}</span> },
     {

@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { focusMain } from '../../lib/mainFocus';
 import { startUndoClock, UNDO_MS, type UndoClock } from '../../lib/undoClock';
+import { useMenuIsOpen } from './useMenuIsOpen';
+import { useToastPhonePlace } from './useToastPhonePlace';
 
 interface ToastData {
   id: string;
@@ -114,6 +116,8 @@ export function _resetToastQueueForTests() {
 /** Goes to the newest message with a button, and again to the one before it. */
 const TOAST_KEY = 'F8';
 const PLAIN_MS = 5000;
+/** A message and its button of up to this many letters together stand side by side, in two lines at most. */
+const ONE_ROW_CHARS = 50;
 
 /** A toast on the page. */
 interface ShownToast extends ToastData {
@@ -218,8 +222,22 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
       {toast.action.label}
     </button>
   );
-  // Beside a detail the button would leave the text a narrow column.
-  const actionUnderText = Boolean(toast.detail);
+  const undoButton = toast.type === 'undo' && toast.onUndo && (
+    <button
+      type="button"
+      data-toast-button
+      aria-describedby={messageId}
+      aria-keyshortcuts={TOAST_KEY}
+      onClick={() => { toast.onUndo?.(); onPressed(); }}
+      className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
+    >
+      <Undo2 className="h-3 w-3" />
+      {t('shared.toast.undo')}
+    </button>
+  );
+  // Beside a detail or a long message the button would leave the text a narrow column.
+  const labelChars = (toast.action?.label.length ?? 0) + (undoButton ? t('shared.toast.undo').length : 0);
+  const buttonUnderText = Boolean(toast.detail) || toast.message.length + labelChars > ONE_ROW_CHARS;
 
   return (
     <div
@@ -258,7 +276,7 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
       ) : (
         <CheckCircle className="h-4 w-4 shrink-0 text-success" />
       )}
-      <span className={`flex-1 text-sm ${isError ? '' : 'text-foreground'}`}>
+      <span className={`min-w-0 flex-1 text-sm [overflow-wrap:anywhere] ${isError ? '' : 'text-foreground'}`}>
         <span id={messageId}>
           {toast.message}
           {toast.detail && (
@@ -268,28 +286,17 @@ function ToastItem({ toast, order, onClose, onPressed, onLeaveWithFocus }: Toast
         {toast.copyValue && (
           <CopyField value={toast.copyValue} label={toast.copyLabel} copiedLabel={toast.copiedLabel} />
         )}
-        {actionUnderText && actionButton && (
+        {buttonUnderText && (undoButton || actionButton) && (
           // -ml-2 takes back the button's own padding: its label lines up with the text.
-          <span className="-ml-2 mt-1 flex justify-start">{actionButton}</span>
+          <span className="-ml-2 mt-1 flex justify-start">{undoButton}{actionButton}</span>
         )}
       </span>
-      {toast.type === 'undo' && toast.onUndo && (
-        <button
-          type="button"
-          data-toast-button
-          aria-describedby={messageId}
-          aria-keyshortcuts={TOAST_KEY}
-          onClick={() => { toast.onUndo?.(); onPressed(); }}
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-muted transition-colors"
-        >
-          <Undo2 className="h-3 w-3" />
-          {t('shared.toast.undo')}
-        </button>
-      )}
-      {!actionUnderText && actionButton}
+      {!buttonUnderText && undoButton}
+      {!buttonUnderText && actionButton}
       {keyHint}
       <button
         type="button"
+        data-testid="toast-dismiss"
         onClick={onClose}
         aria-label={t('shared.toast.dismiss')}
         aria-describedby={messageId}
@@ -333,6 +340,8 @@ export default function ToastContainer() {
   }, [addToast]);
 
   const stack = useRef<HTMLDivElement>(null);
+  const phonePlace = useToastPhonePlace(stack, toasts.length > 0);
+  const menuIsOpen = useMenuIsOpen(toasts.length > 0);
   /** Where the focus was before it came to the messages; undefined while it is not on one. */
   const cameFrom = useRef<Element | null | undefined>(undefined);
   const goBack = useCallback(() => {
@@ -387,13 +396,16 @@ export default function ToastContainer() {
     // the stack moves clear of the dock's composer.
     <div
       ref={stack}
+      // An open menu lies above the stack: a message that stays would cover its entries (#14905). Not once F8 put the keyboard in it.
       // Many that wait for Undo: the oldest stay within reach. Not for a few, whose shadow it would cut.
-      className={`fixed z-70 flex flex-col gap-2 ${toasts.length > 4 ? 'max-h-[calc(100dvh-8rem)] overflow-y-auto' : ''}`}
+      className={`fixed ${menuIsOpen ? 'z-10' : 'z-70'} focus-within:z-70! flex flex-col gap-2 ${toasts.length > 4 ? 'max-h-[calc(100dvh-8rem)] overflow-y-auto' : ''}`}
       style={{
-        bottom: 'var(--breeze-toast-bottom, 1.5rem)',
+        bottom: phonePlace?.bottom ?? 'var(--breeze-toast-bottom, 1.5rem)',
         right: 'var(--breeze-toast-right, 1.5rem)',
-        top: 'var(--breeze-toast-top, auto)',
+        top: phonePlace?.top ?? 'var(--breeze-toast-top, auto)',
         left: 'var(--breeze-toast-left, auto)',
+        // Above a tall bar on a phone the stack begins higher, so it may be less high.
+        maxHeight: toasts.length > 4 && phonePlace && phonePlace.bottom !== 'auto' ? `min(100dvh - 8rem, 100dvh - ${phonePlace.bottom} - 1rem)` : undefined,
       }}
       data-testid="toast-container"
       onFocus={(event) => { if (cameFrom.current === undefined) cameFrom.current = event.relatedTarget; }}

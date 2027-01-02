@@ -86,6 +86,28 @@ describe('a name that a zone had before', () => {
     expect(resolveEffectiveTimezone({ orgTz: former })).toBe(current);
   });
 
+  it.each([
+    ['US/Mountain', 'America/Denver'],
+    ['us/east-indiana', 'America/Indiana/Indianapolis'],
+    ['CANADA/ATLANTIC', 'America/Halifax'],
+    ['Australia/act', 'Australia/Sydney'],
+    ['america/montreal', 'America/Toronto'],
+    ['Asia/Dacca', 'Asia/Dhaka'],
+    ['GB', 'Europe/London'],
+    // Its link leads to Africa/Abidjan, which has the same clock today and another history.
+    ['Iceland', 'Atlantic/Reykjavik'],
+  ])('%s, which JavaScript takes and does not list, is %s', (former, current) => {
+    expect(Intl.supportedValuesOf('timeZone')).not.toContain(former);
+    expect(canonicalizeTimezone(former)).toBe(current);
+  });
+
+  it('leads to a name that Intl takes here and that has no newer one', () => {
+    for (const current of Object.values(CURRENT_ZONE_NAMES)) {
+      expect(isValidIanaTimezone(current), current).toBe(true);
+      expect(CURRENT_ZONE_NAMES[current], current).toBeUndefined();
+    }
+  });
+
   it('is the same zone as its name of today', () => {
     const resolved = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
     for (const [former, current] of Object.entries(CURRENT_ZONE_NAMES)) expect(resolved(former)).toBe(resolved(current));
@@ -106,7 +128,8 @@ describe('a name that a zone had before', () => {
   });
 
   it('keeps every other name as it is', () => {
-    for (const zone of ['US/Mountain', 'GMT', 'Etc/GMT+5', 'America/Argentina/Ushuaia']) {
+    // Europe/Oslo and America/Aruba are links in the IANA data too, and still the names of their places.
+    for (const zone of ['GMT', 'Etc/GMT+5', 'EST', 'America/Argentina/Ushuaia', 'Europe/Oslo', 'America/Aruba']) {
       expect(canonicalizeTimezone(zone)).toBe(zone);
     }
   });

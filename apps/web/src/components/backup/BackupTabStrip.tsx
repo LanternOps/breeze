@@ -9,6 +9,7 @@ import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { useJwtClaims } from '../../lib/authScope';
 import { hasPermission, usePermissions } from '../../lib/permissions';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PermissionsRegion } from '../shared/states/PermissionsRegion';
 import { mayReadTab } from './backupTabAccess';
 
 export type BackupTab = 'overview' | 'verification' | 'profiles' | 'snapshots' | 'restore' | 'mssql' | 'hyperv' | 'vault' | 'sla' | 'encryption' | 'recovery-bootstrap';
@@ -105,21 +106,25 @@ const TAB_PREFIX = 'backup-tab-';
 
 export function BackupTabStrip({ activeTab, visibleTabs, selectTab }: ReturnType<typeof useBackupTab>) {
   const { t } = useTranslation(['backup', 'common']);
-  if (visibleTabs.length === 0) return null;
+  const { permissions } = usePermissions();
+  const none = visibleTabs.length === 0;
+  if (none && permissions) return null;
   return (
-    <div data-testid="backup-tabs">
-      <OverflowTabs
-        tabs={visibleTabs.map((id) => {
-          const Icon = TAB_ICON[id];
-          return { id, label: tabLabel(id, t), icon: <Icon className="h-4 w-4" aria-hidden="true" />, feature: TAB_FEATURE[id] };
-        })}
-        activeTab={activeTab}
-        onTabChange={(id) => selectTab(id as BackupTab)}
-        testIdPrefix={TAB_PREFIX}
-        ariaLabel={t('common:nav.deviceBackup')}
-        mobileMode="scroll"
-      />
-    </div>
+    <PermissionsRegion label={t('common:nav.deviceBackup')} pending={none} rows={1} testId="backup-tabs">
+      <div data-testid="backup-tabs">
+        <OverflowTabs
+          tabs={visibleTabs.map((id) => {
+            const Icon = TAB_ICON[id];
+            return { id, label: tabLabel(id, t), icon: <Icon className="h-4 w-4" aria-hidden="true" />, feature: TAB_FEATURE[id] };
+          })}
+          activeTab={activeTab}
+          onTabChange={(id) => selectTab(id as BackupTab)}
+          testIdPrefix={TAB_PREFIX}
+          ariaLabel={t('common:nav.deviceBackup')}
+          mobileMode="scroll"
+        />
+      </div>
+    </PermissionsRegion>
   );
 }
 

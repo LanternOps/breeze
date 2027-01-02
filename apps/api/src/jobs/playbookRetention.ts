@@ -95,16 +95,19 @@ export function createPlaybookRetentionWorker(): Worker<RetentionJobData> {
           ? Math.trunc(requested)
           : DEFAULT_RETENTION_DAYS;
 
+        // Each step runs in its own savepoint with its catch outside: a failed
+        // statement would otherwise abort the transaction that both steps share.
+
         // 1. Prune terminal executions older than retention period
         const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
         let pruneError: unknown;
         try {
-          await db
+          await dbModule.withDbTransaction(() => db
             .delete(playbookExecutions)
             .where(and(
               inArray(playbookExecutions.status, [...TERMINAL_STATUSES]),
               lt(playbookExecutions.createdAt, cutoff),
-            ));
+            )));
         } catch (err) {
           pruneError = err;
           console.error('[PlaybookRetention] Failed to prune old executions:', err);
@@ -114,7 +117,7 @@ export function createPlaybookRetentionWorker(): Worker<RetentionJobData> {
         // 2. Mark stale non-terminal executions as cancelled
         let staleError: unknown;
         try {
-          await cancelStaleExecutions();
+          await dbModule.withDbTransaction(cancelStaleExecutions);
         } catch (err) {
           staleError = err;
           console.error('[PlaybookRetention] Failed to cancel stale executions:', err);

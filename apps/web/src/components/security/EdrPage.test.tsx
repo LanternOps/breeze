@@ -90,26 +90,14 @@ describe('EdrPage', () => {
     expect(screen.queryByTestId('edr-tab-other-edr')).not.toBeInTheDocument();
   });
 
-  it('labels the tab with the provider label when exactly one provider exists', async () => {
-    fetchWithAuth.mockResolvedValue(statusResponse([provider('bitdefender', 'Bitdefender GravityZone')]));
+  it.each([
+    ['one provider', [provider('bitdefender', 'Bitdefender GravityZone')]],
+    ['one provider with several connections', [provider('bitdefender', 'Bitdefender GravityZone'), provider('bitdefender', 'Bitdefender GravityZone')]],
+    ['two providers', [provider('bitdefender', 'Bitdefender GravityZone'), provider('acme', 'Acme EDR')]],
+  ])('names the tab as the heading of its list does, with %s', async (_name, providers) => {
+    fetchWithAuth.mockResolvedValue(statusResponse(providers));
     render(<EdrPage />);
-    expect(await screen.findByTestId('edr-tab-other-edr')).toHaveTextContent('Bitdefender GravityZone');
-  });
-
-  it('labels the tab "Other EDR" when two distinct providers exist', async () => {
-    fetchWithAuth.mockResolvedValue(
-      statusResponse([provider('bitdefender', 'Bitdefender GravityZone'), provider('acme', 'Acme EDR')]),
-    );
-    render(<EdrPage />);
-    expect(await screen.findByTestId('edr-tab-other-edr')).toHaveTextContent('Other EDR');
-  });
-
-  it('keeps the provider label when one provider has several connections', async () => {
-    fetchWithAuth.mockResolvedValue(
-      statusResponse([provider('bitdefender', 'Bitdefender GravityZone'), provider('bitdefender', 'Bitdefender GravityZone')]),
-    );
-    render(<EdrPage />);
-    expect(await screen.findByTestId('edr-tab-other-edr')).toHaveTextContent('Bitdefender GravityZone');
+    expect((await screen.findByTestId('edr-tab-other-edr')).textContent).toBe('Other EDR detections');
   });
 
   it('selects the Other EDR tab from #other-edr', async () => {

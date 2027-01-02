@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Download, Loader2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 import ReadFailed from "../shared/ReadFailed";
+import { CardField, DataCard, ResponsiveTable } from "../shared/ResponsiveTable";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
 import { useClientAiOrgs, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
@@ -56,6 +57,21 @@ interface OrgGroup {
   orgName: string | null;
   rows: UsageRow[];
   subtotal: UsageTotals;
+}
+
+/** The figures of an organization, a person or the whole report, as the lines of a card. */
+function UsageFields({ usage }: { usage: UsageTotals }) {
+  const { t } = useTranslation("ai");
+  return (
+    <div className="mt-2 space-y-1 tabular-nums">
+      <CardField label={t("usageTab.columns.messages")}>{usage.messageCount}</CardField>
+      <CardField label={t("usageTab.columns.sessions")}>{usage.sessionCount}</CardField>
+      <CardField label={t("usageTab.columns.tokens")}>
+        {`${formatTokens(usage.inputTokens)} / ${formatTokens(usage.outputTokens)}`}
+      </CardField>
+      <CardField label={t("usageTab.columns.cost")}>{formatCost(usage.costCents)}</CardField>
+    </div>
+  );
 }
 
 export default function UsageTab() {
@@ -215,12 +231,12 @@ export default function UsageTab() {
             data-testid="ai-office-usage-to"
           />
         </label>
-        <label className="text-xs">
+        <label className="max-w-full text-xs">
           {t("common:labels.organization")}
           <select
             value={orgFilter}
             onChange={(e) => setOrgFilter(e.target.value)}
-            className="mt-0.5 block rounded-md border bg-background px-2 py-1.5 text-sm"
+            className="mt-0.5 block max-w-full rounded-md border bg-background px-2 py-1.5 text-sm"
             data-testid="ai-office-usage-org"
           >
             <option value="">{t("usageTab.allOrganizations")}</option>
@@ -259,28 +275,28 @@ export default function UsageTab() {
         />
       )}
 
-      {/* Report table */}
-      <div className="rounded-lg border bg-card">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : loadError ? (
-          <div
-            className="p-6 text-sm text-muted-foreground"
-            data-testid="ai-office-usage-load-error"
+      {/* Report: a table, and cards on a phone */}
+      {loading ? (
+        <div className="flex items-center justify-center rounded-lg border bg-card py-12">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      ) : loadError ? (
+        <div
+          className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
+          data-testid="ai-office-usage-load-error"
+        >
+          {t("usageTab.errors.load")}{" "}
+          <button
+            type="button"
+            className="text-primary underline"
+            onClick={() => void load()}
           >
-            {t("usageTab.errors.load")}{" "}
-            <button
-              type="button"
-              className="text-primary underline"
-              onClick={() => void load()}
-            >
-              {t("common:actions.retry")}
-            </button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
+            {t("common:actions.retry")}
+          </button>
+        </div>
+      ) : (
+        <ResponsiveTable
+          table={
             <table className="w-full text-sm">
               <thead className="bg-muted/40">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -410,9 +426,57 @@ export default function UsageTab() {
                 </tfoot>
               )}
             </table>
-          </div>
-        )}
-      </div>
+          }
+          cards={
+            groups.length === 0 ? (
+              <DataCard className="py-8 text-center text-muted-foreground">{t("usageTab.empty")}</DataCard>
+            ) : (
+              <>
+                {groups.map((g) => {
+                  const expanded = expandedOrgs.has(g.orgId);
+                  return (
+                    <DataCard key={g.orgId}>
+                      <div data-testid={`ai-office-usage-card-${g.orgId}`}>
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => toggleOrg(g.orgId)}
+                          className="flex min-h-11 w-full items-center gap-1.5 text-left font-medium"
+                        >
+                          {expanded ? (
+                            <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          )}
+                          <span className="min-w-0">{g.orgName ?? g.orgId}</span>
+                        </button>
+                        <p className="text-xs text-muted-foreground">{t("usageTab.rowCount", { count: g.rows.length })}</p>
+                        <UsageFields usage={g.subtotal} />
+                        {expanded &&
+                          g.rows.map((r) => (
+                            <div key={`${r.orgId}-${r.clientUserId}-${r.month}`} className="mt-3 border-t pt-3">
+                              <p className="text-muted-foreground">{r.userEmail ?? r.clientUserId ?? "—"}</p>
+                              <p className="text-xs text-muted-foreground">{r.month}</p>
+                              <UsageFields usage={r} />
+                            </div>
+                          ))}
+                      </div>
+                    </DataCard>
+                  );
+                })}
+                {totals && (
+                  <DataCard className="bg-muted/30 font-semibold">
+                    <div data-testid="ai-office-usage-card-totals">
+                      {t("usageTab.total")}
+                      <UsageFields usage={totals} />
+                    </div>
+                  </DataCard>
+                )}
+              </>
+            )
+          }
+        />
+      )}
     </div>
   );
 }

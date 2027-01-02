@@ -6,8 +6,12 @@
  */
 import { flowPrefillKeyOf } from './flowPrefill';
 
-/** The one list that ticks its rows again. */
+/** The Devices list. */
 export const DEVICES_LIST_PATH = '/devices';
+/** The page of the software inventory, where the drawer of an application lists its devices; its two tabs have an address each. */
+export const SOFTWARE_LIST_PATHS: readonly string[] = ['/software-inventory', '/software-policies'];
+/** The lists that tick their rows again. */
+const TICKING_PATHS: readonly string[] = [DEVICES_LIST_PATH, ...SOFTWARE_LIST_PATHS];
 
 /**
  * The longest selection, as text, that goes into the entry. A browser keeps
@@ -27,9 +31,9 @@ export function withReturnKey(address: string, key: string | null): string {
   return parts.length > 0 ? `${page}#${parts.join('&')}` : page;
 }
 
-/** Where the editor's link back leads: to the Devices list with the key, so that it ticks its rows as after Back. */
+/** Where the editor's link back leads: to a list that ticks its rows with the key, so that it does as after Back. */
 export function returnAddress(from: string, key: string): string {
-  return from.split(/[?#]/)[0] === DEVICES_LIST_PATH ? withReturnKey(from, key) : from;
+  return TICKING_PATHS.includes(from.split(/[?#]/)[0]!.replace(/\/$/, '')) ? withReturnKey(from, key) : from;
 }
 
 /**

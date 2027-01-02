@@ -25,7 +25,8 @@ const NO_CHIPS: readonly QuickFilter[] = [];
  * The one filter bar for a list: search, one-click filters, Add filter,
  * Groups and Advanced in a row, and under it what is applied. It knows only
  * the fields it is given and keeps its state where the page says (`state`).
- * Below `sm` the last three open from one Filters button, in a drawer.
+ * Below `sm` the last three open from one Filters button, in a drawer, and with
+ * `foldEnd` the page's own controls too.
  */
 export function FilterBar({
   state,
@@ -43,7 +44,9 @@ export function FilterBar({
   describe,
   valueFooter,
   filterFooter,
+  onFieldsOpen,
   end,
+  foldEnd,
   testId,
   testIds,
 }: FilterBarProps): JSX.Element {
@@ -53,6 +56,8 @@ export function FilterBar({
   // Without a field to filter on, Add filter, Advanced and the drawer would open an empty list.
   const fieldless = fields.length === 0 && deviceFields === undefined && !groups;
   const advanced = advancedWanted && !fieldless;
+  // Without a drawer it stays in the bar.
+  const endInDrawer = foldEnd !== undefined && narrow && !fieldless;
   const searchOnly = fieldless && quickFilters.length === 0 && !end;
   // What is on screen to be edited. A draft or an open edit is of one of these and goes when it changes,
   // so it is never applied to a filter the person did not see when starting it.
@@ -71,6 +76,11 @@ export function FilterBar({
     [quickFilters, hiddenFields, filter, supports, lookup],
   );
 
+  // The most room that the chips asked for since the bar stands here. Where their counts follow the typing, a bar that
+  // takes one line with two chips and two with four would move the list with each key.
+  const [asked, setAsked] = useState(0);
+  const ask = useCallback((width: number) => setAsked((most) => Math.max(most, width)), []);
+
   // A cleared search box starts again, with nothing waiting in it.
   const [clears, setClears] = useState(0);
   const [started, setStarted] = useState<{ condition: FilterCondition; on: string } | null>(null);
@@ -79,6 +89,12 @@ export function FilterBar({
   const draft = started?.on === filterKey ? started.condition : null;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Opened from four places: the button, a chip, a group's rule and a link that cannot be read.
+  const fieldsOpen = useRef(onFieldsOpen);
+  fieldsOpen.current = onFieldsOpen;
+  useEffect(() => {
+    if (advancedOpen) fieldsOpen.current?.();
+  }, [advancedOpen]);
   const addRef = useRef<HTMLButtonElement>(null);
   const filtersRef = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<number | FilterCondition | null>(null);
@@ -131,6 +147,7 @@ export function FilterBar({
   };
 
   const activeCount = ownConditions(filter, impliedConditions).length + (state.unreadable ? 1 : 0);
+  const drawerCount = activeCount + (endInDrawer ? foldEnd.on : 0);
   // The box itself is where a search that stands alone is emptied.
   const clearable = activeCount > 0 || (state.search !== '' && !searchOnly) || presetChip?.clearedWithFilters === true;
 
@@ -154,6 +171,7 @@ export function FilterBar({
     <AddFilter
       fields={addable}
       onSelect={startAdding}
+      onOpen={onFieldsOpen}
       triggerRef={addRef}
       inline={narrow}
       create={create && { ...create, onSelect: closingDrawer(create.onSelect) }}
@@ -204,16 +222,15 @@ export function FilterBar({
         <span key={said.n}>{said.text}</span>
       </div>
       <div className="space-y-2 rounded-lg border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {search && <SearchBox key={clears} value={state.search} onChange={state.setSearch} scope={search.scope} wait={search.wait} maxLength={search.maxLength} testId={idOf('search')} />}
-          {search && chips.length > 0 && <div className="hidden h-5 w-px shrink-0 bg-border sm:block" aria-hidden="true" />}
-          {chips.length > 0 ? (
-            <ChipStrip chips={chips} filter={filter} holdsOne={lookup.holdsOne} onToggle={toggle} idOf={idOf} />
+          {chips.length > 0 || (asked > 0 && !searchOnly) ? (
+            <ChipStrip chips={chips} filter={filter} holdsOne={lookup.holdsOne} onToggle={toggle} asked={asked} onAsk={ask} divided={Boolean(search)} idOf={idOf} />
           ) : (
             !searchOnly && <div className="hidden flex-1 sm:block" />
           )}
           {!searchOnly && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {fieldless ? null : narrow ? (
               <button
                 ref={filtersRef}
@@ -225,8 +242,8 @@ export function FilterBar({
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted"
               >
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                {activeCount > 0
-                  ? t('filterBar.filtersActive', { count: activeCount, formatted: formatNumber(activeCount) })
+                {drawerCount > 0
+                  ? t('filterBar.filtersActive', { count: drawerCount, formatted: formatNumber(drawerCount) })
                   : t('filterBar.filters')}
               </button>
             ) : (
@@ -236,7 +253,7 @@ export function FilterBar({
                 {advancedToggle}
               </>
             )}
-            {end}
+            {!endInDrawer && end}
           </div>
           )}
         </div>
@@ -288,6 +305,7 @@ export function FilterBar({
           {groupMenu}
           {advancedToggle}
           {advancedPanel}
+          {endInDrawer && end}
         </FilterDrawer>
       )}
     </div>

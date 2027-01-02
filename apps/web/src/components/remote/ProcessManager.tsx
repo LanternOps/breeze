@@ -195,14 +195,16 @@ export default function ProcessManager({
   // Auto-refresh effect
   useEffect(() => {
     // Not while a process is ended: that reads the list itself, and the question waits for it.
-    if (!autoRefresh || killing) return;
+    // Nor while the list is read: a new read makes the running one out of date, and the
+    // answer of a device that needs longer than this would never be shown.
+    if (!autoRefresh || killing || loading) return;
 
     const interval = setInterval(() => {
       handleRefresh();
     }, 5000);
 
     return () => clearInterval(interval);
-  }, [autoRefresh, killing, handleRefresh]);
+  }, [autoRefresh, killing, loading, handleRefresh]);
 
   // Row click handler — fetches full process details on expand
   const handleRowClick = useCallback((proc: Process) => {
@@ -336,7 +338,7 @@ export default function ProcessManager({
                 <SortableTh label={t('common:labels.user')} sortKey="user" {...sortHead} />
                 <SortableTh label="CPU %" sortKey="cpuPercent" align="right" {...sortHead} />
                 <SortableTh label={t('processManager.columns.memory')} sortKey="memoryMb" align="right" {...sortHead} />
-                <th className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-muted">{t('common:labels.actions')}</th>
+                <th className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-[color-mix(in_srgb,var(--color-muted)_40%,var(--color-card))]">{t('common:labels.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -419,7 +421,7 @@ export default function ProcessManager({
                       <td className="px-4 py-3 text-right text-sm">
                         {formatMemory(proc.memoryMb)}
                       </td>
-                      <td className="px-4 py-3 max-xl:sticky max-xl:right-0 max-xl:bg-card">
+                      <td className="px-4 py-3 sm:max-xl:sticky sm:max-xl:right-0 sm:max-xl:bg-card">
                         <div className="flex items-center gap-1">
                         <a
                           href={`/alerts/monitors/new#kind=process&processName=${encodeURIComponent(proc.name)}`}

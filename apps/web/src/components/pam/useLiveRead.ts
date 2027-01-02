@@ -62,12 +62,13 @@ export function useLiveRead<T>(
   shown.current = read;
   const lastTick = useRef(liveTick);
   useEffect(() => {
-    if (lastTick.current === liveTick) return;
+    // A read that still runs is waited for, so one without an answer reaches its limit; the tick stays owed.
+    if (lastTick.current === liveTick || read.loading) return;
     lastTick.current = liveTick;
     const { error, reload } = shown.current;
     if (error) quiet.current = { key, value: error };
     reload();
-  }, [liveTick, key]);
+  }, [liveTick, key, read.loading]);
 
   const reload = () => {
     quiet.current = null;

@@ -15,6 +15,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 
 // #9693. Events the form has no checkbox for ("*", API-added events) used to be
 // dropped on any save from the edit form.
@@ -39,8 +40,8 @@ async function openEdit(events: string[], payloadVersion?: 1 | 2) {
     return json({}, 404);
   });
   render(<WebhooksPage />);
-  const [editButton] = await screen.findAllByTitle('Edit webhook');
-  fireEvent.click(editButton!);
+  await screen.findByTestId('webhooks-table-row-wh-1');
+  await chooseInRow('edit');
   await screen.findByRole('button', { name: 'Save Changes' });
 }
 

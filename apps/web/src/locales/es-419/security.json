@@ -54,6 +54,7 @@
   },
   "aiRiskAiRiskDashboard": {
     "tabRefused": "No se puede mostrar “{{tab}}”: su rol no permite leer las sesiones de IA de otras personas. Pida acceso a un administrador si lo necesita.",
+    "tabRefusedPermission": "No se puede mostrar “{{tab}}”: a su rol le falta el permiso {{permission}}. Pida acceso a un administrador si lo necesita.",
     "aiRiskEngine": "Gobernanza de IA",
     "analytics": "Analítica",
     "approvals": "Aprobaciones",
@@ -213,6 +214,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Duración promedio por herramienta (ms)",
     "avgMs": "ms promedio",
+    "executions": "Ejecuciones",
     "executionsOverTime": "Ejecuciones a lo largo del tiempo",
     "mostUsedToolsTop10": "Herramientas más utilizadas (Top 10)",
     "noDurationDataAvailable": "No hay datos de duración disponibles",
@@ -338,7 +340,6 @@
     "iocScansLink": "¿Busca los escaneos de IOC de Breeze? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Otro EDR",
     "statusError": "No se pudo comprobar si hay otros proveedores de EDR.",
     "title": "Detecciones de otros EDR",
     "loadFailed": "No se pudieron cargar las detecciones",
@@ -580,6 +581,8 @@
     "impact": "Impacto: {{value}}",
     "markComplete": "Marcar completo",
     "reopen": "Reabrir",
+    "actionNamed": "{{action}}: «{{title}}»",
+    "actionNamedOrg": "{{action}}: «{{title}}» para {{org}}",
     "reopenDone": "«{{title}}» está abierta de nuevo para {{org}}.",
     "reopensOnReading": "Una recomendación completada se vuelve a abrir cuando una lectura posterior aún muestra el problema. Una descartada sigue así hasta que la reabra.",
     "loadFailed": "No se pudieron cargar las recomendaciones",
@@ -712,6 +715,7 @@
     "high": "Alto",
     "low": "Bajo",
     "medium": "Medio",
+    "viewAllFlagged": "Ver todos los dispositivos marcados",
     "moreDevices": "+{{count}} más",
     "networkDefense": "Defensa de la red",
     "noDevicesReportingYet": "Aún no hay informes de dispositivos",
@@ -761,60 +765,14 @@
   "securitySecurityPageHeader": {
     "refresh": "Actualizar"
   },
-  "securitySecurityPolicyEditor": {
-    "actions": "Acciones",
-    "add": "Agregar",
-    "addPathOrProcess": "Agregar ruta o proceso",
-    "allOrganizations": "Todas las organizaciones",
-    "autoQuarantine": "Cuarentena automática",
-    "behavioralMonitoring": "Monitoreo del comportamiento",
-    "blockUntrustedUSBDevices": "Bloquear dispositivos USB que no sean de confianza",
-    "cloudThreatLookup": "Búsqueda de amenazas en la nube",
-    "cron": "Cron:",
-    "dayOfMonth": "Día del mes",
-    "dayOfWeek": "dia de la semana",
-    "description": "Descripción",
-    "detectSuspiciousProcessBehaviorAndScripts": "Detectar scripts y comportamientos de procesos sospechosos.",
-    "disabled": "Desactivado",
-    "enabled": "Activado",
-    "exclusions": "Exclusiones",
-    "failedToLoadPolicy": "No se pudo cargar la política",
-    "failedToSavePolicy": "No se pudo guardar la política",
-    "fri": "Vie",
-    "hour": "Hora",
-    "minute": "Minuto",
-    "mon": "Lun",
-    "moveThreatsToQuarantineImmediately": "Mueva las amenazas a cuarentena inmediatamente.",
-    "notifyUserOnDetection": "Notificar al usuario en caso de detección",
-    "partnerWideTemplate": "(plantilla en todo el socio)",
-    "policyName": "Nombre de la política",
-    "preventUnknownRemovableMedia": "Evite medios extraíbles desconocidos.",
-    "realTimeFileMonitoring": "Monitoreo de archivos en tiempo real",
-    "realTimeProtection": "Protección en tiempo real",
-    "sat": "Sáb",
-    "savePolicy": "Guardar política",
-    "saving": "Guardando...",
-    "scanNewAndModifiedFilesContinuously": "Escanee archivos nuevos y modificados continuamente.",
-    "scheduledScans": "Escaneos programados",
-    "scope": "Alcance",
-    "securityPolicyEditor": "Editor de políticas de seguridad",
-    "sendDeviceNotificationsWhenThreatsAreFound": "Envíe notificaciones al dispositivo cuando se encuentren amenazas.",
-    "skipTrustedLocationsDuringScans": "Omita ubicaciones confiables durante los análisis.",
-    "sun": "Dom",
-    "thisOrganizationOnly": "Esta organización sólo",
-    "thu": "Jue",
-    "tue": "Mar",
-    "tuneProtectionSettingsForDeviceGroups": "Ajuste la configuración de protección para grupos de dispositivos.",
-    "useCloudReputationForNewIndicators": "Utilice la reputación de la nube para obtener nuevos indicadores.",
-    "wed": "Mié"
-  },
   "securitySecurityScanManager": {
     "scanStatus": {
       "cancelled": "Cancelado",
       "expired": "Vencido"
     },
     "activeScans": "Escaneos activos",
-    "allScanRequestsFailed": "Todas las solicitudes de escaneo {{count}} fallaron",
+    "allScanRequestsFailed_one": "La solicitud de escaneo falló",
+    "allScanRequestsFailed_other": "Fallaron las {{count}} solicitudes de escaneo",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "¿Cancelar el análisis en {{device}}?",
     "cancelMessage": "1 dispositivo: el análisis aún no ha empezado y no se ejecutará. Si el dispositivo lo inicia antes, lo termina, y Breeze se lo indica.",
@@ -1107,6 +1065,7 @@
     "scoringQuality_other": "Calidad de la puntuación, últimos {{count}} días",
     "switchedOff": {
       "onServer": "El riesgo del usuario está desactivado en este servidor de Breeze para todas las organizaciones. Puede activarlo la persona que administra el servidor.",
+      "title": "La puntuación de riesgo del usuario está desactivada.",
       "inSettings": "El riesgo del usuario está desactivado en la configuración que se aplica a esta organización. Ninguna página de configuración tiene este interruptor: pida a la persona que administra su servidor de Breeze que lo active."
     },
     "judgement": {
@@ -1563,7 +1522,7 @@
     "preview": {
       "title": "Vista previa de solicitudes recientes",
       "previewing": "Generando vista previa…",
-      "action": "Vista previa de partidos",
+      "action": "Ver coincidencias",
       "matchedPrefix": "habría coincidido",
       "matchedSuffix": "de solicitudes {{totalScanned}} en los últimos días {{windowDays}}",
       "truncated": "(5000 más recientes escaneados)",
@@ -1593,7 +1552,7 @@
       "disabled": "desactivado",
       "enabled": "activado"
     },
-    "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); el primer partido decide.",
+    "description": "Las políticas de software se evalúan primero: una coincidencia entre la lista permitida y la lista bloqueada decide antes que estas reglas. Luego, las reglas se ejecutan en orden de prioridad (las más bajas primero); la primera coincidencia decide.",
     "requiresManagePolicy": "Solo los usuarios con el permiso pam.manage_policy pueden cambiar las reglas y el veredicto predeterminado.",
     "actions": {
       "addRule": "Agregar regla",
@@ -1741,7 +1700,8 @@
         "signers": "Firmantes",
         "signersHelp": "Un firmante de Authenticode (asunto CN) por fila; coincide sin distinguir entre mayúsculas y minúsculas.",
         "signerPlaceholder": "p.ej. Corporación Microsoft",
-        "signerNumber": "Firmante {{number}}"
+        "signerNumber": "Firmante {{number}}",
+        "fixedEntry": "Una entrada creada mediante la API puede fijar la huella digital de un certificado, por lo que aquí solo se puede quitar. Al guardar, se conserva tal como está."
       },
       "actions": {
         "removeSigner": "Quitar firmante",
@@ -1952,13 +1912,23 @@
       "continue": "Continuar",
       "confirmSecureDelete": "Confirmar eliminación segura"
     },
+    "actionNames": {
+      "encrypt": "Cifrar",
+      "quarantine": "Poner en cuarentena",
+      "secure_delete": "Eliminar de forma segura",
+      "accept_risk": "Aceptar el riesgo",
+      "false_positive": "Falso positivo"
+    },
     "confirm": {
       "title": "Acción destructiva",
-      "beforeAction": "Estas a punto de",
-      "findingCount": "Hallazgos de {{count}}.",
-      "findingCount_one": "hallazgo {{count}}.",
-      "findingCount_other": "Hallazgos de {{count}}.",
-      "afterCount": "Esta acción puede modificar o eliminar archivos en los dispositivos de destino."
+      "sentence": {
+        "encrypt_one": "Está a punto de cifrar {{formatted}} hallazgo. Esta acción puede modificar o eliminar archivos en los dispositivos de destino.",
+        "encrypt_other": "Está a punto de cifrar {{formatted}} hallazgos. Esta acción puede modificar o eliminar archivos en los dispositivos de destino.",
+        "quarantine_one": "Está a punto de poner en cuarentena {{formatted}} hallazgo. Esta acción puede modificar o eliminar archivos en los dispositivos de destino.",
+        "quarantine_other": "Está a punto de poner en cuarentena {{formatted}} hallazgos. Esta acción puede modificar o eliminar archivos en los dispositivos de destino.",
+        "secure_delete_one": "Está a punto de eliminar de forma segura {{formatted}} hallazgo. Esta acción puede modificar o eliminar archivos en los dispositivos de destino.",
+        "secure_delete_other": "Está a punto de eliminar de forma segura {{formatted}} hallazgos. Esta acción puede modificar o eliminar archivos en los dispositivos de destino."
+      }
     },
     "secondApproval": {
       "notice": "La eliminación segura puede requerir un segundo token de aprobación.",
@@ -2053,7 +2023,7 @@
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "Token API con Zero Trust → Puerta de enlace → Alcance de lectura.",
+        "helpText": "Token de API con dos permisos: «Account Analytics: Read» (para leer los eventos de DNS) y «Zero Trust: Edit» (para cambiar las listas de bloqueo y de permitidos).",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "Hexadecimal de 32 caracteres del tablero Cloudflare"
       },
@@ -2066,7 +2036,7 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Punto final Pi-hole API + clave API. Utilice el nombre de host enrutable LAN-.",
+        "helpText": "Dirección de la API de Pi-hole y su clave. Breeze alojado necesita una dirección accesible desde internet; rechaza los nombres y las direcciones de la red local. Solo un Breeze autoalojado puede usarlos.",
         "apiKeyPlaceholder": "clave api pihole de /admin",
         "apiEndpointPlaceholder": "http://pihole.local",
         "versionHelp": "Elige la versión principal de tu Pi-hole. v6 inicia sesión con una contraseña de aplicación.",
@@ -2226,6 +2196,7 @@
     },
     "coverage": {
       "with": "Organizaciones con una integración DNS activa: {{covered}} de {{total}}",
+      "withFailed": "Organizaciones con una integración DNS activa: {{covered}} de {{total}}, {{failed}} con una sincronización fallida",
       "sites": "Una integración se configura para toda una organización. No se puede limitar a un sitio.",
       "without": "Organizaciones sin una integración DNS activa: {{total}}"
     },
@@ -2660,7 +2631,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediaciones",
-    "searchPlaceholder": "Buscar comprobación, dispositivo o línea de base...",
+    "searchPlaceholder": "Comprobación, dispositivo o base",
     "tooltip": "Correcciones automatizadas para comprobaciones fallidas de CIS. Cada uno debe aprobarse antes de su ejecución en el dispositivo de destino.",
     "filters": {
       "allStatuses": "Todos los estados",
@@ -2691,7 +2662,7 @@
       "rollback": "revertir"
     },
     "table": {
-      "checkId": "Comprobar ID",
+      "checkId": "ID de la comprobación",
       "device": "Dispositivo",
       "baseline": "Base",
       "action": "Acción",
@@ -3602,5 +3573,36 @@
     "epss": "Probabilidad de explotación en los próximos 30 días (EPSS de FIRST.org).",
     "kev": "Figura en el catálogo Known Exploited Vulnerabilities de CISA: se explota activamente en ataques reales.",
     "patch": "Listo: hay un parche gestionado pendiente en el dispositivo y aprobado; Remediar lo instala. Actualizar a la última versión: el proveedor tiene una solución, pero no hay ningún parche gestionado aprobado pendiente; actualice el software directamente. —: todavía no se conoce ninguna solución."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "Pendiente",
+      "approved": "Aprobada",
+      "auto_approved": "Aprobada automáticamente",
+      "denied": "Denegada",
+      "expired": "Vencida",
+      "revoked": "Revocada",
+      "actuating": "Aplicándose",
+      "withdrawn": "Retirada"
+    },
+    "elevation": "Elevación",
+    "flow": {
+      "uac_intercept": "Intercepción de UAC",
+      "tech_jit_admin": "Administrador JIT",
+      "ai_tool_action": "Acción de herramienta de IA"
+    },
+    "verdict": {
+      "auto_approve": "Aprobación automática",
+      "auto_deny": "Denegación automática",
+      "require_approval": "Requerir aprobación",
+      "ignore": "Ignorar"
+    },
+    "decided": {
+      "by": "por {{name}}",
+      "policy": "Política · {{name}}",
+      "rule": "Regla · {{name}}",
+      "somePolicy": "Política de software",
+      "someRule": "Regla PAM"
+    }
   }
 }

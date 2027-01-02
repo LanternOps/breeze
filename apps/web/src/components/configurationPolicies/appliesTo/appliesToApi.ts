@@ -27,6 +27,8 @@ export interface ConfigPolicyReach {
    * tech may see `direct: 0` on a policy that applies elsewhere.
    */
   partial?: true;
+  /** What the features that run something reach, when a device group is reviewed or refused. */
+  execution?: { direct: number; throughChildren: number; groups: Array<{ id: string; name: string; filtered?: true }> };
 }
 
 /** The dry run's device delta (`200 { dryRun: true, delta }`). */
@@ -51,8 +53,8 @@ export interface ApplyFailure {
 
 export type DryRunOutcome =
   /**
-   * `warnings`: present when an added device group matches on fields the
-   * device reports about itself, so some of the policy's features apply only
+   * `warnings`: present when an added device group is refused for another
+   * reason than a pending review, so some of the policy's features apply only
    * as a restriction or not at all through it. Not a refusal.
    */
   | { ok: true; delta: AssignmentDelta; warnings?: string[] }
@@ -84,7 +86,21 @@ export function parseReach(raw: unknown): ConfigPolicyReach | null {
   if (!isRecord(raw)) return null;
   const { direct, throughChildren, organizations } = raw;
   if (!isCount(direct) || !isCount(throughChildren) || !isCount(organizations)) return null;
-  return { direct, throughChildren, organizations, ...(raw.partial === true ? { partial: true as const } : {}) };
+  const execution = parseExecutionReach(raw.execution);
+  return {
+    direct, throughChildren, organizations,
+    ...(raw.partial === true ? { partial: true as const } : {}),
+    ...(execution ? { execution } : {}),
+  };
+}
+
+function parseExecutionReach(raw: unknown): ConfigPolicyReach['execution'] {
+  if (!isRecord(raw) || !isCount(raw.direct) || !isCount(raw.throughChildren) || !Array.isArray(raw.groups)) return undefined;
+  const groups = raw.groups.flatMap((group: unknown) =>
+    isRecord(group) && typeof group.id === 'string' && typeof group.name === 'string'
+      ? [{ id: group.id, name: group.name, ...(group.filtered === true ? { filtered: true as const } : {}) }]
+      : []);
+  return { direct: raw.direct, throughChildren: raw.throughChildren, groups };
 }
 
 /** The dry run's `delta`, or null when the body is not a dry-run answer. */

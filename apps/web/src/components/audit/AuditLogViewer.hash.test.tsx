@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
 import { tableScreen } from '../shared/history/tableScreen.testUtils';
+import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
@@ -108,6 +109,14 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     await goBack('#action=script&page=2');
     expect(await tableScreen.findByText('Person p2')).toBeInTheDocument();
     expect(lastQuery().get('action')).toBe('script');
+  });
+
+  it('draws Clear from the colours of the theme, readable in light and dark', async () => {
+    window.history.replaceState(null, '', '/audit#action=script');
+    render(<AuditLogViewer />);
+    const { className } = await screen.findByTestId('audit-clear-filters');
+    expect(className).not.toMatch(/-rose-\d/);
+    expectReadable('Clear', className, [], PANE_BASES);
   });
 
   it('Clear leaves no filter in the hash', async () => {

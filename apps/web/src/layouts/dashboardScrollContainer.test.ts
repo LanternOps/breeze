@@ -24,7 +24,7 @@ describe('dashboard layout scroll container', () => {
   it('clips the app frame and the content column so script cannot scroll them (#14038)', () => {
     const source = readFileSync(join(process.cwd(), 'src/layouts/DashboardLayout.astro'), 'utf8');
     const frame = source.match(/<div class="([^"]*\bh-screen\b[^"]*)"/);
-    const column = source.match(/<div class="([^"]*\bflex-col\b[^"]*)">\s*<Header/);
+    const column = source.match(/<div class="([^"]*\bflex-col\b[^"]*)"[^>]*>\s*<div[^>]*><Header/);
 
     expect(frame).not.toBeNull();
     expect(column).not.toBeNull();

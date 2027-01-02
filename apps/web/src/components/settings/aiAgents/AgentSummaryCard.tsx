@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AgentPreviewDto } from '@breeze/shared';
 import { badgeClass, modeTone } from '../../aiAgents/statusBadge';
-import { formatCurrency, formatPercent, resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatCurrency, formatList, formatPercent } from '@/lib/i18n/format';
 import type { OperationOutcome } from './capabilityModel';
 import { catalogActionLabel, catalogToolLabel, sentenceCase } from './catalogLabels';
 
@@ -129,9 +129,6 @@ export default function AgentSummaryCard({
   };
   const severityLabel = (severity: string) =>
     t(/* i18n-dynamic */ `aiAgentsPage.severities.${severity}`, { defaultValue: sentenceCase(severity) });
-  const listFormat = (items: string[]): string =>
-    new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(items);
-
   const editLabel = t('aiAgentsPage.summary.edit');
   const notInCeilingLabel = t('aiAgentsPage.catalog.notInCeiling');
 
@@ -147,7 +144,7 @@ export default function AgentSummaryCard({
     const severities = preview.triggers.alertSeverities.map(severityLabel);
     runsWhenParts.push(
       t('aiAgentsPage.summary.runsWhen.triage', {
-        severities: severities.length > 0 ? listFormat(severities) : t('aiAgentsPage.summary.runsWhen.anySeverity'),
+        severities: severities.length > 0 ? formatList(severities) : t('aiAgentsPage.summary.runsWhen.anySeverity'),
       }),
     );
   }
@@ -180,7 +177,7 @@ export default function AgentSummaryCard({
       : t('aiAgentsPage.summary.mayPropose', {
           count: mutatingOps.length,
           capabilityPhrase: t('aiAgentsPage.catalog.capabilityCount', { count: capabilitiesTouched }),
-          breakdown: listFormat(breakdownParts),
+          breakdown: formatList(breakdownParts),
         });
 
   // --- Executes unattended ---
@@ -188,7 +185,7 @@ export default function AgentSummaryCard({
   let executesUnattendedText: string;
   if (preview.mode !== 'act') executesUnattendedText = t('aiAgentsPage.summary.executesUnattendedNone');
   else if (unattendedOps.length === 0) executesUnattendedText = t('aiAgentsPage.summary.executesUnattendedNoneAct');
-  else executesUnattendedText = t('aiAgentsPage.summary.executesUnattendedList', { list: listFormat(unattendedOps.map(opLabel)) });
+  else executesUnattendedText = t('aiAgentsPage.summary.executesUnattendedList', { list: formatList(unattendedOps.map(opLabel)) });
   if (anyPreauthorized) executesUnattendedText = `${executesUnattendedText} ${t('aiAgentsPage.summary.preauthorizedNote')}`;
   // Act-eligible but held back by a missing prerequisite (`run_script` with
   // no authorized script): the server already downgraded the outcome to an
@@ -233,7 +230,7 @@ export default function AgentSummaryCard({
   let approversText: string;
   if (approverRoleIds.length === 0) approversText = t('aiAgentsPage.summary.approversNone');
   else if (approverNames.length === approverRoleIds.length) {
-    approversText = t('aiAgentsPage.summary.approvers', { count: approverNames.length, roles: listFormat(approverNames) });
+    approversText = t('aiAgentsPage.summary.approvers', { count: approverNames.length, roles: formatList(approverNames) });
   } else approversText = t('aiAgentsPage.summary.approversCount', { count: approverRoleIds.length });
 
   return (
@@ -316,7 +313,7 @@ export default function AgentSummaryCard({
           )}
           {scriptGatedOps.length > 0 && (
             <p className="mt-1 text-xs text-muted-foreground" data-testid="agent-summary-script-gate">
-              {t('aiAgentsPage.summary.scriptGateNote', { list: listFormat(scriptGatedOps.map(opLabel)) })}
+              {t('aiAgentsPage.summary.scriptGateNote', { list: formatList(scriptGatedOps.map(opLabel)) })}
             </p>
           )}
         </SummaryRow>

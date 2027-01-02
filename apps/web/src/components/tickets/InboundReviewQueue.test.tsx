@@ -69,6 +69,19 @@ describe('InboundReviewQueue', () => {
     expect(screen.getByTestId('inbound-row-r-1')).toBeTruthy();
   });
 
+  // jsdom lays nothing out: that nothing leaves the card was measured in a browser at 360 to 1280 px.
+  it('on a phone the two actions of a row go under each other, and a long word of the email breaks', async () => {
+    routeFetch([ROW]);
+    render(<InboundReviewQueue />);
+    const actions = (await screen.findByTestId('inbound-dismiss-r-1')).closest('td')!;
+    expect(actions).toHaveClass('sm:whitespace-nowrap');
+    expect(actions).not.toHaveClass('whitespace-nowrap');
+    expect(screen.getByText('printer').closest('td')).toHaveClass('[overflow-wrap:anywhere]');
+    fireEvent.click(screen.getByTestId('inbound-convert-r-1'));
+    expect(screen.getByTestId('inbound-convert-form-r-1')).toHaveClass('flex-wrap');
+    expect(screen.getByTestId('inbound-convert-org-r-1')).toHaveClass('w-40', 'sm:w-56');
+  });
+
   it('reports the pending total via onTotalChange', async () => {
     routeFetch([ROW]);
     const onTotalChange = vi.fn();

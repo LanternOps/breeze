@@ -114,7 +114,7 @@ From v0.134.0, a link whose filter can't be read, or can't be used on that list,
 
 Rows are in the sort order shown. One export holds up to 10,000 rows. Narrow the filter if more devices match.
 
-The file has the device name first and the hostname beside it (from v0.134.0), then the columns you have visible, in the same order, including any visible custom-field columns. **Disk usage** is not exported. Headers use the English column names from the **Columns** chooser, timestamps are in ISO 8601 format, and yes/no values read `Yes` or `No`. An organization's **Devices** tab has the same button. On the other pages that use this list (see [Other pages that use the device list](#other-pages-that-use-the-device-list)), the page's own columns are exported where possible. A notice names any that are left out.
+The file has the device name first and the hostname beside it (from v0.134.0), then the columns you have visible, in the same order, including any visible custom-field columns. **Disk usage** is not exported. Headers are always the English column names, whatever your language, timestamps are in ISO 8601 format, and yes/no values read `Yes` or `No`. An organization's **Devices** tab has the same button. On the other pages that use this list (see [Other pages that use the device list](#other-pages-that-use-the-device-list)), the page's own columns are exported where possible. A notice names any that are left out.
 
 ### Selecting every matching device
 
@@ -133,6 +133,10 @@ When you choose an action on an all-matching selection, Breeze resolves the devi
 ### Bulk power and lock actions
 
 Ticking several devices and choosing **Reboot**, **Reboot in safe mode**, **Shut down**, **Lock**, **Wake** or **End maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions). For **Reboot** it also says how many of the devices are not online, that their reboot runs when each device checks in again, and where you can cancel it until then. When **Lock** can't run on some of the devices you ticked, the dialog says how many it skips and why. On an all-matching selection the confirmation shows the included and skipped counts instead (see [Selecting every matching device](#selecting-every-matching-device)).
+
+For one device the questions are the same in its row menu, on its grid card, on its own page and when it is the only one ticked: they name the device. **Wake** of one device runs at once, without a question. **End maintenance** asks first. When the device is not online, the question says that the command is queued.
+
+A network asset has the menu it has in Discovery: **Open network asset**, **Open Web UI** when it has an address, and **Edit monitoring settings**.
 
 For **Reboot** and **Reboot in safe mode**, the dialog also shows a **Don't suspend BitLocker this time** box when a selected device runs Windows, or when the operating system of some selected devices is not known. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
 
@@ -215,7 +219,7 @@ Tags are stored in lowercase, as on the page of a device, so "VIP" and "vip" are
 
 ### Editing, linking, and deleting
 
-Select a manual asset's row to reopen the same modal for editing. From there you can also **link** the record to an agent device or discovered network asset at the same site (search for it by name under **Link to an existing device or network asset**) once one shows up for that physical machine — for example, after IT installs the agent on a spare laptop that had been tracked manually. Linking is reversible (**Unlink** restores the manual record to the list) and never merges data destructively: the manual record's inventory fields (serial, asset tag, location, assigned contact, notes) stay attached and surface alongside the linked device or asset. A linked manual asset drops out of the Manual segment — the fleet is never double-counted — until you unlink it.
+Select a manual asset's row, or choose **Edit** in its actions, to reopen the same modal for editing. From there you can also **link** the record to an agent device or discovered network asset at the same site (search for it by name under **Link to an existing device or network asset**) once one shows up for that physical machine — for example, after IT installs the agent on a spare laptop that had been tracked manually. Linking is reversible (**Unlink** restores the manual record to the list) and never merges data destructively: the manual record's inventory fields (serial, asset tag, location, assigned contact, notes) stay attached and surface alongside the linked device or asset. A linked manual asset drops out of the Manual segment — the fleet is never double-counted — until you unlink it.
 
 **Delete manual asset** permanently removes a manual asset record (no agent to uninstall, so there's no separate "remove" step). It's available from the row actions and, for a manual-only selection, from the bulk actions bar. It needs `devices:delete`.
 
@@ -326,7 +330,7 @@ When a machine is reformatted or reimaged and the agent is installed again, the 
 - **The device page.** A flagged device shows the possible-replacement banner. When the old record is in the same organization, the banner offers **Reattach** beside **Remove old device**.
 - **Unassigned Devices.** When a device waiting in the holding area matches an existing record, its **Assign** dialog offers **Reattach to *name*** beside **Assign as a new device**.
 
-The action is offered only to partner users with `devices:write` and `devices:delete`. Others still see the banner and its **Remove old device** action, without **Reattach**. A user who cannot see the matching record at all, such as an organization user or a technician without access to that record's organization or site, is told only that a possible reinstall awaits partner review. While a reattach is pending, the banner says so instead of offering another, and assigning the device as new from Unassigned Devices asks you to confirm that it cancels the pending reattach.
+The action is offered only to partner users with `devices:write` and `devices:delete`. Others still see the banner, without **Reattach**. **Remove old device** needs `devices:delete`; without it the banner only links to the old record. A user who cannot see the matching record at all, such as an organization user or a technician without access to that record's organization or site, is told only that a possible reinstall awaits partner review. While a reattach is pending, the banner says so instead of offering another, and assigning the device as new from Unassigned Devices asks you to confirm that it cancels the pending reattach.
 
 ### The reattach dialog
 
@@ -508,7 +512,9 @@ The same data is available outside the UI:
 
 The device page header (v0.124.0) shows the display name once, with the hostname in the sub-line, and an **Offline · last seen …** pill when the device is not checking in. CPU and RAM are on the **Overview** tab and read **—** while the device is offline or its last sample is stale. When the device belongs to an organization other than your working organization, the header says **Viewing a *Org* device** with a **Switch to *Org*** action that changes your working organization and keeps you on the record.
 
-Below the name, a facts row (v0.131.0) shows what a technician looks up first, when the device has it: the model, the serial number and LAN IP (each with a copy button), the responsible contact, the warranty status, the rack placement and any linked network asset. The warranty and contact facts open a short panel: the warranty panel shows the dates and **Warranty details**, which opens the warranty section on the **Details** tab, and the contact panel offers **Manage contacts**. A linked network asset links to its page. The row stays on one line; facts that do not fit fold behind **N more**. If a fact fails to load, the row shows **Some details didn't load** with **Retry**.
+Times on a device's page are in the time zone of its site. Where you pick a date or a time, a line below the field names the zone when it differs from your browser's. A site whose time zone is still UTC, the value of a new site, counts as not set: then the times are in your browser's time zone. The **Details** tab and some parts shared with other pages always use your browser's time zone.
+
+Below the name, a facts row (v0.131.0) shows what a technician looks up first, when the device has it: the model, the serial number and LAN IP (each with a copy button), the responsible contact, the warranty status, the rack placement and any linked network asset. The warranty and contact facts open a short panel: the warranty panel shows the dates and **Warranty details**, which opens the warranty section on the **Details** tab, and the contact panel offers **Manage contacts** to those who may open organizations. A linked network asset links to its page. Facts that do not fit on the line fold behind **N more**, which takes a second line on a phone when there is no room beside the first fact. If a fact fails to load, the row shows **Some details didn't load** with **Retry**.
 
 The device's display name, tags and purchase date are edited on the **Details** tab. **Edit details** in the device page's actions menu, the row menu and the grid card opens that tab. Warranty and purchase date share the **Warranty & purchase** section.
 
@@ -556,7 +562,8 @@ delivery deadline and handed to the device the moment it checks in again.
 The device page's **Overview** tab shows a **Queued actions** section listing everything currently
 waiting for that device: what the action is, who asked for it, when it was
 queued, and when it expires. Anything in the list can be **cancelled** from
-there if you no longer want it to run.
+there if you no longer want it to run. A waiting script shows its name, which
+opens its run on the **Scripts** tab, if your role may read scripts.
 
 A waiting patch install from a schedule, a policy, or an update ring also follows
 later decisions about its patches: when the device reconnects, patches that were

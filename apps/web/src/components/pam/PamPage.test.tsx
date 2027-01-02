@@ -124,6 +124,26 @@ describe('PamPage', () => {
     await waitFor(() => expect(screen.getByTestId('pam-stat-active')).toBeInTheDocument());
   });
 
+  it('opened on the requests, reads the requests and nothing of the overview', async () => {
+    window.location.hash = '#requests';
+    render(<PamPage />);
+    expect(await screen.findByTestId('pam-filter-status')).toBeInTheDocument();
+    await act(() => new Promise<void>((done) => { setTimeout(done, 20); }));
+    const asked = fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/pam/elevation-requests') || url === '/pam/active');
+    expect(asked).toEqual(['/pam/elevation-requests?status=pending&page=1&limit=50']);
+  });
+
+  it.each(['', '#no-such-tab'])('opened as "/pam%s", reads the overview once, and again when it is opened again', async (hash) => {
+    window.location.hash = hash;
+    render(<PamPage />);
+    expect(await screen.findByTestId('pam-stat-active')).toBeInTheDocument();
+    const overviewReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url) === '/pam/active').length;
+    expect(overviewReads()).toBe(1);
+    fireEvent.click(screen.getByTestId('pam-tab-rules'));
+    fireEvent.click(screen.getByTestId('pam-tab-overview'));
+    await waitFor(() => expect(overviewReads()).toBe(2));
+  });
+
   it('honors a deep-link hash on first render', async () => {
     window.location.hash = '#audit';
     render(<PamPage />);

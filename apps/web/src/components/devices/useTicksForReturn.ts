@@ -7,22 +7,28 @@ import type { DeviceListViewProps } from './list/DeviceListView';
 
 type SelectionStore = NonNullable<DeviceListViewProps['selectionStore']>;
 
-/** Back shows the address of the next page while this one is still on screen: that one is never read or written. */
-const onOwnPage = () => window.location.pathname.replace(/\/$/, '') === DEVICES_LIST_PATH;
+const DEVICES_LIST_PATHS: readonly string[] = [DEVICES_LIST_PATH];
 
-/** The key in the address of the list; null when there is none, or when the address is another page's. */
-const keyInAddress = () => (onOwnPage() ? flowPrefillKeyOf(window.location.hash) : null);
-
-/** Puts the key into the address of the list, or takes it out. */
-function writeKey(key: string | null): void {
-  if (!onOwnPage()) return;
-  const now = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  const next = withReturnKey(now, key);
-  if (next !== now) replaceUrl(next);
-}
+/** The address of the list on the page with one of these paths. */
+const addressOf = (paths: readonly string[]) => {
+  /** Back shows the address of the next page while this one is still on screen: that one is never read or written. */
+  const onOwnPage = () => paths.includes(window.location.pathname.replace(/\/$/, ''));
+  return {
+    onOwnPage,
+    /** The key in the address of the list; null when there is none, or when the address is another page's. */
+    keyInAddress: () => (onOwnPage() ? flowPrefillKeyOf(window.location.hash) : null),
+    /** Puts the key into the address of the list, or takes it out. */
+    writeKey: (key: string | null): void => {
+      if (!onOwnPage()) return;
+      const now = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      const next = withReturnKey(now, key);
+      if (next !== now) replaceUrl(next);
+    },
+  };
+};
 
 /**
- * The Devices page's ticks over a visit to the flow editor (#15675): **Schedule…**
+ * The ticks of a list of devices (the Devices page's, unless `paths` names another page) over a visit to the flow editor (#15675): **Schedule…**
  * leaves them in the entry of its choice and the entry's key in the address of
  * the list; the list reads them there when it is opened again.
  *
@@ -34,12 +40,15 @@ function writeKey(key: string | null): void {
  *   or none, or another person has signed in.
  * - An entry that is gone (saved, too old, another person's) gives no ticks and
  *   its key leaves the address.
+ *
+ * `paths`: where the list stands; a constant of the module, not a new array on each render.
  */
-export function useTicksForReturn(enabled: boolean): {
+export function useTicksForReturn(enabled: boolean, paths: readonly string[] = DEVICES_LIST_PATHS): {
   store: SelectionStore | undefined;
   leaving: { selection: () => unknown; keepKey: (key: string) => void } | undefined;
 } {
   const userId = useAuthStore((s) => s.user?.id);
+  const { onOwnPage, keyInAddress, writeKey } = useMemo(() => addressOf(paths), [paths]);
   const ref: SelectionStore['ref'] = useRef(null);
   /** The list mounts again on each refresh: what came back once, or was changed, does not come back then. */
   const done = useRef(false);
@@ -84,7 +93,7 @@ export function useTicksForReturn(enabled: boolean): {
       onRestored: () => { done.current = true; },
       onChanged: over,
     };
-  }, [enabled, userId]);
+  }, [enabled, userId, onOwnPage, keyInAddress, writeKey]);
 
   const leaving = useMemo(() => {
     if (!enabled || !userId) return undefined;
@@ -99,7 +108,7 @@ export function useTicksForReturn(enabled: boolean): {
         writeKey(kept ? key : null);
       },
     };
-  }, [enabled, userId]);
+  }, [enabled, userId, writeKey]);
 
   return { store, leaving };
 }

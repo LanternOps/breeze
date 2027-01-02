@@ -460,7 +460,6 @@
     "deleteKeyConfirm": "¿Está seguro de que desea eliminar la clave \"{{name}}\" y todas sus subclaves y valores? Esta acción no se puede deshacer.",
     "deleteValue": "Eliminar valor",
     "deleteValueConfirm": "¿Está seguro de que desea eliminar el valor \"{{name}}\"? Esta acción no se puede deshacer.",
-    "device": "Dispositivo: {{id}}",
     "editValue": "Editar valor",
     "enterDecimalValue": "Introduzca el valor decimal",
     "enterHexBytes": "Ingrese bytes hexadecimales separados por espacios (p. ej., 00 01 02 03)",
@@ -612,16 +611,7 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "El dispositivo que busca no existe o no tiene acceso a él.",
-    "deviceNotFoundTitle": "Dispositivo no encontrado",
-    "errorTitle": "No se pudo abrir la terminal",
-    "errors": {
-      "deviceNotFound": "Dispositivo no encontrado",
-      "fetchDevice": "No se pudo recuperar el dispositivo",
-      "generic": "Se produjo un error"
-    },
-    "offlineWarning": "El estado del dispositivo es actualmente {{status}}. Intentando conectarse de todos modos.",
-    "title": "Título"
+    "title": "Terminal"
   },
   "remoteToolsPage": {
     "agentRestartingDescription": "El agente Breeze se está reiniciando. El dispositivo se volverá a conectar automáticamente...",
@@ -694,7 +684,6 @@
     "adjustSearch": "Intente ajustar su búsqueda",
     "arguments": "Argumentos",
     "author": "Autor",
-    "deviceId": "Dispositivo ID: {{id}}",
     "inFolder": "en {{folder}}",
     "lastResult": "Último resultado",
     "lastRun": "Última ejecución",

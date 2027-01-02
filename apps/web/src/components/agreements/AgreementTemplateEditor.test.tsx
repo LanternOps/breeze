@@ -725,7 +725,8 @@ describe('AgreementTemplateEditor', () => {
     view.unmount();
     api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ ownerScope: 'partner', orgId: null, partnerId: 'p-1' }) }));
     render(<AgreementTemplateEditor templateId="tpl-1" />);
-    expect(await screen.findByTestId('agreement-template-owner')).toHaveTextContent('All organizations');
+    // One chip with one name, not two names side by side.
+    expect(await screen.findByTestId('agreement-template-owner')).toHaveTextContent(/^All organizations$/);
   });
 
   describe('name and description (F4)', () => {

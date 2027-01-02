@@ -12,6 +12,7 @@ import {
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useMayChange } from "../settings/PermissionFieldset";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 const NEW_LINE = "__new__";
 const MONEY_RE = /^\d+(\.\d{1,2})?$/;
@@ -67,6 +68,8 @@ export default function LinkSubscriptionPicker({
   );
   const [newQuantity, setNewQuantity] = useState("");
   const [syncEnabled, setSyncEnabled] = useState(true);
+  // Without a contract there is no field for the new line.
+  useUnsavedForm(contractId !== "" || !syncEnabled);
   // The line this picker added, while it is not linked yet.
   const [createdLineId, setCreatedLineId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

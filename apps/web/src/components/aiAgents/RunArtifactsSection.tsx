@@ -4,13 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { isTextArtifactContentType, type AiRunArtifactDto } from '@breeze/shared';
 import AttachArtifactToTicket from './AttachArtifactToTicket';
 import { downloadArtifact } from '@/lib/downloadArtifact';
+import { formatBytes } from '@/lib/utils';
 import MaturityBadge from '@/components/shared/MaturityBadge';
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /**
  * Files this run captured or produced (execution-plane spec §5.8, §7 step 7).

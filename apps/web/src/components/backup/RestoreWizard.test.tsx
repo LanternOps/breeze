@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RestoreWizard from './RestoreWizard';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { SNAPSHOT_TIME } from './snapshotCards';
 import { fetchWithAuth } from '../../stores/auth';
 import { clearUnansweredActions } from '../../lib/unansweredActions';
 
@@ -1306,7 +1307,7 @@ describe('RestoreWizard', () => {
     await screen.findByText('Server snapshot');
 
     expect(screen.queryByText('Ready')).toBeNull();
-    expect(screen.getByText(formatDateTime(createdAt))).toBeTruthy();
+    expect(screen.getByText(formatDateTime(createdAt, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }))).toBeTruthy();
   });
 
   it('names a chosen snapshot without a label on Review by its time, and draws a part of a long list', async () => {
@@ -1320,7 +1321,7 @@ describe('RestoreWizard', () => {
     fireEvent.click(screen.getByTestId('snapshots-show-more'));
     expect(screen.getAllByTestId('restore-snapshot')).toHaveLength(36);
     fireEvent.click(screen.getByRole('button', { name: /5\. Review/i }));
-    expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent(formatDateTime(createdAt(20)));
+    expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent(formatDateTime(createdAt(20), SNAPSHOT_TIME));
     expect(screen.getByTestId('restore-review-snapshot')).not.toHaveTextContent('No snapshot selected');
   });
 

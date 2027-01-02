@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "Vous n’avez pas la permission de consulter ces données du tableau de bord.",
-      "activeAlerts": "Alertes actives",
-      "averages": "Moyennes",
-      "complianceScore": "Score de conformité",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} critique",
-      "disk": "Disque",
-      "errors": {
-        "loadDashboardData": "Impossible de charger les données du tableau de bord"
-      },
-      "issueCount": "{{count}}",
-      "issueCount_one": "{{count}}",
-      "issueCount_other": "{{count}}",
-      "lastUpdated": "Dernière mise à jour : {{time}}",
-      "memory": "Mémoire",
-      "onlinePercent": "{{percent}} en ligne",
-      "refresh": "Actualiser",
-      "retry": "Réessayer",
-      "topCpuUsage": "Top CPU Utilisation",
-      "topDiskUsage": "Utilisation principale du disque",
-      "topMemoryUsage": "Utilisation principale de la mémoire",
-      "totalDevices": "Nombre total d’appareils"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Exiger une couverture de sauvegarde",
       "requireBackupCoverageHelp": "Lorsqu'elle est facultative, la sauvegarde reste visible comme preuve neutre et ne génère aucune recommandation.",

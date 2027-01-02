@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { useAuthStore, fetchWithAuth } from '../../stores/auth';
+import { useAuthStore } from '../../stores/auth';
+import { getPartnerMe } from '../../lib/api/sharedRead';
 
 export default function AccountInactiveGuard() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -15,14 +16,10 @@ export default function AccountInactiveGuard() {
 
     let cancelled = false;
 
-    fetchWithAuth('/partner/me')
-      .then((res) => {
-        if (cancelled || !res.ok) return null;
-        return res.json();
-      })
-      .then((data) => {
-        if (cancelled || !data) return;
-        if (data.status && data.status !== 'active') {
+    getPartnerMe()
+      .then(({ data }) => {
+        const status = (data as { status?: string } | null)?.status;
+        if (!cancelled && status && status !== 'active') {
           window.location.href = '/account/inactive';
         }
       })

@@ -72,7 +72,7 @@ describe('the timesheet in a small window', () => {
   });
 
   it('marks an entry that waits for the customer in such colours', () => {
-    render(<AwaitingApprovalChip entryId="te-2" />);
+    render(<AwaitingApprovalChip entry={{ id: 'te-2' }} />);
     const { className } = screen.getByTestId('time-entry-awaiting-approval-te-2');
     expect(paletteClasses(className)).toEqual([]);
     expectReadable('awaiting approval', className, [], PANE_BASES);

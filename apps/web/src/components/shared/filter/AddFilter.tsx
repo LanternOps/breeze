@@ -10,6 +10,7 @@ import type { FilterBarGroups } from './types';
 export interface AddFilterProps {
   fields: readonly FilterFieldDefinition[];
   onSelect(field: FilterFieldDefinition): void;
+  onOpen?(): void;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   /** In a drawer the fields open in the flow, where a popover would be cut off. */
   inline?: boolean;
@@ -19,7 +20,7 @@ export interface AddFilterProps {
 }
 
 /** "Add filter": the fields that may be added, by category, with a search. */
-export function AddFilter({ fields, onSelect, triggerRef, inline = false, create, idOf }: AddFilterProps) {
+export function AddFilter({ fields, onSelect, onOpen, triggerRef, inline = false, create, idOf }: AddFilterProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -61,7 +62,11 @@ export function AddFilter({ fields, onSelect, triggerRef, inline = false, create
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          if (open) return close();
+          setOpen(true);
+          onOpen?.();
+        }}
         data-testid={idOf('add')}
         className={`inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed px-2.5 text-xs transition-colors hover:border-solid hover:bg-muted hover:text-foreground ${
           inline ? 'min-h-10' : 'min-h-6'

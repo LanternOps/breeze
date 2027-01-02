@@ -22,6 +22,9 @@ vi.mock('./RejectionDenialLog', () => ({ RejectionDenialLog: () => <div data-tes
 vi.mock('./ToolDiscoveryPanel', () => ({ ToolDiscoveryPanel: () => <div data-testid="discovery-panel" /> }));
 
 import AiRiskDashboard from './AiRiskDashboard';
+
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
 const TECHNICIAN: Grant[] = [{ resource: 'devices', action: 'read' }, { resource: 'ai_sessions', action: 'use' }];
@@ -29,7 +32,7 @@ const AUDITOR: Grant[] = [...TECHNICIAN, { resource: 'ai_sessions', action: 'rea
 const AUDIT_TABS = [['analytics', 'Analytics'], ['approvals', 'Approvals'], ['denials', 'Denials'], ['discovery', 'Tool discovery']] as const;
 
 const as = (permissions: Grant[] | undefined) => { session.state = { user: { id: 'viewer', permissions } }; };
-const tab = (name: string) => screen.queryByRole('button', { name });
+const tab = (name: string) => screen.queryByRole('tab', { name });
 const note = () => screen.queryByTestId('ai-risk-tab-refused');
 
 beforeEach(() => {
@@ -161,8 +164,8 @@ describe('AiRiskDashboard - Rate Limits and Script Proposals', () => {
   const USER: Grant = { resource: 'ai_sessions', action: 'use' };
   const READER: Grant = { resource: 'organizations', action: 'read' };
   const CASES = [
-    ['rate-limits', 'Rate Limits', USER, READER],
-    ['proposals', 'Script Proposals', READER, USER],
+    ['rate-limits', 'Rate Limits', USER, READER, 'AI Sessions: Use'],
+    ['proposals', 'Script Proposals', READER, USER, 'Organizations: Read'],
   ] as const;
 
   it.each(CASES)('#%s (%s) is there with its permission only', (_id, name, own, other) => {
@@ -176,14 +179,41 @@ describe('AiRiskDashboard - Rate Limits and Script Proposals', () => {
     expect(tab('Guardrails')).toBeInTheDocument();
   });
 
-  it.each(CASES)('an address that names #%s (%s) without the permission says why, and reads nothing', async (id, name, _own, other) => {
+  it.each(CASES)('an address that names #%s (%s) without the permission says why, and reads nothing', async (id, name, _own, other, missing) => {
     as([other]);
     window.location.hash = `#${id}`;
     render(<AiRiskDashboard />);
     await act(async () => undefined);
     expect(note()).toHaveTextContent(name);
+    expect(note()).toHaveTextContent(missing);
+    expect(note()).not.toHaveTextContent("other people's AI sessions");
     expect(screen.getByTestId('tier-matrix')).toBeInTheDocument();
     expect(screen.queryByTestId('rate-limits')).toBeNull();
     expect(fetchWithAuthMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiRiskDashboard - the tab strip', () => {
+  const names = () => screen.getAllByRole('tab').map((each) => [each.textContent, each.getAttribute('aria-selected')]);
+
+  it('says which tab is chosen, and ties the panel to it', async () => {
+    as(AUDITOR);
+    window.location.hash = '#denials';
+    render(<AiRiskDashboard />);
+    await act(async () => undefined);
+    expect(screen.getByRole('tablist')).toHaveAccessibleName();
+    expect(names().filter(([, selected]) => selected === 'true')).toEqual([['Denials', 'true']]);
+    expect(screen.getByRole('tabpanel', { name: 'Denials' })).toContainElement(screen.getByTestId('denials-panel'));
+  });
+
+  it('moves with the arrow keys over the tabs of the person only', async () => {
+    as(TECHNICIAN);
+    render(<AiRiskDashboard />);
+    tab('Guardrails')!.focus();
+    fireEvent.keyDown(tab('Guardrails')!, { key: 'ArrowRight' });
+    await act(async () => undefined);
+    expect(names()).toEqual([['Guardrails', 'false'], ['Rate Limits', 'true']]);
+    expect(tab('Rate Limits')).toHaveFocus();
+    expect(window.location.hash).toBe('#rate-limits');
   });
 });

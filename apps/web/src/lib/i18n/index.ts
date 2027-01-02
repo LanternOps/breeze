@@ -10,6 +10,7 @@
 // headings) render in the request's locale via `tServer` (./server.ts).
 import i18next, { type Resource } from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { createElement, startTransition, useEffect } from 'react';
 import * as Sentry from '@sentry/astro';
 import {
   readResolvedLocalePreference,
@@ -85,24 +86,30 @@ export function syncDocumentLocaleMetadata(targetDocument: Document = document):
  * locale, and React aborts hydration with "server rendered text didn't match"
  * and re-renders every island from scratch.
  *
- * React schedules hydration at normal priority, so a callback queued at IDLE
- * priority is guaranteed to run after that commit has flushed. `timeout` keeps
- * the switch bounded on a page that never goes idle; `setTimeout` is the
- * fallback where `requestIdleCallback` is unavailable (Safari < 17, jsdom).
+ * Neither an idle callback nor a timeout is late enough: the browser finds idle
+ * time between two slices of React's work, before the commit. So React itself
+ * says when: it takes up its roots in the order they were scheduled, and a root
+ * of our own, scheduled last and at the same priority, commits after the islands.
  */
 function afterHydrationCommit(task: () => void): void {
-  if (typeof requestIdleCallback === 'function') {
-    requestIdleCallback(() => task(), { timeout: HYDRATION_COMMIT_TIMEOUT_MS });
-    return;
-  }
-  setTimeout(task, 0);
+  import('react-dom/client').then(({ createRoot }) => {
+    const root = createRoot(document.createElement('div'));
+    function LastInLine() {
+      useEffect(() => {
+        task();
+        // A root cannot be taken down inside its own commit.
+        setTimeout(() => root.unmount(), 0);
+      }, []);
+      return null;
+    }
+    startTransition(() => root.render(createElement(LastInLine)));
+  }).catch(() => setTimeout(task, 0));
 }
 
-const HYDRATION_COMMIT_TIMEOUT_MS = 500;
+const hasPendingIslands = (): boolean =>
+  document.querySelector('astro-island[ssr][client="load"], astro-island[ssr][client="idle"]') !== null;
 
 function scheduleAfterAstroHydration(task: () => void): void {
-  const pendingSelector = 'astro-island[ssr][client="load"], astro-island[ssr][client="idle"]';
-  const hasPendingIslands = () => document.querySelector(pendingSelector) !== null;
   const runAfterCommit = () => afterHydrationCommit(task);
 
   if (!hasPendingIslands()) {
@@ -132,10 +139,57 @@ function scheduleAfterAstroHydration(task: () => void): void {
 export function scheduleStoredLocaleAfterHydration(
   schedule: (task: () => void) => unknown = scheduleAfterAstroHydration,
 ): void {
-  schedule(() => {
-    const resolved = readResolvedLocalePreference();
+  // English is what the server drew. Once the islands are alive, a change comes through `subscribeLocale`.
+  if (!hasPendingIslands() && readResolvedLocalePreference() === i18next.language) return;
+  // The preferences of the person can be answered before the last island is alive: they wait as well.
+  const finish = holdLanguage();
+  schedule(finish);
+  setTimeout(finish, NEW_FRAME_WAIT_MS);
+}
+
+/**
+ * Longest wait for the islands of a new frame: one whose code never loads keeps its `ssr` marker for
+ * ever. Long, because a language that changes before a slow line has brought the code is the mismatch again.
+ */
+const NEW_FRAME_WAIT_MS = 20_000;
+/** Set while the islands of a page with a new frame hydrate; `locale` is what was asked for meanwhile. */
+let newFrame: { locale?: LocalePreference } | null = null;
+
+/** Keeps the language until the returned function is called. Of two pages in a row, the last one counts. */
+function holdLanguage(): () => void {
+  const frame: { locale?: LocalePreference } = {};
+  newFrame = frame;
+  return () => {
+    if (newFrame !== frame) return;
+    newFrame = null;
+    const resolved = frame.locale ?? readResolvedLocalePreference();
     if (resolved !== i18next.language) void applyLocale(resolved);
-  });
+  };
+}
+
+/**
+ * A soft navigation that brings a whole new frame (the sign-in page leads to `/`) is a first load
+ * in an old runtime: the server drew every island in English, and i18next already speaks the
+ * reader's language. So it goes back to English before the page is swapped in, and the language
+ * follows after hydration, as on a hard load. Where the frame on screen stays
+ * (`transition:persist`), it keeps its language.
+ */
+function startNewFrameInEnglish(event: Event): void {
+  const incoming = (event as Event & { newDocument?: Document }).newDocument;
+  if (!incoming) return;
+  const persisted = (of: Document) =>
+    [...of.querySelectorAll('[data-astro-transition-persist]')].map(el => el.getAttribute('data-astro-transition-persist'));
+  const kept = new Set(persisted(document));
+  if (persisted(incoming).some(name => kept.has(name))) return;
+
+  const finish = holdLanguage();
+  latestLocaleRequest += 1; // a change that is still loading must not land in the middle
+  if (i18next.language !== 'en') void i18next.changeLanguage('en');
+
+  document.addEventListener('astro:after-swap', () => {
+    scheduleAfterAstroHydration(finish);
+    setTimeout(finish, NEW_FRAME_WAIT_MS);
+  }, { once: true });
 }
 
 /** Idempotently load a locale's namespace chunks into i18next. */
@@ -329,9 +383,11 @@ if (!i18next.isInitialized) {
     // removes each island's `ssr` marker when hydration completes; wait for all
     // eager/idle islands before switching the shared runtime.
     scheduleStoredLocaleAfterHydration();
+    document.addEventListener('astro:before-swap', startNewFrameInEnglish);
   }
   subscribeLocale(locale => {
-    void applyLocale(locale);
+    if (newFrame) newFrame.locale = locale;
+    else void applyLocale(locale);
   });
 }
 

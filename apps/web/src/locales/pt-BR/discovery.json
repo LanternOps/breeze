@@ -157,7 +157,8 @@
       "cron": "Agendamento cron",
       "cronValue": "Expressão cron: {{cron}}",
       "daily": "Diariamente às {{time}}",
-      "everyHours": "A cada {{count}} horas",
+      "everyHours_one": "A cada hora",
+      "everyHours_other": "A cada {{count}} horas",
       "everyMinutes": "A cada {{count}} min",
       "interval": "Agendamento por intervalo",
       "manual": "Manual",
@@ -254,7 +255,8 @@
       "scanAgent": "Agente de varredura"
     },
     "options": {
-      "everyHours": "A cada {{count}} horas",
+      "everyHours_one": "A cada hora",
+      "everyHours_other": "A cada {{count}} horas",
       "selectSite": "Selecione um local...",
       "automaticAgent": "Automático (preferir um agente nestas sub-redes)",
       "agentOffline": "{{name}} (desconectado)",
@@ -578,7 +580,8 @@
       "loadProfileFilters": "Falha ao carregar os filtros de perfil",
       "loadMore": "Não foi possível carregar os próximos eventos"
     },
-    "eventsLoaded": "{{count}} eventos carregados",
+    "eventsLoaded_one": "{{count}} evento carregado",
+    "eventsLoaded_other": "{{count}} eventos carregados",
     "pagerCountsLoaded": "Os números de página e os totais contam apenas os eventos carregados.",
     "fields": {
       "baseline": "Linha de base",
@@ -590,7 +593,8 @@
     "oneBaseline": "Alterações de uma linha de base",
     "beingRead": "Os eventos deste filtro ainda estão sendo carregados",
     "messages": {
-      "acknowledgedCount": "{{count}} evento(s) reconhecido(s).",
+      "acknowledgedCount_one": "{{count}} evento reconhecido.",
+      "acknowledgedCount_other": "{{count}} eventos reconhecidos.",
       "deviceLinked": "Dispositivo vinculado.",
       "eventAcknowledged": "Evento reconhecido."
     },
@@ -644,7 +648,8 @@
     "adjacencyNote": "As linhas de conexão aparecem somente onde a adjacência real é medida (LLDP/CDP/SNMP). Nenhuma foi coletada ainda; por isso, os ativos são agrupados por sub-rede sem vínculos inferidos.",
     "allDevices": "Todos os dispositivos ({{count}})",
     "canvasAriaEmpty": "Mapa da topologia de rede: nenhum dispositivo descoberto ainda.",
-    "canvasAriaWithDevices": "Mapa da topologia de rede: {{count}} dispositivo{{suffix}}. Use a lista abaixo para inspecionar cada dispositivo com o teclado.",
+    "canvasAriaWithDevices_one": "Mapa da topologia de rede: {{count}} dispositivo. Use a lista abaixo para inspecioná-lo com o teclado.",
+    "canvasAriaWithDevices_other": "Mapa da topologia de rede: {{count}} dispositivos. Use a lista abaixo para inspecionar cada dispositivo com o teclado.",
     "confidence": "confiança {{confidence}}",
     "connectHint": "Toque em outro nó para conectar",
     "connection": "Conexão",

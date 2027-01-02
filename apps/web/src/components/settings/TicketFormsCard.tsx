@@ -527,7 +527,7 @@ export default function TicketFormsCard() {
   return (
     <div ref={root} className="max-w-4xl" data-testid="ticket-forms-card">
       <section className="rounded-lg border p-4">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold">{t('ticketFormsCard.heading')}</h2>
             <p className="text-xs text-muted-foreground">{t('ticketFormsCard.subheading')}</p>
@@ -535,7 +535,7 @@ export default function TicketFormsCard() {
           {mayChange && <button
             type="button"
             onClick={openNew}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+            className="shrink-0 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
             data-testid="ticket-form-create"
           >
             {t('ticketFormsCard.newForm')}
@@ -977,7 +977,7 @@ export default function TicketFormsCard() {
                 type="button"
                 onClick={() => void save()}
                 aria-disabled={saving}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="ticket-form-save"
               >
                 {saving ? t('ticketFormsCard.saving') : t('ticketFormsCard.save')}

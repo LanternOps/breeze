@@ -43,7 +43,7 @@ const grant = (action: string) => ({ resource: 'scripts', action });
 let answers: Record<string, () => Response>;
 const calls = (key: string) => fetchWithAuthMock.mock.calls.filter(([url, init]) => `${(init as RequestInit)?.method ?? 'GET'} ${url}` === key);
 const form = () => formProps.current as unknown as {
-  onSubmit: (v: object) => Promise<void>; saveError?: string; onDirtyChange: (dirty: boolean) => void; onCancel: () => void; discarded?: boolean;
+  onSubmit: (v: object) => Promise<void>; saveError?: string; ownerError?: string; onDirtyChange: (dirty: boolean) => void; onCancel: () => void; discarded?: boolean;
   onEdit: () => void; onSaved: () => void; onSavedWithMore: () => void; held?: boolean; loading?: boolean; isNew?: boolean; scriptId?: string;
   categories?: string[]; categoriesUnread?: () => Promise<unknown>;
 };
@@ -564,7 +564,8 @@ describe('the owner that the picker says', () => {
     await show();
     await act(async () => { await expect(form().onSubmit({ name: 'Cleanup', availability: 'org', orgId: '' })).rejects.toBeTruthy(); });
     expect(sent()).toEqual({ name: 'Cleanup', availability: 'org', orgId: null });
-    expect(form().saveError).toBe('The script was not saved. Choose an organization under “Available to”.');
+    expect(form().ownerError).toBe('The script was not saved. Choose an organization under “Available to”.');
+    expect(form().saveError).toBeUndefined();
     expect(showToastMock.mock.calls.map(([toast]) => toast.type)).toEqual(['error']);
   });
 
@@ -583,7 +584,8 @@ describe('the owner that the picker says', () => {
     render(<ScriptEditPage />);
     await screen.findByTestId('form');
     await act(async () => { await expect(form().onSubmit({ name: 'Cleanup', availability: 'org' })).rejects.toBeTruthy(); });
-    expect(form().saveError).toBe('The script was not saved. Choose an organization under “Available to”.');
+    expect(form().ownerError).toBe('The script was not saved. Choose an organization under “Available to”.');
+    expect(form().saveError).toBeUndefined();
   });
 
   it('another reason for a refusal is not taken for a missing organization', async () => {
@@ -591,6 +593,7 @@ describe('the owner that the picker says', () => {
     await show();
     await act(async () => { await expect(form().onSubmit({ name: 'Cleanup', availability: 'org', orgId: '' })).rejects.toBeTruthy(); });
     expect(form().saveError).toBe('This script is used by a policy');
+    expect(form().ownerError).toBeUndefined();
   });
 
   it('an owner that is as it was is not sent', async () => {

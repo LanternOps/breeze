@@ -25,7 +25,7 @@ function InDialog({ initial = '', onClose = () => {} }: { initial?: string; onCl
 
 const field = () => screen.getByPlaceholderText<HTMLInputElement>('url');
 const trigger = () => screen.getByRole('button', { name: /insert variable/i });
-const items = () => screen.getAllByRole('menuitem').filter((item) => !item.hasAttribute('disabled'));
+const items = () => screen.getAllByRole('menuitem');
 const caret = () => [field().selectionStart, field().selectionEnd];
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
@@ -43,7 +43,7 @@ async function openByKeys(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Insert variable, with the keyboard, in a dialog', () => {
-  it('goes into the menu, and the arrows, Home and End walk its rows but not a secret one', async () => {
+  it('goes into the menu, and the arrows, Home and End walk its rows, also a secret one', async () => {
     const user = userEvent.setup();
     await renderOpen(<InDialog />);
     await user.click(field());
@@ -53,7 +53,9 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
     await user.keyboard('{ArrowDown}');
     expect(items()[1]).toHaveFocus();
     await user.keyboard('{End}');
-    expect(screen.getByRole('menuitem', { name: /Vendor portal token/ })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: /Vendor API password/ })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(field()).toHaveValue('');
     await user.keyboard('{ArrowDown}');
     expect(items()[0]).toHaveFocus();
     await user.keyboard('{ArrowUp}{Home}');
@@ -76,7 +78,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
     await user.keyboard('{Home}{ArrowRight}');
     expect(caret()).toEqual([1, 1]);
     await openByKeys(user);
-    await user.keyboard('{End}');
+    await user.keyboard('{End}{ArrowUp}');
     await user.keyboard(key);
 
     expect(screen.queryByRole('menu')).toBeNull();
@@ -94,7 +96,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
     field().focus();
     field().select();
     await openByKeys(user);
-    await user.keyboard('{End}{Enter}');
+    await user.keyboard('{End}{ArrowUp}{Enter}');
     expect(field()).toHaveValue('https://example.com/{{var.vendor_token}}');
   });
 
@@ -105,7 +107,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
     await user.keyboard('{Control>}a{/Control}');
     expect(caret()).toEqual([0, 3]);
     await openByKeys(user);
-    await user.keyboard('{End}{Enter}');
+    await user.keyboard('{End}{ArrowUp}{Enter}');
     expect(field()).toHaveValue('{{var.vendor_token}}');
   });
 
@@ -116,7 +118,7 @@ describe('Insert variable, with the keyboard, in a dialog', () => {
     await user.pointer([{ keys: '[MouseLeft>]', target: field() }, { target: document.body }, { keys: '[/MouseLeft]', target: document.body }]);
     field().select();
     await user.click(trigger());
-    await user.keyboard('{End}{Enter}');
+    await user.keyboard('{End}{ArrowUp}{Enter}');
     expect(field()).toHaveValue('{{var.vendor_token}}');
   });
 

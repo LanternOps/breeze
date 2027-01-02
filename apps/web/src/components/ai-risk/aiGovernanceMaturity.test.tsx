@@ -24,7 +24,7 @@ import { useFeaturesStore } from '../../stores/featuresStore';
 import { formatToolName } from '../../lib/utils';
 
 // Rendered in an expanded tier (2 and 3); tier 1 starts collapsed.
-const FIXTURE_ROWS = [formatToolName('trigger_c2c_sync'), formatToolName('manage_c2c_configs (create/update/delete)')];
+const FIXTURE_ROWS = ['Run a cloud-to-cloud sync', formatToolName('manage_c2c_configs (create/update/delete)')];
 
 const toolNames = (container: HTMLElement) =>
   Array.from(container.querySelectorAll('p > span.font-medium')).map((el) => el.textContent ?? '');
@@ -39,7 +39,7 @@ describe('AI governance tables — hidden features', () => {
     const { container } = render(<TierOverviewMatrix />);
     const names = toolNames(container);
     for (const row of FIXTURE_ROWS) expect(names).not.toContain(row);
-    expect(names).toContain('Run Script');
+    expect(names).toContain('Run a script');
   });
 
   it('the tier matrix lists them once the server previews the feature', () => {

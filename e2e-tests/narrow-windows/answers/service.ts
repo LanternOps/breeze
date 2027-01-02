@@ -159,6 +159,13 @@ const ticketAnswers: Answers = {
       alertLinks: [{ id: id(91), alertId: ID.alert, linkType: 'created_from', alertTitle: `${WORD} ${COMPOUND}`, alertSeverity: 'critical', alertStatus: 'active' }],
     },
   },
+  'POST /tickets/:id/reply-notifications/read': { marked: 0 },
+  'GET /tickets/:id/invoices': {
+    data: [
+      { id: ID.invoice, invoiceNumber: `INV-${WORD}`, status: 'overdue', sentAt: '2026-11-02T09:00:00.000Z', createdAt: '2026-11-01T09:00:00.000Z', issueDate: '2026-11-02' },
+      { id: id(202), invoiceNumber: null, status: 'draft', sentAt: null, createdAt: '2026-12-01T09:00:00.000Z', issueDate: null },
+    ],
+  },
   'GET /tickets/:id/time-entries': { data: timeEntries, total: timeEntries.length },
   'GET /tickets/:id/billing-summary': {
     data: {

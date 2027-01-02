@@ -4,6 +4,7 @@ import { AlertTriangle, Check, Layers, Loader2, RefreshCw, X } from 'lucide-reac
 import { useTranslation } from 'react-i18next';
 import { groupMembersByOrg, type CrossOrgGroup, type PendingApproval } from './approvalGrouping';
 import { DeviceName, OrganizationName } from './ApprovalNames';
+import { approvalToolName } from './approvalToolName';
 import { RegisterApproverDeviceLink } from './RegisterApproverDeviceLink';
 import { riskClass } from './riskClass';
 
@@ -59,12 +60,13 @@ export default function CrossOrgBatchPanel({
   error,
   onDecide,
 }: CrossOrgBatchPanelProps) {
-  const { t } = useTranslation('approvals');
+  const { t, i18n } = useTranslation('approvals');
   const [snapshot, setSnapshot] = useState<PendingApproval[] | null>(null);
   const [denyOpen, setDenyOpen] = useState(false);
   const [denyReason, setDenyReason] = useState('');
 
   const key = group.testKey;
+  const toolName = approvalToolName(t, i18n, group);
   const reviewing = snapshot !== null;
   const changed = snapshot !== null && !sameIdSet(snapshot, group.members);
   const actionsDisabled = busy || changed;
@@ -113,7 +115,7 @@ export default function CrossOrgBatchPanel({
           <span className="min-w-0">
             {t('batch.crossOrg.summary', {
               count: group.members.length,
-              tool: group.tool,
+              tool: toolName,
               orgCount: group.orgs.length,
             })}
           </span>
@@ -236,7 +238,7 @@ export default function CrossOrgBatchPanel({
               id={`cross-org-batch-deny-${key}`}
               onClick={openDeny}
               aria-disabled={actionsDisabled}
-              aria-label={t('batch.declineAllNamed', { count: snapshot.length, title: group.tool })}
+              aria-label={t('batch.declineAllNamed', { count: snapshot.length, title: toolName })}
               aria-expanded={denyOpen}
               className="inline-flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm font-medium transition-colors hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid={`cross-org-batch-deny-${key}`}
@@ -249,7 +251,7 @@ export default function CrossOrgBatchPanel({
               onClick={() => submit('approve')}
               aria-disabled={actionsDisabled}
               aria-busy={deciding}
-              aria-label={t('batch.approveAllNamed', { count: snapshot.length, title: group.tool })}
+              aria-label={t('batch.approveAllNamed', { count: snapshot.length, title: toolName })}
               aria-describedby={errorId}
               // Same contrast note as the inbox's own Approve: emerald-700
               // clears 4.5:1 against white, emerald-600 does not.
@@ -320,7 +322,7 @@ export default function CrossOrgBatchPanel({
                   onClick={() => submit('deny', denyReason)}
                   aria-disabled={actionsDisabled}
                   aria-busy={deciding}
-                  aria-label={t('confirmDenyNamed', { title: group.tool })}
+                  aria-label={t('confirmDenyNamed', { title: toolName })}
                   aria-describedby={errorId}
                   className="inline-flex h-9 items-center gap-2 rounded-lg bg-destructive px-3 text-sm font-medium text-destructive-foreground transition-colors hover:bg-destructive/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   data-testid={`cross-org-batch-deny-confirm-${key}`}

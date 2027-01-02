@@ -44,13 +44,14 @@ import DeviceJobHistoryLimit from './DeviceJobHistoryLimit';
 import { useDeviceJobStop } from './useDeviceJobStop';
 import { mayReadTab } from './backupTabAccess';
 import { usePermissions } from '@/lib/permissions';
+import { useListFocus } from '../shared/list/useListFocus';
 import { SeedSeriesRow, type SeedSeries } from './SeedSeriesRow';
 import { type JobPhaseFields, phaseWithWait, checkPassBytes, translateSeedLog } from './backupJobProgress';
 import { deviceStartBlock } from './deviceAgentConnection';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
-import { loginPathWithNext } from '../../lib/authScope';
+import { loginPathWithNext, useJwtClaims } from '../../lib/authScope';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
 import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import RestorePointList from './RestorePointList';
@@ -336,6 +337,12 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const { can } = usePermissions();
+  const session = useJwtClaims();
+  // While the scope is not known, nothing is offered that a partner may not open.
+  const ownOrganization = session.status === 'resolved' && session.claims.scope === 'organization';
+  // A running backup goes when it has ended, and its Stop with it.
+  const jobsRef = useRef<HTMLDivElement>(null);
+  useListFocus(jobsRef, t('deviceBackupTab.jobHistory'));
   const [openSeries, setOpenSeries] = useState<SeedSeries[]>([]);
   const series = openSeries.filter(row => row.deviceId === deviceId);
   const [status, setStatus] = useState<BackupStatus | null>(null);
@@ -823,7 +830,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:flex-wrap">
             {runBackupDisabledReason && (mayRun || noPolicy) ? (
               <p className="text-xs text-muted-foreground">{runBackupDisabledReason}</p>
             ) : null}
@@ -833,7 +840,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                 onClick={() => void handleRunBackupNow()}
                 disabled={runningBackup || runBackupDisabledReason !== undefined}
                 title={runBackupDisabledReason}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {runningBackup ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
                 {runningBackup ? t('deviceBackupTab.starting') : t('deviceBackupTab.runBackupNow')}
@@ -862,6 +869,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         />
       ))}
 
+      <div ref={jobsRef} className="space-y-6">
       <DeviceBackupActiveJobs
         jobs={activeJobs}
         onStop={jobStop.ask}
@@ -942,7 +950,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                         </span>
                         {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
-                      <td className="py-2 pr-4 text-muted-foreground">
+                      <td className="py-2 pr-4 text-muted-foreground max-sm:whitespace-nowrap">
                         {formatTime(job.startedAt, effectiveZone)}
                       </td>
                       <td data-testid="backup-job-duration" className="py-2 pr-4 text-muted-foreground">
@@ -1024,9 +1032,10 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           </div>
         )}
         {jobs.length > JOB_HISTORY_ROWS && (
-          <DeviceJobHistoryLimit shown={JOB_HISTORY_ROWS} deviceName={mayReadTab('overview', can) ? deviceName : null} />
+          <DeviceJobHistoryLimit shown={JOB_HISTORY_ROWS} deviceName={mayReadTab('overview', can, ownOrganization) ? deviceName : null} />
         )}
         </StateRegion>
+      </div>
       </div>
 
       {/* Latest-run diagnostic. Rendered whether or not there is VSS metadata:
@@ -1415,7 +1424,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       </StateRegion>
 
       {/* Verification & Readiness */}
-      <BackupVerificationTab deviceId={deviceId} deviceStatus={deviceStatus} />
+      <BackupVerificationTab deviceId={deviceId} deviceStatus={deviceStatus} timezone={effectiveZone} />
     </div>
   );
 }

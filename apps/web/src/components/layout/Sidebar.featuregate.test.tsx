@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Partner fetch drives the AI-for-Office nav gate at runtime.
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+const held = vi.hoisted(() => ({ current: [] as Array<{ resource: string; action: string }> }));
 vi.mock('../../stores/auth', () => ({
   // #5075 W04 — Sidebar now reads the Service Management mode from orgStore,
   // whose module scope calls registerOrgIdProvider on import. Without this the
@@ -10,8 +11,8 @@ vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: fetchWithAuthMock,
   useAuthStore: Object.assign(
-    (selector: (s: { user: { isPlatformAdmin: boolean } }) => unknown) =>
-      selector({ user: { isPlatformAdmin: false } }),
+    (selector: (s: { user: { isPlatformAdmin: boolean; permissions: typeof held.current } }) => unknown) =>
+      selector({ user: { isPlatformAdmin: false, permissions: held.current } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -42,6 +43,7 @@ function mockPartner(aiForOfficeEnabled: boolean) {
 }
 
 beforeEach(() => {
+  held.current = [{ resource: 'organizations', action: 'read' }];
   fetchWithAuthMock.mockReset();
   localStorage.clear();
   localStorage.setItem('sidebar-mode', 'open');
@@ -62,6 +64,15 @@ describe('Sidebar — AI for Office per-partner gate', () => {
     await waitFor(() =>
       expect(container.querySelector('a[href="/ai-for-office"]')).not.toBeNull(),
     );
+  });
+
+  it('hides it without organizations:read, which its lists ask for', async () => {
+    held.current = [{ resource: 'devices', action: 'read' }];
+    mockPartner(true);
+    const { container } = render(<Sidebar currentPath="/ai-for-office" />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(container.querySelector('a[href="/devices"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/ai-for-office"]')).toBeNull();
   });
 
   it('hides the AI for Office nav item when the partner is not enabled', async () => {

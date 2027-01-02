@@ -113,6 +113,23 @@ describe('QuoteEditor — per-line cost/markup/net strip', () => {
     );
   });
 
+  it.each([['a new price', '50', '$150.00'], ['the stored price', '30', '$130.00']])('a markup that gives %s takes the refusal away from the price', async (_what, markup, price) => {
+    render(<QuoteEditor detail={{ quote: baseQuote, blocks: [block], lines: [{ ...baseLine, unitCost: '100.00', unitPrice: '130.00', lineTotal: '130.00' }] }} onChanged={vi.fn()} />);
+    const field = await screen.findByTestId('quote-line-price-line-1');
+    fireEvent.change(field, { target: { value: '1.005' } });
+    fireEvent.blur(field);
+    expect(await screen.findByTestId('quote-line-price-error-line-1')).toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+
+    const percent = screen.getByTestId('quote-line-markup-line-1');
+    fireEvent.change(percent, { target: { value: markup } });
+    fireEvent.blur(percent);
+
+    await waitFor(() => expect(field).toHaveValue(price));
+    expect(screen.queryByTestId('quote-line-price-error-line-1')).toBeNull();
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('net shows price-minus-cost times qty, and "—" when cost is absent', async () => {
     const detail: QuoteDetailData = {
       quote: baseQuote,

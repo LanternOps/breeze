@@ -244,7 +244,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
           <tbody className="divide-y">
             {rows.map((r) => (
               <tr key={r.id} data-testid={`inbound-row-${r.id}`}>
-                <td className="px-2 py-2 align-top">
+                <td className="px-2 py-2 align-top [overflow-wrap:anywhere]">
                   <div className="font-medium">{r.fromAddress ?? t('inboundReviewQueue.unknownSender')}</div>
                   <div className="text-muted-foreground">{r.subject ?? t('inboundReviewQueue.noSubject')}</div>
                   <div className="mt-0.5 text-xs text-muted-foreground">
@@ -259,7 +259,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                   </p>
                   {convertOpenId === r.id && (
                     <div
-                      className="mt-2 flex items-center gap-2"
+                      className="mt-2 flex flex-wrap items-center gap-2"
                       data-testid={`inbound-convert-form-${r.id}`}
                     >
                       <StateRegion label={t('common:labels.organization')}>
@@ -267,7 +267,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                           <select
                             value={convertOrgId}
                             onChange={(e) => setConvertOrgId(e.target.value)}
-                            className="rounded-md border bg-background px-2 py-1 text-sm"
+                            className="w-40 rounded-md border bg-background px-2 py-1 text-sm sm:w-56"
                             data-testid={`inbound-convert-org-${r.id}`}
                           >
                             <option value="">{t('inboundReviewQueue.selectOrganization')}</option>
@@ -295,7 +295,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                         type="button"
                         onClick={() => void convert(r.id)}
                         disabled={!convertOrgId}
-                        className="rounded-md bg-primary px-2.5 py-1 text-sm text-white disabled:opacity-50"
+                        className="rounded-md bg-primary px-2.5 py-1 text-sm text-primary-foreground disabled:opacity-50"
                         data-testid={`inbound-convert-submit-${r.id}`}
                       >
                         {t('inboundReviewQueue.createTicket')}
@@ -310,7 +310,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                     </div>
                   )}
                 </td>
-                <td className="px-2 py-2 text-right align-top space-x-2 whitespace-nowrap">
+                <td className="px-2 py-2 text-right align-top space-x-2 sm:whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => {

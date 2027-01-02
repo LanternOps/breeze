@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const { fetchWithAuth, fetchAllOrganizationsFrom, grantedActions, showToast } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
@@ -59,6 +59,7 @@ vi.mock('../../lib/runAction', () => {
 
 import GmailMailboxCard from './GmailMailboxCard';
 import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
+import { orgScopeChanged } from '../../lib/orgScopeStamp';
 
 function jsonRes(body: any, ok = true, status = 200) {
   return { ok, status, json: async () => body };
@@ -199,6 +200,38 @@ describe('GmailMailboxCard', () => {
       expect(call![1].method).toBe('POST');
       expect(JSON.parse(call![1].body)).toMatchObject({ orgId: 'org-1', mailboxAddress: 'help@client.example' });
     });
+  });
+
+  it('does not say that no mailbox is connected beside the message that the first one is', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [] }));
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ connectionId: 'g1', status: 'connected' }));
+    let answer!: (r: unknown) => void;
+    fetchWithAuth.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    render(<GmailMailboxCard />);
+    expect(await screen.findByText('No Gmail mailbox connected yet.')).toBeInTheDocument();
+    fireEvent.change(await screen.findByTestId('gmail-org'), { target: { value: 'org-1' } });
+    fireEvent.change(screen.getByLabelText(/mailbox address/i), { target: { value: 'help@client.example' } });
+    fireEvent.click(screen.getByTestId('gmail-connect'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText('No Gmail mailbox connected yet.')).toBeNull();
+    answer(jsonRes({ connections: [GROW] }));
+    expect(await screen.findByText('help@client.example')).toBeInTheDocument();
+  });
+
+  it('a list that arrived while the mailbox was being connected stays on screen', async () => {
+    const waiting: Array<(r: unknown) => void> = [];
+    fetchWithAuth.mockImplementation(() => new Promise((r) => { waiting.push(r); }));
+    render(<GmailMailboxCard />);
+    fireEvent.change(await screen.findByTestId('gmail-org'), { target: { value: 'org-1' } });
+    fireEvent.change(screen.getByLabelText(/mailbox address/i), { target: { value: 'second@example.com' } });
+    fireEvent.click(screen.getByTestId('gmail-connect'));
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[0]!(jsonRes({ connections: [GROW] }));
+    await screen.findByText('help@client.example');
+    waiting[1]!(jsonRes({ connectionId: 'g2', status: 'connected' }));
+    await waitFor(() => expect(waiting).toHaveLength(3));
+    expect(screen.getByText('help@client.example')).toBeInTheDocument();
   });
 
   it('surfaces a failed connect (e.g. no Google Workspace credential) and does not clear the form', async () => {
@@ -360,5 +393,134 @@ describe('GmailMailboxCard: leaving the page', () => {
     expect(asksBeforeLeaving()).toBe(true);
     fireEvent.change(label, { target: { value: 'Tickets' } });
     expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  describe('when the list cannot be read again after a save', () => {
+    /** Saves a label for the first of two mailboxes; the read behind it gets `answer`. */
+    const saveThenRead = async (answer: unknown, connections: unknown[] = [GROW, { ...GROW, id: 'g2', mailboxAddress: 'b@client.example' }]) => {
+      fetchWithAuth
+        .mockResolvedValueOnce(jsonRes({ connections }))
+        .mockResolvedValueOnce(jsonRes({ ok: true }))
+        .mockResolvedValueOnce(answer);
+      render(<GmailMailboxCard />);
+      fireEvent.click((await screen.findAllByTestId('gmail-handling-edit'))[0]!);
+      fireEvent.change(screen.getByTestId('gmail-handling-label'), { target: { value: 'Done' } });
+      fireEvent.click(screen.getByTestId('gmail-handling-save'));
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledTimes(3));
+      await act(async () => {});
+    };
+
+    it.each([['fails', jsonRes({ error: 'down' }, false, 500)], ['makes no sense', jsonRes({})]])('the mailboxes stay when it %s, the saved one with what was saved', async (_how, answer) => {
+      await saveThenRead(answer);
+      expect(screen.getByTestId('gmail-stale')).toHaveTextContent('What is shown may be out of date.');
+      expect(screen.queryByTestId('gmail-load-error')).toBeNull();
+      expect(screen.getAllByTestId('gmail-connection')).toHaveLength(2);
+      expect(screen.getAllByTestId('gmail-handling-summary')[0]).toHaveTextContent('"Done" and is archived');
+
+      // Once more: the notice waits for the answer, and a second press sends nothing.
+      let arrive!: (res: unknown) => void;
+      fetchWithAuth.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+      const retry = screen.getByTestId('gmail-stale-retry');
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(fetchWithAuth).toHaveBeenCalledTimes(4);
+      expect(screen.getAllByTestId('gmail-connection')).toHaveLength(2);
+      await act(async () => arrive(jsonRes({ connections: [GROW] })));
+      expect(screen.queryByTestId('gmail-stale')).toBeNull();
+      expect(screen.getAllByTestId('gmail-connection')).toHaveLength(1);
+    });
+
+    it.each([403, 404])('nothing stays after a %s', async (status) => {
+      await saveThenRead(jsonRes({ error: 'no' }, false, status));
+      expect(screen.getByTestId('gmail-load-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('gmail-connection')).toBeNull();
+    });
+
+    it('nothing stays once another organization is in view', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [GROW, { ...GROW, id: 'g2' }] }));
+      render(<GmailMailboxCard />);
+      fireEvent.click((await screen.findAllByTestId('gmail-disconnect'))[0]!);
+      orgScopeChanged();
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ ok: true })).mockResolvedValueOnce(jsonRes({}, false, 500));
+      fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
+      expect(await screen.findByTestId('gmail-load-error')).toBeInTheDocument();
+      expect(screen.queryByTestId('gmail-connection')).toBeNull();
+    });
+
+    it('an empty list does not stay: it would say that no mailbox is connected', async () => {
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [GROW] }));
+      render(<GmailMailboxCard />);
+      fireEvent.click(await screen.findByTestId('gmail-disconnect'));
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ ok: true })).mockResolvedValueOnce(jsonRes({}, false, 500));
+      fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
+      expect(await screen.findByTestId('gmail-load-error')).toBeInTheDocument();
+      expect(screen.queryByText(/No Gmail mailbox connected/i)).toBeNull();
+      fetchWithAuth.mockResolvedValueOnce(jsonRes({ connections: [] }));
+      fireEvent.click(screen.getByTestId('gmail-load-retry'));
+      expect(await screen.findByText(/No Gmail mailbox connected/i)).toBeInTheDocument();
+    });
+  });
+});
+
+it('the focus goes to the label when its form opens, and back to the button after Cancel', async () => {
+  grantedActions.add('ticket_mailbox:read').add('ticket_mailbox:admin');
+  account.canManagePartnerWide = true;
+  fetchAllOrganizationsFrom.mockResolvedValue([]);
+  fetchWithAuth.mockReset().mockResolvedValue(jsonRes({ connections: [GROW] }));
+  render(<GmailMailboxCard />);
+  const edit = await screen.findByTestId('gmail-handling-edit');
+  // Drawing the list takes no focus.
+  expect(document.body).toHaveFocus();
+  edit.focus();
+  fireEvent.click(edit);
+  expect(screen.getByTestId('gmail-handling-label')).toHaveFocus();
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  cancel.focus();
+  fireEvent.click(cancel);
+  await waitFor(() => expect(screen.getByTestId('gmail-handling-edit')).toHaveFocus());
+});
+
+describe('the focus after the question about a disconnect', () => {
+  const SECOND = { ...GROW, id: 'g2', mailboxAddress: 'second@client.example' };
+  const buttons = () => screen.getAllByTestId('gmail-disconnect');
+  // `focused`: not every browser focuses a pressed button.
+  const ask = async (focused: boolean, rows: unknown[]) => {
+    grantedActions.add('ticket_mailbox:read').add('ticket_mailbox:admin');
+    account.canManagePartnerWide = true;
+    fetchAllOrganizationsFrom.mockResolvedValue([]);
+    fetchWithAuth.mockReset().mockResolvedValueOnce(jsonRes({ connections: rows }));
+    render(<GmailMailboxCard />);
+    await screen.findAllByTestId('gmail-disconnect');
+    if (focused) buttons()[0]!.focus();
+    fireEvent.pointerDown(buttons()[0]!);
+    fireEvent.click(buttons()[0]!);
+  };
+  // Past the moment in which the list looks for a lost focus.
+  const later = () => act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+
+  it.each([true, false])('closed: on the button that asked (focused by the press: %s)', async (focused) => {
+    await ask(focused, [GROW, SECOND]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await later();
+    expect(buttons()[0]).toHaveFocus();
+  });
+
+  it.each([['the only one', [GROW]], ['one of two', [GROW, SECOND]]])('confirmed for %s: on the heading of the card, also after the list was read', async (_name, rows) => {
+    await ask(true, rows);
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ ok: true })).mockResolvedValue(jsonRes({ connections: rows.slice(1) }));
+    fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('gmail-disconnect-dialog')).toBeNull());
+    await later();
+    expect(screen.getByRole('heading', { level: 3 })).toHaveFocus();
+  });
+
+  it('refused and then closed: on the button that asked', async () => {
+    await ask(true, [GROW, SECOND]);
+    fetchWithAuth.mockResolvedValueOnce(jsonRes({ error: 'x' }, false, 500));
+    fireEvent.click(screen.getByTestId('gmail-disconnect-confirm'));
+    await waitFor(() => expect(buttons()[0]).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await later();
+    expect(buttons()[0]).toHaveFocus();
   });
 });

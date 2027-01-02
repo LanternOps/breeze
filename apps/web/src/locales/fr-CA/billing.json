@@ -352,9 +352,10 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contrats sont facturés dans une devise différente de celle de leur organisation.",
+        "count_one": "{{count}} contrat est facturé dans une devise différente de celle de son organisation.",
+        "count_other": "{{count}} contrats sont facturés dans une devise différente de celle de leur organisation.",
         "countPlus": "{{count}}+ contrats sont facturés dans une devise différente de celle de leur organisation.",
-        "review": "Les examiner"
+        "review": "Examiner"
       },
       "title": "Contrats",
       "description": "Accords récurrents qui génèrent automatiquement des factures brouillon selon une périodicité.",
@@ -508,7 +509,7 @@
       "includeArchived": "Afficher les archivés",
       "object": "modèles d'entente",
       "search": "Rechercher un modèle par nom, description ou propriétaire",
-      "allOrgs": "Toutes les org.",
+      "allOrgs": "Toutes les organisations",
       "ownerOrg": "Organisation",
       "noVersions": "Aucune version pour l’instant",
       "versionLabel": "v{{number}} · {{status}}",
@@ -543,7 +544,6 @@
         "descriptionPlaceholder": "Résumé facultatif de ce modèle",
         "scope": "Propriété",
         "allOrganizations": "Toutes les organisations",
-        "partnerWide": "Modèle à l’échelle du partenaire",
         "thisOrgOnly": "Cette organisation uniquement",
         "organization": "Organisation",
         "selectOrg": "Sélectionnez une organisation",
@@ -1205,7 +1205,8 @@
         "lineAddedListStale": "Ligne ajoutée, mais la liste n'a pas pu être actualisée. Rechargez la page pour la voir.",
         "saveExpiry": "Impossible d'enregistrer la date d'expiration.",
         "saveIntroNotes": "Impossible d'enregistrer les notes d'introduction.",
-        "atMostTwoDecimals": "Utilisez au plus 2 décimales."
+        "atMostTwoDecimals": "Utilisez au plus 2 décimales.",
+        "lineGone": "Quelqu’un d’autre a supprimé cette ligne entre-temps."
       },
       "image": {
         "alt": "Image du devis",
@@ -1632,7 +1633,9 @@
         "error": "Impossible de consigner le refus."
       },
       "staleHint": "En attente jusqu'à ce que ce devis puisse être relu : le client ou le statut a peut-être changé, ou il a peut-être déjà été envoyé.",
-      "sentMeanwhile": "Ce devis est déjà en cours d'envoi ou a été envoyé. Le message a été fermé et rien n'a été envoyé de nouveau."
+      "sentMeanwhile": "Ce devis est déjà en cours d'envoi ou a été envoyé. Le message a été fermé et rien n'a été envoyé de nouveau.",
+      "stoppedSaveFailed": "Une modification n’a pas pu être enregistrée, rien d’autre n’a donc été fait. Vérifiez-la et réessayez.",
+      "stoppedStillSaving": "Vos modifications sont encore en cours d’enregistrement, rien d’autre n’a donc été fait. Réessayez une fois tout enregistré."
     },
     "detail": {
       "addContentInEditor": "Ajouter du contenu dans l'Éditeur",
@@ -1787,7 +1790,9 @@
         "draftHint_other": "{{count}} brouillons ne facturent rien tant qu’ils ne sont pas activés. Vérifiez-les et activez-les pour lancer la facturation.",
         "ready": "Prêt à activer",
         "unavailable": "Impossible de charger les contrats créés par ce devis. Rechargez la page pour réessayer."
-      }
+      },
+      "viewInvoiceNumber": "Voir la facture {{number}}",
+      "viewInvoiceDraft": "Voir le brouillon de facture"
     },
     "currency": {
       "actions": {
@@ -1856,6 +1861,7 @@
       },
       "additionalItems": "Articles supplémentaires",
       "contract": {
+        "attachedOnPaper": "Le document « {{name}} » est joint dans un fichier séparé.",
         "unavailable": "Fichier de l'entente indisponible",
         "versionFooter": "{{name}} — version {{version}}"
       },
@@ -2230,7 +2236,10 @@
     "copyingPaymentLink": "Copie en cours…",
     "deleteConfirm": {
       "message": "Cette action supprime définitivement la facture brouillon. Elle est irréversible.",
-      "title": "Supprimer la facture brouillon"
+      "title": "Supprimer la facture brouillon",
+      "contractMessage": "Cette action supprime définitivement la facture brouillon. Elle porte sur un contrat : la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez plutôt ce brouillon. Cette action est irréversible.",
+      "quoteMessage": "Cette action supprime définitivement la facture brouillon. Elle a remplacé la facture d'une soumission acceptée. Cette facture est annulée, donc les lignes de la soumission ne peuvent plus être facturées avec « {{reissue}} ». Pour les facturer, corrigez plutôt ce brouillon. Cette action est irréversible.",
+      "quoteContractMessage": "Cette action supprime définitivement la facture brouillon. Elle a remplacé la facture d'une soumission acceptée. Cette facture est annulée, donc les lignes de la soumission ne peuvent plus être facturées avec « {{reissue}} ». La facture brouillon porte aussi sur un contrat : la période de facturation du contrat reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer les lignes et la période, corrigez plutôt ce brouillon. Cette action est irréversible."
     },
     "deleteDraft": "Supprimer le brouillon",
     "deleteError": "Impossible de supprimer le brouillon.",
@@ -2282,19 +2291,32 @@
     "staleHint": "En attente jusqu'à ce que cette facture puisse être relue : elle a peut-être déjà été émise ou envoyée, ou elle a peut-être changé.",
     "sentMeanwhile": "Cette facture a été envoyée entre-temps. Le message a été fermé et rien n'a été envoyé de nouveau.",
     "timeChanges": {
-      "title": "Des entrées de temps ont changé depuis la création de ce brouillon",
-      "intro": "Ces lignes facturent d’autres heures que celles de la feuille de temps actuelle. La feuille de temps a été corrigée, ou la quantité a été modifiée ici. Cochez les lignes qui reprennent les heures de la feuille de temps.",
+      "title": "Du temps ou des pièces ont changé depuis la création de ce brouillon",
+      "intro": "Ces lignes facturent autre chose que ce qu’indique maintenant la feuille de temps ou la pièce : elle a été modifiée ensuite, ou la ligne a été modifiée ici. Cochez les lignes à mettre à jour.",
       "line": "Ligne",
       "onInvoice": "Sur la facture",
-      "onTimesheet": "Sur la feuille de temps",
+      "onTimesheet": "Maintenant sur la feuille de temps ou la pièce",
       "hours": "{{hours}} h ({{amount}})",
-      "takeOver": "Utiliser les heures de la feuille de temps",
-      "keep": "Garder les heures de la facture",
-      "takenOver_one": "{{count}} ligne facture maintenant les heures de la feuille de temps",
-      "takenOver": "{{count}} lignes facturent maintenant les heures de la feuille de temps",
-      "error": "Impossible de reprendre les heures",
-      "changedAgain": "Une entrée de temps a encore changé. Voici les heures actuelles.",
-      "notChecked": "Impossible de vérifier si des entrées de temps ont changé depuis la création de ce brouillon."
+      "takeOver": "Mettre à jour les lignes cochées",
+      "keep": "Garder la facture telle quelle",
+      "takenOver_one": "{{count}} ligne mise à jour",
+      "takenOver": "{{count}} lignes mises à jour",
+      "error": "Impossible de mettre à jour les lignes",
+      "changedAgain": "Du temps ou des pièces ont encore changé. Vérifiez ce qui diffère maintenant.",
+      "notChecked": "Impossible de vérifier si du temps ou des pièces ont changé depuis la création de ce brouillon.",
+      "price": "Prix : {{price}}",
+      "notBillable": "N’est plus facturé",
+      "noRate": "N’a plus de taux horaire",
+      "gone": "Supprimé ou déplacé vers une autre organisation",
+      "comesOff": "La mise à jour retire cette ligne.",
+      "mustComeOff": "La mise à jour retire cette ligne. La facture ne peut pas être émise avec elle.",
+      "needsEditor": "Une personne autorisée à modifier les factures doit d’abord retirer ces lignes.",
+      "nothingLeft": "Il ne resterait rien sur cette facture. Supprimez plutôt le brouillon."
+    },
+    "refused": {
+      "title": "La facture n’a pas été émise",
+      "alreadyBilled": "Du travail de ce brouillon a déjà été facturé sur une autre facture, ou un contrat le couvre. Retirez ces lignes du brouillon, puis émettez-le de nouveau.",
+      "notFound": "Du travail de ce brouillon a été supprimé ou déplacé vers une autre organisation. Retirez ces lignes du brouillon, puis émettez-le de nouveau."
     }
   },
   "invoiceDetail": {
@@ -2330,7 +2352,9 @@
       "aria": "Date d'échéance",
       "display": "Échéance {{date}}",
       "updateError": "Impossible de mettre à jour la date d'échéance.",
-      "updateSuccess": "Date d'échéance mise à jour"
+      "updateSuccess": "Date d'échéance mise à jour",
+      "books": "La nouvelle date n'est pas envoyée à {{provider}}. Modifiez-la aussi dans {{provider}}.",
+      "updateSuccessBooks": "Date d'échéance mise à jour. Modifiez-la aussi dans {{provider}}."
     },
     "from": "De",
     "lines": {
@@ -2445,7 +2469,9 @@
       "reissue": "Réémettre comme nouveau brouillon",
       "reissuedSuccess": "Facture annulée et réémise en brouillon",
       "success": "Facture annulée",
-      "title": "Annuler la facture"
+      "title": "Annuler la facture",
+      "quoteDescription": "Cette facture provient d'une soumission acceptée, et la soumission ne peut pas être acceptée de nouveau. L'annulation ne libère pas les lignes de la soumission. Pour les facturer de nouveau, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible.",
+      "quoteContractDescription": "Cette facture provient d'une soumission acceptée, et la soumission ne peut pas être acceptée de nouveau. Elle porte aussi sur un contrat. L'annulation libère le temps et les pièces qu'elle contient, mais pas les lignes de la soumission, et la période de facturation du contrat reste facturée : aucune nouvelle facture n'est créée pour elle. Pour facturer de nouveau les lignes et la période, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible."
     },
     "empty": "Cette facture n'a encore aucune ligne.",
     "addContentInEditor": "Ajouter des lignes dans l'Éditeur",
@@ -2503,6 +2529,11 @@
         "fixCustomerHint": "Corrigez le client dans {{provider}}, ou associez cette organisation à ce client dans Breeze. Cherchez ensuite de nouveau.",
         "lookAgain": "Chercher de nouveau"
       }
+    },
+    "reissue": {
+      "replaces": "Remplace la facture {{number}}",
+      "replacedBy": "Remplacée par la facture {{number}}",
+      "replacedByDraft": "Remplacée par un nouveau brouillon"
     }
   },
   "invoiceDocument": {
@@ -2614,8 +2645,10 @@
     "bulkDelete": {
       "message": "Supprimer {{count}} facture(s) sélectionnée(s) ? Seules les factures DRAFT seront supprimées ; cette action est irréversible.",
       "title": "Supprimer les factures brouillon",
-      "contractNote": "Ces brouillons portent sur un contrat : {{names}}. Leur suppression ne libère pas la période de facturation du contrat : elle reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez le brouillon au lieu de le supprimer.",
-      "contractUnknown": "Impossible de vérifier si l'un de ces brouillons porte sur un contrat. Si c'est le cas, la période de facturation du contrat reste facturée après la suppression et aucune nouvelle facture n'est créée pour elle."
+      "contractNote": "Ces brouillons portent sur un contrat : {{names}}. Si l'un d'eux a facturé la période du contrat, sa suppression ne libère pas cette période : elle reste facturée et aucune nouvelle facture n'est créée pour elle. Pour facturer la période, corrigez ce brouillon au lieu de le supprimer.",
+      "contractUnknown": "Impossible de vérifier si l'un de ces brouillons porte sur un contrat. Si c'est le cas, la période de facturation du contrat reste facturée après la suppression et aucune nouvelle facture n'est créée pour elle.",
+      "quoteNote": "Ces brouillons ont remplacé la facture d'une soumission acceptée : {{names}}. Cette facture est annulée, donc les lignes de la soumission ne peuvent plus être facturées avec « {{reissue}} ». Pour les facturer, corrigez ce brouillon au lieu de le supprimer.",
+      "quoteUnknown": "Impossible de vérifier si l'un de ces brouillons a remplacé la facture d'une soumission acceptée. Si c'est le cas, les lignes de la soumission ne pourront plus être facturées avec « {{reissue}} » après la suppression."
     },
     "bulkIssue": {
       "title": "Émettre les factures sélectionnées ?",
@@ -2624,19 +2657,19 @@
       "confirm": "Émettre les factures",
       "notIssuedNamed": "Non émises : {{names}}",
       "hours": {
-        "title_one": "Les heures de {{count}} brouillon ont été corrigées depuis sa création",
-        "title_other": "Les heures de {{count}} brouillons ont été corrigées depuis leur création",
-        "intro": "Choisissez pour chaque brouillon les heures à facturer. Un brouillon sans choix est laissé de côté et reste un brouillon.",
+        "title_one": "Du temps ou des pièces de {{count}} brouillon ont changé depuis sa création",
+        "title_other": "Du temps ou des pièces de {{count}} brouillons ont changé depuis leur création",
+        "intro": "Choisissez pour chaque brouillon ce qu’il facture. Un brouillon sans choix est laissé de côté et reste un brouillon.",
         "forAll": "Pour tous :",
-        "choiceFor": "Heures pour {{name}}",
+        "choiceFor": "Choix pour {{name}}",
         "leaveOut": "Laisser de côté, ne pas émettre maintenant",
-        "tickHint": "Les lignes cochées reprennent les heures de la feuille de temps. Les autres gardent les heures de la facture.",
-        "checking": "Vérification des entrées de temps modifiées depuis la création de ces brouillons…",
+        "tickHint": "Les lignes cochées sont mises à jour. Les autres restent telles quelles sur la facture.",
+        "checking": "Vérification du temps et des pièces modifiés depuis la création de ces brouillons…",
         "leftOut_one": "{{count}} brouillon est laissé de côté et n'est pas émis.",
         "leftOut_other": "{{count}} brouillons sont laissés de côté et ne sont pas émis.",
-        "notChecked": "Impossible de vérifier si des entrées de temps ont changé depuis la création de ces brouillons. Rien ne peut être émis avant cette vérification.",
-        "takenNotIssued": "Ces brouillons facturent maintenant les heures de la feuille de temps, mais n'ont pas pu être émis : {{names}}",
-        "leftOutNamed": "Laissés de côté et non émis, car les heures ont été corrigées : {{names}}"
+        "notChecked": "Impossible de vérifier si du temps ou des pièces ont changé depuis la création de ces brouillons. Rien ne peut être émis avant cette vérification.",
+        "takenNotIssued": "Ces brouillons ont été mis à jour, mais n’ont pas pu être émis : {{names}}",
+        "leftOutNamed": "Laissés de côté et non émis, car du temps ou des pièces ont changé : {{names}}"
       }
     },
     "bulkVoid": {
@@ -2644,7 +2677,8 @@
       "description": "L'annulation libère le travail facturé pour qu'il puisse être refacturé. Cette action est irréversible.",
       "reason": "Motif",
       "submit": "Annuler les factures",
-      "title": "Annuler les factures"
+      "title": "Annuler les factures",
+      "quoteNote": "Les lignes d'une soumission ne sont pas libérées. Pour les facturer de nouveau, ouvrez la facture et annulez-la à cet endroit avec « {{reissue}} »."
     },
     "deposit": {
       "paid": "Acompte payé",
@@ -3323,5 +3357,9 @@
     "loadFailed": "Impossible de charger les paramètres de rappel",
     "retry": "Réessayer",
     "loading": "Chargement des paramètres de paiement…"
+  },
+  "draftRemovals": {
+    "stillShown": "Ce que vous venez de retirer figure encore dans ce document.",
+    "showWithout": "Afficher sans l’élément retiré"
   }
 }

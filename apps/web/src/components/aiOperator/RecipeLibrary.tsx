@@ -105,7 +105,7 @@ export default function RecipeLibrary({ orgId, renderStart }: RecipeLibraryProps
       {active && renderStart && (
         <div data-testid={`recipe-start-panel-${active.recipeKey}`}>{renderStart(active, () => select(null), onUnsaved)}</div>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {library.workflows.map((w) => (
           <RecipeCard
             key={w.recipeKey}

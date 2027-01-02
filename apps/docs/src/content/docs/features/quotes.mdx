@@ -23,7 +23,7 @@ The **tax rate** is not set per quote. It comes from the organization's tax sett
 
 - **Drag to reorder** -- every line has a drag handle to rearrange it within its pricing table. The line's **⋯** menu has **Move line up** and **Move line down** for keyboard use, and under **Move to** it lists the other pricing tables. Sections have a drag handle and a **⋯** menu of their own. A sticky **Contents** outline in the side rail lets you jump between sections of a long quote, and pricing sections can be collapsed while you work.
 - **Bulk edit** -- select multiple lines (across sections) with their checkboxes (they show when you point at a line) to reveal a bulk action bar: **Set markup %**, **Set cost**, **Taxable on**, or **Taxable off**. A markup applies only to lines with a cost above zero.
-- **Undo delete** -- deleting a line or a whole section asks first, then shows an undo message for 20 seconds, and the time stands still while the pointer or the keyboard focus is on it, so a slip doesn't cost you the work.
+- **Undo delete** -- deleting a line or a whole section asks first, then shows an undo message for 20 seconds, and the time stands still while the pointer or the keyboard focus is on it, so a slip doesn't cost you the work. Downloading the PDF, **Send**, **Send now**, **Accept on behalf**, and **Clone** don't wait for the undo message: they delete the line for good first. The preview says when something you just removed is still shown, and **Show it without** deletes it for good.
 - **Unassigned lines** -- if a quote ends up with lines that don't belong to any pricing section (for example, on some quotes cloned in older versions), they now appear in a dedicated **Unassigned lines** bucket below the document instead of silently counting toward the totals, and the **Move to…** list on each one puts it into a pricing section.
 
 ### Internal Cost Details
@@ -225,7 +225,7 @@ Click **Accept and issue invoice** to record it. Accepting on behalf does exactl
 
 **Expired** and **declined** quotes cannot be accepted on behalf -- use [Revise quote](#revising-a-quote) to build a follow-up proposal instead.
 
-There is no undo. The resulting invoice can be voided like any other invoice, but the contracts it created and any Pax8 order it staged are not unwound by voiding the invoice.
+There is no undo. The resulting invoice can be [voided and reissued](/features/invoices/#voiding-and-reissuing) like any other invoice, and a reissued one keeps the signed deposit, tax rate, and terms, but the contracts it created and any Pax8 order it staged are not unwound by voiding the invoice.
 
 The quote detail shows the provenance of an on-behalf acceptance: **"Accepted on behalf of &lt;signer&gt; by &lt;tech&gt; on &lt;date&gt; · &lt;method&gt; · &lt;reference&gt;."** The customer's own portal view shows only **"Accepted on your behalf by &lt;provider&gt; on &lt;date&gt;"** -- the method and reference stay internal. Every on-behalf acceptance also writes a `quote.accepted_on_behalf` [audit log](/features/approval-security/) entry recording the tech, method, reference, signer, and resulting invoice number.
 
@@ -278,7 +278,7 @@ The block pins to **whichever published version was latest at attach time** -- i
 
 **Where the customer sees it.** Wherever the block sits in the editor, the agreement appears **after the totals** so a long agreement never pushes the price down:
 
-- **Proposal link, customer portal, and Preview:** each agreement, followed by the quote's Terms & Conditions, shows as a collapsed row after the totals (below the sign panel on the customer's page), with its name and an estimated reading time. The customer opens it to read it, and the signature checkbox names and links every agreement. Rows expand automatically when the page is printed.
+- **Proposal link, customer portal, and Preview:** each agreement, followed by the quote's Terms & Conditions, shows as a collapsed row after the totals (below the sign panel on the customer's page), with its name and an estimated reading time. The customer opens it to read it, and the signature checkbox names and links every agreement. Rows expand automatically when the page is printed. Printing the **Preview** tab from the browser prints the document alone, without the menu and buttons around it. An agreement that was uploaded as a PDF is not in this print; a sentence names it in its place. Use **Download PDF** for a document that holds it.
 - **PDF:** the proposal and its price come first. Each authored agreement then starts on its own page, followed by the Terms & Conditions. Uploaded-PDF agreements are appended as their own pages at the end.
 
 **Variables** are resolved when the block renders: auto variables (customer name/address, your organization's name, quote number/title, totals, dates) come from the quote automatically; manual variables use whatever you entered when you attached the block, or last changed and saved with **Save variables**. An uploaded-PDF template has no variables -- it's attached as-is.

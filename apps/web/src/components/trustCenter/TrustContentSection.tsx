@@ -3,12 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { TRUST_INTRO_MAX_CHARS } from '@breeze/shared';
 import RichTextEditor from '@/components/common/RichTextEditor';
 import { getTrustPage, updateTrustPage, type TrustPageDraft, type TrustSectionProps } from '@/lib/api/trustPage';
+import { formatNumber } from '@/lib/i18n/format';
 import { handleActionError, runAction } from '@/lib/runAction';
 import {
   changedFields, htmlAsText, openConflicts, quietWhenStale, saveTrustDraft, useTrustDraft, type SameField,
 } from './trustDraft';
 import { TrustConflictChoice, TrustTakenOver, useSaveOutcomeToast } from './TrustDraftNotices';
 import { InheritanceBadge } from './trustInheritance';
+import { isEmptyHtml } from '@/lib/isEmptyHtml';
 
 /** Where the page's intro comes from: inherited (null), explicitly none (''), or its own HTML. */
 type IntroMode = 'template' | 'none' | 'custom';
@@ -27,11 +29,6 @@ function isHttpsUrl(v: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** The editor emits `<p></p>` for an empty document; that is "no intro". */
-function isEmptyHtml(html: string): boolean {
-  return html.replace(/<[^>]*>/g, '').trim() === '' && !/<(img|table|hr)\b/i.test(html);
 }
 
 interface ContentValues {
@@ -93,7 +90,8 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
   const websiteTrim = website.trim();
   const emailInvalid = emailTrim !== '' && !EMAIL_RE.test(emailTrim);
   const websiteInvalid = websiteTrim !== '' && !isHttpsUrl(websiteTrim);
-  const introLength = intro.length;
+  // What the server counts: the text as it is sent, its formatting included.
+  const introLength = introPayload(current.values.intro)?.length ?? 0;
   const introTooLong = mode === 'custom' && introLength > TRUST_INTRO_MAX_CHARS;
   const invalid = emailInvalid || websiteInvalid || introTooLong;
   const changed = changedFields(current, sameContent);
@@ -216,7 +214,7 @@ export default function TrustContentSection({ orgId, orgFetch, state, canWrite, 
               className={`mt-1 text-xs ${introLength > TRUST_INTRO_MAX_CHARS ? 'text-destructive' : 'text-muted-foreground'}`}
               data-testid="trust-content-counter"
             >
-              {introLength.toLocaleString('en-US')} / {TRUST_INTRO_MAX_CHARS.toLocaleString('en-US')}
+              {tr('content.introCount', { used: formatNumber(introLength), max: formatNumber(TRUST_INTRO_MAX_CHARS) })}
             </div>
             {introTooLong && <p className="mt-1 text-xs text-destructive" data-testid="trust-content-intro-error">{tr('errors.introTooLong')}</p>}
           </>

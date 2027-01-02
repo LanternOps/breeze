@@ -9,7 +9,10 @@ import type { WebPage } from '@breeze/shared';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
 import { fetchWithAuth } from '../../../stores/auth';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -42,7 +45,7 @@ const connect = async () => {
 };
 
 beforeEach(() => {
-  vi.spyOn(window, 'open').mockReset().mockReturnValue(null);
+  vi.spyOn(window, 'open').mockReset().mockReturnValue({} as Window);
   fetchMock.mockReset().mockResolvedValue(new Response(JSON.stringify({ tunnel: { id: 'tun-1' } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 });
 

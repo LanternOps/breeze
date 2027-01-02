@@ -119,6 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Choose an organization to see this tab",
     "chooseOrgToAdd": "Choose an organization to add a network asset",
+    "addNeedsPermission": "Adding a network asset needs the permission to edit devices.",
     "chooseOrgToScan": "Choose an organization to start a scan",
     "chooseOrgForUse": "Choose an organization to see it",
     "useUnknown": "Choose an organization to see who uses this template before you delete it",

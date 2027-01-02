@@ -36,6 +36,14 @@ describe('ScriptList origin column (Task 22)', () => {
     expect(within(screen.getByTestId('script-table')).getByRole('columnheader', { name: 'Origin' })).toBeInTheDocument();
   });
 
+  // The shared list keeps the actions in view at the end, over the columns that do not fit.
+  it('has Status right after whose script it is, so a narrow window shows it', () => {
+    render(<ScriptList scripts={[aiScript, humanScript]} />);
+    const heads = within(screen.getByTestId('script-table')).getAllByRole('columnheader').map((head) => head.textContent?.trim());
+    expect(heads.indexOf('Status')).toBeGreaterThan(0);
+    expect(heads.indexOf('Status')).toBeLessThan(heads.indexOf('Language'));
+  });
+
   it('shows the origin label per row', () => {
     render(<ScriptList scripts={[aiScript, humanScript]} />);
     expect(within(screen.getByTestId('script-table')).getByTestId(`script-origin-${aiScript.id}`)).toHaveTextContent('AI proposal');

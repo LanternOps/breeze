@@ -48,4 +48,44 @@ describe('portal invoice derived title', () => {
     expect(await titleOf(fx.fromLine)).toBe('Support retainer');
     expect(await titleOf(fx.bare)).toBeNull();
   });
+
+  runDb('a reissued invoice keeps the title of the proposal, through every reissue of the same organization', async () => {
+    const fx = await withSystemDbAccessContext(async () => {
+      const partner = await createPartner();
+      const org = await createOrganization({ partnerId: partner.id });
+      const other = await createOrganization({ partnerId: partner.id });
+      const base = { partnerId: partner.id, orgId: org.id, currencyCode: 'USD' as const };
+      const invoice = async (v: Partial<typeof invoices.$inferInsert> = {}) =>
+        (await db.insert(invoices).values({ ...base, status: 'sent', ...v }).returning({ id: invoices.id }))[0]!.id;
+
+      const first = await invoice({ status: 'void' });
+      const second = await invoice({ status: 'void', replacesInvoiceId: first });
+      const third = await invoice({ replacesInvoiceId: second });
+      await db.insert(quotes).values({ ...base, status: 'converted', title: 'Office move', convertedInvoiceId: first });
+      // The line does not win over the proposal behind the invoice.
+      await db.insert(invoiceLines).values({ invoiceId: third, orgId: org.id, sourceType: 'manual', name: 'Cabling', quantity: '1', unitPrice: '10', customerVisible: true, sortOrder: 0 });
+
+      // A proposal of its own wins over a newer one behind the invoice it replaces.
+      const own = await invoice({ replacesInvoiceId: first });
+      await db.insert(quotes).values({ ...base, status: 'converted', title: 'Own proposal', convertedInvoiceId: own, createdAt: new Date('2026-01-01') });
+
+      // Another organization ends the chain, as it does for the live invoice of a quote.
+      const foreign = await invoice({ orgId: other.id, status: 'void' });
+      await db.insert(quotes).values({ ...base, orgId: other.id, status: 'converted', title: 'Of somebody else', convertedInvoiceId: foreign });
+      const astray = await invoice({ replacesInvoiceId: foreign });
+
+      // A chain that closes on itself ends too.
+      const loop = await invoice({ status: 'void' });
+      const looped = await invoice({ replacesInvoiceId: loop });
+      await db.update(invoices).set({ replacesInvoiceId: looped }).where(eq(invoices.id, loop));
+      return { first, second, third, own, astray, looped };
+    });
+
+    expect(await titleOf(fx.first)).toBe('Office move');
+    expect(await titleOf(fx.second)).toBe('Office move');
+    expect(await titleOf(fx.third)).toBe('Office move');
+    expect(await titleOf(fx.own)).toBe('Own proposal');
+    expect(await titleOf(fx.astray)).toBeNull();
+    expect(await titleOf(fx.looped)).toBeNull();
+  });
 });

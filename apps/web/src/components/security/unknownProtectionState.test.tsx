@@ -104,11 +104,14 @@ describe('unknown AV / firewall state (#8252)', () => {
   });
 
   it('SecurityDashboard lists unknown devices in their own row and among the devices that reported', async () => {
-    const counts = { antivirus: { protected: 2, unprotected: 1, unknown: 1, notReported: 0 }, firewall: { enabled: 1, disabled: 1, unknown: 2, notReported: 0 } };
+    // By the field and the value of each count: no answer of a device is "isNull", which has an empty value.
+    const counts: Record<string, number> = { 'antivirusStatus:protected': 2, 'antivirusStatus:unprotected': 1, 'antivirusStatus:unknown': 1, 'firewallEnabled:true': 1, 'firewallEnabled:false': 1, 'firewallEnabled:': 2 };
+    type Asked = { counts: Array<{ key: string; filter: { conditions: Array<{ field: string; value: unknown }> } }> };
+    const answer = (body: Asked) => Object.fromEntries(body.counts.map(({ key, filter: { conditions: [condition] } }) => [key, counts[`${condition!.field.split('.')[1]}:${String(condition!.value)}`] ?? 0]));
     routeFetch({ '/security/dashboard': { data: { totalDevices: 4, securityScore: 80 } } });
     const route = fetchWithAuthMock.getMockImplementation()!;
     fetchWithAuthMock.mockImplementation(async (url, init) => (String(url) === '/devices/query/counts'
-      ? json({ counts: String(init?.body).includes('antivirusStatus') ? counts.antivirus : String(init?.body).includes('firewallEnabled') ? counts.firewall : {} })
+      ? json({ counts: answer(JSON.parse(String(init?.body))) })
       : route(url, init)));
 
     render(<SecurityDashboard />);

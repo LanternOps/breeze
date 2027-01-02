@@ -22,7 +22,7 @@ vi.mock('../../stores/orgStore', () => ({
 // is the DISJOINT series this page computes, not recharts' SVG.
 const chartDataCalls: Array<Array<Record<string, unknown>>> = [];
 vi.mock('recharts', () => ({
-  ResponsiveContainer: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  ResponsiveContainer: ({ children, width }: { children?: ReactNode; width?: number | string }) => <div data-testid="ai-impact-chart-box" data-width={width}>{children}</div>,
   BarChart: ({ data, children }: { data?: Array<Record<string, unknown>>; children?: ReactNode }) => {
     chartDataCalls.push(data ?? []);
     return <div>{children}</div>;
@@ -1202,4 +1202,12 @@ describe('ImpactPage — promotion-eligible tile', () => {
       expect(screen.getByTestId(id)).toBeInTheDocument();
     }
   });
+});
+
+it('the chart is as wide as the sheet while the browser prints', async () => {
+  fetchMock.mockResolvedValueOnce(json({ data: dto() }));
+  render(<ImpactPage />);
+  expect((await screen.findByTestId('ai-impact-chart-box')).dataset.width).toBe('100%');
+  fireEvent(window, new Event('beforeprint'));
+  expect(screen.getByTestId('ai-impact-chart-box').dataset.width).toBe('620');
 });

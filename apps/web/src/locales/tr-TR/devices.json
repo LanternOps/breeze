@@ -516,6 +516,9 @@
         "message": "{{hostname}} cihazını Ağ İletişimi ile Güvenli Modda yeniden başlatmak istediğinizden emin misiniz? Cihaz, ağ erişimi olan minimum Windows ortamında önyükleme yapacak. Aracı, bir sonraki yeniden başlatmanın normal moda dönmesi için güvenli mod bayrağını otomatik olarak temizleyecektir.",
         "confirm": "Güvenli Modda Yeniden Başlat"
       },
+      "commandNextCheckIn": "Cihaz bakımda: komut kuyruğa alınır ve cihazın bir sonraki bağlantısında çalışır.",
+      "commandWaits": "Cihaz çevrimiçi değil: komut kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. Cihaz çok uzun süre bağlanmazsa komut çalışmaz.",
+      "commandWaitsForApproval": "Cihaz karantinada: komut kuyruğa alınır ve ancak biri cihazı onayladıktan ve cihaz yeniden bağlandıktan sonra çalışır.",
       "shutdown": {
         "title": "Cihazı kapat",
         "message": "{{hostname}}'yi kapatmak istediğinizden emin misiniz? Cihaz çevrimdışı olacak ve manuel olarak tekrar açılması gerekecektir.",
@@ -682,6 +685,15 @@
     "text": "→"
   },
   "deviceAnomaliesPanel": {
+    "kind": {
+      "spike": "ani artış",
+      "drop": "ani düşüş",
+      "trend": "eğilim",
+      "memory_growth": "bellek kullanımında artış",
+      "disk_growth": "disk kullanımında artış",
+      "network_egress": "giden ağ trafiği",
+      "process_runaway": "kontrolden çıkan işlem"
+    },
     "all": "hepsi",
     "open": "aç",
     "failedToLoadMetricAnomalies": "Metrik anormallikleri yüklenemedi",
@@ -1586,6 +1598,7 @@
       "runningWhole": "{{volume}} biriminin tamamı okunuyor.",
       "runningFolders": "Yalnızca {{volume}} biriminin en büyük klasörleri okunuyor.",
       "runningOther": "{{volume}} için zaten bir tarama çalışıyordu; yenisi başlatılmadı.",
+      "otherFinished": "Zaten çalışan {{volume}} taraması tamamlandı. {{chosen}} taranmadı.",
       "pictureWhole": "{{when}} tarandı: {{volume}} biriminin tamamı.",
       "pictureIncomplete": "{{when}} tarandı: {{volume}}, ancak her şey okunamadı.",
       "pictureFolders": "{{when}} tarandı: birimin tamamı değil, yalnızca {{volume}} biriminin en büyük klasörleri. Temizleme Önizlemesi de yalnızca bu klasörleri kapsar.",
@@ -1596,19 +1609,6 @@
   },
   "deviceFilterToolbar": {
     "searchDevices": "Cihazları arayın"
-  },
-  "deviceFilters": {
-    "status": "Durum",
-    "osType": "İşletim Sistemi Türü",
-    "deviceRole": "Cihaz Rolü",
-    "allSites": "Tüm Siteler",
-    "tags": "Etiketler",
-    "clearFilters": "Filtreleri temizle",
-    "filters": "Filtreler",
-    "clearAll": "Tümünü temizle",
-    "operatingSystem": "İşletim Sistemi",
-    "site": "Site",
-    "activeFilters": "Aktif filtreler:"
   },
   "deviceGroupsPage": {
     "dashboard": {
@@ -1750,7 +1750,9 @@
       "assigned_other": "Yapılandırma politikaları:",
       "othersNotRead": "Bu grubun diğer yapılandırma politikaları okunamadı.",
       "choicesFailed": "Yapılandırma politikaları yüklenemedi",
-      "noneActive": "Uygulanacak etkin bir yapılandırma politikası yok."
+      "noneActive": "Uygulanacak etkin bir yapılandırma politikası yok.",
+      "noneFits": "Etkin yapılandırma politikalarından hiçbiri bu grupların tümüne uymuyor. Tüm kuruluşların grupları veya birden fazla kuruluşun grupları, tüm kuruluşlar için olan bir politika alır.",
+      "priorityNote": "Bu politika 0 önceliğini alır. Aynı sayıya sahip politikalar arasında ilk atanan kazanır."
     },
     "selectAPolicy": "Bir yapılandırma politikası seçin",
     "applying": "Başvuruluyor...",
@@ -1990,6 +1992,10 @@
     "hardwareSummary": "Donanım Özeti",
     "cpuModel": "CPU Modeli",
     "coresThreads": "Çekirdekler / Konular",
+    "coreCount_one": "{{count}} çekirdek",
+    "coreCount_other": "{{count}} çekirdek",
+    "threadCount_one": "{{count}} iş parçacığı",
+    "threadCount_other": "{{count}} iş parçacığı",
     "ramTotal": "RAM Toplamı",
     "diskTotal": "Disk Toplamı",
     "motherboard": "Anakart",
@@ -2163,6 +2169,11 @@
     }
   },
   "deviceList": {
+    "source": {
+      "scan": "Tarama",
+      "unifi": "UniFi",
+      "manual": "Manuel"
+    },
     "diskUsage": "Disk kullanımı",
     "osDiskUsageUnavailable": "Aracı henüz sistem diskini belirlemedi.",
     "agentOnlyBulkAction": "Yalnızca ajanlı cihazlar için geçerlidir",
@@ -2185,7 +2196,30 @@
       "hardwareModel": "Model",
       "assetTag": "Varlık Etiketi",
       "location": "Konum",
-      "source": "Kaynak"
+      "source": "Kaynak",
+      "osVersion": "İşletim Sistemi Sürümü",
+      "osBuild": "İşletim Sistemi Derlemesi",
+      "architecture": "Mimari",
+      "isHeadless": "Ekransız",
+      "pendingReboot": "Yeniden Başlatma Bekleniyor",
+      "power": "Güç",
+      "cpuModel": "CPU Modeli",
+      "cores": "Çekirdek",
+      "ramTotal": "RAM",
+      "diskTotal": "Disk",
+      "agentVersion": "Temsilci Sürümü",
+      "watchdogVersion": "Watchdog Sürümü",
+      "helperVersion": "Assist sürümü",
+      "wanIp": "WAN IP adresi",
+      "lanIp": "LAN IP adresi",
+      "tags": "Etiketler",
+      "lastUser": "Son Kullanıcı",
+      "uptime": "Çalışma Süresi",
+      "enrolled": "Kayıtlı",
+      "desktopAccess": "Masaüstü Erişimi",
+      "reliability": "Güvenilirlik",
+      "vpn": "VPN",
+      "warranty": "Garanti Bitişi"
     },
     "statuses": {
       "full": {
@@ -2234,7 +2268,6 @@
     "vpnDisconnected": "bağlantı kesildi",
     "vpnClientRunning": "istemci çalışıyor",
     "on": "açık",
-    "view": "Görüntüle",
     "remoteTerminal": "Uzak Terminal",
     "reboot": "Yeniden Başlat",
     "editDetails": "Ayrıntıları düzenle",
@@ -2340,12 +2373,9 @@
     "identityDetectionUnsupportedHint": "Breeze bu cihazın işletim sisteminde dizin veya Intune/Entra kaydını henüz denetlemiyor; bu nedenle katılım durumu bilinmiyor — katılmamış olduğu doğrulanmadı.",
     "flagUnknown": "{{label}}: Bilinmiyor",
     "detectedManagementTools": "Algılanan Yönetim Araçları",
-    "tool": "aracı",
-    "s": "s",
-    "detectedAcross": "genelinde algılandı",
-    "categor": "kategorisi",
-    "ies": "ler",
-    "y": "y",
+    "toolsDetected_one": "{{count}} araç algılandı · Kategoriler: {{categories}}",
+    "toolsDetected_many": "{{count}} araç algılandı · Kategoriler: {{categories}}",
+    "toolsDetected_other": "{{count}} araç algılandı · Kategoriler: {{categories}}",
     "noManagementToolsDetectedOnThis": "Bu cihazda hiçbir yönetim aracı algılanmadı.",
     "scanWarnings": "Tarama Uyarıları",
     "lastScanned": "Son taranan tarih:",
@@ -2355,15 +2385,6 @@
       "installed": "Yüklü",
       "unknown": "Bilinmiyor"
     }
-  },
-  "deviceMetricsChart": {
-    "failedToLoadMetrics": "Metrikler yüklenemedi",
-    "tryAgain": "Tekrar deneyin",
-    "performance": "Performans",
-    "performanceMetrics": "Performans Metrikleri",
-    "realTimeSystemResourceUtilization": "Gerçek zamanlı sistem kaynağı kullanımı",
-    "disk": "Disk",
-    "current": "mevcut"
   },
   "deviceMonitoringTab": {
     "autoRestarted": "otomatik olarak yeniden başlatıldı",
@@ -2769,6 +2790,13 @@
       "malformedDetail": "Güvenilirlik ayrıntısı yanıtı hatalı biçimlendirilmiş"
     },
     "factorTitle": "{{label}} — {{earned}} / {{weight}} puan (sağlık {{score}}/100)",
+    "factors": {
+      "crashes": "Çökmeler",
+      "hangs": "Uygulama kilitlenmeleri",
+      "hardwareErrors": "Donanım hataları",
+      "serviceFailures": "Hizmet arızaları",
+      "uptime": "Çalışma süresi"
+    },
     "hideOffenders": "Rahatsız edici hizmetleri ve bileşenleri gizle",
     "issueLabels": {
       "crashes": "Çökmeler",
@@ -3179,6 +3207,7 @@
     "emptyDescription": "İlk cihazınızı ekleyerek başlayın. Yükleyici ve kayıt anahtarı otomatik olarak oluşturulur.",
     "emptyNoAccess": "Henüz görebileceğiniz bir cihaz yok. Bir yöneticiden cihaz eklemesini isteyin.",
     "addDeviceNoAccess": "Cihaz ekleme izniniz yok. Bir yöneticiden cihaz eklemesini isteyin.",
+    "addAgentNoAccess": "Aracı yükleme izniniz yok. Bir yöneticiden aracıyı yüklemesini isteyin. Diğer varlıkları “{{add}}” ile ekleyebilirsiniz.",
     "filterChoices": {
       "failed": "Şu filtre seçenekleri yüklenemedi: {{names}}.",
       "denied": "Şu filtre seçeneklerini görüntüleme izniniz yok: {{names}}.",
@@ -3226,19 +3255,15 @@
       "bulkPurgeSkipOther_other": "{{count}} atlandı: {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} atlandı, çünkü aracı kaldırıldığını hiç doğrulamadı. Cihaz sayfasından ayrı olarak silin.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} atlandı, çünkü araçları kaldırıldığını hiç doğrulamadı. Bunları cihaz sayfasından tek tek silin.",
-      "commandSent": "{{action}}, {{hostname}} adlı kişiye gönderildi",
       "commandCancelled": "{{action}}, {{hostname}} cihazına gönderilmedi: komut iptal edildi ({{reason}})",
       "compareNeedsTwo": "Karşılaştırma en az 2 aracı cihaza ihtiyaç duyar.",
       "deleteFailed": "{{hostname}} silinemedi",
       "deviceOnline": "{{hostname}} artık çevrimiçi.",
       "inventoryRefreshRequested": "{{hostname}} için envanter yenilemesi istendi. Güncel veriler 1–2 dakika içinde hazır olur.",
-      "maintenanceOff": "Bakım Kapalı",
-      "maintenanceOn": "Bakım başlatıldı",
       "multibootLinked": "{{count}} cihaz çoklu önyükleme profilleri olarak bağlandı.",
       "networkSkipped_one": "1 ağ cihazı atlandı — bu işlem yalnızca ajanlı cihazlar için geçerlidir.",
       "networkSkipped_other": "{{count}} ağ cihazı atlandı — bu işlem yalnızca ajanlı cihazlar için geçerlidir.",
       "networkSkipped": "{{count}} ağ cihazı atlandı — bu işlem yalnızca ajanlı cihazlar için geçerlidir.",
-      "restored": "Yenilendi",
       "scriptQueueFailed": "Betik kuyruğa alınamadı",
       "scriptOutcomeNotKnown": "Sunucu yanıt vermedi, bu nedenle betiğin kuyruğa alınıp alınmadığı bilinmiyor. Betiğin çalıştırma listesi bunu gösterir.",
       "scriptOutcomeNotKnownDevices": "Sunucu yanıt vermedi, bu nedenle betiğin {{devices}} cihazdan kaçında kuyruğa alındığı bilinmiyor. Betiğin çalıştırma listesi bunu gösterir.",
@@ -3722,6 +3747,9 @@
       "unchecked": "Bu varlıkta henüz web sayfası aranmadı",
       "notConfirmed": "Tarama, bu bağlantı noktasında bir web sayfasının yanıt verip vermediğini denetlemedi.",
       "notVerified": "Bu varlığın sertifikası bu adres için doğrulanamadı. Bağlanmak için aşağıdaki kutuyu işaretleyin.",
+      "tabBlocked": "Tarayıcınız yeni sekmeyi engelledi. Web sayfası yaklaşık 10 dakika boyunca elle açılabilir.",
+      "openByHand": "Web kullanıcı arayüzünü yeni sekmede aç",
+      "linkExpired": "Bağlantının süresi doldu. Yenisi için Bağlan'a basın.",
       "otherPort": "Başka bağlantı noktası",
       "otherPortHint": "Taramanın kapsamadığı bir bağlantı noktasında web sayfası aç"
     },
@@ -3808,6 +3836,7 @@
     "unlink": "Bağlantıyı kaldır",
     "unlinking": "Bağlantı kaldırılıyor…",
     "autoLinkSuppressed": "Birisi bağlantısını kaldırdığı için bu varlık için otomatik bağlama kapalı. Tekrar açmak için manuel olarak bağlayın.",
+    "autoLinkSuppressedRead": "Birisi bağlantısını kaldırdığı için bu varlık için otomatik bağlama kapalı.",
     "linkManually": "Manuel olarak bağlantı kurun…",
     "linkManuallySelectDevice": "Bir cihaz seçin",
     "linkManuallyLinking": "Bağlanıyor…",
@@ -3834,8 +3863,10 @@
     "settings": {
       "title": "{{name}} ayarları",
       "subtitle": "Her bölümü ayrı ayrı yönetin.",
+      "readOnly": "Bu ayarları görebilirsiniz. Değiştirmek için cihazları düzenleme izni gerekir.",
       "navLabel": "Varlık ayarları bölümleri",
       "unsavedChanges": "Kaydedilmemiş değişiklikler",
+      "discardMessage": "Bu bölümde girdikleriniz kaydedilmedi. Devam ederseniz kaybolur.",
       "refreshFailed": "Kaydedildi, ancak sayfa yenilenemedi. Değişikliği görmek için sayfayı yeniden yükleyin.",
       "sections": {
         "identity": "Kimlik",
@@ -3880,6 +3911,7 @@
         "addCheck": "Kontrol ekle",
         "never": "hiçbir zaman",
         "leaveBlankToKeep": "Kayıtlı — mevcut değeri korumak için boş bırakın",
+        "stored": "Kayıtlı",
         "snmpVersion": "SNMP sürümü",
         "pollingInterval": "Yoklama aralığı (saniye)",
         "community": "Topluluk dizesi",
@@ -4060,6 +4092,7 @@
       "empty": {
         "title": "Henüz hiçbir şey izlenmiyor",
         "titleWithCheck": "SNMP sağlık verisi yok",
+        "checkActive": "Bu varlık için etkin bir ağ denetimi var, bu nedenle erişilebilirlik izlenmeye devam ediyor.",
         "descriptionWithCheck": "Bu varlık için etkin bir ağ denetimi var, bu nedenle erişilebilirlik izlenmeye devam ediyor. Ayrıca sağlık verisi toplamak için SNMP'yi açın.",
         "action": "İzlemeyi ayarla",
         "benefit": {
@@ -4254,6 +4287,7 @@
     "decommissionOldDevice": "Eski cihazı çıkar",
     "decommissionSucceeded": "Eski cihaz çıkarıldı",
     "message": "Bu cihaz {{hostname}} yerini alabilir — eski satırı inceleyip çıkarabilirsiniz.",
+    "messageNoAction": "Bu cihaz, {{hostname}} cihazının yerini almış olabilir.",
     "oldDeviceDecommissioned": "Eski cihaz çıkarıldı — incelenecek bir şey kalmadı.",
     "oldDeviceUnavailable": "Eski cihaz kaydı artık mevcut değil.",
     "title": "Olası mükerrer kayıt",
@@ -4519,6 +4553,9 @@
     "cancelled": "Sıradaki eylem iptal edildi",
     "cancelFailed": "Sıradaki eylem iptal edilemedi",
     "loadFailed": "Sıradaki eylemler yüklenemedi.",
+    "showAll": "Tümünü göster ({{number}})",
+    "showAllOrMore": "Tümünü göster ({{number}} veya daha fazla)",
+    "showFewer": "Daha az göster",
     "empty": "Sıraya alınmış eylem yok",
     "powerHold": {
       "title": "{{action}} çalışan bir komutu bekliyor",
@@ -4544,7 +4581,7 @@
     "linkSearchDevices": "Cihazlarda ara",
     "linkSearchAssets": "Ağ varlıklarında ara",
     "linkMoreMatches": "{{total}} sonuçtan {{shown}} tanesi gösteriliyor. Listeyi daraltmak için arama yapın.",
-    "linkNoneFound": "Bu kuruluşta eşleşme yok.",
+    "linkNoneFound": "Bu varlığın sitesinde eşleşme yok.",
     "linkReadFailed": "Liste okunamadı.",
     "linkToDevice": "Bağla",
     "linkToAsset": "Bağla",
@@ -5257,6 +5294,7 @@
       "loadFailed": "Mesajlar yüklenemedi.",
       "retry": "Tekrar dene",
       "loadMore": "Daha fazla yükle",
+      "backToList": "Listeye dön",
       "selectPrompt": "Teslimat ayrıntılarını görmek için bir mesaj seçin.",
       "detailLoadFailed": "Bu mesaj yüklenemedi.",
       "notFound": "Bu mesaj bulunamadı.",
@@ -5940,6 +5978,8 @@
     },
     "partnerRefusedReason": "Kullanılamıyor: Kural, iş ortağı genelindeki gruplarda kullanılamayan bir kuruluş veya cihaz grubu koşulu içeriyor.",
     "lagHint": "Bu kuralın zaman aralığı {{minutes}} dakikadan kısa. Zamana bağlı kurallar {{minutes}} dakikada bir yeniden değerlendirilir, bu nedenle üyelik güncellemeleri {{minutes}} dakikaya kadar gecikebilir.",
+    "reviewHint": "Betikler, otomasyonlar ve yazılım dağıtımları bu gruptaki bir cihazda ancak cihaz grubun inceleme listesinde kabul edildikten sonra çalışır: kural, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+    "reviewHintReferenced": "Betikler, otomasyonlar ve yazılım dağıtımları bu gruptaki bir cihazda ancak cihaz grubun inceleme listesinde kabul edildikten sonra çalışır: kural, inceleme listesi olan bir gruba ({{groups}}) başvuruyor.",
     "notSavedTitle": "Grupla birlikte kaydedilmedi",
     "nameRequired": "Grup adı gereklidir.",
     "conditionRequired": "Dinamik bir gruba en az bir filtre koşulu ekleyin.",
@@ -6332,6 +6372,9 @@
     },
     "toasts": {
       "commandSent": "{{action}}: komut {{hostname}} cihazına gönderildi",
+      "commandQueued": "{{action}}, {{hostname}} için kuyruğa alındı.",
+      "commandNeedsApproval": "{{action}}, {{hostname}} için kuyruğa alındı. Ancak biri cihazı onayladıktan sonra çalışır.",
+      "commandExpires": "Son geçerlilik: {{date}}.",
       "homebrewFailed": "{{hostname}} için Homebrew kurulumu kuyruğa alınamadı",
       "homebrewQueued": "{{hostname}} için Homebrew kurulumu kuyruğa alındı. Konsolda oturum açmış kullanıcı olarak çalışır.",
       "sessionsCleared_one": "{{hostname}} için {{count}} oturum temizlendi",
@@ -6546,7 +6589,13 @@
       "folder": "Başlangıç klasörü",
       "service": "Hizmet",
       "scheduled_task": "Zamanlanmış görev",
-      "login_item": "Oturum açma öğesi"
+      "login_item": "Oturum açma öğesi",
+      "run_key": "Kayıt defteri",
+      "startup_folder": "Başlangıç klasörü",
+      "launch_agent": "Başlatma aracısı",
+      "launch_daemon": "Başlatma arka plan hizmeti",
+      "cron": "Cron görevi",
+      "init_d": "init.d betiği"
     },
     "totalBootTime": "Toplam açılış süresi",
     "join": {

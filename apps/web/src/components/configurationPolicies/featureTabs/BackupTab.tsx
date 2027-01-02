@@ -2028,7 +2028,7 @@ export default function BackupTab({
                           className="flex flex-col gap-1.5 rounded-md border border-muted p-3 text-left transition hover:border-primary/40 hover:bg-primary/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span className="flex items-center gap-2 text-sm font-medium">
-                            <Icon className="h-4 w-4 text-muted-foreground" />
+                            <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                             {preset.title}
                           </span>
                           <span className="text-xs text-muted-foreground">

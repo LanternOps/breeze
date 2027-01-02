@@ -352,9 +352,10 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contratos se facturan en una moneda distinta a la de su organización.",
+        "count_one": "{{count}} contrato se factura en una moneda distinta a la de su organización.",
+        "count_other": "{{count}} contratos se facturan en una moneda distinta a la de su organización.",
         "countPlus": "{{count}}+ contratos se facturan en una moneda distinta a la de su organización.",
-        "review": "Revisarlos"
+        "review": "Revisar"
       },
       "title": "Contratos",
       "description": "Acuerdos recurrentes que generan automáticamente borradores de facturas según una cadencia.",
@@ -508,7 +509,7 @@
       "includeArchived": "Mostrar archivadas",
       "object": "plantillas de acuerdo",
       "search": "Buscar plantillas por nombre, descripción o propietario",
-      "allOrgs": "Todas las org.",
+      "allOrgs": "Todas las organizaciones",
       "ownerOrg": "Organización",
       "noVersions": "Aún sin versiones",
       "versionLabel": "v{{number}} · {{status}}",
@@ -543,7 +544,6 @@
         "descriptionPlaceholder": "Resumen opcional de esta plantilla",
         "scope": "Propiedad",
         "allOrganizations": "Todas las organizaciones",
-        "partnerWide": "Plantilla para todo el socio",
         "thisOrgOnly": "Solo esta organización",
         "organization": "Organización",
         "selectOrg": "Selecciona una organización",
@@ -1225,7 +1225,8 @@
         "lineAddedListStale": "Se agregó la línea, pero no se pudo actualizar la lista. Vuelve a cargar la página para verla.",
         "saveExpiry": "No se pudo guardar la fecha de vencimiento.",
         "saveIntroNotes": "No se pudieron guardar las notas de introducción.",
-        "atMostTwoDecimals": "Usa como máximo 2 decimales."
+        "atMostTwoDecimals": "Usa como máximo 2 decimales.",
+        "lineGone": "Otra persona eliminó esta línea mientras tanto."
       },
       "image": {
         "alt": "Imagen de cotización",
@@ -1632,7 +1633,9 @@
         "error": "No se pudo registrar el rechazo."
       },
       "staleHint": "En espera hasta que se pueda volver a leer esta cotización: es posible que el cliente o el estado hayan cambiado, o que ya se haya enviado.",
-      "sentMeanwhile": "Esta cotización ya se está enviando o ya se envió, así que se cerró el mensaje y no se volvió a enviar nada."
+      "sentMeanwhile": "Esta cotización ya se está enviando o ya se envió, así que se cerró el mensaje y no se volvió a enviar nada.",
+      "stoppedSaveFailed": "No se pudo guardar un cambio, por lo que no se hizo nada más. Revíselo e inténtelo de nuevo.",
+      "stoppedStillSaving": "Aún se están guardando los cambios, por lo que no se hizo nada más. Inténtelo de nuevo cuando todo esté guardado."
     },
     "detail": {
       "addContentInEditor": "Agregar contenido en el Editor",
@@ -1787,7 +1790,9 @@
         "draftHint_other": "{{count}} borradores no facturan nada hasta que se activen. Revísalos y actívalos para empezar a facturar.",
         "ready": "Listo para activar",
         "unavailable": "No se pudieron cargar los contratos que creó esta cotización. Vuelve a cargar la página para intentarlo de nuevo."
-      }
+      },
+      "viewInvoiceNumber": "Ver factura {{number}}",
+      "viewInvoiceDraft": "Ver borrador de factura"
     },
     "currency": {
       "actions": {
@@ -1856,6 +1861,7 @@
       },
       "additionalItems": "Artículos adicionales",
       "contract": {
+        "attachedOnPaper": "El documento “{{name}}” se adjunta como archivo aparte.",
         "unavailable": "Archivo del acuerdo no disponible",
         "versionFooter": "{{name}} — versión {{version}}"
       },
@@ -2230,7 +2236,10 @@
     "copyingPaymentLink": "Copiando…",
     "deleteConfirm": {
       "message": "Esto elimina permanentemente el borrador de la factura. Esto no se puede deshacer.",
-      "title": "Eliminar borrador de factura"
+      "title": "Eliminar borrador de factura",
+      "contractMessage": "Esto elimina permanentemente el borrador de la factura. El borrador cobra un contrato: el período de facturación del contrato sigue facturado y no se crea una factura nueva para él. Para facturar el período, corrija este borrador en lugar de eliminarlo. Esto no se puede deshacer.",
+      "quoteMessage": "Esto elimina permanentemente el borrador de la factura. El borrador reemplazó la factura de una cotización aceptada. Esa factura está anulada, por lo que las líneas de la cotización no se pueden volver a facturar con «{{reissue}}». Para facturarlas, corrija este borrador en lugar de eliminarlo. Esto no se puede deshacer.",
+      "quoteContractMessage": "Esto elimina permanentemente el borrador de la factura. El borrador reemplazó la factura de una cotización aceptada. Esa factura está anulada, por lo que las líneas de la cotización no se pueden volver a facturar con «{{reissue}}». El borrador también cobra un contrato: el período de facturación del contrato sigue facturado y no se crea una factura nueva para él. Para facturar las líneas y el período, corrija este borrador en lugar de eliminarlo. Esto no se puede deshacer."
     },
     "deleteDraft": "Eliminar borrador",
     "deleteError": "No se pudo eliminar el borrador.",
@@ -2282,19 +2291,32 @@
     "staleHint": "En espera hasta que se pueda volver a leer esta factura: es posible que ya se haya emitido o enviado, o que haya cambiado.",
     "sentMeanwhile": "Esta factura se envió mientras tanto, así que se cerró el mensaje y no se volvió a enviar nada.",
     "timeChanges": {
-      "title": "Hay registros de tiempo que cambiaron desde que se creó este borrador",
-      "intro": "Estas líneas facturan horas distintas de las que muestra ahora la hoja de horas. La hoja de horas se corrigió, o la cantidad se editó aquí. Marca las líneas que toman las horas de la hoja de horas.",
+      "title": "Hay tiempo o piezas que cambiaron desde que se creó este borrador",
+      "intro": "Estas líneas facturan algo distinto de lo que indica ahora la hoja de horas o la pieza: se cambió después, o la línea se editó aquí. Marca las líneas que se deben actualizar.",
       "line": "Línea",
       "onInvoice": "En la factura",
-      "onTimesheet": "En la hoja de horas",
+      "onTimesheet": "Ahora en la hoja de horas o la pieza",
       "hours": "{{hours}} h ({{amount}})",
-      "takeOver": "Usar las horas de la hoja de horas",
-      "keep": "Mantener las horas de la factura",
-      "takenOver_one": "{{count}} línea factura ahora las horas de la hoja de horas",
-      "takenOver": "{{count}} líneas facturan ahora las horas de la hoja de horas",
-      "error": "No se pudieron tomar las horas",
-      "changedAgain": "Un registro de tiempo volvió a cambiar. Estas son las horas actuales.",
-      "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se creó este borrador."
+      "takeOver": "Actualizar las líneas marcadas",
+      "keep": "Dejar la factura como está",
+      "takenOver_one": "{{count}} línea actualizada",
+      "takenOver": "{{count}} líneas actualizadas",
+      "error": "No se pudieron actualizar las líneas",
+      "changedAgain": "El tiempo o las piezas volvieron a cambiar. Revisa qué es distinto ahora.",
+      "notChecked": "No se pudo comprobar si el tiempo o las piezas cambiaron desde que se creó este borrador.",
+      "price": "Precio: {{price}}",
+      "notBillable": "Ya no se factura",
+      "noRate": "Ya no tiene tarifa por hora",
+      "gone": "Se eliminó o se movió a otra organización",
+      "comesOff": "Al actualizar se quita esta línea.",
+      "mustComeOff": "Al actualizar se quita esta línea. La factura no se puede emitir con ella.",
+      "needsEditor": "Alguien que pueda editar facturas tiene que quitar primero estas líneas.",
+      "nothingLeft": "No quedaría nada en esta factura. Elimina el borrador en su lugar."
+    },
+    "refused": {
+      "title": "La factura no se emitió",
+      "alreadyBilled": "Hay trabajo de este borrador que ya se facturó en otra factura o que cubre un contrato. Quita esas líneas del borrador y vuelve a emitirlo.",
+      "notFound": "Hay trabajo de este borrador que se eliminó o se movió a otra organización. Quita esas líneas del borrador y vuelve a emitirlo."
     }
   },
   "invoiceDetail": {
@@ -2330,7 +2352,9 @@
       "aria": "Fecha de vencimiento",
       "display": "Debido {{date}}",
       "updateError": "No se pudo actualizar la fecha de vencimiento.",
-      "updateSuccess": "Fecha de vencimiento actualizada"
+      "updateSuccess": "Fecha de vencimiento actualizada",
+      "books": "La nueva fecha no se envía a {{provider}}. Cámbiela también en {{provider}}.",
+      "updateSuccessBooks": "Fecha de vencimiento actualizada. Cámbiela también en {{provider}}."
     },
     "from": "De",
     "lines": {
@@ -2445,7 +2469,9 @@
       "reissue": "Reedición como nuevo borrador",
       "reissuedSuccess": "Factura anulada y reemitida como borrador",
       "success": "Factura anulada",
-      "title": "factura anulada"
+      "title": "factura anulada",
+      "quoteDescription": "Esta factura proviene de una cotización aceptada, y la cotización no se puede volver a aceptar. Al anularla no se liberan las líneas de la cotización. Para volver a facturarlas, elija «{{reissue}}» abajo. Esto no se puede deshacer.",
+      "quoteContractDescription": "Esta factura proviene de una cotización aceptada, y la cotización no se puede volver a aceptar. También cobra un contrato. Al anularla se liberan el tiempo y las piezas que incluye, pero no las líneas de la cotización, y el período de facturación del contrato sigue facturado: no se crea una factura nueva para él. Para volver a facturar las líneas y el período, elija «{{reissue}}» abajo. Esto no se puede deshacer."
     },
     "empty": "Esta factura aún no tiene líneas.",
     "addContentInEditor": "Agregar líneas en el Editor",
@@ -2503,6 +2529,11 @@
         "fixCustomerHint": "Corrige el cliente en {{provider}}, o vincula esta organización con ese cliente en Breeze. Luego busca de nuevo.",
         "lookAgain": "Buscar de nuevo"
       }
+    },
+    "reissue": {
+      "replaces": "Reemplaza la factura {{number}}",
+      "replacedBy": "Reemplazada por la factura {{number}}",
+      "replacedByDraft": "Reemplazada por un nuevo borrador"
     }
   },
   "invoiceDocument": {
@@ -2614,8 +2645,10 @@
     "bulkDelete": {
       "message": "¿Eliminar las facturas seleccionadas {{count}}? Sólo se eliminarán las facturas DRAFT; esto no se puede deshacer.",
       "title": "Eliminar borradores de facturas",
-      "contractNote": "Estos borradores cobran un contrato: {{names}}. Eliminarlos no libera el período de facturación del contrato: sigue facturado y no se crea una factura nueva para él. Para facturar el período, corrige el borrador en lugar de eliminarlo.",
-      "contractUnknown": "No se pudo comprobar si alguno de estos borradores cobra un contrato. Si es así, el período de facturación del contrato sigue facturado después de eliminarlo y no se crea una factura nueva para él."
+      "contractNote": "Estos borradores están relacionados con un contrato: {{names}}. Si alguno de ellos facturó el período del contrato, eliminarlo no libera ese período: sigue facturado y no se crea una factura nueva para él. Para facturar el período, corrige ese borrador en lugar de eliminarlo.",
+      "contractUnknown": "No se pudo comprobar si alguno de estos borradores cobra un contrato. Si es así, el período de facturación del contrato sigue facturado después de eliminarlo y no se crea una factura nueva para él.",
+      "quoteNote": "Estos borradores reemplazaron la factura de una cotización aceptada: {{names}}. Esa factura está anulada, por lo que las líneas de la cotización no se pueden volver a facturar con «{{reissue}}». Para facturarlas, corrige ese borrador en lugar de eliminarlo.",
+      "quoteUnknown": "No se pudo comprobar si alguno de estos borradores reemplazó la factura de una cotización aceptada. Si es así, las líneas de la cotización no se pueden volver a facturar con «{{reissue}}» después de eliminarlo."
     },
     "bulkIssue": {
       "title": "¿Emitir las facturas seleccionadas?",
@@ -2624,19 +2657,19 @@
       "confirm": "Emitir facturas",
       "notIssuedNamed": "No se emitieron: {{names}}",
       "hours": {
-        "title_one": "Las horas de {{count}} borrador se corrigieron desde que se creó",
-        "title_other": "Las horas de {{count}} borradores se corrigieron desde que se crearon",
-        "intro": "Elige para cada borrador qué horas factura. Un borrador sin elección se deja fuera y sigue siendo un borrador.",
+        "title_one": "El tiempo o las piezas de {{count}} borrador cambiaron desde que se creó",
+        "title_other": "El tiempo o las piezas de {{count}} borradores cambiaron desde que se crearon",
+        "intro": "Elige para cada borrador qué factura. Un borrador sin elección se deja fuera y sigue siendo un borrador.",
         "forAll": "Para todos:",
-        "choiceFor": "Horas para {{name}}",
+        "choiceFor": "Elección para {{name}}",
         "leaveOut": "Dejar fuera, no emitir ahora",
-        "tickHint": "Las líneas marcadas toman las horas de la hoja de horas. Las demás mantienen las horas de la factura.",
-        "checking": "Comprobando si los registros de tiempo cambiaron desde que se crearon estos borradores…",
+        "tickHint": "Las líneas marcadas se actualizan. Las demás quedan como están en la factura.",
+        "checking": "Comprobando si el tiempo o las piezas cambiaron desde que se crearon estos borradores…",
         "leftOut_one": "{{count}} borrador se deja fuera y no se emite.",
         "leftOut_other": "{{count}} borradores se dejan fuera y no se emiten.",
-        "notChecked": "No se pudo comprobar si los registros de tiempo cambiaron desde que se crearon estos borradores. No se puede emitir nada antes de esa comprobación.",
-        "takenNotIssued": "Estos borradores ahora facturan las horas de la hoja de horas, pero no se pudieron emitir: {{names}}",
-        "leftOutNamed": "Se dejaron fuera y no se emitieron porque las horas se corrigieron: {{names}}"
+        "notChecked": "No se pudo comprobar si el tiempo o las piezas cambiaron desde que se crearon estos borradores. No se puede emitir nada antes de esa comprobación.",
+        "takenNotIssued": "Estos borradores se actualizaron, pero no se pudieron emitir: {{names}}",
+        "leftOutNamed": "Se dejaron fuera y no se emitieron porque cambiaron el tiempo o las piezas: {{names}}"
       }
     },
     "bulkVoid": {
@@ -2644,7 +2677,8 @@
       "description": "La anulación de liberaciones libera el trabajo facturado para que pueda volver a facturarse. Esto no se puede deshacer.",
       "reason": "Razón",
       "submit": "facturas anuladas",
-      "title": "facturas anuladas"
+      "title": "facturas anuladas",
+      "quoteNote": "Las líneas de una cotización no se liberan. Para volver a facturarlas, abra la factura y anúlela allí con «{{reissue}}»."
     },
     "deposit": {
       "paid": "Depósito pagado",
@@ -3323,5 +3357,9 @@
     "loadFailed": "No se pudo cargar la configuración de recordatorios",
     "retry": "Reintentar",
     "loading": "Cargando configuración de pagos…"
+  },
+  "draftRemovals": {
+    "stillShown": "Lo que acaba de quitar todavía aparece en este documento.",
+    "showWithout": "Mostrar sin lo quitado"
   }
 }

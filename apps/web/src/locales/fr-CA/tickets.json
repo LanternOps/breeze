@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Réponse préfabriquée"
+    "button": "Réponse préfabriquée",
+    "loadFailed": "Impossible de charger les réponses préfabriquées."
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -721,7 +722,14 @@
       "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si le billet a été déplacé. Il est relu.",
       "blockedCurrency": "Ce billet comporte {{timeCount}} entrées de temps non facturées et {{partCount}} pièces non facturées évaluées en {{sourceCurrency}}, mais {{targetOrg}} facture en {{targetCurrency}}. Facturez-les d’abord, ou déplacez quand même : les montants restent en {{sourceCurrency}} et ne peuvent être facturés que sur un brouillon en {{sourceCurrency}}.",
       "acceptCurrency": "Je comprends que ces montants restent en {{sourceCurrency}} et ne sont pas convertis.",
-      "moveAnyway": "Déplacer quand même"
+      "moveAnyway": "Déplacer quand même",
+      "loses": "Le déplacement retire de ce billet :",
+      "losesDevice": "L’appareil {{device}}",
+      "losesDeviceUnnamed": "L’appareil lié",
+      "losesContact": "Le contact du demandeur. Son nom et son courriel restent sur le billet.",
+      "losesLinks": "Liens vers des billets liés : {{count}}",
+      "losesLinksUnknown": "Liens vers des billets liés, s’il y en a",
+      "draftsUnknown": "Impossible de vérifier s’il y a des brouillons de l’IA. S’il y en a, le déplacement les supprime."
     },
     "merge": {
       "open": "Fusionner avec…",
@@ -883,7 +891,11 @@
     },
     "resolve": {
       "noteLabel": "Note de résolution (visible pour le demandeur)",
-      "submit": "Résoudre le billet"
+      "submit": "Résoudre le billet",
+      "timerRunning": "Votre minuteur est toujours en cours sur ce billet. La résolution ne l’arrête pas.",
+      "alertsOpen_one": "{{count}} alerte liée est encore ouverte. La résolution du billet ne la ferme pas.",
+      "alertsOpen_other": "{{count}} alertes liées sont encore ouvertes. La résolution du billet ne les ferme pas.",
+      "showAlerts": "Afficher les alertes liées"
     },
     "pending": {
       "reasonLabel": "Qu’attendez-vous ? (optionnel)",
@@ -1100,6 +1112,9 @@
     },
     "held": {
       "chip": "En attente d'approbation du client",
+      "declined": "Non approuvé",
+      "expired": "Approbation expirée",
+      "withdrawn": "Demande annulée",
       "writeOff": "Passer en perte",
       "writeOffTitle": "Passer en perte le temps en suspens ?",
       "writeOffMessage": "Ce temps est en suspens car le client ne l'a pas approuvé. Le passer en perte le marque sans frais : il ne sera pas facturé.",

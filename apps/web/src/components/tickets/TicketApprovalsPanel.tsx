@@ -200,7 +200,7 @@ export default function TicketApprovalsPanel({ summary, onChanged, readOnly = fa
                     className="w-full rounded-md border bg-background px-2 py-1 text-xs"
                     data-testid={`approval-reask-message-${r.id}`}
                   />
-                  <button type="button" onClick={() => void submitReask(r)} disabled={reasking} className="rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50" data-testid={`approval-reask-submit-${r.id}`}>
+                  <button type="button" onClick={() => void submitReask(r)} disabled={reasking} className="rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground disabled:opacity-50" data-testid={`approval-reask-submit-${r.id}`}>
                     {t('ticketApproval.panel.reaskSubmit')}
                   </button>
                 </div>

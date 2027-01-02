@@ -11,16 +11,7 @@ test.describe('tickets', () => {
     test.setTimeout(120_000); // serial multi-step flow: login + create + reply + note + resolve
 
     const auth = new AuthPage(cleanPage);
-    // Not auth.goto(): its form[data-hydrated="true"] hydration sentinel was
-    // never merged into the app code, so that wait always times out. Wait for
-    // React hydration via the fiber expando on the login form instead —
-    // clicking submit pre-hydration triggers a native GET form submission.
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent('/tickets')}`);
-    await auth.page_().waitFor();
-    await cleanPage.waitForFunction(() => {
-      const form = document.querySelector('form');
-      return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-    });
+    await auth.goto('/tickets');
     await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/tickets(\?|$|#)/);
 
     const tickets = new TicketsPage(cleanPage);
@@ -50,26 +41,22 @@ test.describe('tickets', () => {
 
     // Resolve requires a note
     const ticketNumber = (await tickets.workbenchNumber().textContent())?.trim();
-    await tickets.statusSelect().selectOption('resolved');
+    // The options are the partner's own statuses: their value is a row id, so the seeded name picks one.
+    await tickets.statusSelect().selectOption({ label: 'Resolved' });
     await tickets.resolveNote().waitFor();
     await tickets.resolveNote().fill('Resolved by e2e');
     await tickets.resolveSubmit().click();
     // Resolving keeps the ticket in focus (the next ticket is only offered,
     // never opened), so the resolved state is checked in place.
     await expect(tickets.workbenchNumber()).toHaveText(ticketNumber!);
-    await expect(tickets.statusSelect()).toHaveValue('resolved');
+    await expect(tickets.statusSelected()).toHaveText('Resolved');
   });
 
   test('comment edit/delete + inline subject edit', async ({ cleanPage }) => {
     test.setTimeout(120_000); // serial multi-step flow: login + create + reply + edit + delete + subject edit
 
     const auth = new AuthPage(cleanPage);
-    await cleanPage.goto(`${auth.url}?next=${encodeURIComponent('/tickets')}`);
-    await auth.page_().waitFor();
-    await cleanPage.waitForFunction(() => {
-      const form = document.querySelector('form');
-      return !!form && Object.keys(form).some((k) => k.startsWith('__reactFiber$'));
-    });
+    await auth.goto('/tickets');
     await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/tickets(\?|$|#)/);
 
     const tickets = new TicketsPage(cleanPage);
@@ -105,6 +92,6 @@ test.describe('tickets', () => {
     // Reload to confirm the new subject persisted server-side
     await cleanPage.reload();
     await tickets.workbench().waitFor();
-    await expect(tickets.subjectEdit()).toHaveValue('Renamed subject via e2e');
+    await expect(tickets.subject()).toHaveText('Renamed subject via e2e');
   });
 });

@@ -196,28 +196,29 @@ const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
     id: 'reason', label: t('admin.trustQueue.columns.reason'),
     cell: (row) => <div className="min-w-32 max-w-56 text-muted-foreground [overflow-wrap:anywhere]">{row.trustReason ? trustReasonText(t, row.trustReason) : t('admin.trustQueue.notAvailable')}</div>,
   },
-  { id: 'changed', label: t('admin.trustQueue.columns.changed'), cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustChangedAt)}</span> },
+  // What decides comes first: the actions cover the end of the row on a laptop. The date of the change and the number of devices can wait.
   {
-    id: 'signupIp', label: t('admin.trustQueue.columns.signupIp'),
-    cell: (row) => (
-      <>
-        <span>{codeLabel(t, 'ipClass', row.signupIpClass)}</span>
-        <div className="text-xs text-muted-foreground">ASN {displayValue(t, row.signupIpAsn)}</div>
-        <div className="text-xs text-muted-foreground" data-testid={`trust-queue-ip-source-${row.id}`}>{ipSourceLabel(t, row.signupIpClass, row.signupIpClassSource)}</div>
-      </>
-    ),
+    id: 'reviewRequested', label: t('admin.trustQueue.columns.reviewRequested'),
+    cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustReviewRequestedAt, t('admin.trustQueue.notRequested'))}</span>,
   },
   {
     id: 'blockers', label: t('admin.trustQueue.columns.blockers'),
     cell: (row) => <div className="max-w-56 text-xs" data-testid={`trust-queue-blockers-${row.id}`}><BlockersCell row={row} /></div>,
   },
-  { id: 'devices', label: t('admin.trustQueue.columns.devices'), align: 'right', cell: (row) => row.deviceCount },
   {
-    id: 'reviewRequested', label: t('admin.trustQueue.columns.reviewRequested'),
-    cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustReviewRequestedAt, t('admin.trustQueue.notRequested'))}</span>,
+    id: 'signupIp', label: t('admin.trustQueue.columns.signupIp'),
+    cell: (row) => (
+      <>
+        <span>{codeLabel(t, 'ipClass', row.signupIpClass)}</span>
+        {row.signupIpAsn !== null && <div className="text-xs text-muted-foreground">ASN {row.signupIpAsn}</div>}
+        <div className="text-xs text-muted-foreground" data-testid={`trust-queue-ip-source-${row.id}`}>{ipSourceLabel(t, row.signupIpClass, row.signupIpClassSource)}</div>
+      </>
+    ),
   },
+  { id: 'changed', label: t('admin.trustQueue.columns.changed'), cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustChangedAt)}</span> },
+  { id: 'devices', label: t('admin.trustQueue.columns.devices'), align: 'right', cell: (row) => row.deviceCount },
 ];
-const COLUMN_IDS = ['partner', 'plan', 'trustState', 'reason', 'changed', 'signupIp', 'blockers', 'devices', 'reviewRequested'];
+const COLUMN_IDS = ['partner', 'plan', 'trustState', 'reason', 'reviewRequested', 'blockers', 'signupIp', 'changed', 'devices'];
 const LOCKED = ['partner'];
 /** No column depends on the organization or on a permission. */
 const CONTEXT: ListContext = { scope: 'all', orgId: null, permissions: new Set() };

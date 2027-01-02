@@ -93,10 +93,10 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
           {t('siteDetailPage.details.readOnly')}
         </p>
       )}
-      <fieldset disabled={!canWrite} className="space-y-6 border-0 p-0">
+      <fieldset disabled={!canWrite} className="min-w-0 space-y-6 border-0 p-0">
         <section className="rounded-lg border bg-card p-6 shadow-xs">
           <h2 className="text-lg font-semibold">{t('siteDetailPage.details.title')}</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-2">
               <label htmlFor="site-detail-name" className="text-sm font-medium">{t('siteForm.fields.name')}</label>
               <input
@@ -120,7 +120,7 @@ export default function SiteDetailsTab({ site, canWrite, isPartnerScope, draft, 
 
         <section className="rounded-lg border bg-card p-6 shadow-xs">
           <h2 className="text-lg font-semibold">{t('siteDetailPage.address.title')}</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
             <div className="space-y-2 md:col-span-2">
               <label htmlFor="site-detail-line1" className="text-sm font-medium">{t('siteForm.fields.addressLine1')}</label>
               <input

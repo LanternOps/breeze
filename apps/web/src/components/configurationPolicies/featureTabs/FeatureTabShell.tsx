@@ -1,15 +1,17 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Loader2, Trash2, RotateCcw, PenLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { FeatureDirtyContext, FeatureDirtyReporterContext, useFeatureReadOnly } from "./featureEditing";
 import { featureStateLabel } from "../page/featureState";
-import { deviceCountPhrase, policyCountPhrase, reachPhrase, saveReach } from "../page/ReachLine";
+import { deviceCountPhrase, policyCountPhrase, reachPhrase, saveReach, type ReachContext, type SaveReach } from "../page/ReachLine";
+import { GroupExecutionNotice } from "@/components/filters/GroupExecutionNotice";
+import { useGroupExecutionVerdicts } from "@/lib/groupExecutionVerdicts";
 import { useFeaturePolicy } from "./featurePolicyContext";
 import MaturityBadge from "@/components/shared/MaturityBadge";
-import type { FeatureKey } from "@breeze/shared";
+import { isExecutionGatedFeatureType, isRestrictOnlyFromSelfReportedGroup, type FeatureKey, type GroupExecutionVerdict } from "@breeze/shared";
 import type { FeatureType } from "./types";
 
 /**
@@ -21,6 +23,56 @@ export const POLICY_FEATURE_MATURITY: Partial<Record<FeatureType, FeatureKey>> =
   peripheral_control: "peripheral_control",
   wake_on_lan: "wol_policy",
 };
+
+/** `filtered`: an assignment of the group also has a role or operating system filter. */
+type ExecutionGroup = { id: string; name: string; filtered?: boolean };
+
+/**
+ * What the policy page knows about the open feature and the device groups that
+ * do not run on all their members. Without a provider the shell words every
+ * feature by the policy's whole reach.
+ */
+export type FeatureExecution = {
+  /** The feature the page shows. */
+  featureType: FeatureType;
+  /** Every feature the policy carries, its own and its parent's. */
+  featureTypesOn: readonly FeatureType[];
+  /** The reach answer's `execution`; absent when every group runs on its members, or when that is not known. */
+  execution?: { direct: number; throughChildren: number; groups: ReadonlyArray<ExecutionGroup> };
+};
+
+export const FeatureExecutionContext = createContext<FeatureExecution | null>(null);
+
+type ExecutionNotice = { group: ExecutionGroup; verdict: GroupExecutionVerdict; context: "execution" | "policy" };
+
+const NO_GROUPS: NonNullable<FeatureExecution["execution"]>["groups"] = [];
+
+/**
+ * A feature that reaches nothing but the devices a group runs on. Remote
+ * access, containment and the Assist permission level also make a group's other
+ * members stricter, so their saves reach every member.
+ */
+function onlyRuns(type: FeatureType): boolean {
+  return isExecutionGatedFeatureType(type) && !isRestrictOnlyFromSelfReportedGroup(type) && type !== "helper";
+}
+
+/**
+ * The reach on Save. A policy whose features all only run counts the devices
+ * they run on; as soon as a feature that reaches every member is on, it counts
+ * every member and the notice above the button says the rest.
+ */
+function saveReachPhrase(value: SaveReach, ctx: ReachContext | null, execution: FeatureExecution["execution"] | null): string {
+  if (!execution || value.devices === 0) return reachPhrase(value);
+  // As `saveReach` counts: the policy's own targets only while they are in force.
+  const own = value.kind === "reaches" && ctx?.status === "active" ? execution.direct : 0;
+  const devices = own + execution.throughChildren;
+  if (devices > 0) return reachPhrase({ ...value, devices });
+  // None admitted, which is not the same as none this person can see.
+  const none = i18n.t("policies:configurationPolicies.reachLine.deviceCount", { count: 0 });
+  return value.kind === "in_use_through"
+    ? i18n.t("policies:configurationPolicies.reachLine.inUseThrough", { policies: policyCountPhrase(value.policies), devices: none })
+    : i18n.t("policies:configurationPolicies.reachLine.reaches", { devices: none });
+}
 
 type FeatureTabShellProps = {
   /** The policy feature this tab edits; a Beta feature shows the Beta badge by its title. */
@@ -97,6 +149,25 @@ export default function FeatureTabShell({
   const policyInfo = useFeaturePolicy();
   const reachValue = saveReach(policyInfo?.reach ?? null);
   const reachKnown = !!policyInfo?.reach?.reach;
+  // A feature that runs something runs on the admitted devices of a reviewed
+  // group and on none of a refused one: say so here, and count those.
+  const featureExecution = useContext(FeatureExecutionContext);
+  const executes = !!featureExecution && isExecutionGatedFeatureType(featureExecution.featureType);
+  const narrowedGroups = (executes && featureExecution.execution?.groups) || NO_GROUPS;
+  const allRun = !!featureExecution && [featureExecution.featureType, ...featureExecution.featureTypesOn].every(onlyRuns);
+  const verdicts = useGroupExecutionVerdicts(narrowedGroups.map((group) => group.id), { enabled: narrowedGroups.length > 0 });
+  const executionNotices = narrowedGroups.flatMap((group): ExecutionNotice[] => {
+    const verdict = verdicts.verdictFor(group.id);
+    if (!featureExecution || !verdict) return [];
+    if (verdict.execution.source === "admissions") {
+      return onlyRuns(featureExecution.featureType) ? [{ group, verdict, context: "execution" }] : [];
+    }
+    // Refused: worded for the open feature, which skips the group or only restricts through it.
+    return verdict.execution.source === "refused"
+      ? [{ group, verdict: { ...verdict, policyEffect: { applies: [], skips: [featureExecution.featureType] } }, context: "policy" }]
+      : [];
+  });
+  const executionNoticeId = useId();
   const deviceImpact = (action: "remove" | "revert"): string | null => {
     if (!reachKnown) return null;
     if (!reachValue) return i18n.t("policies:configurationPolicies.featureTabs.featureTabShell.impactNoDeviceNow");
@@ -304,7 +375,7 @@ export default function FeatureTabShell({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/50">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-muted/50">
               {icon}
             </div>
             <div>
@@ -361,10 +432,18 @@ export default function FeatureTabShell({
           ref={bodyRef}
           className={`mt-6 ${locked ? "opacity-60 pointer-events-none" : ""}`}
         >
-          <fieldset disabled={readOnly || locked} className="min-w-0">
+          <fieldset disabled={readOnly || locked} aria-describedby={readOnly ? "config-policy-read-only" : undefined} className="min-w-0">
             <FeatureDirtyContext.Provider value={dirtyApi}>{children}</FeatureDirtyContext.Provider>
           </fieldset>
         </div>
+
+        {executionNotices.length > 0 && (
+          <div id={executionNoticeId} data-testid="feature-tab-execution" className="mt-6 space-y-1">
+            {executionNotices.map(({ group, verdict, context }) => (
+              <GroupExecutionNotice key={group.id} context={context} groupName={group.name} verdict={verdict} filtered={group.filtered} />
+            ))}
+          </div>
+        )}
 
         {/* Footer */}
         {!readOnly && (
@@ -441,6 +520,7 @@ export default function FeatureTabShell({
               data-testid={saveTestId}
               onClick={() => void handleSaveClick()}
               disabled={saving || saveDisabled}
+              aria-describedby={executionNotices.length > 0 ? executionNoticeId : undefined}
               className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
             >
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -451,7 +531,7 @@ export default function FeatureTabShell({
                 : reachValue
                   ? i18n.t(
                       "policies:configurationPolicies.featureTabs.featureTabShell.saveWithReach",
-                      { reach: reachPhrase(reachValue) },
+                      { reach: saveReachPhrase(reachValue, policyInfo?.reach ?? null, allRun ? featureExecution.execution : null) },
                     )
                   : i18n.t("common:actions.save")}
             </button>

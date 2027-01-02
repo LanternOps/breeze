@@ -1,8 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketCategoriesPage, { moveWithinSiblings } from './TicketCategoriesPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { i18n, loadLocale } from '@/lib/i18n';
+import { __resetTicketConfigCacheForTests } from '../../lib/ticketConfigApi';
 import { resetWorkTypeCache } from '../shared/WorkTypeSelect';
 
 vi.mock('../../stores/auth', () => ({
@@ -89,6 +91,13 @@ describe('TicketCategoriesPage', () => {
     expect(screen.getByTestId('ticket-categories-name-input')).toBeInTheDocument();
     expect(screen.getByTestId('ticket-categories-color-input')).toBeInTheDocument();
     expect(screen.getByTestId('ticket-categories-create-button')).toBeInTheDocument();
+  });
+
+  // Measured in a browser at 360 to 1280 px: without this one long name moves the buttons of every row out of the table's view.
+  it('a long word in a name breaks, and the name keeps a width that can be read', async () => {
+    mockGetCategories([CAT_PARENT]);
+    render(<TicketCategoriesPage />);
+    expect(await screen.findByTestId('ticket-category-name-p1')).toHaveClass('min-w-32', '[overflow-wrap:anywhere]');
   });
 
   it('shows empty state when no categories', async () => {
@@ -263,6 +272,44 @@ describe('TicketCategoriesPage', () => {
         expect(fetchMock).toHaveBeenCalledWith('/ticket-categories', expect.objectContaining({ method: 'POST' }));
       });
       expect(postBody).not.toHaveProperty('parentId');
+    });
+  });
+
+  describe('the default priority has the words of the ticket pages', () => {
+    const options = () => within(screen.getByTestId('ticket-category-edit-priority')).getAllByRole('option').map((option) => option.textContent);
+    const withConfig = (config: Response) => {
+      mockGetCategories([CAT_PARENT, CAT_CHILD]);
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input) === '/ticket-config' ? config : answer(input, init)));
+    };
+
+    beforeEach(async () => {
+      __resetTicketConfigCacheForTests();
+      await loadLocale('de-DE');
+      await i18n.changeLanguage('de-DE');
+    });
+    afterEach(async () => {
+      __resetTicketConfigCacheForTests();
+      await i18n.changeLanguage('en');
+    });
+
+    it('in the language of the reader, also when the names of the partner cannot be read', async () => {
+      withConfig(makeJsonResponse({ error: 'boom' }, false, 500));
+      render(<TicketCategoriesPage />);
+      expect(await screen.findByTestId(`ticket-category-row-${CAT_CHILD.id}`)).toHaveTextContent('Hoch');
+      fireEvent.click(screen.getByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+      expect(options().slice(1)).toEqual(['Dringend', 'Hoch', 'Normal', 'Niedrig']);
+      expect(screen.getByTestId('ticket-category-edit-priority')).toHaveValue('high');
+    });
+
+    it('with the own name that the partner gave it', async () => {
+      const unnamed = { label: null, responseSlaMinutes: null, resolutionSlaMinutes: null };
+      withConfig(makeJsonResponse({ data: { statuses: [], priorities: { urgent: unnamed, high: { ...unnamed, label: 'P2' }, normal: unnamed, low: unnamed } } }));
+      render(<TicketCategoriesPage />);
+      const row = await screen.findByTestId(`ticket-category-row-${CAT_CHILD.id}`);
+      await waitFor(() => expect(row).toHaveTextContent('P2'));
+      fireEvent.click(screen.getByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+      expect(options().slice(1)).toEqual(['Dringend', 'P2', 'Normal', 'Niedrig']);
     });
   });
 
@@ -445,6 +492,22 @@ describe('TicketCategoriesPage', () => {
       save();
       await waitFor(() => expect(patches()).toHaveLength(2));
       expect(patches()[1]).toMatchObject({ responseSlaMinutes: 45, resolutionSlaMinutes: 90 });
+    });
+
+    it('a stored target of more than one year stays as it is, and only a new one is refused', async () => {
+      const LONG = 600_000;
+      mockGetCategories([{ ...CAT_CHILD, resolutionSlaMinutes: LONG }]);
+      render(<TicketCategoriesPage />);
+      fireEvent.click(await screen.findByTestId(`ticket-category-edit-${CAT_CHILD.id}`));
+      fireEvent.change(response(), { target: { value: String(LONG) } });
+      save();
+      expect(response()).toHaveFocus();
+      expect(patches()).toEqual([]);
+      expect(screen.queryByTestId('ticket-category-edit-resolution-sla-error')).toBeNull();
+      fireEvent.change(response(), { target: { value: '45' } });
+      save();
+      await waitFor(() => expect(patches()).toHaveLength(1));
+      expect(patches()[0]).toMatchObject({ responseSlaMinutes: 45, resolutionSlaMinutes: LONG });
     });
 
     // The API takes a target from one minute up.

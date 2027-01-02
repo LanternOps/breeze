@@ -143,7 +143,7 @@ export function policyListColumns({ reachById, reachFailed }: RowReach): ListCol
       card: "title",
       // The way into a policy for everyone, also without the right to edit it.
       cell: (policy) => (
-        <a href={`/configuration-policies/${policy.id}`} className="font-medium text-foreground hover:underline">
+        <a href={`/configuration-policies/${policy.id}`} className="break-words font-medium text-foreground hover:underline">
           {policy.name}
         </a>
       ),

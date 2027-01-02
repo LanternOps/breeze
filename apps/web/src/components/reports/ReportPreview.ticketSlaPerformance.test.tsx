@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import { render, screen, within } from '@testing-library/react';
 import { emptyTicketSlaPerformanceSummary, type TicketSlaPerformanceSummary } from '@breeze/shared';
 import ReportPreview from './ReportPreview';
@@ -87,5 +88,12 @@ describe('ReportPreview: ticket_sla_performance', () => {
     expect(screen.getByTestId('sla-performance-unavailable')).toBeInTheDocument();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('writes its percentages in the language of the person', () => {
+    formatsIn('de-DE');
+    const s = measured();
+    render(<ReportPreview data={dataOf(s, s.rows)} />);
+    expect(screen.getAllByTestId('sla-performance-priority-row')[0]).toHaveTextContent('90,0 %');
   });
 });

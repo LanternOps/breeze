@@ -19,6 +19,7 @@ import {
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { ActionError } from '@/lib/runAction';
+import { useCanOpenPartnerReview } from '../../filters/GroupExecutionNotice';
 import { reviewListHref } from './admissionHash';
 import { PartialAdmissionDecisionError, decideAdmissions, fetchAllAdmissions } from './admissionApi';
 
@@ -70,7 +71,7 @@ export function toReviewConfirmations(changes: readonly GroupReviewChange[]): Gr
 export interface ReviewChangeSavedGroup {
   id: string;
   name: string;
-  /** A partner-wide group is not reviewed from the web yet: no review-list link. */
+  /** A person of one organization cannot open a partner-wide group's review list: no link for them. */
   partnerWide: boolean;
 }
 
@@ -118,7 +119,8 @@ function ChangeEntry({ change, savedGroup }: { change: GroupReviewChange; savedG
   // A group that references another by id is an organization group (a
   // partner-wide rule cannot name a group), so only the saved group can be
   // partner-wide here.
-  const linkable = !(isSaved && savedGroup.partnerWide);
+  const canOpenPartnerReview = useCanOpenPartnerReview();
+  const linkable = !(isSaved && savedGroup.partnerWide) || canOpenPartnerReview;
   const { runsOnBefore, runsOnAfter } = change.effect;
   return (
     <li data-testid={`review-change-entry-${change.groupId}`} className="space-y-2 rounded-md border bg-muted/20 p-3">

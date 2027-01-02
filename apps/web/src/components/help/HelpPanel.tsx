@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { BookOpen, ExternalLink, Loader2, X } from 'lucide-react';
 import { useHelpStore } from '@/stores/helpStore';
 import { isDocsEmbeddableOrigin } from '@/lib/docsEmbed';
+import { useShortcutKeys } from '@/lib/keyboard/shortcutKeys';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -10,6 +11,7 @@ import '../../lib/i18n';
 
 export default function HelpPanel() {
   const { t } = useTranslation('common');
+  const closeLabel = t('longTail.help.HelpPanel.closeShortcut', { keys: useShortcutKeys()('Shift+H') });
   const { isOpen, docsUrl, label, toggle, close } = useHelpStore();
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [iframeError, setIframeError] = useState(false);
@@ -42,7 +44,7 @@ export default function HelpPanel() {
   // Keyboard shortcut: Cmd+Shift+H to toggle
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && typeof e.key === 'string' && e.key.toLowerCase() === 'h') {
         e.preventDefault();
         toggle();
       }
@@ -94,8 +96,8 @@ export default function HelpPanel() {
             type="button"
             onClick={close}
             className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            title={t('longTail.help.HelpPanel.closeShortcut')}
-            aria-label={t('longTail.help.HelpPanel.closeShortcut')}
+            title={closeLabel}
+            aria-label={closeLabel}
           >
             <X className="h-4 w-4" />
           </button>

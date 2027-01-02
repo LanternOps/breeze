@@ -119,16 +119,26 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
+/** The groups that the server refused because they are gone, or not the caller's. Empty for any other failure. */
+export function goneGroupIds(err: unknown): string[] {
+  if (!(err instanceof ActionError) || err.code !== 'GROUP_NOT_FOUND') return [];
+  const ids = asRecord(err.body).groupIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
+
 /**
  * Turn a failed execute call into a sentence an operator can act on. The group
  * target codes carry structured detail (`count`, `perGroupCounts`, `groupIds`,
  * `warnings`) that the bare server prose would lose in translation.
+ * `groupOwners`: whose group it is, in words, where the caller knows it. Two
+ * groups with the same name are told apart by it.
  */
 export function describeScriptExecuteError(
   err: unknown,
   t: TFunction,
   groupNames: ReadonlyMap<string, string>,
   fallback: string,
+  groupOwners?: ReadonlyMap<string, string>,
 ): string {
   if (!(err instanceof ActionError)) {
     return err instanceof Error ? err.message : fallback;
@@ -148,7 +158,11 @@ export function describeScriptExecuteError(
     const perGroup = (Array.isArray(body.perGroupCounts) ? body.perGroupCounts : [])
       .map(asRecord)
       .filter((row): row is PerGroupCount => typeof row.id === 'string' && typeof row.memberCount === 'number')
-      .map((row) => `${groupNames.get(row.id) ?? row.id} (${row.memberCount})`);
+      .map((row) => ({ ...row, name: groupNames.get(row.id) ?? row.id }))
+      .map(({ id, name, memberCount }, _, rows) => {
+        const owner = rows.filter((row) => row.name === name).length > 1 ? groupOwners?.get(id) : undefined;
+        return `${name}${owner ? ` · ${owner}` : ''} (${memberCount})`;
+      });
     const head = t('scripts:scriptExecutionModal.groups.errors.tooManyTargets', {
       count,
       max: MAX_SCRIPT_RUN_TARGETS,
@@ -159,8 +173,7 @@ export function describeScriptExecuteError(
   }
 
   if (err.code === 'GROUP_NOT_FOUND') {
-    const ids = Array.isArray(body.groupIds) ? body.groupIds.filter((id): id is string => typeof id === 'string') : [];
-    return t('scripts:scriptExecutionModal.groups.errors.groupNotFound', { count: ids.length || 1 });
+    return t('scripts:scriptExecutionModal.groups.errors.groupNotFound', { count: goneGroupIds(err).length || 1 });
   }
 
   // runAction swaps in the errors-namespace copy for this code, which says only

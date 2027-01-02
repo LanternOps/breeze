@@ -167,13 +167,13 @@ describe('device action registry', () => {
     }
   });
 
-  it('asks for a destructive confirm exactly for the confirm-required commands, decommission and permanent delete', () => {
+  it('asks for a destructive confirm exactly for the confirm-required commands but Wake and End maintenance, decommission and permanent delete', () => {
     const destructive = build()
       .filter((a) => a.confirm === 'destructive')
       .map((a) => a.id)
       .sort();
     const expected = [
-      ...[...CONFIRM_REQUIRED_BULK_COMMANDS].map((id) => id.replace(/_/g, '-')),
+      ...[...CONFIRM_REQUIRED_BULK_COMMANDS].filter((id) => id !== 'wake' && id !== 'maintenance-off').map((id) => id.replace(/_/g, '-')),
       'decommission',
       'permanent-delete',
     ].sort();
@@ -685,6 +685,13 @@ describe('bulk bar placement', () => {
     expect(ids.indexOf('decommission')).toBeGreaterThan(ids.indexOf('wake'));
   });
 
+  it.each(['wake', 'maintenance-off'] as const)('does not draw %s as a destructive action: nothing is lost by it', (id) => {
+    const a = byId(build());
+    expect(a.get(id)?.confirm).toBe('none');
+    // DevicesPage still asks before it does it to a selection.
+    expect(CONFIRM_REQUIRED_BULK_COMMANDS.has(id)).toBe(true);
+  });
+
   it('keeps every confirm dialog', () => {
     const a = byId(build());
     for (const id of ['reboot', 'reboot-safe-mode', 'shutdown', 'lock', 'decommission', 'permanent-delete'] as const) {
@@ -724,6 +731,27 @@ describe('a device whose maintenance lease runs, while heartbeats report it onli
   const ended = () => new Date(Date.now() - 1000).toISOString();
   const rowMenu = (r: DeviceRow) =>
     build().filter((a) => a.surfaces.includes('row') && (a.visibleFor?.(r) ?? true)).map((a) => a.id);
+
+  it('a device in maintenance that is connected has Shut down and no Wake; one that is not has Wake and no Shut down', () => {
+    const connected = row({ status: 'maintenance', lastSeenAt: new Date().toISOString() });
+    expect(rowMenu(connected)).toContain('shutdown');
+    expect(rowMenu(connected)).not.toContain('wake');
+    const silent = row({ status: 'maintenance', lastSeenAt: new Date(Date.now() - 3_600_000).toISOString() });
+    expect(rowMenu(silent)).toContain('wake');
+    expect(rowMenu(silent)).not.toContain('shutdown');
+  });
+
+  it.each([
+    ['online', { status: 'online' }, undefined],
+    ['offline', { status: 'offline' }, 'Run script when online'],
+    ['connected, in maintenance', { status: 'maintenance', lastSeenAt: new Date().toISOString() }, undefined],
+    ['silent, in maintenance', { status: 'maintenance', lastSeenAt: null }, 'Run script when online'],
+  ] as const)('the row says when a script runs on a device that is %s', (_state, over, expected) => {
+    const r = row(over as Partial<DeviceRow>);
+    const action = build().find((a) => a.id === 'run-script')!;
+    const label = action.rowLabel?.(r) ?? action.label;
+    expect(label).toBe(expected ?? action.label);
+  });
 
   it('offers End maintenance on the row, and Start maintenance again once the lease ended', () => {
     const leased = rowMenu(row({ maintenanceUntil: running() }));

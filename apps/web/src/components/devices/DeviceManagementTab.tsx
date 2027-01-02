@@ -25,6 +25,7 @@ import {
   type CategoryKey,
   type DetectionStatus,
 } from "../../lib/postureCategories";
+import { useDeviceTimezone } from "./deviceTimezone";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -96,10 +97,11 @@ const IDENTITY_SOURCE_UNSUPPORTED = "unsupported";
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, timeZone: string | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return formatUserDateTime(date, {
+    timeZone,
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -206,6 +208,7 @@ function PostureReport({
   onRefresh: () => void;
 }) {
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
   const { identity, categories } = posture;
 
   // The agent never probed join state on this platform, so the join type and
@@ -339,14 +342,11 @@ function PostureReport({
             {t("deviceManagementTab.detectedManagementTools")}
           </h3>
         </div>
-        <p className="mb-4 text-sm text-muted-foreground">
-          {totalDetections} {t("deviceManagementTab.tool")}
-          {totalDetections !== 1 ? t("deviceManagementTab.s") : ""}{" "}
-          {t("deviceManagementTab.detectedAcross")} {populatedCategories.length}{" "}
-          {t("deviceManagementTab.categor")}
-          {populatedCategories.length !== 1
-            ? t("deviceManagementTab.ies")
-            : t("deviceManagementTab.y")}
+        <p data-testid="management-tools-summary" className="mb-4 text-sm text-muted-foreground">
+          {t("deviceManagementTab.toolsDetected", {
+            count: totalDetections,
+            categories: populatedCategories.length,
+          })}
         </p>
 
         {populatedCategories.length === 0 ? (
@@ -420,7 +420,7 @@ function PostureReport({
         <span className="flex items-center gap-1">
           <Clock className="h-3.5 w-3.5" />
           {t("deviceManagementTab.lastScanned")}{" "}
-          {formatDateTime(posture.collectedAt)}
+          {formatDateTime(posture.collectedAt, timezone)}
         </span>
         <span>
           {t("deviceManagementTab.scanDuration")} {posture.scanDurationMs}ms

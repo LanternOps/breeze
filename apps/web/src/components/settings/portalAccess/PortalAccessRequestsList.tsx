@@ -7,6 +7,7 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../../shared/Toast';
+import { MailAddress } from '../../shared/MailAddress';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { focusLost } from '../../shared/overlayFocus';
 import { ObjectList } from '../../shared/list/ObjectList';
@@ -240,7 +241,7 @@ export function PortalAccessRequestsList({ orgId, onChanged }: { orgId: string; 
   const failed = requests.filter((r) => rowErrors[r.id]);
   const person = (r: PortalAccessRequestListItem) => (
     <>
-      <div>{r.email}</div>
+      <div className="break-words"><MailAddress email={r.email} /></div>
       {r.name && <div className="text-xs text-muted-foreground">{r.name}</div>}
       {r.accountExists && (
         <div className="text-xs text-amber-600">{t('portalAccessRequests.accountExists')}</div>

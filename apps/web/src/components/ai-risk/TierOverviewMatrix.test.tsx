@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { TierOverviewMatrix } from './TierOverviewMatrix';
 import { TIER_DEFINITIONS } from './tierConfig';
 import { formatToolName } from '../../lib/utils';
@@ -41,11 +41,35 @@ describe('TierOverviewMatrix — tool display names (#10197)', () => {
     const { container } = render(<TierOverviewMatrix />);
     // Tool names render in the bold span of each row (tier 1 starts collapsed).
     const names = Array.from(container.querySelectorAll('p > span.font-medium')).map((el) => el.textContent ?? '');
-    expect(names).toContain('Sync EDR Data');
+    expect(names).toContain('Sync EDR data');
     expect(names).toContain('AI Task Plan');
     expect(names).toContain('Manage AI Agents (Authorize Supervised Key)');
     expect(names.filter((n) => NAIVE_ACRONYM.test(n))).toEqual([]);
     expect(names.some((n) => n.includes('Operator'))).toBe(false);
+  });
+
+  it('names a tool as the agent builder does, in the language of the page, and finds it by that name', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      const { container } = render(<TierOverviewMatrix />);
+      const names = () => Array.from(container.querySelectorAll('p > span.font-medium')).map((el) => el.textContent ?? '');
+      expect(names()).toContain('Skript ausführen');
+      fireEvent.change(container.querySelector('input')!, { target: { value: 'skript ausf' } });
+      expect(names()).toContain('Skript ausführen');
+      expect(names().length).toBeLessThan(10);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('still finds a tool by the words of its code', () => {
+    const { container } = render(<TierOverviewMatrix />);
+    fireEvent.change(container.querySelector('input')!, { target: { value: 'sync edr' } });
+    const names = Array.from(container.querySelectorAll('p > span.font-medium')).map((el) => el.textContent ?? '');
+    expect(names).toContain('Sync EDR data');
+    fireEvent.change(container.querySelector('input')!, { target: { value: 'get fleet device stats' } });
+    expect(container.textContent).toContain('Fleet device counts');
   });
 
   it('formats every catalogued tool (all four tiers, incl. collapsed tier 1) without naive acronyms or "Operator"', () => {

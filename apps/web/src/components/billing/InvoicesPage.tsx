@@ -131,9 +131,11 @@ export interface InvoicesPageProps {
    *  `ContractsList` (the two dialogs differ in shape: a plain link there vs.
    *  an inline picker here). */
   lockedOrgId?: string;
+  /** Its name, where the host knows it: then the organizations are not read. */
+  lockedOrgName?: string;
 }
 
-export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
+export function InvoicesPage({ lockedOrgId, lockedOrgName }: InvoicesPageProps = {}) {
   usePageHistory();
   const { t, i18n } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -153,7 +155,10 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   // route requires accounting:manage too, so without it there is no point asking.
   const canOfferBulkPush = can('invoices', 'write') && can('accounting', 'manage') && !isOrgScoped;
   const pushProvider = useActivePushProvider(canOfferBulkPush);
-  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [readOrgs, setOrgs] = useState<Organization[]>([]);
+  // The host that knows its organization spares the read of them all.
+  const orgNamed = Boolean(lockedOrgId && lockedOrgName);
+  const orgs = useMemo(() => (lockedOrgId && lockedOrgName ? [{ id: lockedOrgId, name: lockedOrgName }] : readOrgs), [lockedOrgId, lockedOrgName, readOrgs]);
   // Surface (and strip) a leftover `#orgId=` from a pre-header-scoping bookmark
   // so it doesn't silently widen the invoice view to every org — but NOT in the
   // locked embed, where `#orgId=` (if present at all) is the host's own pin.
@@ -190,7 +195,13 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     reloadTotals();
   }, [pages, reloadTotals]);
   /** A figure opens its rows: both are read again, so that they are of the same moment. */
-  const showStatus = (status: string) => { filterState.replace(statusAlone(status)); refresh(); };
+  const showStatus = (status: string) => {
+    if (showsStatusAlone(filterState, status)) { refresh(); return; }
+    // The new filter reads the list: a refresh beside it would read the one before once more.
+    pages.forget();
+    filterState.replace(statusAlone(status));
+    reloadTotals();
+  };
 
   const { asked, ask, close, settled, untick } = useAskedRows<'issue' | 'void' | 'delete', InvoiceSummary>(scope, pages.rowsOf);
   const bulkRunning = useRef(false);
@@ -256,7 +267,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     setOrgs(list);
   }, [stableT, lockedOrgId]);
 
-  useEffect(() => { void loadOrgs(); }, [loadOrgs]);
+  useEffect(() => { if (!orgNamed) void loadOrgs(); }, [loadOrgs, orgNamed]);
 
   // Load sites for the org picker in the dialog.
   const loadAssembleSites = useCallback(async (orgId: string) => {
@@ -690,6 +701,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             <p className="mt-1 text-sm text-muted-foreground">
               {t('invoicesPage.bulkVoid.contractNote', { reissue: t('invoiceDetail.void.reissue') })}
             </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t('invoicesPage.bulkVoid.quoteNote', { reissue: t('invoiceDetail.void.reissue') })}
+            </p>
           </div>
           {askedRecords}
           <label className="flex flex-col gap-1 text-sm">
@@ -735,6 +749,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       <BulkDeleteQuestion
         asked={asked?.kind === 'delete' ? asked : null}
         records={askedRecords}
+        orgName={orgName}
         onClose={close}
         onDelete={(ids) => void runBulkInvoices('/invoices/bulk-delete', t('invoicesPage.bulk.deletedVerb'), ids)}
       />

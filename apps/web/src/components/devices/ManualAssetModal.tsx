@@ -11,6 +11,7 @@ import type { Device } from './deviceTypes';
 import { ManualAssetCreated, type DuplicateSerial } from './ManualAssetCreated';
 import { ManualAssetLinkPicker } from './ManualAssetLinkPicker';
 import { manualAssetTags } from './manualAssetTags';
+import { useFocusBackToRow } from './useFocusBackToRow';
 
 export interface ManualAssetOrgOption {
   id: string;
@@ -113,6 +114,7 @@ export default function ManualAssetModal({
   readOnly = false,
 }: ManualAssetModalProps) {
   const { t } = useTranslation('devices');
+  useFocusBackToRow(isOpen, t('devicesPage.title'));
   // An asset opened from the answer to "Create": the window goes on as its edit window.
   const [opened, setOpened] = useState<Device | null>(null);
   const existing = given ?? opened;
@@ -422,8 +424,8 @@ export default function ManualAssetModal({
             ) : (
               <div className="space-y-2">
                 <p className="text-xs font-medium text-muted-foreground">{t('manualAssetModal.linkSectionTitle')}</p>
-                <ManualAssetLinkPicker kind="device" orgId={form.orgId} busy={linkBusy} onLink={(id) => void handleLink('device', id)} />
-                <ManualAssetLinkPicker kind="asset" orgId={form.orgId} busy={linkBusy} onLink={(id) => void handleLink('asset', id)} />
+                <ManualAssetLinkPicker kind="device" orgId={existing.orgId} siteId={existing.siteId} busy={linkBusy} onLink={(id) => void handleLink('device', id)} />
+                <ManualAssetLinkPicker kind="asset" orgId={existing.orgId} siteId={existing.siteId} busy={linkBusy} onLink={(id) => void handleLink('asset', id)} />
               </div>
             )}
           </div>

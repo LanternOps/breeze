@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { useState, type ComponentProps } from 'react';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { RejectionDenialLog as Log, type DenialStatusFilter } from './RejectionDenialLog';
 import type { SecurityEvent, ToolExecution } from './AiRiskDashboard';
+import { expectReadable, QUEUE_BASES } from '../../testUtils/themeContrast';
 
 function RejectionDenialLog(props: Omit<ComponentProps<typeof Log>, 'filter' | 'onFilterChange'>) {
   const [filter, setFilter] = useState<DenialStatusFilter>('all');
@@ -47,7 +49,7 @@ function guardrailBlock(): SecurityEvent {
 const EXECUTIONS = [execution({ id: 'e-denied' }), execution({ id: 'e-failed', status: 'failed' })];
 
 describe('RejectionDenialLog search by tool', () => {
-  it.each(['Run Script', 'run script', 'run_script'])('finds the row that shows "Run Script" by %s', (words) => {
+  it.each(['Run a script', 'run a script', 'run_script', 'run script'])('finds the row that shows "Run a script" by %s', (words) => {
     render(
       <RejectionDenialLog
         executions={[execution({ id: 'e1' }), execution({ id: 'e2', toolName: 'query_devices' })]}
@@ -56,8 +58,30 @@ describe('RejectionDenialLog search by tool', () => {
       />,
     );
     fireEvent.change(screen.getByTestId('ai-risk-denials-search'), { target: { value: words } });
-    expect(screen.getByText('Run Script')).toBeTruthy();
-    expect(screen.queryByText('Query Devices')).toBeNull();
+    expect(screen.getByText('Run a script')).toBeTruthy();
+    expect(screen.queryByText('Query devices')).toBeNull();
+  });
+});
+
+describe('RejectionDenialLog in German', () => {
+  it('names the tools in German and finds them by that name', async () => {
+    await loadLocale('de-DE');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    try {
+      render(
+        <RejectionDenialLog
+          executions={[execution({ id: 'e1', toolName: 'manage_patches' }), execution({ id: 'e2', toolName: 'query_devices' }), execution({ id: 'e3', toolName: 'some_new_tool' })]}
+          securityEvents={[]}
+          loading={false}
+        />,
+      );
+      expect(screen.getByText('Some New Tool')).toBeInTheDocument();
+      fireEvent.change(screen.getByTestId('ai-risk-denials-search'), { target: { value: 'patches verw' } });
+      expect(screen.getByText('Patches verwalten')).toBeInTheDocument();
+      expect(screen.getAllByRole('row')).toHaveLength(2);
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
   });
 });
 
@@ -182,5 +206,20 @@ describe('RejectionDenialLog on a narrow screen', () => {
     expect(frame).toHaveClass('overflow-x-auto');
     expect(frame).not.toHaveClass('overflow-hidden');
     expect(within(frame).getAllByRole('columnheader')).toHaveLength(5);
+  });
+});
+
+describe('RejectionDenialLog in both themes', () => {
+  it('shows each outcome in a readable mark', () => {
+    render(
+      <RejectionDenialLog
+        executions={[execution({ id: 'a', status: 'failed' }), execution({ id: 'b', status: 'rejected' }), execution({ id: 'c', status: 'refused' })]}
+        securityEvents={[guardrailBlock()]}
+        loading={false}
+      />,
+    );
+    const marks = [...document.querySelectorAll('td .rounded-full')];
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) expectReadable(mark.textContent!, mark.className, [], QUEUE_BASES);
   });
 });

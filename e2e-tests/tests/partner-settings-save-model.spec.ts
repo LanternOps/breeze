@@ -2,6 +2,7 @@ import type { APIRequestContext, BrowserContext, Page, Request } from '@playwrig
 import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * Partner settings W2 (#9788): one header Save. One flow per save kind (spec
@@ -53,8 +54,8 @@ test.describe('Partner settings save model', () => {
   let ctx: BrowserContext;
   let page: Page;
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
-    ctx = await browser.newContext({ storageState: workerStorageState });
+  test.beforeAll(async ({ openWorkerContext }) => {
+    ctx = await openWorkerContext();
     page = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {
@@ -172,7 +173,8 @@ test.describe('Partner settings save model', () => {
     await open('defaults');
     expect((await read).status()).toBe(200);
     await expect(page.getByTestId('partner-settings-badge-legend')).toBeVisible();
-    await expect(page.getByTestId('partner-settings-badge-defaults.agentUpdatePolicy')).toHaveText('Locks orgs');
+    // The seeded partner has no agent update policy: the badge claims a lock only once one is saved (#11411).
+    await expect(page.getByTestId('partner-settings-badge-defaults.agentUpdatePolicy')).toHaveText('Locks orgs when set');
     await expect(page.getByTestId('partner-settings-badge-defaults.defaultEnrollmentTtlMinutes')).toContainText('Org can override, up to');
     await expect(page.getByTestId('partner-settings-badge-defaults.maxEnrollmentLinkTtlMinutes')).toHaveText('Partner-wide');
     await expect(page.getByTestId('partner-settings-line-defaults.agentUpdatePolicy')).toContainText(/\borgs?\b/i);
@@ -198,7 +200,7 @@ test.describe('Partner settings save model', () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await open('defaults');
       const line = page.getByTestId('partner-settings-line-defaults.defaultEnrollmentDeviceCount');
-      const count = line.locator('button');
+      const count = line.locator('[data-testid^="partner-settings-line-defaults.defaultEnrollmentDeviceCount-"]');
       await expect(count).toBeVisible();
       await count.click();
       const drawer = page.getByTestId('partner-settings-drilldown-drawer');
@@ -212,7 +214,7 @@ test.describe('Partner settings save model', () => {
       await page.setViewportSize({ width: 1920, height: 1080 });
       const panel = page.getByTestId('partner-settings-side-panel');
       await expect(panel).toBeVisible();
-      await line.locator('button').click();
+      await count.click();
       await expect(panel.getByTestId(`partner-settings-drilldown-row-${orgId}`)).toBeVisible();
       await expect(drawer).toHaveCount(0);
     } finally {

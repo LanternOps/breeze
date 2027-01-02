@@ -234,14 +234,14 @@ function objectLockText(config: BackupConfig): string {
 }
 
 // ── Result of a connection test ────────────────────────────────────────────────
-// Always there, so that a screen reader hears the text arrive. It stands before
-// the buttons: they keep their place at the edge when it appears.
+// Always there, so that a screen reader hears the text arrive. It has a
+// line of its own under the buttons: they keep their place when it appears.
 function TestResult({ status }: { status: TestStatus }) {
   return (
     <span
       role="status"
       data-testid="backup-destination-test-result"
-      className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+      className="inline-flex items-center gap-1 self-end text-xs text-muted-foreground empty:sr-only"
     >
       {status === "testing" && (
         <>
@@ -388,8 +388,7 @@ function DestinationCard({
           </span>
         </span>
         {selected && !readOnly && (
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <TestResult status={testStatus} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
             <button
               type="button"
               onClick={(e) => {
@@ -421,6 +420,7 @@ function DestinationCard({
           </div>
         )}
       </div>
+      {selected && !readOnly && <TestResult status={testStatus} />}
     </label>
   );
 }

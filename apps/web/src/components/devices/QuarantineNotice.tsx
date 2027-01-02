@@ -6,6 +6,7 @@ import { usePermissions } from "@/lib/permissions";
 import { useQuarantineActions, useQuarantineReason, type QuarantineOutcome } from "../admin/quarantineActions";
 import { useFocusAfterAction } from "../shared/record/useFocusAfterAction";
 import type { Device } from "./deviceTypes";
+import { useDeviceTimezone } from "./deviceTimezone";
 
 interface QuarantineNoticeProps {
   device: Device;
@@ -37,6 +38,7 @@ export default function QuarantineNotice({ device, onDecided }: QuarantineNotice
 
 function WaitingDevice({ device, onDecided, startAction }: QuarantineNoticeProps & { startAction: (control: HTMLElement) => void }) {
   const { t } = useTranslation("devices");
+  const timezone = useDeviceTimezone();
   const reasonInWords = useQuarantineReason();
   const { permissions, can } = usePermissions();
   const mayDecide = can("devices", "write");
@@ -79,7 +81,7 @@ function WaitingDevice({ device, onDecided, startAction }: QuarantineNoticeProps
             )}
             {device.quarantinedAt && (
               <span data-testid="device-quarantine-since">
-                {t("deviceRecord.quarantine.since", { date: formatDateTime(device.quarantinedAt) })}
+                {t("deviceRecord.quarantine.since", { date: formatDateTime(device.quarantinedAt, { timeZone: timezone }) })}
               </span>
             )}
           </p>

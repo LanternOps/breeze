@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import MaturityBadge from '../shared/MaturityBadge';
+import { edgeShade, showInStrip, useScrollEdges } from '../shared/scrollEdges';
 import { PageHeader } from '../shared/PageHeader';
 
 const TABS = [
@@ -37,7 +38,7 @@ function useCurrentPath(initialPath: string): string {
 
 /** The title of the area and its tabs. The pages below draw no title of their own. */
 export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStripProps) {
-  const { t } = useTranslation('alerts');
+  const { t, i18n } = useTranslation('alerts');
   const mlFlags = useMlFeatureFlags();
   const alertCorrelationDisabled = mlFlags.isDisabled('ml.alert_correlation.enabled');
   const path = useCurrentPath(currentPath);
@@ -48,6 +49,21 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
     if (path.startsWith('/alerts/monitors')) return '/alerts/monitors';
     return '/alerts';
   }, [path]);
+  // The open tab can lie outside the visible part of the strip on a phone. Only the strip moves, never the page.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const showOpenTab = () => {
+      const open = nav?.querySelector('[aria-current="page"]');
+      if (nav && open) showInStrip(nav, open, [...nav.children]);
+    };
+    showOpenTab();
+    if (!nav || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(showOpenTab);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [activeHref, alertCorrelationDisabled, t]);
+  const edges = useScrollEdges(navRef, `${i18n.language}:${alertCorrelationDisabled}`);
 
   // These tabs are real `<a href>` navigation across separate Astro pages
   // (not client-side tab switching), so they can't move onto OverflowTabs
@@ -61,7 +77,8 @@ export default function AlertsTabStrip({ currentPath = '/alerts' }: AlertsTabStr
     <div className="space-y-6">
       <PageHeader title={t('alertsPage.alerts')} />
       <nav
-        className="relative flex gap-1 overflow-x-auto border-b text-sm"
+        ref={navRef}
+        className={`relative flex gap-1 overflow-x-auto border-b text-sm ${edgeShade(edges)}`}
         aria-label={t('alertsTabStrip.alertsSections')}
       >
         {TABS.map((tab) => {

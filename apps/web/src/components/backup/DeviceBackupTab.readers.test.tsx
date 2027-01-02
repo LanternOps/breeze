@@ -31,6 +31,33 @@ beforeEach(() => {
         : Response.json({ data: [] }));
 });
 
+/** A session with this scope; null while the token is not read yet. */
+const session = (scope: 'partner' | 'organization' | null) =>
+  useAuthStore.setState({ tokens: scope && { accessToken: `h.${btoa(JSON.stringify({ scope, orgId: 'o1', partnerId: 'p1' }))}.s`, expiresInSeconds: 900 } } as never);
+
+describe('the link from the job history to all jobs', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/devices/d1#backup');
+    const jobs = Array.from({ length: 21 }, (_, n) => ({ ...job, id: `job-${n}`, deviceName: 'SRV-01' }));
+    fetchMock.mockImplementation(async (url: string) =>
+      url.startsWith('/backup/status') ? Response.json({ data: { protected: true, activeJobs: [] } })
+        : Response.json({ data: url.startsWith('/backup/jobs') ? jobs : [] }));
+  });
+
+  it.each([
+    ['organization', 'backup', true],
+    ['partner', 'backup', false],
+    ['partner', 'organizations', true],
+    [null, 'backup', false],
+  ] as const)('scope %s with %s:read: %s', async (scope, resource, opens) => {
+    session(scope);
+    signIn([resource, 'read']);
+    render(<DeviceBackupTab deviceId="d1" deviceStatus="online" />);
+    expect(await screen.findByTestId('device-backup-jobs-limit')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /All backup jobs/ }) !== null).toBe(opens);
+  });
+});
+
 const run = () => screen.queryByRole('button', { name: 'Run backup now' });
 
 describe('the backup tab by permission', () => {

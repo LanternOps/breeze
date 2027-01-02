@@ -103,6 +103,9 @@ export type InvoiceServiceErrorCode =
   // currency). Never billed at zero. Carries `details.missingRate` (the entries
   // and their hours) so the caller can set a rate and retry.
   | 'ALL_MISSING_RATE'
+  // 409: the work to invoice is on a draft already. Carries `details.onDrafts`
+  // (WorkOnDrafts, invoiceAssemblyReview.ts) for the question before a second one.
+  | 'WORK_ON_DRAFT'
   | 'NO_VISIBLE_LINES'
   | 'SOURCE_ALREADY_BILLED'
   /** 409 — #4617: a draft's source time is now held for customer approval; it cannot be invoiced until released. */

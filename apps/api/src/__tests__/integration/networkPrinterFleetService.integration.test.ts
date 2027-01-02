@@ -5,7 +5,7 @@
  */
 import './setup';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import {
   detectReplacements,
@@ -192,9 +192,30 @@ describe('networkPrinterFleet service', () => {
     expect(row('Epson')).toMatchObject({ state: 'not_monitored', supplies: [], pages30d: null });
   });
 
+  it('gives the web pages that the scan of the ports left', async () => {
+    const pagesOf = async (openPorts: unknown) => {
+      await getTestDb().update(discoveredAssets).set({ openPorts }).where(eq(discoveredAssets.id, epsonAssetId));
+      const again = await asAcme(() => loadPrinterFleet(scopeFor([orgId])));
+      return again.printers.find((p) => p.assetId === epsonAssetId)!.webPages;
+    };
+    expect(row('Epson').webPages).toEqual({ state: 'unchecked', pages: [] });
+    expect(await pagesOf([{ port: 9100, service: 'jetdirect' }, { port: 443, service: 'https', web: { scheme: 'https', tls: 'untrusted' } }]))
+      .toEqual({ state: 'found', pages: [{ port: 443, scheme: 'https', tls: 'untrusted', confirmed: true }] });
+    expect(await pagesOf([{ port: 9100, service: 'jetdirect' }])).toEqual({ state: 'none', pages: [] });
+  });
+
   it('shows a paused enrollment with data as not_reporting with its last supplies', async () => {
     expect(row('Paused HP')).toMatchObject({ state: 'not_reporting', stateReason: 'paused' });
     expect(row('Paused HP').supplies).toHaveLength(1);
+  });
+
+  it('says paused of an enrollment that was paused before any data came, and counts it as not monitored', async () => {
+    const site = await createSite({ orgId, name: 'Annex' });
+    await enroll(orgId, await asset(orgId, site.id, 'Silent HP'), { active: false });
+    const now = await asAcme(() => loadPrinterFleet(scopeFor([orgId])));
+    expect(now.printers.find((p) => p.name === 'Silent HP')).toMatchObject({ state: 'not_monitored', stateReason: 'paused', supplies: [] });
+    expect(now.printers.find((p) => p.name === 'Epson')).toMatchObject({ state: 'not_monitored', stateReason: null });
+    expect(now.summary.notMonitored).toBe(fleet.summary.notMonitored + 1);
   });
 
   it('includes a device typed unknown once it has printer data, and omits a dismissed printer', async () => {

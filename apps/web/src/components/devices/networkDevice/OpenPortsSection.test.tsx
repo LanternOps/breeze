@@ -8,7 +8,10 @@ import type { WebPage } from '@breeze/shared';
 import { OpenPortsSection } from './OpenPortsSection';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 
 const HTTP: WebPage = { port: 80, scheme: 'http', confirmed: true };
 const HTTPS: WebPage = { port: 443, scheme: 'https', confirmed: true };

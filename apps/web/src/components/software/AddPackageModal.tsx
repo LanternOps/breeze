@@ -862,11 +862,11 @@ export default function AddPackageModal({
 
             {/* Source: URL, file or package manager — one control */}
             <div>
-              <span className={labelCls}>
+              <span className={cn("block", labelCls)}>
                 {i18n.t("policies:software.addPackageModal.source")}
               </span>
               <div
-                className="mt-2 inline-flex rounded-md border bg-muted/40 p-0.5"
+                className="mt-2 inline-flex max-w-full flex-wrap rounded-md border bg-muted/40 p-0.5"
                 role="radiogroup"
                 aria-label={i18n.t(
                   "policies:software.addPackageModal.installerSource",

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
-import { resolvedFormattingLocale } from '../../lib/i18n/format';
+import { usePermissions } from '../../lib/permissions';
+import { formatList, resolvedFormattingLocale } from '../../lib/i18n/format';
 import type { SessionType as RemoteSessionType } from './SessionHistory';
 import '../../lib/i18n';
 
@@ -20,10 +21,11 @@ import '../../lib/i18n';
 // it becomes visible again or the page's device status changes. The server
 // decides whether the device can host a session (it returns [] for an offline
 // or stale-heartbeat device), so a stale client-side status never hides a real
-// warning. Errors:
+// warning. A person without the rights of the route (remote:access and
+// devices:read) is not asked for at all; while the rights are not known yet the
+// server decides. Errors:
 //   - the route's own 404 NOT_FOUND, a 403 ACCESS_DENIED (site gate), or a 403
-//     with no code (missing remote:access / devices:read, or a disallowed token
-//     scope): stop for good for this device, even across the page remounting
+//     with no code (a missing right, or a disallowed token scope): stop for good for this device, even across the page remounting
 //     the banner.
 //   - any other coded 403 (MFA_REQUIRED, ip_not_allowed, ...), which can clear
 //     without leaving the page: stop the 60s poll and re-check when the tab
@@ -96,7 +98,15 @@ export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) 
   const { t } = useTranslation('remote');
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const hadRowsRef = useRef(false);
+  const { permissions, can } = usePermissions();
+  const mayAsk = permissions === undefined || (can('remote', 'access') && can('devices', 'read'));
   useEffect(() => {
+    if (!mayAsk) {
+      // Not known is not "no one": nothing is announced.
+      hadRowsRef.current = false;
+      setSessions([]);
+      return;
+    }
     if (permanentlyDenied.has(deviceId)) return;
 
     let cancelled = false;
@@ -155,7 +165,7 @@ export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) 
       stopPolling();
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [deviceId, deviceStatus]);
+  }, [deviceId, deviceStatus, mayAsk]);
 
   // One row per OTHER user (a colleague with desktop + terminal open is one
   // person). A user with any active session shows their active session types
@@ -193,9 +203,8 @@ export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) 
     terminal: t('sessionHistory.types.terminal'),
     file_transfer: t('sessionHistory.types.fileTransfer'),
   };
-  const listFormat = new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' });
-  // `?? type` keeps an unknown future type from throwing in ListFormat.
-  const formatTypes = (types: DisplayType[]) => listFormat.format(types.map((type) => typeLabels[type] ?? type));
+  // `?? type` keeps an unknown future type from throwing in formatList.
+  const formatTypes = (types: DisplayType[]) => formatList(types.map((type) => typeLabels[type] ?? type));
   const formatDuration = (seconds: number) => {
     const total = Math.max(0, Math.floor(seconds / 60));
     if (total < 1) return t('activeSessionsBanner.duration.lessThanMinute');
@@ -226,7 +235,7 @@ export default function ActiveSessionsBanner({ deviceId, deviceStatus }: Props) 
   if (rows.length > 0) hadRowsRef.current = true;
   const announcement =
     rows.length > 0
-      ? t('activeSessionsBanner.announcement', { count: rows.length, names: listFormat.format(rows.map((r) => r.name)) })
+      ? t('activeSessionsBanner.announcement', { count: rows.length, names: formatList(rows.map((r) => r.name)) })
       : hadRowsRef.current
         ? t('activeSessionsBanner.announcementNone')
         : '';

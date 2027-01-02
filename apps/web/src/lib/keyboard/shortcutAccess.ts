@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { navSections, topLevelNav } from '../../components/layout/Sidebar';
+import { QUEUE_SHORTCUTS, type QueueShortcut } from '../../components/tickets/queueShortcuts';
 import { isNavGateVisible } from '../navGates';
 import { useNavViewer, type NavViewer } from '../navVisibility';
 import { hasPermission } from '../permissions';
@@ -21,8 +22,8 @@ function isInMenu(href: string, viewer: NavViewer): boolean {
 export interface OfferedShortcuts {
   goTo: readonly GoToShortcut[];
   create: readonly CreateShortcut[];
-  /** The single keys of the ticket queue: for those who have the queue. */
-  ticketQueue: boolean;
+  /** The single keys of the ticket queue, for those who have the queue. Only the card reads them. */
+  ticketQueue: readonly QueueShortcut[];
 }
 
 /**
@@ -37,6 +38,8 @@ export function useOfferedShortcuts(): OfferedShortcuts {
     goTo: GO_TO_SHORTCUTS.filter(({ href }) => isInMenu(href, viewer)),
     create: CREATE_SHORTCUTS.filter(({ menuHref, requiredPermission: { resource, action } }) =>
       isInMenu(menuHref, viewer) && hasPermission(viewer.permissions, resource, action)),
-    ticketQueue: isInMenu('/tickets', viewer),
+    ticketQueue: isInMenu('/tickets', viewer)
+      ? QUEUE_SHORTCUTS.filter(({ writes }) => !writes || hasPermission(viewer.permissions, 'tickets', 'write'))
+      : [],
   }), [viewer]);
 }

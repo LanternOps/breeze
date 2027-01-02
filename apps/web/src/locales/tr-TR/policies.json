@@ -1042,8 +1042,6 @@
         "newRing": "Yeni yüzük",
         "hold": "Basılı tutun:",
         "deadline": "Son tarih:",
-        "rebootGrace": "Yeniden başlatma zarafeti:",
-        "h": "h",
         "patchSources": "Yama Kaynakları",
         "patchSourcesDescription": "İşletim sistemi güncellemeleri (Windows, macOS, Linux) her zaman dahil edilir. Chrome, Firefox ve Zoom gibi uygulamalara yama uygulamak için de üçüncü taraf güncellemelerini etkinleştirin.",
         "includeThirdPartySoftwareUpdates": "Üçüncü taraf yazılım güncellemelerini dahil edin",
@@ -1724,6 +1722,7 @@
     "appliesToStrip": {
       "heading": "Uygulandığı yer",
       "unknownState": "Bilinmiyor",
+      "notAppliedReadOnly": "Hiçbir cihaza uygulanmıyor.",
       "notAppliedWarning": "Hiçbir cihaza uygulanmıyor. Nereye uygulanacağını seçene kadar bu politika hiçbir yere uygulanmaz.",
       "notAppliedNeutral": "Henüz uygulanmıyor",
       "inUseCount_one": "{{count}} politika aracılığıyla kullanımda",

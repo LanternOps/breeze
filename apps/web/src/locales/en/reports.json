@@ -254,30 +254,6 @@
     }
   },
   "reports": {
-    "dashboardWidgets": {
-      "accessDenied": "You don't have permission to view this dashboard data.",
-      "activeAlerts": "Active Alerts",
-      "averages": "Averages",
-      "complianceScore": "Compliance Score",
-      "cpu": "CPU",
-      "criticalCount": "{{count}} critical",
-      "disk": "Disk",
-      "errors": {
-        "loadDashboardData": "Failed to load dashboard data"
-      },
-      "issueCount": "{{count}} issue",
-      "issueCount_one": "{{count}} issue",
-      "issueCount_other": "{{count}} issues",
-      "lastUpdated": "Last updated: {{time}}",
-      "memory": "Memory",
-      "onlinePercent": "{{percent}} online",
-      "refresh": "Refresh",
-      "retry": "Retry",
-      "topCpuUsage": "Top CPU Usage",
-      "topDiskUsage": "Top Disk Usage",
-      "topMemoryUsage": "Top Memory Usage",
-      "totalDevices": "Total Devices"
-    },
     "postureOptions": {
       "requireBackupCoverage": "Require backup coverage",
       "requireBackupCoverageHelp": "When optional, backup remains visible as neutral evidence and does not create a recommendation.",

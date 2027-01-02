@@ -321,12 +321,12 @@ export default function AssignParkedDeviceDialog({
   const heading = reattachCandidate ? t('reattachDialog.title', { target: reattachCandidate.hostname }) : title;
 
   return (
-    <Dialog open={open} onClose={submitting ? () => {} : onClose} title={heading} maxWidth={reattachCandidate ? '2xl' : 'lg'} className="p-6">
+    <Dialog open={open} onClose={submitting ? () => {} : onClose} title={heading} maxWidth={reattachCandidate ? '2xl' : 'lg'} className="max-h-[90vh] overflow-y-auto p-6">
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
           <Inbox className="h-5 w-5 text-primary" aria-hidden="true" />
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <h3 className="text-base font-semibold text-foreground">{heading}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             {reattachCandidate
@@ -428,7 +428,7 @@ export default function AssignParkedDeviceDialog({
             ))}
           </ul>
         ) : single ? (
-          <dl className="mt-2 grid grid-cols-[auto,1fr] gap-x-4 gap-y-1 text-sm">
+          <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">{t('assignParkedDialog.hostnameLabel')}</dt>
             <dd className="break-all">{single.hostname}</dd>
             <dt className="text-muted-foreground">{t('assignParkedDialog.osLabel')}</dt>
@@ -438,7 +438,7 @@ export default function AssignParkedDeviceDialog({
             <dt className="text-muted-foreground">{t('assignParkedDialog.macLabel')}</dt>
             <dd className="break-all">{single.primaryMacAddress ?? '—'}</dd>
             <dt className="text-muted-foreground">{t('assignParkedDialog.modelLabel')}</dt>
-            <dd>{[single.manufacturer, single.model].filter(Boolean).join(' ') || '—'}</dd>
+            <dd className="break-words">{[single.manufacturer, single.model].filter(Boolean).join(' ') || '—'}</dd>
           </dl>
         ) : null}
       </div>

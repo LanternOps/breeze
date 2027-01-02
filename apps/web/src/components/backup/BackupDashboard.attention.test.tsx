@@ -12,8 +12,9 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 const scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => scope, getOrgScope: () => scope }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
+const held = vi.hoisted(() => ({ id: 'u1', permissions: [] as Array<{ resource: string; action: string }> }));
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } };
+  const state = { user: held };
   return {
     registerOrgIdProvider: vi.fn(),
     fetchWithAuth: vi.fn(),
@@ -48,6 +49,7 @@ const next = () => fireEvent.click(screen.getByTestId('backup-attention-pages-ne
 
 beforeEach(() => {
   vi.clearAllMocks();
+  held.permissions = [{ resource: '*', action: '*' }];
   window.history.replaceState(null, '', '/backup');
   scope.orgId = 'org-1';
   useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
@@ -198,4 +200,36 @@ describe('all alerts', () => {
     await screen.findByText('PC-1');
     expect(screen.queryByRole('button', { name: 'See all alerts' })).toBeNull();
   });
+});
+
+describe('an entry about a storage', () => {
+  // The Profiles tab, which the link opens, asks for backup:read.
+  it.each([
+    ['with backup:read', [{ resource: 'organizations', action: 'read' }, { resource: 'backup', action: 'read' }], 1],
+    ['without backup:read', [{ resource: 'organizations', action: 'read' }], 0],
+  ])('%s', async (_, permissions, links) => {
+    held.permissions = permissions;
+    render(<BackupDashboard />);
+    const box = await screen.findByTestId('backup-attention-list');
+    expect(titles(box)[0]).toContain('Vault');
+    expect(within(box).queryAllByTestId('backup-destination-attention-link')).toHaveLength(links);
+  });
+});
+
+describe('the sign of an entry', () => {
+  it('keeps its size beside a title that wraps', async () => {
+    render(<BackupDashboard />);
+    const box = await screen.findByTestId('backup-attention-list');
+    const signs = [...box.querySelectorAll('[data-attention-title]')].map((title) => title.previousElementSibling);
+    expect(signs.length).toBeGreaterThan(1);
+    for (const sign of signs) expect(sign).toHaveClass('h-4', 'w-4', 'shrink-0');
+  });
+});
+
+it('the overview does not say that all is well when the server stopped before it found an alert', async () => {
+  entries = [];
+  facts = { attentionTotalIsMinimum: true, attentionError: false };
+  render(<BackupDashboard />);
+  expect(await screen.findByTestId('backup-attention-unknown')).toHaveTextContent('could not check for backup problems');
+  expect(screen.queryByText(/looks good/)).toBeNull();
 });

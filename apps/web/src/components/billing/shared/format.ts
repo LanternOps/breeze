@@ -9,7 +9,7 @@
 
 import { formatMoney as sharedFormatMoney } from '@breeze/shared';
 import { formatDateOnly } from '@/lib/dateOnly';
-import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatNumber, resolvedFormattingLocale } from '@/lib/i18n/format';
 
 /** Currency-aware money formatter — the web's single entry point onto the
  *  shared `@breeze/shared` `formatMoney` (multi-currency spec §9), rendered in
@@ -18,6 +18,13 @@ import { resolvedFormattingLocale } from '@/lib/i18n/format';
  *  falls back to a plain 2-decimal amount + uppercased code suffix. */
 export function formatMoney(value: string | number | null | undefined, currencyCode = 'USD'): string {
   return sharedFormatMoney(value, currencyCode || 'USD', resolvedFormattingLocale());
+}
+
+/** The quantity of a line as text in the console's language ('1.50' → '1,5' in German).
+ *  Not for the value of a field or a file: those take `formatQuantity`. */
+export function quantityText(quantity: string | number): string {
+  const n = Number(quantity);
+  return Number.isFinite(n) ? formatNumber(n) : String(quantity);
 }
 
 /** Sum money amounts grouped by currency, preserving first-seen order.

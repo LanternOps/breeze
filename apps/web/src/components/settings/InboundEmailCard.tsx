@@ -3,7 +3,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { handleActionError, runAction } from '../../lib/runAction';
-import { fetchInboundConfig, forgetInboundSwitch, inboundSaveRefusal, saveInboundConfig, useInboundSwitch, type InboundConfig } from './inboundEmailConfig';
+import { fetchInboundConfig, forgetInboundSwitch, inboundSaveRefusal, saveInboundConfig, useInboundSwitch, type InboundConfig, type UnknownSenderMode } from './inboundEmailConfig';
 import InboundOffNote from './InboundOffNote';
 import { useConnectedMailboxKind } from './useConnectedMailboxKind';
 import { navigateTo } from '@/lib/navigation';
@@ -46,9 +46,20 @@ export default function InboundEmailCard() {
   const saving = savingHere || savingSwitch;
   const [localPartDraft, setLocalPartDraft] = useState('');
   const [askAddress, setAskAddress] = useState(false);
+  // A draft until Save: an arrow key changes a group of choices at each step.
+  const [senderDraft, setSenderDraft] = useState<UnknownSenderMode | null>(null);
 
   const savedLocalPart = cfg?.inboundLocalPart ?? cfg?.address?.split('@')[0] ?? '';
   useUnsavedForm(cfg !== null && localPartDraft.trim().toLowerCase() !== savedLocalPart);
+  // Without a triage organization there is nowhere to route to: that draft does not count.
+  const senderMode = (mayChange && !(senderDraft === 'triage' && !cfg?.defaultTriageOrgId) && senderDraft) || cfg?.unknownSenderMode;
+  const senderChanged = cfg !== null && senderMode !== cfg.unknownSenderMode;
+  useUnsavedForm(senderChanged);
+
+  // `disabled` while a save runs would throw the focus to the top of the page.
+  const waits = { disabled: !mayChange, 'aria-disabled': saving || undefined };
+  const waiting = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  const chooseSender = (mode: UnknownSenderMode) => { if (!saving) setSenderDraft(mode); };
 
   const mailboxKind = useConnectedMailboxKind(
     cfg !== null && cfg.enabled && !cfg.domainConfigured && (cfg.connectedMailboxCount ?? 0) > 0,
@@ -110,7 +121,7 @@ export default function InboundEmailCard() {
         >
       >,
     ) => {
-      if (!cfg) return;
+      if (!cfg || saving) return;
       const next = { ...cfg, ...patch };
       // The complete inbound object (incl. the carried-through
       // defaultAssigneeUserId, edited on the Routing tab) is serialized by the
@@ -124,13 +135,16 @@ export default function InboundEmailCard() {
           onUnauthorized: UNAUTHORIZED,
         });
         setCfg(next);
+        if (patch.unknownSenderMode) setSenderDraft(null);
+        // Nowhere to route to any more: another organization chosen later must not bring the draft back.
+        if (patch.defaultTriageOrgId === null) setSenderDraft((mode) => (mode === 'triage' ? null : mode));
       } catch (err) {
         handleActionError(err, saveError);
       } finally {
         setSaving(false);
       }
     },
-    [cfg, saveError, t],
+    [cfg, saving, saveError, t],
   );
 
   const saveLocalPart = useCallback(async () => {
@@ -160,9 +174,9 @@ export default function InboundEmailCard() {
   }, [cfg, localPartDraft, saveError, t]);
 
   const askSaveLocalPart = useCallback(() => {
-    if (!cfg) return;
+    if (!cfg || saving) return;
     if (localPartDraft.trim().toLowerCase() !== savedLocalPart) setAskAddress(true);
-  }, [cfg, localPartDraft, savedLocalPart]);
+  }, [cfg, saving, localPartDraft, savedLocalPart]);
 
   // The server keeps the original address (the slug) and one chosen address.
   // A second choice replaces the first, so mail to that one is lost.
@@ -226,8 +240,9 @@ export default function InboundEmailCard() {
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
+            className={waiting}
             checked={cfg.enabled}
-            disabled={!mayChange || saving}
+            {...waits}
             onChange={(e) => void saveConfig({ enabled: e.target.checked })}
             data-testid="inbound-enabled-toggle"
           />
@@ -241,9 +256,9 @@ export default function InboundEmailCard() {
           <select
             id="inbound-triage-org"
             value={cfg.defaultTriageOrgId ?? ''}
-            disabled={!mayChange || saving}
+            {...waits}
             onChange={(e) => void saveConfig({ defaultTriageOrgId: e.target.value || null })}
-            className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
+            className={`mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm ${waiting}`}
             data-testid="inbound-triage-org"
           >
             <option value="">{t('common:labels.none')}</option>
@@ -264,10 +279,10 @@ export default function InboundEmailCard() {
             <input
               type="radio"
               name="unknown-sender-mode"
-              className="mt-0.5"
-              checked={cfg.unknownSenderMode === 'quarantine'}
-              disabled={!mayChange || saving}
-              onChange={() => void saveConfig({ unknownSenderMode: 'quarantine' })}
+              className={`mt-0.5 ${waiting}`}
+              checked={senderMode === 'quarantine'}
+              {...waits}
+              onChange={() => chooseSender('quarantine')}
               data-testid="inbound-unknown-quarantine"
             />
             <span>
@@ -281,10 +296,11 @@ export default function InboundEmailCard() {
             <input
               type="radio"
               name="unknown-sender-mode"
-              className="mt-0.5"
-              checked={cfg.unknownSenderMode === 'triage'}
-              disabled={!mayChange || saving || !cfg.defaultTriageOrgId}
-              onChange={() => void saveConfig({ unknownSenderMode: 'triage' })}
+              className={`mt-0.5 ${waiting}`}
+              checked={senderMode === 'triage'}
+              {...waits}
+              disabled={!mayChange || !cfg.defaultTriageOrgId}
+              onChange={() => chooseSender('triage')}
               data-testid="inbound-unknown-triage"
             />
             <span>
@@ -299,10 +315,10 @@ export default function InboundEmailCard() {
             <input
               type="radio"
               name="unknown-sender-mode"
-              className="mt-0.5"
-              checked={cfg.unknownSenderMode === 'drop'}
-              disabled={!mayChange || saving}
-              onChange={() => void saveConfig({ unknownSenderMode: 'drop' })}
+              className={`mt-0.5 ${waiting}`}
+              checked={senderMode === 'drop'}
+              {...waits}
+              onChange={() => chooseSender('drop')}
               data-testid="inbound-unknown-drop"
             />
             <span>
@@ -312,14 +328,39 @@ export default function InboundEmailCard() {
               </span>
             </span>
           </label>
+          {mayChange && (
+            // `disabled` would drop the focus while it saves and once nothing is left to save.
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => { if (senderChanged && !saving) void saveConfig({ unknownSenderMode: senderMode }); }}
+                aria-disabled={!senderChanged || saving || undefined}
+                aria-label={`${t('common:actions.save')}: ${t('inboundEmail.unknownSenders')}`}
+                className="rounded-md border px-2.5 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                data-testid="inbound-unknown-save"
+              >
+                {t('common:actions.save')}
+              </button>
+              <button
+                type="button"
+                onClick={() => { if (senderChanged && !saving) setSenderDraft(null); }}
+                aria-disabled={!senderChanged || saving || undefined}
+                aria-label={`${t('discardChanges.confirm')}: ${t('inboundEmail.unknownSenders')}`}
+                className="rounded-md border px-2.5 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                data-testid="inbound-unknown-discard"
+              >
+                {t('discardChanges.confirm')}
+              </button>
+            </div>
+          )}
         </fieldset>
 
         <label className="mt-4 flex items-start gap-2 text-sm">
           <input
             type="checkbox"
-            className="mt-0.5"
+            className={`mt-0.5 ${waiting}`}
             checked={cfg.dropUnverifiedSenders}
-            disabled={!mayChange || saving}
+            {...waits}
             onChange={(e) => void saveConfig({ dropUnverifiedSenders: e.target.checked })}
             data-testid="inbound-drop-unverified-toggle"
           />
@@ -334,9 +375,9 @@ export default function InboundEmailCard() {
         <label className="mt-3 flex items-start gap-2 text-sm">
           <input
             type="checkbox"
-            className="mt-0.5"
+            className={`mt-0.5 ${waiting}`}
             checked={cfg.staffForwardRouting === true}
-            disabled={!mayChange || saving}
+            {...waits}
             onChange={(e) => void saveConfig({ staffForwardRouting: e.target.checked })}
             data-testid="inbound-staff-forward-toggle"
           />
@@ -351,8 +392,9 @@ export default function InboundEmailCard() {
         <label className="mt-3 flex items-center gap-2 text-sm">
           <input
             type="checkbox"
+            className={waiting}
             checked={cfg.autoresponderEnabled}
-            disabled={!mayChange || saving}
+            {...waits}
             onChange={(e) => void saveConfig({ autoresponderEnabled: e.target.checked })}
             data-testid="inbound-autoresponder-toggle"
           />
@@ -388,8 +430,9 @@ export default function InboundEmailCard() {
             <button
               type="button"
               onClick={askSaveLocalPart}
-              disabled={!mayChange || saving || localPartDraft === (cfg.inboundLocalPart ?? cfg.address.split('@')[0])}
-              className="rounded-md border px-2.5 py-1.5 text-sm"
+              disabled={!mayChange}
+              aria-disabled={saving || localPartDraft.trim().toLowerCase() === savedLocalPart || undefined}
+              className="rounded-md border px-2.5 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="inbound-localpart-save"
             >
               {t('common:actions.save')}

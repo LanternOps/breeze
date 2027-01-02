@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { cn } from '@/lib/utils';
+import { withRequestLimit } from '@/hooks/requestLimit';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { Dialog } from '../../shared/Dialog';
 import { LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../../shared/states';
@@ -21,9 +22,10 @@ const PAGE = 200;
 async function readPolicies(_key: string, signal: AbortSignal): Promise<PolicyChoice[]> {
   const policies: PolicyChoice[] = [];
   for (;;) {
-    const body = await readBody<{ data?: PolicyChoice[]; pagination?: { total?: number } } | null>(
-      await fetchWithAuth(`/software-policies?isActive=true&limit=${PAGE}&offset=${policies.length}`, { signal }),
-    );
+    const body = await withRequestLimit(signal, async (limited) =>
+      readBody<{ data?: PolicyChoice[]; pagination?: { total?: number } } | null>(
+        await fetchWithAuth(`/software-policies?isActive=true&limit=${PAGE}&offset=${policies.length}`, { signal: limited }),
+      ));
     if (!Array.isArray(body?.data)) throw new Error('software policies: malformed response');
     policies.push(...body.data);
     if (body.data.length < PAGE || policies.length >= (body.pagination?.total ?? 0)) return policies;
@@ -47,7 +49,7 @@ export function AddToPolicyDialog({
   const mayChangePartnerWide = (useAuthStore((state) => state.user?.canManagePartnerWide) ?? true) && isPartnerScope;
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
-  const read = useRead(`add-to-policy:${orgId}`, readPolicies);
+  const read = useRead(`add-to-policy:${orgId}`, readPolicies, { eachRequest: true });
   // Another organization's policy, one that a configuration policy writes, and
   // a partner-wide one for a person who may not change those, cannot take these titles.
   const usable = (read.data ?? []).filter(

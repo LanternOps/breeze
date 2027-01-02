@@ -83,6 +83,11 @@ describe('AssignParkedDeviceDialog', () => {
     expect(screen.getByTestId('assign-parked-identity-caption').textContent).toMatch(/reported by the device/i);
   });
 
+  it('is no higher than the window and scrolls inside', () => {
+    renderDialog([deviceA]);
+    expect(screen.getByRole('dialog')).toHaveClass('max-h-[90vh]', 'overflow-y-auto');
+  });
+
   it('offers only live organizations', () => {
     renderDialog([deviceA]);
     const options = Array.from((screen.getByTestId('assign-parked-target-org') as HTMLSelectElement).options).map((o) => o.value);

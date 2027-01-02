@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 import ContractDetail from './ContractDetail';
 import * as api from '../../lib/api/contracts';
@@ -154,6 +155,22 @@ describe('ContractDetail — block hours (#4547 W03)', () => {
     expect(screen.queryByTestId('hour-block-history-more')).toBeNull();
   });
 
+  it('the history scrolls in a box of its own, which the keyboard reaches by name', async () => {
+    (api.listContractHourPeriods as any).mockResolvedValue(resp({ data: { items: [row(3)], nextCursor: null } }));
+    renderDetail([blockLine()], hb());
+    const box = await screen.findByRole('region', { name: 'Closed block periods' });
+    expect(box).toHaveClass('overflow-x-auto');
+    expect(box).toHaveAttribute('tabindex', '0');
+    expect(box).toContainElement(screen.getByTestId('hour-block-history'));
+  });
+
+  it('the last column keeps room for its sentence: the box scrolls, the row does not grow', async () => {
+    (api.listContractHourPeriods as any).mockResolvedValue(resp({ data: { items: [row(3, { overageInvoiceId: null })], nextCursor: null } }));
+    renderDetail([blockLine()], hb());
+    expect(await screen.findByTestId('hour-block-history-removed-hp3')).toBeInTheDocument();
+    expect(within(screen.getByTestId('hour-block-history')).getByRole('columnheader', { name: 'Invoice' })).toHaveClass('min-w-40');
+  });
+
   it('empty history and a failed history fetch are both explicit', async () => {
     renderDetail([blockLine()], hb());
     expect(await screen.findByTestId('hour-block-history-empty')).toBeInTheDocument();
@@ -211,5 +228,14 @@ describe('ContractDetail — block hours (#4547 W03)', () => {
     expect(await screen.findByTestId('hour-block-history')).toBeInTheDocument();
     expect(screen.queryByTestId('hour-block-bar')).toBeNull();
     expect(screen.getByTestId('contract-detail-line-b1')).toHaveTextContent('Retired');
+  });
+
+  it('writes its hours in the language of the person; the bar keeps the plain number', async () => {
+    formatsIn('de-DE');
+    (api.listContractHourPeriods as any).mockResolvedValue(resp({ data: { items: [row(7, { consumedHours: '12.50' })], nextCursor: null } }));
+    renderDetail([blockLine()], hb());
+    expect(await screen.findByTestId('hour-block-usage')).toHaveTextContent(/6,5 of 10 hours used · 3,5 remaining/);
+    expect(screen.getByTestId('hour-block-bar')).toHaveAttribute('aria-valuenow', '6.5');
+    expect(await screen.findByText('12,5')).toBeInTheDocument();
   });
 });

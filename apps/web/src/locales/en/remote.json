@@ -460,7 +460,6 @@
     "deleteKeyConfirm": "Are you sure you want to delete the key \"{{name}}\" and all its subkeys and values? This action cannot be undone.",
     "deleteValue": "Delete Value",
     "deleteValueConfirm": "Are you sure you want to delete the value \"{{name}}\"? This action cannot be undone.",
-    "device": "Device: {{id}}",
     "editValue": "Edit Value",
     "enterDecimalValue": "Enter Decimal Value",
     "enterHexBytes": "Enter hex bytes separated by spaces (e.g., 00 01 02 03)",
@@ -612,16 +611,7 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "The device you're looking for doesn't exist or you don't have access to it.",
-    "deviceNotFoundTitle": "Device not found",
-    "errorTitle": "The terminal could not be opened",
-    "errors": {
-      "deviceNotFound": "Device not found",
-      "fetchDevice": "Failed to fetch device",
-      "generic": "An error occurred"
-    },
-    "offlineWarning": "Device status is currently {{status}}. Attempting to connect anyway.",
-    "title": "Title"
+    "title": "Terminal"
   },
   "remoteToolsPage": {
     "agentRestartingDescription": "The Breeze agent is restarting. The device will reconnect automatically...",
@@ -694,7 +684,6 @@
     "adjustSearch": "Try adjusting your search query",
     "arguments": "Arguments",
     "author": "Author",
-    "deviceId": "Device ID: {{id}}",
     "inFolder": " in {{folder}}",
     "lastResult": "Last Result",
     "lastRun": "Last Run",

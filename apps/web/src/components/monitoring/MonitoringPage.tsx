@@ -8,6 +8,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import { useOrgStore } from '@/stores/orgStore';
+import { useMayChange } from '../settings/PermissionFieldset';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
@@ -72,10 +73,17 @@ export default function MonitoringPage() {
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<MonitoringTab>('assets', parseTab);
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
-  const mayCreateCheck = usePermissions().can('alerts', 'write');
+  const { can } = usePermissions();
+  const mayCreateCheck = can('alerts', 'write');
+  // POST /devices/network
+  const mayAdd = can('devices', 'write');
+  const addForbidden = !useMayChange('devices', 'write');
   const orgScope = useOrgScope();
   // An asset is added to one organization: with none chosen the button says so.
   const addNeedsOrg = orgScope.scope === 'all' || orgScope.status === 'empty';
+  // The permission first: choosing an organization would not help without it.
+  const addReason = addForbidden ? t('networkAssets:pages.addNeedsPermission')
+    : addNeedsOrg ? t('networkAssets:pages.chooseOrgToAdd') : undefined;
   const addReasonId = useId();
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>(undefined);
   // A template with unsaved changes stays mounted, hidden, while another tab is open.
@@ -161,11 +169,11 @@ export default function MonitoringPage() {
                 type="button"
                 data-testid="monitoring-page-add-network-asset"
                 // Not `disabled`: the reason must be found with the keyboard too.
-                aria-disabled={addNeedsOrg || undefined}
-                aria-describedby={addNeedsOrg ? addReasonId : undefined}
-                title={addNeedsOrg ? t('networkAssets:pages.chooseOrgToAdd') : undefined}
+                aria-disabled={addReason !== undefined || undefined}
+                aria-describedby={addReason ? addReasonId : undefined}
+                title={addReason}
                 onClick={() => {
-                  if (addNeedsOrg) return;
+                  if (addReason) return;
                   openView('add-network-asset');
                   setShowAddNetworkAsset(true);
                 }}
@@ -173,14 +181,15 @@ export default function MonitoringPage() {
               >
                 <Plus className="h-4 w-4" />
                 {t('devices:devicesPage.addMenu.addNetworkAsset')}
-                {addNeedsOrg && <span id={addReasonId} hidden>{t('networkAssets:pages.chooseOrgToAdd')}</span>}
+                {addReason && <span id={addReasonId} hidden>{addReason}</span>}
               </button>
             )}
-            {activeTab === 'results' && mayCreateCheck && (
+            {/* With one asset shown, the list's own button takes the asset with it. */}
+            {activeTab === 'results' && mayCreateCheck && !initialAssetId && (
               <button
                 type="button"
                 data-testid="monitoring-page-new-check"
-                onClick={() => void navigateTo(`/alerts/monitors/new#kind=network_check${initialAssetId ? `&assetId=${encodeURIComponent(initialAssetId)}` : ''}`)}
+                onClick={() => void navigateTo('/alerts/monitors/new#kind=network_check')}
                 className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
               >
                 <Plus className="h-4 w-4" />
@@ -210,10 +219,10 @@ export default function MonitoringPage() {
 
       {activeTab === 'assets' && canRead && (
         <div {...panel('assets')}>
-          {/* The address of the add form, without an organization to add to. */}
-          {showAddNetworkAsset && orgScope.scope === 'all' && (
-            <p role="status" data-testid="monitoring-add-needs-org" className="mb-4 rounded-md border bg-muted/20 px-4 py-2 text-sm text-muted-foreground">
-              {t('networkAssets:pages.chooseOrgToAdd')}
+          {/* The address of the add form, without the right or an organization to add to. */}
+          {showAddNetworkAsset && (addForbidden || orgScope.scope === 'all') && (
+            <p role="status" data-testid={addForbidden ? 'monitoring-add-needs-permission' : 'monitoring-add-needs-org'} className="mb-4 rounded-md border bg-muted/20 px-4 py-2 text-sm text-muted-foreground">
+              {addReason}
             </p>
           )}
           <MonitoringAssetsDashboard
@@ -263,7 +272,7 @@ export default function MonitoringPage() {
       <AddNetworkAssetModal
         // Keyed: a site chosen under one organization or filter never carries over to another.
         key={`${currentOrgId ?? ''}:${siteId ?? ''}`}
-        isOpen={showAddNetworkAsset && orgSettled && currentOrgId !== null}
+        isOpen={showAddNetworkAsset && mayAdd && orgSettled && currentOrgId !== null}
         defaultSiteId={siteId}
         onCreated={(id) => {
           const { pathname, search, hash } = window.location;

@@ -20,7 +20,9 @@ time, then open an alert to see its context and history. Each row has these acti
   default), **7 days** or **Forever**. **End suppression** opens the alert again.
 - **Dismiss**: takes the alert off the list for good. Breeze asks first. Dismissed
   alerts are hidden; filter by **Status** to see them.
-- **Create ticket**: opens a form for a ticket linked to the alert. When
+- **Create ticket**: opens a form for a ticket linked to the alert. Choose
+  **Add to an existing ticket** there to link the alert to a ticket of the same
+  organization instead; this also needs the `tickets:read` permission. When
   tickets are kept in the PSA, the action is **Create PSA ticket** instead: it
   requests the ticket at once, and only active and acknowledged alerts have it.
   Both need the `tickets:write` permission.

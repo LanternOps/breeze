@@ -11,6 +11,8 @@ export interface QueueShortcut {
   action: QueueAction;
   keys: readonly string[];
   labelKey: string;
+  /** Changes a ticket: on the cheat sheet only for those who may (`tickets:write`). */
+  writes?: true;
 }
 
 export const QUEUE_SHORTCUTS: readonly QueueShortcut[] = [
@@ -20,11 +22,11 @@ export const QUEUE_SHORTCUTS: readonly QueueShortcut[] = [
   // Dispatched ahead of the table (Escape also leaves a text field first); listed
   // here so the cheat sheet shows it.
   { action: 'back', keys: ['Escape'], labelKey: 'layout.shortcuts.queue.back' },
-  { action: 'toggleBulk', keys: ['x'], labelKey: 'layout.shortcuts.queue.toggleBulk' },
-  { action: 'assignMe', keys: ['a'], labelKey: 'layout.shortcuts.queue.assignMe' },
-  { action: 'reply', keys: ['r'], labelKey: 'layout.shortcuts.queue.reply' },
-  { action: 'internal', keys: ['n'], labelKey: 'layout.shortcuts.queue.internal' },
-  { action: 'resolve', keys: ['e'], labelKey: 'layout.shortcuts.queue.resolve' },
+  { action: 'toggleBulk', keys: ['x'], labelKey: 'layout.shortcuts.queue.toggleBulk', writes: true },
+  { action: 'assignMe', keys: ['a'], labelKey: 'layout.shortcuts.queue.assignMe', writes: true },
+  { action: 'reply', keys: ['r'], labelKey: 'layout.shortcuts.queue.reply', writes: true },
+  { action: 'internal', keys: ['n'], labelKey: 'layout.shortcuts.queue.internal', writes: true },
+  { action: 'resolve', keys: ['e'], labelKey: 'layout.shortcuts.queue.resolve', writes: true },
 ];
 
 /** How a key is printed on the cheat sheet. */

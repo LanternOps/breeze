@@ -19,6 +19,9 @@ import ForcePermanentDeleteDialog, {
  * page and every device menu, so that what waits is known to all of them.
  */
 
+/** Said on `window` after a removal or a deletion, for a list of devices that is on screen: the page that asked can be gone by then. */
+export const DEVICES_REMOVED_EVENT = "breeze:devices-removed";
+
 /** Devices whose removal waits for Undo or is being sent; at most one removal each. */
 const removing = new Map<string, "undo" | "sending">();
 const keyOf = (deviceId: string) => deviceId.toLowerCase();
@@ -108,8 +111,8 @@ export interface DeviceRemovalHost {
   deviceId?: string;
   /** What questions and messages call the device. */
   nameOf: (device: Device) => string;
-  /** The device was removed or deleted, and this place still shows it. */
-  onRemoved: () => unknown;
+  /** The device was removed or deleted, and this place still shows it. A list hears `DEVICES_REMOVED_EVENT` instead. */
+  onRemoved?: () => unknown;
   onUnauthorized?: () => void;
   /** The confirm button of "Delete anyway?". */
   confirmTestId: string;
@@ -132,6 +135,11 @@ export function useDeviceRemoval({ deviceId, nameOf, onRemoved, onUnauthorized, 
   latest.current = { onRemoved, onUnauthorized };
   const isShown = (device: Device) =>
     here.current !== undefined && (here.current.about === undefined || here.current.about === keyOf(device.id));
+
+  const succeeded = (device: Device) => {
+    window.dispatchEvent(new Event(DEVICES_REMOVED_EVENT));
+    if (isShown(device)) void latest.current.onRemoved?.();
+  };
 
   const sayRefused = (name: string) =>
     showToast({ type: "error", message: t("devicesPage.toasts.deleteFailed", { hostname: name }) });
@@ -165,7 +173,7 @@ export function useDeviceRemoval({ deviceId, nameOf, onRemoved, onUnauthorized, 
       });
       // No warning branch: the API returns `{ success: true }` and nothing else since #2787.
       showToast({ type: "success", message: t("deviceRecord.toasts.deleted", { hostname: name }) });
-      if (isShown(device)) void latest.current.onRemoved();
+      succeeded(device);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       const state = uninstallNotConfirmedState(err);
@@ -209,7 +217,7 @@ export function useDeviceRemoval({ deviceId, nameOf, onRemoved, onUnauthorized, 
         try {
           await decommissionDevice(device.id, { uninstallAgent: choice?.uninstallAgent ?? true, keepalive: leaving });
           showToast({ type: "success", message: t("deviceRecord.toasts.removed", { hostname: name }) });
-          if (isShown(device)) void latest.current.onRemoved();
+          succeeded(device);
         } catch (err) {
           const failed = t("deviceRecord.toasts.removeFailed", { hostname: name });
           showToast({ type: "error", message: err instanceof Error && err.message ? `${failed}: ${err.message}` : failed });

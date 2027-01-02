@@ -13,8 +13,9 @@ vi.mock('../../stores/ticketSessionStore', async () => {
   const { create } = await import('zustand');
   return { useTicketSessionStore: create(() => ({ repliesRead: null })) };
 });
-const user = { id: 'user-1', permissions: [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }] };
+const user = { id: 'user-1', permissions: [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }] };
 vi.mock('../../stores/auth', () => ({
+  fetchAndApplyPreferences: vi.fn(async () => {}),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign((sel?: (s: unknown) => unknown) => (sel ? sel({ user }) : { user }), { getState: () => ({ user }) }),
@@ -195,7 +196,7 @@ describe('the ticket queue has numbered pages (F1)', () => {
     expect(document.activeElement?.id).toContain('tk-101');
     fireEvent.click(screen.getByTestId('ticket-row-tk-200'));
     const next = await screen.findByTestId('ticket-focus-next');
-    expect(next).toBeDisabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
     expect(next).toHaveAttribute('title', 'This is the last ticket on this page');
   });
 });

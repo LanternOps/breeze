@@ -35,6 +35,9 @@ type RemediationSuggestionsPanelProps = {
   sourceId: string;
   orgId?: string;
   deviceId?: string;
+  /** The device of the source, and its title: the preview of a fix names them. */
+  device?: { id: string; name: string | null | undefined } | null;
+  sourceTitle?: string | null;
 };
 
 /**
@@ -46,7 +49,7 @@ export default function RemediationSuggestionsPanel(props: RemediationSuggestion
   return can('devices', 'read') ? <SuggestionsPanel {...props} /> : null;
 }
 
-function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId }: RemediationSuggestionsPanelProps) {
+function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourceTitle }: RemediationSuggestionsPanelProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('common');
   const mlFlags = useMlFeatureFlags(useRecordOrgId());
@@ -428,6 +431,8 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId }: Remediation
     <SuggestionRow
       key={suggestion.id}
       suggestion={suggestion}
+      device={device}
+      sourceTitle={sourceTitle}
       approvalStatus={approvalStatuses[suggestion.id]}
       editDraft={editingId === suggestion.id ? editDraft : null}
       setEditDraft={setEditDraft}

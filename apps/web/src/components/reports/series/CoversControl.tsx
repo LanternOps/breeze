@@ -92,7 +92,7 @@ export function CoversControl({
   }
 
   return (
-    <fieldset data-testid="covers-control" data-mode={value.mode} className="space-y-3">
+    <fieldset data-testid="covers-control" data-mode={value.mode} className="min-w-0 space-y-3">
       <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">{t('reports.series.covers.legend')}</legend>
       {modes.map((mode) => (
         <label key={mode} className="flex items-start gap-2 text-sm">

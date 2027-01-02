@@ -4,8 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceBackupActivityBadge from './DeviceBackupActivityBadge';
 import { fetchWithAuth } from '../../stores/auth';
 
+const person = vi.hoisted(() => ({
+  permissions: undefined as { resource: string; action: string }[] | undefined,
+  scope: 'partner' as 'partner' | 'organization' | null,
+}));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: person.permissions } }),
+}));
+vi.mock('../../lib/authScope', () => ({
+  useJwtClaims: () => (person.scope === null ? { status: 'unresolved' } : { status: 'resolved', claims: { scope: person.scope } }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -28,6 +36,8 @@ describe('DeviceBackupActivityBadge', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
+    person.permissions = undefined;
+    person.scope = 'partner';
   });
 
   afterEach(() => {
@@ -181,5 +191,24 @@ describe('DeviceBackupActivityBadge', () => {
       await flush();
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // `GET /backup/jobs`: organizations:read, or backup:read for an organization user.
+  it.each([
+    ['partner', 'devices', false],
+    ['partner', 'backup', false],
+    ['partner', 'organizations', true],
+    ['organization', 'devices', false],
+    ['organization', 'backup', true],
+    ['organization', 'organizations', true],
+    // The token is not read yet: a later render asks.
+    [null, 'backup', false],
+  ] as const)('a %s user with only %s:read asks: %s', async (scope, resource, asks) => {
+    person.scope = scope;
+    person.permissions = [{ resource, action: 'read' }];
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [] }));
+    render(<DeviceBackupActivityBadge deviceId="device-1" />);
+    await act(async () => { await flush(); });
+    expect(fetchMock).toHaveBeenCalledTimes(asks ? 1 : 0);
   });
 });

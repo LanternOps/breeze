@@ -319,6 +319,9 @@ describe('TicketingSettingsTabs for a partner user who may not read organization
     render(<TicketingSettingsTabs />);
     expect(screen.getByTestId('access-denied')).toBeInTheDocument();
     expect(screen.queryByTestId('stub-time-tracking-card')).not.toBeInTheDocument();
+    // No tab is there to take the name from.
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Time capture');
+    expect(screen.getByRole('tabpanel')).not.toHaveAttribute('aria-labelledby');
   });
 
   it('a link to it says neither that nor shows the form while the permissions are not known', () => {
@@ -332,5 +335,6 @@ describe('TicketingSettingsTabs for a partner user who may not read organization
     rerender(<TicketingSettingsTabs />);
     expect(screen.getByTestId('stub-time-tracking-card')).toBeInTheDocument();
     expect(screen.getByTestId('ticketing-tab-timeTracking')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', screen.getByTestId('ticketing-tab-timeTracking').id);
   });
 });

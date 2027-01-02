@@ -4,6 +4,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
+import { loadErrorFromThrown } from '../../shared/states/loadError';
 import {
   conversionFriendly,
   conversionPaths, convertBody, fetchPolicyPreview, readConvertResult, readRetireResult, retireBody,
@@ -16,19 +17,23 @@ export interface NeedsConversionPanelProps {
   policyId: string;
   /** False when the policy has no legacy link — nothing renders and nothing is fetched. */
   hasLegacyRows: boolean;
+  /** The viewer may not change this policy: what waits is shown, and nothing that writes. */
+  readOnly?: boolean;
   /** Fired after a successful convert or retirement so the tab reloads its links. */
   onChanged: () => void;
 }
 
 type Load = { status: 'idle' | 'loading' | 'ready' | 'error'; error?: string };
 
-export default function NeedsConversionPanel({ policyId, hasLegacyRows, onChanged }: NeedsConversionPanelProps) {
+export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly = false, onChanged }: NeedsConversionPanelProps) {
   const { t } = useTranslation(['monitoring', 'common']);
   // Convert and Retire; what would be converted is for readers too.
-  const mayConvert = usePermissions().can('alerts', 'write');
+  const mayConvert = usePermissions().can('alerts', 'write') && !readOnly;
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [preview, setPreview] = useState<PolicyConversionPreview | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'idle' });
+  // Nothing is shown to a reader before the answer is there, nor when there is none for them.
+  const [mayRead, setMayRead] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const activePreview = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState<PreviewProgress | null>(null);
@@ -47,10 +52,13 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, onChange
       });
       if (!controller.signal.aborted) {
         setPreview(next);
+        setMayRead(true);
         setLoad({ status: 'ready' });
       }
     } catch (err) {
       if (!controller.signal.aborted) {
+        const kind = loadErrorFromThrown(err)?.kind;
+        setMayRead(kind !== 'forbidden' && kind !== 'notFound');
         setLoad({ status: 'error', error: err instanceof Error ? err.message : stableT('monitoring:conversion.errors.preview') });
       }
     }
@@ -116,6 +124,7 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, onChange
   };
 
   if (!hasLegacyRows) return null;
+  if (readOnly && !mayRead) return null;
   if (load.status === 'ready' && preview && !preview.blockedBy && preview.items.length === 0) return null;
 
   const deltas = preview?.equivalence.deltas ?? [];

@@ -566,6 +566,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           deviceId: { type: 'string', format: 'uuid' },
           type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'lock', 'update'] },
           status: { type: 'string', enum: ['pending', 'sent', 'completed', 'failed', 'cancelled'] },
+          scriptName: { type: 'string', description: 'In the list only: the name of the script that a script command runs. Sent to callers with scripts:read, and left out when the script is not visible to the caller or no longer exists in the database.' },
           payload: { type: 'object' },
           result: { type: 'object', nullable: true },
           createdAt: { type: 'string', format: 'date-time' },

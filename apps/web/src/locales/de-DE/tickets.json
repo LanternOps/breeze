@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Vorgefertigte Antwort"
+    "button": "Vorgefertigte Antwort",
+    "loadFailed": "Die vorgefertigten Antworten konnten nicht geladen werden."
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -499,7 +500,7 @@
     "createTicket": "Ticket erstellen",
     "reviewQueue": "Prüfwarteschlange",
     "archived": "Archiviert",
-    "searchPlaceholder": "Nach Nummer oder Betreff suchen",
+    "searchPlaceholder": "Nummer oder Betreff",
     "assigneeLockedTitle": "Die Registerkarte filtert bereits nach Beauftragtem",
     "sortTickets": "Tickets sortieren",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
@@ -721,7 +722,14 @@
       "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket verschoben wurde. Es wird neu geladen.",
       "blockedCurrency": "Dieses Ticket hat {{timeCount}} nicht abgerechnete Zeiteinträge und {{partCount}} nicht abgerechnete Teile in {{sourceCurrency}}, aber {{targetOrg}} rechnet in {{targetCurrency}} ab. Rechnen Sie sie zuerst ab oder verschieben Sie trotzdem — die Beträge bleiben in {{sourceCurrency}} und können nur auf einem Entwurf in {{sourceCurrency}} in Rechnung gestellt werden.",
       "acceptCurrency": "Ich verstehe, dass diese Beträge in {{sourceCurrency}} bleiben und nicht umgerechnet werden.",
-      "moveAnyway": "Trotzdem verschieben"
+      "moveAnyway": "Trotzdem verschieben",
+      "loses": "Beim Verschieben verliert dieses Ticket:",
+      "losesDevice": "Das Gerät {{device}}",
+      "losesDeviceUnnamed": "Das verknüpfte Gerät",
+      "losesContact": "Den Kontakt des Antragstellers. Name und E-Mail-Adresse bleiben im Ticket.",
+      "losesLinks": "Verknüpfungen mit anderen Tickets: {{count}}",
+      "losesLinksUnknown": "Verknüpfungen mit anderen Tickets, falls vorhanden",
+      "draftsUnknown": "Es konnte nicht geprüft werden, ob es KI-Entwürfe gibt. Falls ja, löscht das Verschieben sie."
     },
     "merge": {
       "open": "Zusammenführen mit …",
@@ -883,7 +891,11 @@
     },
     "resolve": {
       "noteLabel": "Lösungsvermerk (sichtbar für den Antragsteller)",
-      "submit": "Ticket lösen"
+      "submit": "Ticket lösen",
+      "timerRunning": "Ihr Timer läuft noch auf diesem Ticket. Das Lösen stoppt ihn nicht.",
+      "alertsOpen_one": "{{count}} verknüpfte Warnung ist noch offen. Das Lösen des Tickets schließt sie nicht.",
+      "alertsOpen_other": "{{count}} verknüpfte Warnungen sind noch offen. Das Lösen des Tickets schließt sie nicht.",
+      "showAlerts": "Verknüpfte Warnungen anzeigen"
     },
     "pending": {
       "reasonLabel": "Wartegrund (optional)",
@@ -1100,6 +1112,9 @@
     },
     "held": {
       "chip": "Wartet auf Kundenfreigabe",
+      "declined": "Nicht freigegeben",
+      "expired": "Freigabe abgelaufen",
+      "withdrawn": "Anfrage storniert",
       "writeOff": "Abschreiben",
       "writeOffTitle": "Zurückgehaltene Zeit abschreiben?",
       "writeOffMessage": "Diese Zeit wird zurückgehalten, weil der Kunde sie nicht freigegeben hat. Beim Abschreiben wird sie als nicht berechenbar markiert und nicht in Rechnung gestellt.",

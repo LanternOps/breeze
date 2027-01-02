@@ -417,6 +417,62 @@ describe('QuoteEditor', () => {
     expect(screen.queryByTestId('deposit-percent-error')).not.toBeInTheDocument();
   });
 
+  describe('the catalog items to choose from', () => {
+    const withBlock = () => {
+      const detail = draftDetail();
+      detail.blocks = [{ id: 'b-1', quoteId: 'q-1', orgId: 'org-1', blockType: 'line_items', content: {}, sortOrder: 0, createdAt: '2026-06-01T00:00:00Z' }];
+      return detail;
+    };
+    const held = () => {
+      let answer: (r: Response) => void = () => {};
+      vi.mocked(listCatalog).mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      return (body: unknown, ok = true) => act(async () => { answer(json(body, ok, ok ? 200 : 500)); });
+    };
+    beforeEach(() => vi.mocked(listCatalog).mockClear());
+
+    it.each([
+      ['Add from catalog', () => {}, 'quote-block-add-catalog-b-1'],
+      ['the tab in the open form', () => fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-b-1')), 'quote-line-mode-b-1-catalog'],
+    ])('are read when they open with %s, not before, and once', async (_name, first, button) => {
+      const answer = held();
+      render(<QuoteEditor detail={withBlock()} onChanged={vi.fn()} />);
+      await screen.findByTestId('quote-block-add-catalog-b-1');
+      first();
+      await act(async () => {});
+      expect(listCatalog).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId(button));
+      expect(screen.getByTestId('quote-catalog-reading-b-1')).toHaveTextContent('Loading…');
+      fireEvent.click(screen.getByTestId(button));
+      expect(listCatalog).toHaveBeenCalledTimes(1);
+      const field = screen.getByTestId('quote-catalog-picker-b-1-input');
+      field.focus();
+      await answer({ data: [{ id: 'cat-1', name: 'NVMe 1TB', isActive: true, isBundle: false, itemType: 'hardware', prices: [] }] });
+      expect(screen.getByTestId('quote-catalog-reading-b-1')).toBeEmptyDOMElement();
+      expect(field).toHaveFocus();
+      expect(screen.getByTestId('quote-catalog-picker-b-1-option-cat-1')).toBeInTheDocument();
+    });
+
+    it.each([['fails', { error: 'no' }, false, 'quote-catalog-error-b-1', 'button'], ['has nothing', { data: [] }, true, 'quote-catalog-empty-b-1', 'a']])(
+      'a read that %s takes the field away, and the keyboard goes to what stands there', async (_name, body, ok, place, control) => {
+        const answer = held();
+        render(<QuoteEditor detail={withBlock()} onChanged={vi.fn()} />);
+        fireEvent.click(await screen.findByTestId('quote-block-add-catalog-b-1'));
+        screen.getByTestId('quote-catalog-picker-b-1-input').focus();
+        await answer(body, ok);
+        expect(screen.getByTestId(place).querySelector(control)).toHaveFocus();
+      });
+
+    it('a late answer moves nobody who is elsewhere', async () => {
+      const answer = held();
+      render(<QuoteEditor detail={withBlock()} onChanged={vi.fn()} />);
+      const button = await screen.findByTestId('quote-block-add-catalog-b-1');
+      button.focus();
+      fireEvent.click(button);
+      await answer({ data: [] });
+      expect(button).toHaveFocus();
+    });
+  });
+
   it('tells reading, failed and empty apart in the catalog field, with Retry', async () => {
     const detail = draftDetail();
     detail.blocks = [
@@ -431,8 +487,16 @@ describe('QuoteEditor', () => {
     fail(new Error('offline'));
     const error = await screen.findByTestId('quote-catalog-error-b-1');
     expect(screen.queryByTestId('quote-catalog-empty-b-1')).toBeNull();
-    vi.mocked(listCatalog).mockResolvedValueOnce(json({ data: [] }));
-    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    let answer: (r: Response) => void = () => {};
+    vi.mocked(listCatalog).mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const retry = within(error).getByRole('button', { name: 'Retry' });
+    fireEvent.click(retry);
+    // It waits for the answer and takes no second press.
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    const reads = vi.mocked(listCatalog).mock.calls.length;
+    fireEvent.click(retry);
+    expect(listCatalog).toHaveBeenCalledTimes(reads);
+    answer(json({ data: [] }));
     expect(await screen.findByTestId('quote-catalog-empty-b-1')).toBeInTheDocument();
     expect(screen.queryByTestId('quote-catalog-error-b-1')).toBeNull();
   });

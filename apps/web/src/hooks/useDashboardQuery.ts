@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../stores/auth';
-import { useOrgStore } from '../stores/orgStore';
+import { useReadOrgId } from './useReadOrgId';
 
 export interface DashboardQueryState<T> {
   data: T | null;
@@ -76,7 +76,7 @@ export function useDashboardQuery<T>(
     unavailable: false,
     staleScope: false,
   });
-  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const currentOrgId = useReadOrgId();
 
   // The org scope the currently-held `data` was fetched under. `undefined`
   // until the first response lands.

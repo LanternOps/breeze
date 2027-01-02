@@ -178,7 +178,7 @@
     "unflagConversation": "Desmarcar conversación",
     "flagConversation": "Marcar conversación para revisión",
     "flaggedLocked": "Marcada para revisión. Solo su proveedor de servicios puede quitar la marca.",
-    "closeShortcut": "Cerrar (Cmd+Mayús+A)",
+    "closeShortcut": "Cerrar ({{keys}})",
     "searchPlaceholder": "Buscar conversaciones...",
     "noResults": "No se encontraron resultados",
     "untitledConversation": "Conversación sin título",
@@ -291,6 +291,10 @@
       "title": "Breeze AI for Office no está habilitado en esta instancia.",
       "description": "Configure <code>CLIENT_AI_ENTRA_CLIENT_ID</code> (el registro de la aplicación complementaria Entra) en API y vuelva a cargar."
     },
+    "notEnabledForPartner": {
+      "title": "Breeze AI for Office está desactivado para su partner.",
+      "description": "El operador de este servidor de Breeze lo activa individualmente para cada partner. Pídale que lo active y vuelva a cargar esta página."
+    },
     "title": "Organizaciones clientes",
     "description": "Aprovisiona Breeze AI for Office por organización cliente: asigna el tenant de Entra, otorga el consentimiento del administrador, habilita la política e implementa los complementos.",
     "object": "organizaciones",
@@ -303,7 +307,8 @@
     },
     "manage": "Administrar",
     "setUp": "Configuración",
-    "policy": "Política",
+    "editPolicy": "Editar política",
+    "viewPolicy": "Ver política",
     "unmap": "Desasignar",
     "noOrganizations": "Ninguna organización",
     "removeMapping": {
@@ -509,7 +514,7 @@
   },
   "templatesTab": {
     "allApps": "Todas las aplicaciones",
-    "allOrgs": "En todo el socio",
+    "allOrgs": "Todas las organizaciones",
     "org": "organización",
     "errors": {
       "delete": "No se pudo eliminar la plantilla",
@@ -544,7 +549,7 @@
     "linkFailed": "No se pudo abrir la plantilla de este enlace. Es posible que ya no exista o que no tenga acceso a ella.",
     "categoryPlaceholder": "p.ej. finanzas",
     "promptBody": "cuerpo rápido",
-    "partnerWide": "Todas las organizaciones (en todo el socio)",
+    "partnerWide": "Todas las organizaciones",
     "scopeImmutable": "El alcance no se puede cambiar después de la creación; elimínelo y vuelva a crearlo para moverlo.",
     "appsHint": "Deje todo sin marcar para mostrar esta plantilla en cada aplicación.",
     "saveChanges": "Guardar cambios",
@@ -616,7 +621,7 @@
     "renameHint": "Haga doble clic para renombrar"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "Nueva pestaña (Cmd+Mayús+N)",
+    "newTabShortcut": "Nueva pestaña ({{keys}})",
     "new": "Nuevo"
   },
   "createTicketFromChatModal": {

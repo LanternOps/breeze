@@ -75,7 +75,7 @@
     "lastDiscovered": "Zuletzt erkannt",
     "discovering": "Tools werden erkannt …",
     "loadFailed": "Diese Tool-Quelle konnte nicht geladen werden.",
-    "skippedHeading": "Übersprungene Operationen",
+    "skippedHeading": "Übersprungene Tools und Operationen",
     "skippedBody": "Diese Operationen wurden nicht in Tools umgewandelt. Breeze überspringt, was es nicht sicher aufrufen kann, statt zu raten.",
     "skippedShowing": "{{shown}} von {{total}} werden angezeigt",
     "summaryAt": "Aus dem Ermittlungslauf vom {{at}}.",
@@ -162,12 +162,17 @@
     "tierSaveFor": "Speichern: Risikostufe von {{name}}",
     "tierDiscard": "Verwerfen",
     "tierDiscardFor": "Verwerfen: Risikostufe von {{name}}",
+    "confirmTier": "Stufe bestätigen",
+    "confirmTierFor": "Stufe bestätigen: {{name}}",
     "tierFirst": "Speichern oder verwerfen Sie zuerst die Risikostufe",
     "tierLeave": "Eine gewählte Risikostufe ist nicht gespeichert. Seite verlassen und die Auswahl verwerfen?",
     "enabledFor": "Aktiviert: {{name}}",
     "testFor": "Testen: {{name}}",
+    "testOnlyEnabled": "Nur ein aktiviertes Tool kann getestet werden",
+    "testSourceInactive": "Die Quelle ist nicht aktiv, daher können ihre Tools nicht getestet werden",
     "tierDropped": "Ihre Auswahl wurde nicht übernommen: Das Tool hat sich geändert",
-    "tierDroppedStatus": "Inzwischen geändert, daher wurde Ihre Auswahl der Risikostufe nicht übernommen: {{names}}"
+    "tierDroppedStatus": "Inzwischen geändert, daher wurde Ihre Auswahl der Risikostufe nicht übernommen: {{names}}",
+    "tierChangedMeanwhile": "{{name}} wurde inzwischen geändert, daher wurde die Risikostufe nicht gespeichert. Sehen Sie sich das Tool noch einmal an."
   },
   "test": {
     "title": "{{tool}} testen",

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UnsavedDraft } from '../billing/shared/draftWork';
 import ContractEditor from './ContractEditor';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
@@ -431,5 +432,167 @@ describe('ContractEditor — remove line confirm', () => {
     fireEvent.click(await screen.findByTestId('contract-line-remove-confirm'));
 
     await waitFor(() => expect(api.removeContractLine).toHaveBeenCalledWith('ct-1', 'cl-1'));
+  });
+});
+
+describe('ContractEditor — a refused notice and the auto-renew above it', () => {
+  const sent = () => (api.updateContract as any).mock.calls.map((c: unknown[]) => c[1]);
+  const onChanged = vi.fn();
+  const open = async (over: Partial<ContractDetail['contract']> = {}) => {
+    const detail = {
+      ...draftDetail,
+      contract: { ...draftDetail.contract, endDate: '2027-06-01', autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 45, ...over },
+    };
+    render(<UnsavedDraft question="Leave?">{() => <ContractEditor detail={detail} onChanged={onChanged} />}</UnsavedDraft>);
+    return (await screen.findByTestId('contract-auto-renew-toggle')).querySelector('input')!;
+  };
+  const notice = () => screen.getByTestId('contract-renewal-notice-days');
+  const type = (field: HTMLElement, value: string) => { fireEvent.change(field, { target: { value } }); fireEvent.blur(field); };
+  const refusal = (fieldErrors: Record<string, string[]>) => ({
+    ...resp({ error: 'Invalid request', details: { formErrors: [], fieldErrors } }, false), status: 400,
+  });
+
+  it('says under the notice why it was not taken, and sends nothing', async () => {
+    await open();
+    type(notice(), '400');
+    expect(screen.getByTestId('contract-renewal-notice-error')).toHaveTextContent(/365/);
+    expect(notice()).toHaveAccessibleDescription(/365/);
+    expect(notice()).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByTestId('contract-renewal-term-error')).toBeNull();
+    expect(sent()).toEqual([]);
+    type(notice(), '45');
+    expect(screen.queryByTestId('contract-renewal-notice-error')).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+
+  it('goes back to the stored notice once unticking is saved, so that ticking again is taken', async () => {
+    const box = await open();
+    type(notice(), '400');
+    fireEvent.click(box);
+    await waitFor(() => expect(sent()).toEqual([{ autoRenew: false }]));
+    await waitFor(() => expect(box).toBeEnabled());
+    fireEvent.click(box);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 45 });
+    expect(notice()).toHaveValue(45);
+  });
+
+  it('keeps the refused notice while unticking is refused too', async () => {
+    const box = await open();
+    type(notice(), '400');
+    (api.updateContract as any).mockResolvedValueOnce(resp({ error: 'down' }, false));
+    fireEvent.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+    expect(notice()).toHaveValue(400);
+    expect(screen.getByTestId('contract-renewal-notice-error')).toBeInTheDocument();
+  });
+
+  it('sends a waiting auto-renew along with the corrected notice, also when that is the stored one', async () => {
+    const box = await open({ autoRenew: false });
+    (api.updateContract as any).mockResolvedValueOnce(refusal({ renewalNoticeDays: ['Notice refused'] }));
+    fireEvent.click(box);
+    // The server names the notice: the reason does not stand under the term.
+    expect(await screen.findByTestId('contract-renewal-notice-error')).toHaveTextContent('Notice refused');
+    expect(screen.queryByTestId('contract-renewal-term-error')).toBeNull();
+    await waitFor(() => expect(box).toBeEnabled());
+    fireEvent.blur(notice());
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 45 });
+    await waitFor(() => expect(screen.queryByTestId('contract-renewal-notice-error')).toBeNull());
+    fireEvent.blur(notice());
+    expect(sent()).toHaveLength(2);
+  });
+
+  it('does not store auto-renew with the term while the notice is refused, and all three once it fits', async () => {
+    const box = await open({ autoRenew: false, renewalTermMonths: null });
+    fireEvent.click(box);
+    type(notice(), '400');
+    type(screen.getByTestId('contract-renewal-term'), '12');
+    expect(screen.getByTestId('contract-renewal-notice-error')).toHaveTextContent(/365/);
+    expect(sent()).toEqual([]);
+    type(notice(), '30');
+    await waitFor(() => expect(sent()).toEqual([{ autoRenew: true, renewalTermMonths: 12, renewalNoticeDays: 30 }]));
+  });
+
+  it('leaves the auto-renew to the term that is bringing it', async () => {
+    const box = await open({ autoRenew: false, renewalTermMonths: null });
+    (api.updateContract as any).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(box);
+    type(screen.getByTestId('contract-renewal-term'), '12');
+    fireEvent.blur(notice());
+    await waitFor(() => expect(sent()).toEqual([{ autoRenew: true, renewalTermMonths: 12 }]));
+  });
+
+  it('does not ask about leaving while the corrected notice is bringing the auto-renew', async () => {
+    const box = await open({ autoRenew: false });
+    const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    (api.updateContract as any).mockResolvedValueOnce(refusal({ renewalNoticeDays: ['Notice refused'] }));
+    fireEvent.click(box);
+    await screen.findByTestId('contract-renewal-notice-error');
+    await waitFor(() => expect(asks()).toBe(true));
+    (api.updateContract as any).mockReturnValue(new Promise(() => {}));
+    type(notice(), '30');
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await waitFor(() => expect(asks()).toBe(false));
+  });
+
+  it('unticking while the notice is bringing the auto-renew is sent after that answer, and once', async () => {
+    const box = await open({ autoRenew: false });
+    (api.updateContract as any).mockResolvedValueOnce(refusal({ renewalNoticeDays: ['Notice refused'] }));
+    fireEvent.click(box);
+    await screen.findByTestId('contract-renewal-notice-error');
+    await waitFor(() => expect(box).toBeEnabled());
+    let answer!: (r: unknown) => void;
+    (api.updateContract as any).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    type(notice(), '30');
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    fireEvent.click(box);
+    expect(sent()).toHaveLength(2);
+    expect(box).not.toBeChecked();
+    await act(async () => { answer(resp({ data: {} })); });
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({ autoRenew: false });
+    expect(box).not.toBeChecked();
+  });
+});
+
+describe('ContractEditor — answers that come late, and reads that fail', () => {
+  it('an older estimate that answers last does not replace the newer one', async () => {
+    const answers: Array<(r: Response) => void> = [];
+    (api.getContractEstimate as any).mockImplementation(() => new Promise<Response>((resolve) => { answers.push(resolve); }));
+    const total = (periodTotal: string) => resp({ data: { currencyCode: 'USD', periodTotal, lines: [], uncoveredDevices: null, overages: [] } });
+    const view = render(<ContractEditor detail={draftDetail} onChanged={vi.fn()} />);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    view.rerender(<ContractEditor detail={{ ...draftDetail, contract: { ...draftDetail.contract } }} onChanged={vi.fn()} />);
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => { answers[1]!(total('700.00')); });
+    expect(screen.getByTestId('contract-editor')).toHaveTextContent('$700.00');
+    await act(async () => { answers[0]!(total('600.00')); });
+    expect(screen.getByTestId('contract-editor')).toHaveTextContent('$700.00');
+    expect(screen.getByTestId('contract-editor')).not.toHaveTextContent('$600.00');
+  });
+
+  it('a line that was removed is not edited while the contract could not be read after that', async () => {
+    render(<ContractEditor detail={draftDetail} onChanged={vi.fn().mockResolvedValue(false)} />);
+    fireEvent.click(await screen.findByTestId('line-remove-0'));
+    fireEvent.click(await screen.findByTestId('contract-line-remove-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('contract-line-remove-confirm')).toBeNull());
+    expect(screen.getByTestId('line-edit-0')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('line-edit-0'));
+    expect(screen.queryByTestId('line-edit-save-0')).toBeNull();
+    // It was the only line, and a contract without one cannot be activated.
+    expect(screen.getByTestId('activate-contract-btn')).toBeDisabled();
+  });
+
+  it('the schedule of a draft is locked once it was activated, also when the contract could not be read after that', async () => {
+    (api.contractTransition as any).mockResolvedValue(resp({ data: {} }));
+    render(<ContractEditor detail={draftDetail} onChanged={vi.fn().mockResolvedValue(false)} />);
+    expect(await screen.findByTestId('contract-form-start')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('activate-contract-btn'));
+    await screen.findByTestId('contract-active-unread');
+    expect(screen.getByTestId('contract-form-start')).toBeDisabled();
+    expect(screen.getByTestId('contract-form-timing')).toBeDisabled();
+    // The server takes these of an active contract too.
+    expect(screen.getByTestId('contract-form-name')).toBeEnabled();
   });
 });

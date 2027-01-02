@@ -6,6 +6,7 @@ import { Trans, useTranslation } from 'react-i18next';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useAuthStore } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
 import { ErrorState } from './states/ErrorState';
 import { LoadingState } from './states/LoadingState';
 import { StateRegion } from './states/StateRegion';
@@ -23,7 +24,7 @@ interface McpUrlCardProps {
   requireOAuth?: boolean;
 }
 
-/** `off`: the API has no discovery doc, which is how it looks with OAuth switched off. `failed`: nobody knows. */
+/** `off`: the server says so, or the API has no discovery doc, which is how it looks with OAuth switched off. `failed`: nobody knows. */
 type OAuthState = 'checking' | 'ready' | 'off' | 'failed';
 
 function resolveApiBase(): string {
@@ -42,9 +43,21 @@ export default function McpUrlCard({ variant = 'card', className, requireOAuth =
     setUrl(`${base}/api/v1/mcp/sse`);
     if (!requireOAuth) return;
     let cancelled = false;
-    fetch(`${base}/.well-known/oauth-authorization-server`, { method: 'GET' })
-      .then((res) => { if (!cancelled) setOauth(res.ok ? 'ready' : res.status === 404 ? 'off' : 'failed'); })
-      .catch(() => { if (!cancelled) setOauth('failed'); });
+    void (async () => {
+      // Never rejects. A failed read, like an older server, leaves `mcpOAuth` undefined: then the address is asked.
+      await useFeaturesStore.getState().load();
+      if (cancelled) return;
+      if (useFeaturesStore.getState().features.mcpOAuth === false) {
+        setOauth('off');
+        return;
+      }
+      try {
+        const res = await fetch(`${base}/.well-known/oauth-authorization-server`, { method: 'GET' });
+        if (!cancelled) setOauth(res.ok ? 'ready' : res.status === 404 ? 'off' : 'failed');
+      } catch {
+        if (!cancelled) setOauth('failed');
+      }
+    })();
     return () => { cancelled = true; };
   }, [requireOAuth, attempt]);
 

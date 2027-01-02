@@ -352,9 +352,10 @@
     },
     "contractsList": {
       "currencyBanner": {
-        "count": "{{count}} contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
+        "count_one": "{{count}} contratto è fatturato in una valuta diversa da quella della sua organizzazione.",
+        "count_other": "{{count}} contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
         "countPlus": "{{count}}+ contratti sono fatturati in una valuta diversa da quella della loro organizzazione.",
-        "review": "Esaminali"
+        "review": "Esamina"
       },
       "title": "Contratti",
       "description": "Accordi ricorrenti che generano automaticamente bozze di fattura secondo una cadenza.",
@@ -508,7 +509,7 @@
       "includeArchived": "Mostra archiviati",
       "object": "modelli di accordo",
       "search": "Cerca modelli per nome, descrizione o proprietario",
-      "allOrgs": "Tutte le org",
+      "allOrgs": "Tutte le organizzazioni",
       "ownerOrg": "Organizzazione",
       "noVersions": "Nessuna versione",
       "versionLabel": "v{{number}} · {{status}}",
@@ -543,7 +544,6 @@
         "descriptionPlaceholder": "Riepilogo facoltativo di questo modello",
         "scope": "Proprietà",
         "allOrganizations": "Tutte le organizzazioni",
-        "partnerWide": "Modello a livello partner",
         "thisOrgOnly": "Solo questa organizzazione",
         "organization": "Organizzazione",
         "selectOrg": "Seleziona un'organizzazione",
@@ -1205,7 +1205,8 @@
         "lineAddedListStale": "Riga aggiunta, ma non è stato possibile aggiornare l'elenco. Ricarica la pagina per vederla.",
         "saveExpiry": "Impossibile salvare la data di scadenza.",
         "saveIntroNotes": "Impossibile salvare le note introduttive.",
-        "atMostTwoDecimals": "Usa al massimo 2 decimali."
+        "atMostTwoDecimals": "Usa al massimo 2 decimali.",
+        "lineGone": "Nel frattempo qualcun altro ha eliminato questa riga."
       },
       "image": {
         "alt": "Immagine del preventivo",
@@ -1632,7 +1633,9 @@
         "error": "Impossibile registrare il rifiuto."
       },
       "staleHint": "In sospeso finché non sarà possibile rileggere questo preventivo: il cliente o lo stato potrebbero essere cambiati, oppure potrebbe essere già stato inviato.",
-      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla."
+      "sentMeanwhile": "Questo preventivo è già in fase di invio o è stato inviato: il messaggio è stato chiuso e non è stato inviato di nuovo nulla.",
+      "stoppedSaveFailed": "Una modifica non è stata salvata, quindi non è stato fatto altro. Controllala e riprova.",
+      "stoppedStillSaving": "Le modifiche sono ancora in fase di salvataggio, quindi non è stato fatto altro. Riprova quando tutto è salvato."
     },
     "detail": {
       "addContentInEditor": "Aggiungi contenuto nell'Editor",
@@ -1787,7 +1790,9 @@
         "draftHint_other": "{{count}} bozze non fatturano nulla finché non vengono attivate. Verificale e attivale per avviare la fatturazione.",
         "ready": "Pronto da attivare",
         "unavailable": "Impossibile caricare i contratti creati da questo preventivo. Ricarica la pagina per riprovare."
-      }
+      },
+      "viewInvoiceNumber": "Visualizza fattura {{number}}",
+      "viewInvoiceDraft": "Visualizza bozza di fattura"
     },
     "currency": {
       "actions": {
@@ -1856,6 +1861,7 @@
       },
       "additionalItems": "Elementi aggiuntivi",
       "contract": {
+        "attachedOnPaper": "Il documento “{{name}}” è allegato come file separato.",
         "unavailable": "File accordo non disponibile",
         "versionFooter": "{{name}} — v{{version}}"
       },
@@ -2230,7 +2236,10 @@
     "copyingPaymentLink": "Copia in corso…",
     "deleteConfirm": {
       "message": "La fattura in bozza verrà eliminata definitivamente. L'operazione non può essere annullata.",
-      "title": "Elimina fattura in bozza"
+      "title": "Elimina fattura in bozza",
+      "contractMessage": "La fattura in bozza verrà eliminata definitivamente. Riguarda un contratto: il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura. Per fatturare il periodo, correggi invece questa bozza. L'operazione non può essere annullata.",
+      "quoteMessage": "La fattura in bozza verrà eliminata definitivamente. Ha sostituito la fattura di un preventivo accettato. Quella fattura è stornata, quindi le righe del preventivo non possono più essere fatturate con \"{{reissue}}\". Per fatturarle, correggi invece questa bozza. L'operazione non può essere annullata.",
+      "quoteContractMessage": "La fattura in bozza verrà eliminata definitivamente. Ha sostituito la fattura di un preventivo accettato. Quella fattura è stornata, quindi le righe del preventivo non possono più essere fatturate con \"{{reissue}}\". La bozza riguarda anche un contratto: il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura. Per fatturare le righe e il periodo, correggi invece questa bozza. L'operazione non può essere annullata."
     },
     "deleteDraft": "Elimina bozza",
     "deleteError": "Impossibile eliminare la bozza.",
@@ -2282,19 +2291,32 @@
     "staleHint": "In sospeso finché non sarà possibile rileggere questa fattura: potrebbe essere già stata emessa o inviata, oppure essere cambiata.",
     "sentMeanwhile": "Questa fattura è stata inviata nel frattempo: il messaggio è stato chiuso e non è stato inviato di nuovo nulla.",
     "timeChanges": {
-      "title": "Alcune registrazioni di tempo sono cambiate dopo la creazione di questa bozza",
-      "intro": "Queste righe fatturano ore diverse da quelle ora presenti nel foglio ore. Il foglio ore è stato corretto, oppure la quantità è stata modificata qui. Seleziona le righe che prendono le ore del foglio ore.",
+      "title": "Tempo o ricambi sono cambiati dopo la creazione di questa bozza",
+      "intro": "Queste righe fatturano qualcosa di diverso da ciò che ora indica il foglio ore o il ricambio: è stato modificato in seguito, oppure la riga è stata modificata qui. Seleziona le righe da aggiornare.",
       "line": "Riga",
       "onInvoice": "Sulla fattura",
-      "onTimesheet": "Nel foglio ore",
+      "onTimesheet": "Ora nel foglio ore o nel ricambio",
       "hours": "{{hours}} h ({{amount}})",
-      "takeOver": "Usa le ore del foglio ore",
-      "keep": "Mantieni le ore della fattura",
-      "takenOver_one": "{{count}} riga ora fattura le ore del foglio ore",
-      "takenOver": "{{count}} righe ora fatturano le ore del foglio ore",
-      "error": "Impossibile riprendere le ore",
-      "changedAgain": "Una registrazione di tempo è cambiata di nuovo. Queste sono le ore attuali.",
-      "notChecked": "Impossibile verificare se le registrazioni di tempo sono cambiate dopo la creazione di questa bozza."
+      "takeOver": "Aggiorna le righe selezionate",
+      "keep": "Lascia la fattura com'è",
+      "takenOver_one": "{{count}} riga aggiornata",
+      "takenOver": "{{count}} righe aggiornate",
+      "error": "Impossibile aggiornare le righe",
+      "changedAgain": "Tempo o ricambi sono cambiati di nuovo. Controlla che cosa è diverso ora.",
+      "notChecked": "Impossibile verificare se tempo o ricambi sono cambiati dopo la creazione di questa bozza.",
+      "price": "Prezzo: {{price}}",
+      "notBillable": "Non più fatturato",
+      "noRate": "Non ha più una tariffa oraria",
+      "gone": "Eliminato o spostato in un'altra organizzazione",
+      "comesOff": "L'aggiornamento rimuove questa riga.",
+      "mustComeOff": "L'aggiornamento rimuove questa riga. Con questa riga la fattura non può essere emessa.",
+      "needsEditor": "Qualcuno che può modificare le fatture deve prima rimuovere queste righe.",
+      "nothingLeft": "Su questa fattura non resterebbe nulla. Elimina invece la bozza."
+    },
+    "refused": {
+      "title": "La fattura non è stata emessa",
+      "alreadyBilled": "Parte del lavoro di questa bozza è già stata fatturata in un'altra fattura o è coperta da un contratto. Rimuovi quelle righe dalla bozza, poi emettila di nuovo.",
+      "notFound": "Parte del lavoro di questa bozza è stata eliminata o spostata in un'altra organizzazione. Rimuovi quelle righe dalla bozza, poi emettila di nuovo."
     }
   },
   "invoiceDetail": {
@@ -2330,7 +2352,9 @@
       "aria": "Data di scadenza",
       "display": "Scadenza {{date}}",
       "updateError": "Impossibile aggiornare la data di scadenza.",
-      "updateSuccess": "Data di scadenza aggiornata"
+      "updateSuccess": "Data di scadenza aggiornata",
+      "books": "La nuova data non viene inviata a {{provider}}. Modificala anche in {{provider}}.",
+      "updateSuccessBooks": "Data di scadenza aggiornata. Modificala anche in {{provider}}."
     },
     "from": "Da",
     "lines": {
@@ -2445,7 +2469,9 @@
       "reissue": "Riemetti come nuova bozza",
       "reissuedSuccess": "Fattura stornata e riemessa come bozza",
       "success": "Fattura stornata",
-      "title": "Storna fattura"
+      "title": "Storna fattura",
+      "quoteDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Lo storno non libera le righe del preventivo. Per fatturarle di nuovo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata.",
+      "quoteContractDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Riguarda anche un contratto. Lo storno libera il tempo e i ricambi che contiene, ma non le righe del preventivo, e il periodo di fatturazione del contratto resta fatturato: non viene creata una nuova fattura. Per fatturare di nuovo le righe e il periodo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata."
     },
     "empty": "Questa fattura non ha ancora righe.",
     "addContentInEditor": "Aggiungi righe nell'Editor",
@@ -2503,6 +2529,11 @@
         "fixCustomerHint": "Correggi il cliente in {{provider}}, oppure collega questa organizzazione a quel cliente in Breeze. Poi cerca di nuovo.",
         "lookAgain": "Cerca di nuovo"
       }
+    },
+    "reissue": {
+      "replaces": "Sostituisce la fattura {{number}}",
+      "replacedBy": "Sostituita dalla fattura {{number}}",
+      "replacedByDraft": "Sostituita da una nuova bozza"
     }
   },
   "invoiceDocument": {
@@ -2614,8 +2645,10 @@
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
       "title": "Elimina fatture in bozza",
-      "contractNote": "Queste bozze riguardano un contratto: {{names}}. Eliminarle non libera il periodo di fatturazione del contratto: resta fatturato e non viene creata una nuova fattura. Per fatturare il periodo, correggi la bozza invece di eliminarla.",
-      "contractUnknown": "Non è stato possibile verificare se una di queste bozze riguarda un contratto. In tal caso, dopo l'eliminazione il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura."
+      "contractNote": "Queste bozze riguardano un contratto: {{names}}. Se una di esse ha fatturato il periodo del contratto, eliminarla non libera quel periodo: resta fatturato e non viene creata una nuova fattura. Per fatturare il periodo, correggi quella bozza invece di eliminarla.",
+      "contractUnknown": "Non è stato possibile verificare se una di queste bozze riguarda un contratto. In tal caso, dopo l'eliminazione il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura.",
+      "quoteNote": "Queste bozze hanno sostituito la fattura di un preventivo accettato: {{names}}. Quella fattura è stornata, quindi le righe del preventivo non possono più essere fatturate con \"{{reissue}}\". Per fatturarle, correggi quella bozza invece di eliminarla.",
+      "quoteUnknown": "Non è stato possibile verificare se una di queste bozze ha sostituito la fattura di un preventivo accettato. In tal caso, dopo l'eliminazione le righe del preventivo non possono più essere fatturate con \"{{reissue}}\"."
     },
     "bulkIssue": {
       "title": "Emettere le fatture selezionate?",
@@ -2624,19 +2657,19 @@
       "confirm": "Emetti fatture",
       "notIssuedNamed": "Non emesse: {{names}}",
       "hours": {
-        "title_one": "Le ore di {{count}} bozza sono state corrette dopo la creazione",
-        "title_other": "Le ore di {{count}} bozze sono state corrette dopo la creazione",
-        "intro": "Scegli per ogni bozza quali ore fatturare. Una bozza senza scelta viene esclusa e resta una bozza.",
+        "title_one": "Tempo o ricambi di {{count}} bozza sono cambiati dopo la creazione",
+        "title_other": "Tempo o ricambi di {{count}} bozze sono cambiati dopo la creazione",
+        "intro": "Scegli per ogni bozza che cosa fatturare. Una bozza senza scelta viene esclusa e resta una bozza.",
         "forAll": "Per tutte:",
-        "choiceFor": "Ore per {{name}}",
+        "choiceFor": "Scelta per {{name}}",
         "leaveOut": "Escludi, non emettere ora",
-        "tickHint": "Le righe selezionate prendono le ore del foglio ore. Le altre mantengono le ore della fattura.",
-        "checking": "Verifica delle registrazioni di tempo cambiate dopo la creazione di queste bozze…",
+        "tickHint": "Le righe selezionate vengono aggiornate. Le altre restano come sono sulla fattura.",
+        "checking": "Verifica di tempo e ricambi cambiati dopo la creazione di queste bozze…",
         "leftOut_one": "{{count}} bozza viene esclusa e non emessa.",
         "leftOut_other": "{{count}} bozze vengono escluse e non emesse.",
-        "notChecked": "Impossibile verificare se le registrazioni di tempo sono cambiate dopo la creazione di queste bozze. Nulla può essere emesso prima di questa verifica.",
-        "takenNotIssued": "Queste bozze ora fatturano le ore del foglio ore, ma non è stato possibile emetterle: {{names}}",
-        "leftOutNamed": "Escluse e non emesse, perché le ore sono state corrette: {{names}}"
+        "notChecked": "Impossibile verificare se tempo o ricambi sono cambiati dopo la creazione di queste bozze. Nulla può essere emesso prima di questa verifica.",
+        "takenNotIssued": "Queste bozze sono state aggiornate, ma non è stato possibile emetterle: {{names}}",
+        "leftOutNamed": "Escluse e non emesse, perché tempo o ricambi sono cambiati: {{names}}"
       }
     },
     "bulkVoid": {
@@ -2644,7 +2677,8 @@
       "description": "Lo storno libera il lavoro fatturato così può essere rifatturato. L'operazione non può essere annullata.",
       "reason": "Motivo",
       "submit": "Storna fatture",
-      "title": "Storna fatture"
+      "title": "Storna fatture",
+      "quoteNote": "Le righe di un preventivo non vengono liberate. Per fatturarle di nuovo, apri la fattura e stornala da lì con \"{{reissue}}\"."
     },
     "deposit": {
       "paid": "Acconto pagato",
@@ -3323,5 +3357,9 @@
     "loadFailed": "Impossibile caricare le impostazioni dei promemoria",
     "retry": "Riprova",
     "loading": "Caricamento delle impostazioni di pagamento…"
+  },
+  "draftRemovals": {
+    "stillShown": "Ciò che hai appena rimosso è ancora presente in questo documento.",
+    "showWithout": "Mostra senza l’elemento rimosso"
   }
 }

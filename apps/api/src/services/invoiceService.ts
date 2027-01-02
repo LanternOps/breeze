@@ -2,7 +2,7 @@ import { renoticeSchedule, getInvoiceAutopayView } from './autopay/invoiceContro
 import { planAutopayForInvoice } from './autopay/scheduler';
 import { assertCollectionAmountAvailable, assertNoActiveCollection } from './autopay/reservation';
 import { randomUUID } from 'node:crypto';
-import { and, eq, desc, lt, inArray, notInArray, or, sql, count, getTableColumns, isNull } from 'drizzle-orm';
+import { and, eq, desc, lt, inArray, notInArray, or, sql, count, getTableColumns, isNull, exists } from 'drizzle-orm';
 import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransactionIfHeld, withSystemDbAccessContext } from '../db';
 import type { AccountingPushQuestion } from '@breeze/shared';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
@@ -14,6 +14,7 @@ import {
 import { sqlOpenForOverdue } from '../db/schema/invoices';
 import { getConnection } from './stripeConnectService';
 import { computeLineTotal, computeInvoiceTotals, resolveEffectiveTaxRate, deriveInvoiceStatus, toCents, fromCents } from './invoiceMath';
+import { cameFromQuote, signedValuesOf } from './invoiceSource';
 import { computeDueDate, resolveInvoiceTermsDays } from './invoiceTerms';
 import { billingJobDay, partnerCalendarDay, partnersBehindUtcDay } from './partnerCalendarDay';
 import { resolvePrice, computeBundleEconomics, CatalogServiceError, type CatalogActor } from './catalogService';
@@ -47,7 +48,11 @@ import {
 } from './invoiceAssemblyReview';
 import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
-import { asShown, invoiceTimeChanges, planTimeLineRefresh, sameTimeChanges, summarizeRefresh, type InvoiceTimeChange, type RefreshEntry, type ShownTimeChange, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
+import {
+  asShown, invoiceSourceChanges, invoiceTimeChanges, planTimeLineRefresh, sameSourceChange, sameSourceChanges, sameTimeChanges, summarizeRefresh, tookOverAsShown,
+  type InvoiceSourceChange, type InvoiceTimeChange, type RefreshEntry, type ShownSourceChange, type ShownTimeChange, type SourceChangesAnswer,
+  type TimeLineRefreshOutcome, type TimeLineRefreshSummary,
+} from './invoiceTimeLineRefresh';
 import { InvoiceServiceError, assertAppendixChoosable, requireOrgAccess } from './invoiceTypes';
 import { invoiceAccessConditions, invoiceListConditions, invoiceListSort, type InvoiceListFilter, type InvoiceListSort } from './invoiceListQuery';
 import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
@@ -283,10 +288,17 @@ async function effectiveRateForOrg(inv: { orgId: string; partnerId: string }, db
     throw err;
   }
 }
+
+/** The footer that a document whose footer was never frozen prints now: an invoice issued before #7216. */
+async function footerOfToday(inv: { orgId: string; partnerId: string }): Promise<string> {
+  const [partner] = await db.select({ footer: partners.invoiceFooter }).from(partners).where(eq(partners.id, inv.partnerId)).limit(1);
+  const [branding] = await db.select({ footer: portalBranding.footerText }).from(portalBranding).where(eq(portalBranding.orgId, inv.orgId)).limit(1);
+  return freezeDocumentFooter({ documentTerms: null, partnerFooter: partner?.footer ?? null, brandingFooter: branding?.footer ?? null });
+}
 const NO_TAX_RATE = resolveEffectiveTaxRate({ taxExempt: true, orgRate: null, partnerRate: null });
 
 /** Recompute subtotal/tax/total/balance from the invoice's current lines. Draft-time
- *  uses the org → partner effective rate; on issue the snapshotted tax_rate is passed instead.
+ *  uses the org → partner effective rate (a reissued quote invoice: the signed rate); on issue the snapshotted tax_rate is passed instead.
  *  Writers holding the invoice row lock pass their `tx` so the recompute stays inside
  *  the same transaction (a global-db call here would escape the lock scope). */
 export async function recomputeInvoiceTotals(invoiceId: string, taxRateOverride?: string | null, dbc: DbExecutor = db) {
@@ -298,7 +310,11 @@ export async function recomputeInvoiceTotals(invoiceId: string, taxRateOverride?
   const lines = await dbc.select({
     lineTotal: invoiceLines.lineTotal, taxable: invoiceLines.taxable, customerVisible: invoiceLines.customerVisible
   }).from(invoiceLines).where(eq(invoiceLines.invoiceId, invoiceId));
-  const taxRate = taxRateOverride !== undefined ? taxRateOverride : await effectiveRateForOrg(inv, dbc);
+  let taxRate = taxRateOverride;
+  if (taxRate === undefined) {
+    const signed = await signedValuesOf(dbc, inv);
+    taxRate = signed ? signed.taxRate : await effectiveRateForOrg(inv, dbc);
+  }
   const totals = computeInvoiceTotals(lines, taxRate, inv.currencyCode);
   const balance = fromCents(toCents(totals.total) - toCents(inv.amountPaid));
   await dbc.update(invoices).set({
@@ -682,6 +698,14 @@ const refreshEntryColumns = () => ({
   startedAt: timeEntries.startedAt, endedAt: timeEntries.endedAt,
 });
 
+/** The columns of a part that the comparison with its line reads. */
+const refreshPartColumns = () => ({
+  id: ticketParts.id, orgId: ticketParts.orgId, ticketId: ticketParts.ticketId, catalogItemId: ticketParts.catalogItemId,
+  description: ticketParts.description, quantity: ticketParts.quantity, unitPrice: ticketParts.unitPrice,
+  costBasis: ticketParts.costBasis, isBillable: ticketParts.isBillable, billingStatus: ticketParts.billingStatus,
+  currencyCode: ticketParts.currencyCode,
+});
+
 /** A draft's time lines with their source entries, and what is needed to compare them. */
 async function readDraftTimeLines(dbc: DbExecutor, inv: Pick<InvoiceRow, 'id' | 'orgId' | 'partnerId' | 'currencyCode'>, opts: { lock: boolean }) {
   const lines = await dbc.select({
@@ -785,6 +809,84 @@ export async function takeOverTimeHours(
     }
     await recomputeInvoiceTotals(invoiceId, undefined, tx);
     return { invoiceId, orgId: inv.orgId, lines: taken };
+  });
+}
+
+/** A draft's lines that bill time or parts, with their sources and what differs. With `lock` the
+ *  sources are held FOR SHARE in the order of issueInvoice: time entries, then parts, each by id. */
+async function readDraftSourceChanges(dbc: DbExecutor, inv: Pick<InvoiceRow, 'id' | 'orgId' | 'partnerId' | 'currencyCode'>, opts: { lock: boolean }) {
+  const time = await readDraftTimeLines(dbc, inv, opts);
+  const lines = await dbc.select({
+    id: invoiceLines.id, sourceType: invoiceLines.sourceType, sourceId: invoiceLines.sourceId, description: invoiceLines.description,
+    quantity: invoiceLines.quantity, unitPrice: invoiceLines.unitPrice, lineTotal: invoiceLines.lineTotal,
+    workDate: invoiceLines.workDate, customerVisible: invoiceLines.customerVisible,
+  }).from(invoiceLines)
+    .where(and(eq(invoiceLines.invoiceId, inv.id), inArray(invoiceLines.sourceType, ['time_entry', 'part'])))
+    .orderBy(invoiceLines.sortOrder, invoiceLines.id);
+  const partIds = [...new Set(lines.flatMap((l) => (l.sourceType === 'part' && l.sourceId ? [l.sourceId] : [])))];
+  const read = dbc.select(refreshPartColumns()).from(ticketParts).where(inArray(ticketParts.id, partIds)).orderBy(ticketParts.id);
+  const parts = new Map((partIds.length === 0 ? [] : await (opts.lock ? read.for('share') : read)).map((p) => [p.id, p]));
+  return { time, lines, parts, changes: invoiceSourceChanges(lines, { entries: time.byId, parts }, inv) };
+}
+
+/** What `getInvoiceTimeChanges` says, and every line whose hours, quantity or price are others now, or whose work is not billed any more. */
+export async function getInvoiceSourceChanges(
+  invoiceId: string, actor: InvoiceActor,
+): Promise<{ lines: InvoiceTimeChange[]; changes: InvoiceSourceChange[] }> {
+  const inv = await getOwnedInvoiceOr404(invoiceId);
+  requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
+  if (inv.status !== 'draft') return { lines: [], changes: [] };
+  const { time, changes } = await readDraftSourceChanges(db, inv, { lock: false });
+  return { lines: invoiceTimeChanges(time.lines, time.byId, time.ctx), changes };
+}
+
+/** The drafts among `ids` that the caller may see and that bill time or parts, hidden lines included. */
+export async function draftsWithSourceLines(ids: readonly string[], actor: InvoiceActor): Promise<string[]> {
+  const rows = await db.select({ id: invoices.id }).from(invoices).where(and(
+    ...invoiceAccessConditions({}, actor), inArray(invoices.id, [...ids]), eq(invoices.status, 'draft'),
+    exists(db.select({ one: sql`1` }).from(invoiceLines)
+      .where(and(eq(invoiceLines.invoiceId, invoices.id), inArray(invoiceLines.sourceType, ['time_entry', 'part'])))),
+  )).orderBy(invoices.createdAt, invoices.id);
+  return rows.map((row) => row.id);
+}
+
+const sourceChangedError = () => new InvoiceServiceError(
+  'The time or parts on this draft are not what was shown. Read the differences once more.', 409, 'TIME_ENTRY_CHANGED');
+
+/**
+ * Takes over into the named lines of a draft what their time entry or part says
+ * now: its quantity and its price, or the line comes off when the work is not
+ * billed any more. The caller names every amount it was shown, so nobody agrees
+ * to one amount and gets another (409 TIME_ENTRY_CHANGED, nothing written).
+ */
+export async function takeOverSourceChanges(
+  invoiceId: string, wanted: readonly ShownSourceChange[], actor: InvoiceActor,
+): Promise<{ invoiceId: string; orgId: string; changes: InvoiceSourceChange[] }> {
+  return db.transaction(async (tx) => {
+    const inv = await lockDraftInvoice(tx, invoiceId); requireInvoiceAccess(actor, inv); await assertInvoiceBillingEnabled(inv.orgId);
+    const { time, parts, lines, changes } = await readDraftSourceChanges(tx, inv, { lock: true });
+    const taken: InvoiceSourceChange[] = [];
+    for (const shown of wanted) {
+      const change = changes.find((c) => c.lineId === shown.lineId);
+      if (!change || !sameSourceChange(change, shown)) throw sourceChangedError();
+      taken.push(change);
+      const { sourceQuantity: quantity, sourceUnitPrice: unitPrice, sourceTotal: lineTotal } = change;
+      if (quantity === null || unitPrice === null || lineTotal === null) {
+        await tx.delete(invoiceLines).where(and(eq(invoiceLines.id, change.lineId), eq(invoiceLines.invoiceId, invoiceId)));
+        continue;
+      }
+      const sourceId = lines.find((l) => l.id === change.lineId)!.sourceId!;
+      const timeLine = time.lines.find((l) => l.id === change.lineId);
+      const rest = timeLine
+        ? planTimeLineRefresh({ ...timeLine, quantity }, time.byId.get(sourceId), time.ctx).set
+        : { costBasis: parts.get(sourceId)!.costBasis };
+      await tx.update(invoiceLines).set({ ...rest, quantity, unitPrice, lineTotal }).where(eq(invoiceLines.id, change.lineId));
+    }
+    const [visible] = await tx.select({ id: invoiceLines.id }).from(invoiceLines)
+      .where(and(eq(invoiceLines.invoiceId, invoiceId), eq(invoiceLines.customerVisible, true))).limit(1);
+    if (!visible) throw new InvoiceServiceError('Nothing would be left on this invoice', 409, 'NO_VISIBLE_LINES');
+    await recomputeInvoiceTotals(invoiceId, undefined, tx);
+    return { invoiceId, orgId: inv.orgId, changes: taken };
   });
 }
 
@@ -894,7 +996,7 @@ export async function changeInvoiceCurrency(
       }
       // Header restamp first so the recompute rounds in the NEW currency, then
       // sum the repriced lines (the [] shortcut below is only valid line-less).
-      await tx.update(invoices).set({ currencyCode: input.currencyCode, updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
+      await tx.update(invoices).set({ currencyCode: input.currencyCode, depositDue: null, updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
       await recomputeInvoiceTotals(invoiceId, undefined, tx);
       return getOwnedInvoiceOr404(invoiceId, tx);
     }
@@ -919,7 +1021,8 @@ export async function changeInvoiceCurrency(
     const totals = computeInvoiceTotals([], inv.taxRate, input.currencyCode);
     const balance = fromCents(toCents(totals.total) - toCents(inv.amountPaid));
     const [updated] = await tx.update(invoices).set({
-      currencyCode: input.currencyCode,
+      // A deposit (only a reissued quote invoice has one here) is an amount in the old currency.
+      currencyCode: input.currencyCode, depositDue: null,
       subtotal: totals.subtotal, taxTotal: totals.taxTotal, total: totals.total, balance,
       updatedAt: new Date(),
     }).where(eq(invoices.id, invoiceId)).returning();
@@ -966,6 +1069,8 @@ export interface InvoiceAccountingSync {
   remoteDeleted: boolean;
   /** An invoice in the books may be this one, and a person has to decide (#15344). */
   question: AccountingPushQuestion | null;
+  /** It is in the books of an accounting that is connected now: what changes here later has to change there too. */
+  inBooks: boolean;
 }
 
 /**
@@ -991,6 +1096,7 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string, pa
       remoteDocNumber: accountingEntityMappings.remoteDocNumber,
       remoteEntityId: accountingEntityMappings.remoteEntityId,
       pushQuestion: accountingEntityMappings.pushQuestion,
+      connectionStatus: accountingConnections.status,
     })
     .from(accountingEntityMappings)
     .innerJoin(accountingConnections, and(
@@ -1014,6 +1120,7 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string, pa
     remoteDeleted: isInvoiceRemoteDeletedMarker(row.lastError),
     // An API version without questions can finish the push and leave one behind.
     question: row.remoteEntityId || !row.pushQuestion ? null : visibleQuestion(row.pushQuestion, partnerWide),
+    inBooks: !!row.remoteEntityId && row.connectionStatus !== 'disconnected' && !isInvoiceRemoteDeletedMarker(row.lastError),
   };
 }
 
@@ -1109,7 +1216,12 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   let effectiveTaxRate: string | null = null;
   if (inv.status === 'draft') {
     try {
-      effectiveTaxRate = await resolveOrgTaxRate({ orgId: inv.orgId, partnerId: inv.partnerId });
+      // In a savepoint, or a failed query would end the request with it.
+      effectiveTaxRate = await withDbTransactionIfHeld(async () => {
+        const signed = await signedValuesOf(db, inv);
+        // A signed "no tax" is a known rate; null would read as still open.
+        return signed ? signed.taxRate ?? NO_TAX_RATE : resolveOrgTaxRate({ orgId: inv.orgId, partnerId: inv.partnerId });
+      });
     } catch (err) {
       if (!(err instanceof OrgNotVisibleForTaxError)) {
         console.error('[invoiceService] EFFECTIVE_TAX_RATE_PREVIEW_FAILED', {
@@ -1756,6 +1868,9 @@ export interface IssueInvoiceOptions {
    *  written. Left out: issued with the hours on the invoice, and the answer
    *  names the differences. */
   timeChanges?: { kept: readonly ShownTimeChange[]; taken: readonly ShownTimeChange[] };
+  /** The same about everything that time entries and parts say now: hours,
+   *  quantity, price, written off, deleted. Wins over `timeChanges`. */
+  sourceChanges?: SourceChangesAnswer;
 }
 
 export async function issueInvoice(
@@ -1805,6 +1920,12 @@ export async function issueInvoice(
     const sourceIds = (type: string) => [...new Set(
       lines.filter((l) => l.sourceType === type && l.sourceId).map((l) => l.sourceId!)
     )].sort();
+    /** The lines behind refused sources, by the words that are on the invoice. */
+    const nameLines = (type: string, ids: readonly string[]) => {
+      const refused = lines.filter((l) => l.sourceType === type && l.sourceId && ids.includes(l.sourceId));
+      const names = refused.map((l) => (l.name || l.description)?.split('\n')[0]?.slice(0, 120)).filter(Boolean).map((name) => `"${name}"`);
+      return { names: names.join(', ') || `${refused.length} line(s)`, details: { lineIds: refused.map((l) => l.id) } };
+    };
     const timeIds = sourceIds('time_entry');
     const partIds = sourceIds('part');
     const aiChargeIds = sourceIds('ai_usage');
@@ -1832,7 +1953,8 @@ export async function issueInvoice(
         const cl = contractLineById.get(id);
         const parent = cl ? contractById.get(cl.contractId) : undefined;
         if (!cl || !parent || parent.orgId !== inv.orgId) {
-          throw new InvoiceServiceError(`Contract line ${id} no longer exists for this organization`, 409, 'SOURCE_NOT_FOUND');
+          const named = nameLines('contract', [id]);
+          throw new InvoiceServiceError(`The contract behind this line no longer exists for this organization: ${named.names}`, 409, 'SOURCE_NOT_FOUND', named.details);
         }
         // B2 under lock: the contract's currency must match the header.
         if (parent.currencyCode !== inv.currencyCode) {
@@ -1844,23 +1966,25 @@ export async function issueInvoice(
       }
     }
     const validateBillable = (
-      label: string, ids: string[],
+      label: string, type: string, ids: string[],
       locked: Array<{ id: string; orgId: string | null; billingStatus: string; currencyCode: string | null }>
     ) => {
       const byId = new Map(locked.map((r) => [r.id, r]));
       const missing = ids.filter((id) => byId.get(id)?.orgId !== inv.orgId);
       if (missing.length) {
-        throw new InvoiceServiceError(`${label} no longer exist for this organization: ${missing.join(', ')}`, 409, 'SOURCE_NOT_FOUND');
+        const { names, details } = nameLines(type, missing);
+        throw new InvoiceServiceError(`${label} no longer exist for this organization: ${names}`, 409, 'SOURCE_NOT_FOUND', details);
       }
       // #4617: held time is unbilled but not invoiceable — its own refusal, not "already billed".
       const held = ids.filter((id) => byId.get(id)!.billingStatus === 'awaiting_approval');
       if (held.length) {
         throw new InvoiceServiceError(
-          `${label} are awaiting customer approval and cannot be invoiced yet: ${held.join(', ')}`, 409, 'SOURCE_AWAITING_APPROVAL');
+          `${label} are awaiting customer approval and cannot be invoiced yet: ${nameLines(type, held).names}`, 409, 'SOURCE_AWAITING_APPROVAL');
       }
       const billed = ids.filter((id) => byId.get(id)!.billingStatus !== 'not_billed');
       if (billed.length) {
-        throw new InvoiceServiceError(`${label} already billed: ${billed.join(', ')}`, 409, 'SOURCE_ALREADY_BILLED');
+        const { names, details } = nameLines(type, billed);
+        throw new InvoiceServiceError(`${label} already billed: ${names}`, 409, 'SOURCE_ALREADY_BILLED', details);
       }
       const foreign = ids.filter((id) => byId.get(id)!.currencyCode !== inv.currencyCode);
       if (foreign.length) {
@@ -1874,13 +1998,20 @@ export async function issueInvoice(
     // #8972 W0: the source rows' tickets, after the contracts and before the
     // ticket child rows (lockInvoiceSourceTickets has the order).
     await lockInvoiceSourceTickets(timeIds, partIds);
-    let lockedTimeById = new Map<string, RefreshEntry>();
+    const lockedTime = timeIds.length === 0 ? [] : await db.select(refreshEntryColumns())
+      .from(timeEntries).where(inArray(timeEntries.id, timeIds)).orderBy(timeEntries.id).for('update');
+    const lockedParts = partIds.length === 0 ? [] : await db.select(refreshPartColumns())
+      .from(ticketParts).where(inArray(ticketParts.id, partIds)).orderBy(ticketParts.id).for('update');
+    const lockedTimeById = new Map<string, RefreshEntry>(lockedTime.map((r) => [r.id, r]));
+    // Before the refusals below: work that was deleted or written off after the
+    // question is asked about once more, in words, instead of being refused.
+    if (opts.sourceChanges) {
+      const { kept, taken } = opts.sourceChanges;
+      const changes = invoiceSourceChanges(lines, { entries: lockedTimeById, parts: new Map(lockedParts.map((p) => [p.id, p])) }, inv);
+      if (!tookOverAsShown(lines, taken) || !sameSourceChanges(changes, kept)) throw sourceChangedError();
+    }
     if (timeIds.length) {
-      const lockedTime = await db
-        .select(refreshEntryColumns())
-        .from(timeEntries).where(inArray(timeEntries.id, timeIds)).orderBy(timeEntries.id).for('update');
-      validateBillable('Time entries', timeIds, lockedTime);
-      lockedTimeById = new Map(lockedTime.map((r) => [r.id, r]));
+      validateBillable('Time entries', 'time_entry', timeIds, lockedTime);
       // #8970: assembly and refresh hold block-covered time, but a draft built
       // before the hold applied (block line added later, contract paused at
       // assembly, void-and-reissue) can still carry it. Billing it here would
@@ -1896,7 +2027,7 @@ export async function issueInvoice(
         .map((r) => r.id);
       if (held.length) {
         throw new InvoiceServiceError(
-          `Time entries are held for a block of hours and bill when its period closes; remove them from this draft to issue it: ${held.join(', ')}`,
+          `Time entries are held for a block of hours and bill when its period closes; remove them from this draft to issue it: ${nameLines('time_entry', held).names}`,
           409, 'SOURCE_HELD_FOR_HOUR_BLOCK', { heldEntryIds: held });
       }
     }
@@ -1906,7 +2037,7 @@ export async function issueInvoice(
     const timeEntryChanges = invoiceTimeChanges(lines.filter((l) => l.sourceType === 'time_entry'), lockedTimeById, {
       orgId: inv.orgId, currencyCode: inv.currencyCode, timeZone: 'UTC', isHeld: () => false,
     });
-    if (opts.timeChanges) {
+    if (opts.timeChanges && !opts.sourceChanges) {
       const { kept, taken } = opts.timeChanges;
       const tookOver = taken.every((shown) => lines.some((l) => l.id === shown.lineId
         && Number(l.quantity) === Number(shown.entryQuantity) && Number(l.lineTotal) === Number(shown.entryTotal)));
@@ -1914,14 +2045,10 @@ export async function issueInvoice(
         throw new InvoiceServiceError('The hours of a time entry were corrected since this draft was made.', 409, 'TIME_ENTRY_CHANGED');
       }
     }
-    if (partIds.length) {
-      validateBillable('Parts', partIds, await db
-        .select({ id: ticketParts.id, orgId: ticketParts.orgId, billingStatus: ticketParts.billingStatus, currencyCode: ticketParts.currencyCode })
-        .from(ticketParts).where(inArray(ticketParts.id, partIds)).orderBy(ticketParts.id).for('update'));
-    }
+    if (partIds.length) validateBillable('Parts', 'part', partIds, lockedParts);
     // AI usage charges (#7608) lock LAST in the source order (after ticket_parts).
     if (aiChargeIds.length) {
-      validateBillable('AI usage charges', aiChargeIds, await db
+      validateBillable('AI usage charges', 'ai_usage', aiChargeIds, await db
         .select({ id: aiUsageCharges.id, orgId: aiUsageCharges.orgId, billingStatus: aiUsageCharges.billingStatus, currencyCode: aiUsageCharges.currencyCode })
         .from(aiUsageCharges).where(inArray(aiUsageCharges.id, aiChargeIds)).orderBy(aiUsageCharges.id).for('update'));
     }
@@ -1937,7 +2064,9 @@ export async function issueInvoice(
     // additional SELECT on a read-only table, no new lock class.
     const [issueBranding] = await db.select({ footerText: portalBranding.footerText })
       .from(portalBranding).where(eq(portalBranding.orgId, inv.orgId)).limit(1);
-    const taxRate = resolveEffectiveTaxRate({ taxExempt: org?.taxExempt ?? false, orgRate: org?.taxRate ?? null, partnerRate: partner?.defaultTaxRate ?? null });
+    // The invoice of an accepted quote keeps what the customer signed when it is reissued.
+    const signed = await signedValuesOf(db, inv);
+    const taxRate = signed ? signed.taxRate : resolveEffectiveTaxRate({ taxExempt: org?.taxExempt ?? false, orgRate: org?.taxRate ?? null, partnerRate: partner?.defaultTaxRate ?? null });
     // The moment is taken once. Issue day, due date and number year all come from
     // the partner's calendar day at that moment (zone from the row read above).
     const issuedAt = new Date();
@@ -1974,18 +2103,18 @@ export async function issueInvoice(
       issueDate, dueDate,
       taxRate, subtotal, taxTotal, total, balance: total,
       billToName: org?.name ?? null, billToAddress, billToTaxId: org?.taxId ?? null,
-      billToTaxExempt: org?.taxExempt ?? false,
+      billToTaxExempt: signed ? signed.billToTaxExempt : org?.taxExempt ?? false,
       // `terms` is the small footer line (org footer, else partner.invoiceFooter); `termsAndConditions`
       // is the labeled Terms & Conditions block (from partner.billingTermsAndConditions).
       // Resolved through the SHARED chain (settings audit rule 5, finding 22)
       // so issue time sees the portal-branding fallback the render path always
-      // had. `documentTerms: null` because a draft's `terms` is not yet
-      // stamped — this call is what establishes it. freezeDocumentFooter stamps
+      // had. `documentTerms` is null because a draft's `terms` is not yet
+      // stamped (except on a reissued quote invoice, which keeps the signed one) — this call is what establishes it. freezeDocumentFooter stamps
       // '' (frozen "no footer") rather than NULL when no level sets one: NULL
       // means "not frozen" to the render path, which would then print a footer
       // added after issue on this invoice (#7216).
       terms: freezeDocumentFooter({
-        documentTerms: null,
+        documentTerms: signed ? inv.terms : null,
         partnerFooter: partner?.invoiceFooter ?? null,
         brandingFooter: issueBranding?.footerText ?? null,
       }),
@@ -2951,12 +3080,21 @@ export async function voidInvoice(invoiceId: string, reason: string, opts: { rei
       // evidence_version IS, because the evidence itself is being cloned — a
       // clone must not read as a pre-W07 invoice.
       evidenceVersion: inv.evidenceVersion,
+      // Who was told that nothing is collected automatically is not charged after a correction.
+      autopayExcluded: inv.autopayExcluded,
       // #8604: the voided invoice's frozen line itemization becomes the
       // replacement draft's override, so the reissue keeps the presentation
       // the customer already saw (still editable while it is a draft). An
       // invoice issued before #8604 carries NULLs → the draft inherits.
       lineGrouping: inv.lineGrouping, lineShowDate: inv.lineShowDate,
       lineShowNote: inv.lineShowNote, lineShowWorkedTime: inv.lineShowWorkedTime,
+      // What the customer signed with the quote (acceptQuote put it on the
+      // invoice). Applied payments refuse the void above, so the deposit is
+      // open in full. '' means "no terms": null would take the partner's of today.
+      // `terms` also marks the draft as one that keeps the signed values (signedValuesOf).
+      ...(await cameFromQuote(db, inv) ? {
+        depositDue: inv.depositDue, taxRate: inv.taxRate, terms: inv.terms ?? await footerOfToday(inv), termsAndConditions: inv.termsAndConditions ?? '',
+      } : {}),
     }).returning();
     draftId = draft!.id;
     await db.update(invoices).set({ replacedByInvoiceId: draft!.id }).where(eq(invoices.id, invoiceId));

@@ -54,4 +54,20 @@ describe('AlertsFeed title placeholders', () => {
     expect(screen.getByText('DESKTOP-8UG65K6 offline')).toBeInTheDocument();
     expect(screen.queryByText('{{device}} offline')).toBeNull();
   });
+
+  it('names the device as the alert list does: by its display name, in the title and below it', () => {
+    const row: AlertRow = {
+      id: 'a1', title: '{{device}} offline', severity: 'high', status: 'active', deviceId: 'd1',
+      deviceName: 'Front desk', deviceHostname: 'WS-0001', createdAt: '2026-09-16T00:00:00.000Z',
+    };
+    const feed = (rows: AlertRow[]) => (
+      <AlertsFeed alerts={loaded<AlertsFeedData>({ total: 1, rows })} summary={loaded(alertsSummary)} devices={loaded(devices)} showOrg={false} onRetry={() => {}} />
+    );
+    const { rerender } = render(feed([row]));
+    expect(screen.getByText('Front desk offline')).toBeInTheDocument();
+    expect(screen.getByText('Front desk')).toBeInTheDocument();
+    expect(screen.queryByText('WS-0001')).toBeNull();
+    rerender(feed([{ ...row, deviceName: null }]));
+    expect(screen.getByText('WS-0001')).toBeInTheDocument();
+  });
 });

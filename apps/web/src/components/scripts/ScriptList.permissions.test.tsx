@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { useAuthStore } from '@/stores/auth';
 
+const claims = vi.hoisted(() => ({ current: { status: 'unresolved' } as object }));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => claims.current,
+}));
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
@@ -17,9 +22,9 @@ const row = (id: string, name: string): Script => ({
 const ROWS = [row('s1', 'Disk cleanup'), row('s2', 'Log rotation')];
 const grant = (action: string) => ({ resource: 'scripts', action });
 
-const draw = async (permissions: readonly object[] | undefined) => {
-  useAuthStore.setState({ user: { permissions } as never });
-  render(<ScriptList scripts={ROWS} onDuplicate={vi.fn()} onDelete={vi.fn()} />);
+const draw = async (permissions: readonly object[] | undefined, scripts = ROWS, user: object = {}) => {
+  useAuthStore.setState({ user: { permissions, ...user } as never });
+  render(<ScriptList scripts={scripts} onDuplicate={vi.fn()} onDelete={vi.fn()} />);
   const table = within(await screen.findByTestId('script-table'));
   expect(table.getByText('Disk cleanup')).toBeInTheDocument();
   expect(table.getByText('Log rotation')).toBeInTheDocument();
@@ -27,6 +32,7 @@ const draw = async (permissions: readonly object[] | undefined) => {
 };
 
 beforeEach(() => {
+  claims.current = { status: 'unresolved' };
   window.localStorage.clear();
   window.history.replaceState(null, '', '/scripts');
 });
@@ -61,5 +67,63 @@ describe('ScriptList offers the actions a person may use', () => {
   it('a person who may only read still opens a script', async () => {
     const table = await draw([grant('read')]);
     expect(table.getByTestId('script-name-s2')).toHaveAttribute('href', '/scripts/s2');
+  });
+});
+
+// Whether a script can be changed depends on its owner too.
+describe('ScriptList offers changes only for scripts the person may change', () => {
+  const ALL = [grant('*')];
+  const own = { ...ROWS[0]!, orgId: 'o1', partnerId: 'p1' };
+  const provider = { ...ROWS[1]!, orgId: null, partnerId: 'p1' };
+  const builtIn = { ...ROWS[1]!, orgId: null, partnerId: null, isSystem: true };
+  const session = (scope: string) => { claims.current = { status: 'resolved', claims: { scope, orgId: null, partnerId: 'p1' } }; };
+  const inMenu = (table: Awaited<ReturnType<typeof draw>>, id: string) => {
+    fireEvent.click(table.getByTestId(`script-menu-${id}`));
+    return ['edit', 'duplicate', 'delete'].filter((action) => screen.queryByTestId(`script-action-${action}-${id}`));
+  };
+  const LOCKED = [
+    ['an organization admin, a script of the provider', 'organization', provider, {}, 'View only. Your service provider shares this script with your organization, so only they can change it.'],
+    ['an organization admin, a built-in script', 'organization', builtIn, {}, 'System scripts are read-only'],
+    ['a technician of selected organizations, a script of all', 'partner', provider, { canManagePartnerWide: false }, 'This script applies to all your organizations. Editing it requires full partner org access.'],
+    ['a partner admin, a built-in script', 'partner', builtIn, { canManagePartnerWide: true }, 'System scripts are read-only'],
+  ] as const;
+
+  it.each(LOCKED)('%s: no Edit and no Delete in its menu', async (_who, scope, script, user) => {
+    session(scope);
+    expect(inMenu(await draw(ALL, [own, script], user), 's2')).toEqual(['duplicate']);
+  });
+
+  // Change category and Delete are all that the bar offers, and the server refuses both.
+  it.each(LOCKED)('%s: cannot be ticked, says why, and "all" leaves it out', async (_who, scope, script, user, reason) => {
+    session(scope);
+    const table = await draw(ALL, [own, script], user);
+    const tick = table.getByTestId('script-table-select-s2');
+    expect(tick).toBeDisabled();
+    expect(tick).toHaveAccessibleDescription(reason);
+    expect(screen.queryByTestId('script-bulk-action-bulkDelete')).toBeNull();
+    fireEvent.click(table.getByRole('checkbox', { name: 'Select all on this page' }));
+    fireEvent.click(screen.getByTestId('script-bulk-action-bulkDelete'));
+    const question = await screen.findByTestId('script-bulk-delete-dialog');
+    expect(question).toHaveTextContent('Delete “Disk cleanup”?');
+    expect(question).not.toHaveTextContent('Log rotation');
+  });
+
+  it('a built-in script cannot be ticked by the system either', async () => {
+    session('system');
+    const tick = (await draw(ALL, [own, builtIn])).getByTestId('script-table-select-s2');
+    expect(tick).toHaveAccessibleDescription('System scripts are read-only');
+  });
+
+  it.each([
+    ['an organization admin, a script of the organization', 'organization', { ...provider, orgId: 'o1' }, {}],
+    ['a partner admin, a script of all organizations', 'partner', provider, { canManagePartnerWide: true }],
+    ['the system, a built-in script', 'system', builtIn, {}],
+  ] as const)('%s: everything as before', async (_who, scope, script, user) => {
+    session(scope);
+    expect(inMenu(await draw(ALL, [own, script], user), 's2')).toEqual(['edit', 'duplicate', 'delete']);
+  });
+
+  it('while the session is not read yet, a script of all organizations offers no change', async () => {
+    expect(inMenu(await draw(ALL, [own, provider]), 's2')).toEqual(['duplicate']);
   });
 });

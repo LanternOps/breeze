@@ -4,7 +4,7 @@ import { CONFIG_FEATURE_TYPES, ERROR_CODES, type ConfigFeatureType, type SiteApp
 import { fetchWithAuth } from '@/stores/auth';
 import { siteDevicesMatching } from '@/lib/siteLinks';
 import { getDeviceRoleLabel } from '@/lib/deviceRoles';
-import { formatNumber, resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatList, formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { configFeatureLabel, configTargetLevelLabel } from '@/components/configurationPolicies/configPolicyLabels';
 import { groupReference } from '@/components/devices/deviceGroupMenuData';
@@ -18,9 +18,6 @@ const COLUMNS = ['policy', 'level', 'devices', 'features'];
 
 const featureLabel = (type: string): string =>
   (CONFIG_FEATURE_TYPES as readonly string[]).includes(type) ? configFeatureLabel(type as ConfigFeatureType) : type;
-
-const joined = (names: string[]): string =>
-  new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(names);
 
 /**
  * "Also applies here" on the site record's Policies tab (#14513): the active
@@ -80,7 +77,7 @@ export default function SiteAppliedPoliciesList({ site }: { site: { id: string; 
       [
         (row.osFilter ?? []).map((os) => OS_TYPE_LABELS[os] ?? os),
         (row.roleFilter ?? []).map((role) => t(/* i18n-dynamic */ `devices:deviceList.roles.${role}`, { defaultValue: getDeviceRoleLabel(role) })),
-      ].flatMap((names) => (names.length > 0 ? [t('settings:siteDetailPage.policies.filterOnly', { names: joined(names) })] : []));
+      ].flatMap((names) => (names.length > 0 ? [t('settings:siteDetailPage.policies.filterOnly', { names: formatList(names) })] : []));
     const features = (row: SiteAppliedPolicyRow): string => row.features.map(featureLabel).join(', ');
 
     return [

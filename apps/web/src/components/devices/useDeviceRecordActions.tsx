@@ -5,6 +5,7 @@ import { showToast } from "../shared/Toast";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import ChangeSiteModal from "./ChangeSiteModal";
 import RemoveDeviceDialog from "./RemoveDeviceDialog";
+import { commandQueuedMessage } from "./commandQueuedMessage";
 import { useDeviceRemoval } from "./useDeviceRemoval";
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from "./ScriptPickerModal";
 import { toastUnknownScriptOutcome } from "./scriptOutcomeToast";
@@ -31,9 +32,9 @@ import {
   wakeFriendlyErrorMessage,
 } from "../../services/deviceActions";
 import { navigateTo } from "@/lib/navigation";
+import { scriptExecutionsHref } from "@/lib/deviceScriptsLink";
 import { deployDevicesPath } from "@/lib/selectionHandoff";
 import { runAction, ActionError } from "@/lib/runAction";
-import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
 import type { ScheduleTarget } from "../scripts/schedule/scheduleRules";
 import { useScheduleScript } from "../scripts/schedule/useScheduleScript";
@@ -65,6 +66,8 @@ export interface DeviceRecordActionsHost {
   onActed?: () => void;
   /** Devices of other organizations stand beside this one: questions and messages say whose it is. */
   nameOrganization?: boolean;
+  /** The zone of the times on the page of the host; without it that of the browser. */
+  timezone?: string;
 }
 
 
@@ -83,6 +86,7 @@ export function useDeviceRecordActions({
   onEditDetails,
   onActed,
   nameOrganization = false,
+  timezone,
 }: DeviceRecordActionsHost): {
   handleAction: (action: string, device: Device, opts?: DeviceActionOptions) => Promise<void | false>;
   dialogs: ReactNode;
@@ -242,9 +246,7 @@ export function useDeviceRecordActions({
             type: "success",
             message: result.delivery !== "queued_offline"
               ? t("deviceRecord.toasts.commandSent", { action: label, hostname: named(device) })
-              : result.deliverBy
-                ? t("devicesPage.toasts.runsWhenOnline", { date: formatDateTime(result.deliverBy) })
-                : t("devicesPage.toasts.runsWhenOnlineNoExpiry"),
+              : commandQueuedMessage(t, { action: label, hostname: named(device), needsApproval: action !== "lock" && device.status === "quarantined", deliverBy: result.deliverBy, timeZone: timezone }),
           });
           if (result.delivery === "queued_offline") announceCommandQueued(device.id);
           break;
@@ -471,7 +473,7 @@ export function useDeviceRecordActions({
         type: "error",
         message:
           err instanceof Error
-            ? err.message
+            ? `${named(device)}: ${err.message}`
             : t("deviceRecord.toasts.actionFailed", { action, hostname: named(device) }),
       });
     } finally {
@@ -492,9 +494,15 @@ export function useDeviceRecordActions({
       const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId, device.orgId);
       const target = result.targets.find(candidate => candidate.requestedDeviceId === device.id);
       if (target?.admission === "admitted") {
-        showToast({
+        showToast(target.delivery === "indeterminate" ? {
+          type: "warning",
+          message: t("devicesPage.toasts.scriptDeliveryUnknownOne", { hostname: named(device) }),
+          action: { label: t("devicesPage.toasts.openScriptRuns"), onClick: () => void navigateTo(scriptExecutionsHref(script.id)) },
+        } : {
           type: "success",
-          message: t("devicesPage.toasts.scriptQueuedOne", { script: script.name, hostname: named(device) }),
+          message: target.delivery === "queued_offline"
+            ? t("devicesPage.toasts.scriptQueuedOneOffline", { script: script.name, hostname: named(device) })
+            : t("devicesPage.toasts.scriptQueuedOne", { script: script.name, hostname: named(device) }),
         });
         if (isShown(device)) {
           onScriptQueued?.(target.executionId);
@@ -643,7 +651,7 @@ export function useDeviceRecordActions({
           open
           onClose={() => setMessageOpen(false)}
           targets={{ deviceIds: [device.id] }}
-          devices={[{ id: device.id, hostname: device.hostname, osType: device.os, agentVersion: device.agentVersion }]}
+          devices={[{ id: device.id, hostname: named(device), osType: device.os, agentVersion: device.agentVersion }]}
         />
       )}
       {addToGroup && (

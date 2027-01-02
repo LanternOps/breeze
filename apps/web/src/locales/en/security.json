@@ -54,6 +54,7 @@
   },
   "aiRiskAiRiskDashboard": {
     "tabRefused": "“{{tab}}” can't be shown: your role doesn't let you read other people's AI sessions. Ask an administrator if you need it.",
+    "tabRefusedPermission": "“{{tab}}” can't be shown: your role is missing the permission {{permission}}. Ask an administrator if you need it.",
     "aiRiskEngine": "AI governance",
     "analytics": "Analytics",
     "approvals": "Approvals",
@@ -213,6 +214,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Avg Duration by Tool (ms)",
     "avgMs": "Avg ms",
+    "executions": "Executions",
     "executionsOverTime": "Executions Over Time",
     "mostUsedToolsTop10": "Most Used Tools (Top 10)",
     "noDurationDataAvailable": "No duration data available",
@@ -338,7 +340,6 @@
     "iocScansLink": "Looking for Breeze IOC scans? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Other EDR",
     "statusError": "Couldn't check for other EDR providers.",
     "title": "Other EDR detections",
     "loadFailed": "The detections could not be loaded",
@@ -580,6 +581,8 @@
     "impact": "Impact: {{value}}",
     "markComplete": "Mark Complete",
     "reopen": "Reopen",
+    "actionNamed": "{{action}}: “{{title}}”",
+    "actionNamedOrg": "{{action}}: “{{title}}” for {{org}}",
     "reopenDone": "\"{{title}}\" is open again for {{org}}.",
     "reopensOnReading": "A completed recommendation opens again when a later reading still shows the problem. A dismissed one stays dismissed until you reopen it.",
     "loadFailed": "The recommendations could not be loaded",
@@ -712,6 +715,7 @@
     "high": "High",
     "low": "Low",
     "medium": "Medium",
+    "viewAllFlagged": "View all flagged devices",
     "moreDevices": "+{{count}} more",
     "networkDefense": "Network defense",
     "noDevicesReportingYet": "No devices reporting yet",
@@ -761,60 +765,14 @@
   "securitySecurityPageHeader": {
     "refresh": "Refresh"
   },
-  "securitySecurityPolicyEditor": {
-    "actions": "Actions",
-    "add": "Add",
-    "addPathOrProcess": "Add path or process",
-    "allOrganizations": "All organizations",
-    "autoQuarantine": "Auto-quarantine",
-    "behavioralMonitoring": "Behavioral monitoring",
-    "blockUntrustedUSBDevices": "Block untrusted USB devices",
-    "cloudThreatLookup": "Cloud threat lookup",
-    "cron": "Cron:",
-    "dayOfMonth": "Day of month",
-    "dayOfWeek": "Day of week",
-    "description": "Description",
-    "detectSuspiciousProcessBehaviorAndScripts": "Detect suspicious process behavior and scripts.",
-    "disabled": "Disabled",
-    "enabled": "Enabled",
-    "exclusions": "Exclusions",
-    "failedToLoadPolicy": "Failed to load policy",
-    "failedToSavePolicy": "Failed to save policy",
-    "fri": "Fri",
-    "hour": "Hour",
-    "minute": "Minute",
-    "mon": "Mon",
-    "moveThreatsToQuarantineImmediately": "Move threats to quarantine immediately.",
-    "notifyUserOnDetection": "Notify user on detection",
-    "partnerWideTemplate": "(partner-wide template)",
-    "policyName": "Policy name",
-    "preventUnknownRemovableMedia": "Prevent unknown removable media.",
-    "realTimeFileMonitoring": "Real-time file monitoring",
-    "realTimeProtection": "Real-time Protection",
-    "sat": "Sat",
-    "savePolicy": "Save policy",
-    "saving": "Saving...",
-    "scanNewAndModifiedFilesContinuously": "Scan new and modified files continuously.",
-    "scheduledScans": "Scheduled Scans",
-    "scope": "Scope",
-    "securityPolicyEditor": "Security Policy Editor",
-    "sendDeviceNotificationsWhenThreatsAreFound": "Send device notifications when threats are found.",
-    "skipTrustedLocationsDuringScans": "Skip trusted locations during scans.",
-    "sun": "Sun",
-    "thisOrganizationOnly": "This organization only",
-    "thu": "Thu",
-    "tue": "Tue",
-    "tuneProtectionSettingsForDeviceGroups": "Tune protection settings for device groups.",
-    "useCloudReputationForNewIndicators": "Use cloud reputation for new indicators.",
-    "wed": "Wed"
-  },
   "securitySecurityScanManager": {
     "scanStatus": {
       "cancelled": "Cancelled",
       "expired": "Expired"
     },
     "activeScans": "Active scans",
-    "allScanRequestsFailed": "All {{count}} scan requests failed",
+    "allScanRequestsFailed_one": "The scan request failed",
+    "allScanRequestsFailed_other": "All {{count}} scan requests failed",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "Cancel the scan on {{device}}?",
     "cancelMessage": "1 device: the scan has not started yet and will not run. If the device starts it first, it finishes the scan, and Breeze tells you.",
@@ -1107,6 +1065,7 @@
     "scoringQuality_other": "How well the scoring did, last {{count}} days",
     "switchedOff": {
       "onServer": "User risk is switched off on this Breeze server, for every organization. The person who runs the server can switch it on.",
+      "title": "User risk scoring is switched off.",
       "inSettings": "User risk is switched off in the settings that apply to this organization. No settings page has this switch: ask the person who runs your Breeze server to switch it on."
     },
     "judgement": {
@@ -1741,7 +1700,8 @@
         "signers": "Signers",
         "signersHelp": "One Authenticode signer (subject CN) per row; matched case-insensitively.",
         "signerPlaceholder": "e.g. Microsoft Corporation",
-        "signerNumber": "Signer {{number}}"
+        "signerNumber": "Signer {{number}}",
+        "fixedEntry": "An entry set up through the API can pin a certificate thumbprint, so it can only be removed here. Saving keeps it as it is."
       },
       "actions": {
         "removeSigner": "Remove signer",
@@ -1952,13 +1912,23 @@
       "continue": "Continue",
       "confirmSecureDelete": "Confirm Secure Delete"
     },
+    "actionNames": {
+      "encrypt": "Encrypt",
+      "quarantine": "Quarantine",
+      "secure_delete": "Secure Delete",
+      "accept_risk": "Accept Risk",
+      "false_positive": "False Positive"
+    },
     "confirm": {
       "title": "Destructive Action",
-      "beforeAction": "You are about to",
-      "findingCount": "{{count}} findings.",
-      "findingCount_one": "{{count}} finding.",
-      "findingCount_other": "{{count}} findings.",
-      "afterCount": "This action may modify or remove files on target devices."
+      "sentence": {
+        "encrypt_one": "You are about to encrypt {{formatted}} finding. This action may modify or remove files on target devices.",
+        "encrypt_other": "You are about to encrypt {{formatted}} findings. This action may modify or remove files on target devices.",
+        "quarantine_one": "You are about to quarantine {{formatted}} finding. This action may modify or remove files on target devices.",
+        "quarantine_other": "You are about to quarantine {{formatted}} findings. This action may modify or remove files on target devices.",
+        "secure_delete_one": "You are about to securely delete {{formatted}} finding. This action may modify or remove files on target devices.",
+        "secure_delete_other": "You are about to securely delete {{formatted}} findings. This action may modify or remove files on target devices."
+      }
     },
     "secondApproval": {
       "notice": "Secure delete can require a second approval token.",
@@ -2053,7 +2023,7 @@
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "API token with Zero Trust → Gateway → Read scope.",
+        "helpText": "API token with two permissions: Account Analytics: Read (to read DNS events) and Zero Trust: Edit (to change the block and allow lists).",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "32-char hex from the Cloudflare dashboard"
       },
@@ -2066,7 +2036,7 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Pi-hole API endpoint + API key. Use the LAN-routable hostname.",
+        "helpText": "Address of the Pi-hole API and its key. Hosted Breeze needs an address that can be reached from the internet; it refuses names and addresses of the local network. Only a self-hosted Breeze can use those.",
         "apiKeyPlaceholder": "pihole api key from /admin",
         "apiEndpointPlaceholder": "http://pihole.local",
         "versionHelp": "Pick the major version your Pi-hole runs. v6 signs in with an app password.",
@@ -2226,6 +2196,7 @@
     },
     "coverage": {
       "with": "Organizations with an active DNS integration: {{covered}} of {{total}}",
+      "withFailed": "Organizations with an active DNS integration: {{covered}} of {{total}}, {{failed}} with a failed sync",
       "sites": "An integration is set up for a whole organization. It cannot be limited to a site.",
       "without": "Organizations without an active DNS integration: {{total}}"
     },
@@ -3602,5 +3573,36 @@
     "epss": "Likelihood of exploitation in the next 30 days (FIRST.org EPSS).",
     "kev": "On CISA's Known Exploited Vulnerabilities catalog — actively exploited in the wild.",
     "patch": "Ready: a managed patch is pending on the device and approved — Remediate installs it. Update to latest: the vendor has a fix but no approved managed patch is pending; update the software directly. —: no fix is known yet."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "auto_approved": "Auto-approved",
+      "denied": "Denied",
+      "expired": "Expired",
+      "revoked": "Revoked",
+      "actuating": "Actuating",
+      "withdrawn": "Withdrawn"
+    },
+    "elevation": "Elevation",
+    "flow": {
+      "uac_intercept": "UAC intercept",
+      "tech_jit_admin": "Tech JIT admin",
+      "ai_tool_action": "AI tool action"
+    },
+    "verdict": {
+      "auto_approve": "Auto-approve",
+      "auto_deny": "Auto-deny",
+      "require_approval": "Require approval",
+      "ignore": "Ignore"
+    },
+    "decided": {
+      "by": "by {{name}}",
+      "policy": "Policy · {{name}}",
+      "rule": "Rule · {{name}}",
+      "somePolicy": "Software policy",
+      "someRule": "PAM rule"
+    }
   }
 }

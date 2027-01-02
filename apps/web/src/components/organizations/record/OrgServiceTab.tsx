@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, LayoutTemplate } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import DeliverableForm from '@/components/deliverables/DeliverableForm';
@@ -11,8 +11,12 @@ import { ActionError } from '@/lib/runAction';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { useHashParam } from '@/lib/useHashParam';
 
 const UPCOMING_WINDOW_DAYS = 90;
+/** More of them would push the list with its search and filters screens down. */
+const UPCOMING_FIRST = 10;
 
 interface ContractOption {
   id: string;
@@ -130,6 +134,21 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
     [rows],
   );
 
+  // In the address, so that it outlives a look at another tab.
+  const [upcomingParam, setUpcomingParam] = useHashParam('upcoming');
+  const showAll = upcomingParam === 'all';
+  const upcomingRef = useRef<HTMLUListElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const toggled = useRef(false);
+  useEffect(() => {
+    if (!toggled.current) return;
+    toggled.current = false;
+    // The button went below the rows it brought: the keyboard goes on with the first of them.
+    if (showAll) upcomingRef.current?.children[UPCOMING_FIRST]?.querySelector('button')?.focus();
+    // Or up with the rows it took away, out of sight.
+    else if (toggleRef.current) scrollWithinNearest(toggleRef.current);
+  }, [showAll]);
+
   const { can } = usePermissions();
   const bump = () => setRefreshKey((k) => k + 1);
 
@@ -202,8 +221,9 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
         ) : upcoming.length === 0 ? (
           <p className="px-4 py-4 text-sm text-muted-foreground">{t('upcoming.empty')}</p>
         ) : (
-          <ul className="divide-y">
-            {upcoming.map((d) => (
+          <>
+          <ul ref={upcomingRef} className="divide-y">
+            {(showAll ? upcoming : upcoming.slice(0, UPCOMING_FIRST)).map((d) => (
               <li
                 key={d.id}
                 // Below `sm` the contract stands under the name: beside it, a long one leaves the name no width.
@@ -222,6 +242,23 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
               </li>
             ))}
           </ul>
+          {upcoming.length > UPCOMING_FIRST && (
+            <div className="border-t px-4 py-2">
+              <button
+                type="button"
+                ref={toggleRef}
+                onClick={() => {
+                  toggled.current = true;
+                  setUpcomingParam(showAll ? '' : 'all');
+                }}
+                className="min-h-9 text-sm font-medium text-primary hover:underline sm:min-h-6"
+                data-testid="org-service-upcoming-toggle"
+              >
+                {showAll ? t('upcoming.showLess') : t('upcoming.showAll', { count: upcoming.length })}
+              </button>
+            </div>
+          )}
+          </>
         )}
       </section>
 

@@ -2170,6 +2170,7 @@
       "unlinkedToast": "Sağlayıcı cihazının bağlantısı kaldırıldı",
       "errorUnlink": "Sağlayıcı cihazının bağlantısı kaldırılamadı",
       "error": "Dış yedekleme durumu yüklenemedi",
+      "denied": "Dış yedekleme durumunu görüntüleme izniniz yok.",
       "alsoCheck": "Üçüncü taraf yedekleme bağlantılarını Entegrasyonlar bölümünde de kontrol edin."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",

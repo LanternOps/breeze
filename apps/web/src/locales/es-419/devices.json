@@ -516,6 +516,9 @@
         "message": "¿Está seguro de que desea reiniciar {{hostname}} en modo seguro con funciones de red? El dispositivo se iniciará en un entorno mínimo Windows con acceso a la red. El agente borrará automáticamente el indicador de modo seguro para que el próximo reinicio vuelva al modo normal.",
         "confirm": "Reiniciar en modo seguro"
       },
+      "commandNextCheckIn": "El dispositivo está en mantenimiento: el comando queda en cola y se ejecuta la próxima vez que se conecte.",
+      "commandWaits": "El dispositivo no está en línea: el comando queda en cola y se ejecuta cuando el dispositivo se vuelva a conectar. Si tarda demasiado en volver, el comando no se ejecuta.",
+      "commandWaitsForApproval": "El dispositivo está en cuarentena: el comando queda en cola y se ejecuta solo después de que alguien apruebe el dispositivo y este se vuelva a conectar.",
       "shutdown": {
         "title": "Apagar dispositivo",
         "message": "¿Está seguro de que desea apagar {{hostname}}? El dispositivo se desconectará y será necesario volver a encenderlo manualmente.",
@@ -682,6 +685,15 @@
     "text": "→"
   },
   "deviceAnomaliesPanel": {
+    "kind": {
+      "spike": "pico",
+      "drop": "caída",
+      "trend": "tendencia",
+      "memory_growth": "aumento del uso de memoria",
+      "disk_growth": "aumento del uso de disco",
+      "network_egress": "tráfico de red saliente",
+      "process_runaway": "proceso fuera de control"
+    },
     "all": "todo",
     "open": "abierto",
     "failedToLoadMetricAnomalies": "No se pudieron cargar anomalías métricas",
@@ -1060,7 +1072,7 @@
     "restartSourceUnknown": "Reinicio programado",
     "uptime": "tiempo de actividad",
     "lastSeen": "Visto por última vez",
-    "loggedInUser": "Usuario registrado",
+    "loggedInUser": "Usuario conectado",
     "networkAsset": "Activo de red",
     "networkAssets": "Activos de red",
     "operatorTasks": "Tareas de IA",
@@ -1586,6 +1598,7 @@
       "runningWhole": "Se lee {{volume}} por completo.",
       "runningFolders": "Solo se leen las carpetas más grandes de {{volume}}.",
       "runningOther": "Ya había un escaneo de {{volume}} en curso, así que no se inició otro.",
+      "otherFinished": "Finalizó el escaneo de {{volume}} que ya estaba en curso. {{chosen}} no se escaneó.",
       "pictureWhole": "Escaneado {{when}}: {{volume}} por completo.",
       "pictureIncomplete": "Escaneado {{when}}: {{volume}}, pero no se pudo leer todo.",
       "pictureFolders": "Escaneado {{when}}: solo las carpetas más grandes de {{volume}}, no todo el volumen. La vista previa de limpieza abarca solo estas carpetas.",
@@ -1596,19 +1609,6 @@
   },
   "deviceFilterToolbar": {
     "searchDevices": "Buscar dispositivos"
-  },
-  "deviceFilters": {
-    "status": "Estado",
-    "osType": "OS Tipo",
-    "deviceRole": "Función del dispositivo",
-    "allSites": "Todos los sitios",
-    "tags": "Etiquetas",
-    "clearFilters": "Limpiar filtros",
-    "filters": "Filtros",
-    "clearAll": "Borrar todo",
-    "operatingSystem": "Sistema operativo",
-    "site": "Sitio",
-    "activeFilters": "Filtros activos:"
   },
   "deviceGroupsPage": {
     "dashboard": {
@@ -1750,7 +1750,9 @@
       "assigned_other": "Políticas de configuración:",
       "othersNotRead": "No se pudieron leer las demás políticas de configuración de este grupo.",
       "choicesFailed": "No se pudieron cargar las políticas de configuración",
-      "noneActive": "No hay ninguna política de configuración activa para aplicar."
+      "noneActive": "No hay ninguna política de configuración activa para aplicar.",
+      "noneFits": "Ninguna de las políticas de configuración activas sirve para todos estos grupos. Los grupos de todas las organizaciones, o de más de una organización, reciben una política para todas las organizaciones.",
+      "priorityNote": "Esta política recibe la prioridad 0. Entre políticas con el mismo número, gana la que se asignó primero."
     },
     "selectAPolicy": "Seleccione una política de configuración",
     "applying": "Aplicando...",
@@ -1990,6 +1992,10 @@
     "hardwareSummary": "Resumen de hardware",
     "cpuModel": "Modelo CPU",
     "coresThreads": "Núcleos / Hilos",
+    "coreCount_one": "{{count}} núcleo",
+    "coreCount_other": "{{count}} núcleos",
+    "threadCount_one": "{{count}} hilo",
+    "threadCount_other": "{{count}} hilos",
     "ramTotal": "RAMTotal",
     "diskTotal": "Total del disco",
     "motherboard": "Placa madre",
@@ -2021,7 +2027,7 @@
     "lastSeen": "Visto por última vez",
     "enrolled": "Inscrito",
     "systemUptime": "Tiempo de actividad del sistema",
-    "loggedInUser": "Usuario registrado",
+    "loggedInUser": "Usuario conectado",
     "desktopAccess": "Acceso al escritorio",
     "mode": "Modo",
     "loginUiReachable": "Iniciar sesión UI Accesible",
@@ -2163,6 +2169,11 @@
     }
   },
   "deviceList": {
+    "source": {
+      "scan": "Escaneo",
+      "unifi": "UniFi",
+      "manual": "Manual"
+    },
     "diskUsage": "Uso del disco",
     "osDiskUsageUnavailable": "El agente aún no ha identificado el disco del sistema.",
     "agentOnlyBulkAction": "Solo aplica a dispositivos con agente",
@@ -2185,7 +2196,30 @@
       "hardwareModel": "Modelo",
       "assetTag": "Etiqueta de activo",
       "location": "Ubicación",
-      "source": "Origen"
+      "source": "Origen",
+      "osVersion": "Versión del SO",
+      "osBuild": "Compilación del SO",
+      "architecture": "Arquitectura",
+      "isHeadless": "Sin pantalla",
+      "pendingReboot": "Reinicio pendiente",
+      "power": "Energía",
+      "cpuModel": "Modelo de CPU",
+      "cores": "Núcleos",
+      "ramTotal": "RAM",
+      "diskTotal": "Disco",
+      "agentVersion": "Versión del agente",
+      "watchdogVersion": "Versión del watchdog",
+      "helperVersion": "Versión de Assist",
+      "wanIp": "IP de WAN",
+      "lanIp": "IP de LAN",
+      "tags": "Etiquetas",
+      "lastUser": "Último usuario",
+      "uptime": "Tiempo de actividad",
+      "enrolled": "Inscrito",
+      "desktopAccess": "Acceso al escritorio",
+      "reliability": "Fiabilidad",
+      "vpn": "VPN",
+      "warranty": "Fin de la garantía"
     },
     "statuses": {
       "full": {
@@ -2234,7 +2268,6 @@
     "vpnDisconnected": "desconectado",
     "vpnClientRunning": "cliente en ejecución",
     "on": "en",
-    "view": "Ver",
     "remoteTerminal": "Terminal remota",
     "reboot": "Reiniciar",
     "editDetails": "Editar detalles",
@@ -2340,12 +2373,9 @@
     "identityDetectionUnsupportedHint": "Breeze aún no verifica el directorio ni la inscripción en Intune/Entra en el sistema operativo de este dispositivo, por lo que su estado de unión es desconocido: no se ha confirmado que no esté unido.",
     "flagUnknown": "{{label}}: Desconocido",
     "detectedManagementTools": "Herramientas de gestión detectadas",
-    "tool": "herramienta",
-    "s": "s",
-    "detectedAcross": "detectado a través de",
-    "categor": "categoría",
-    "ies": "ies",
-    "y": "y",
+    "toolsDetected_one": "{{count}} herramienta detectada · Categorías: {{categories}}",
+    "toolsDetected_many": "{{count}} de herramientas detectadas · Categorías: {{categories}}",
+    "toolsDetected_other": "{{count}} herramientas detectadas · Categorías: {{categories}}",
     "noManagementToolsDetectedOnThis": "No se detectaron herramientas de administración en este dispositivo.",
     "scanWarnings": "Advertencias de escaneo",
     "lastScanned": "Último escaneado:",
@@ -2355,15 +2385,6 @@
       "installed": "Instalada",
       "unknown": "Desconocido"
     }
-  },
-  "deviceMetricsChart": {
-    "failedToLoadMetrics": "No se pudieron cargar las métricas",
-    "tryAgain": "Intentar otra vez",
-    "performance": "Rendimiento",
-    "performanceMetrics": "Métricas de rendimiento",
-    "realTimeSystemResourceUtilization": "Utilización de recursos del sistema en tiempo real",
-    "disk": "Disco",
-    "current": "actual"
   },
   "deviceMonitoringTab": {
     "autoRestarted": "reiniciado automáticamente",
@@ -2769,6 +2790,13 @@
       "malformedDetail": "La respuesta detallada de confiabilidad estaba mal formada"
     },
     "factorTitle": "{{label}} — {{earned}} de {{weight}} pts (salud {{score}}/100)",
+    "factors": {
+      "crashes": "Fallos",
+      "hangs": "Bloqueos de aplicaciones",
+      "hardwareErrors": "Errores de hardware",
+      "serviceFailures": "Fallos de servicios",
+      "uptime": "Tiempo de actividad"
+    },
     "hideOffenders": "Ocultar servicios y componentes infractores",
     "issueLabels": {
       "crashes": "Fallos",
@@ -3174,6 +3202,7 @@
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
     "emptyNoAccess": "Todavía no hay dispositivos que pueda ver. Pida a un administrador que agregue uno.",
     "addDeviceNoAccess": "No tiene permiso para agregar un dispositivo. Pida a un administrador que agregue uno.",
+    "addAgentNoAccess": "No tiene permiso para instalar un agente. Pida a un administrador que lo instale. Puede agregar otros activos con “{{add}}”.",
     "filterChoices": {
       "failed": "No se pudieron cargar estas opciones de filtro: {{names}}.",
       "denied": "No tiene permiso para ver estas opciones de filtro: {{names}}.",
@@ -3221,19 +3250,15 @@
       "bulkPurgeSkipOther_other": "{{count}} omitidos: {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} omitido porque su agente nunca confirmó la desinstalación. Elimínelo por separado desde la página del dispositivo.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} omitidos porque sus agentes nunca confirmaron la desinstalación. Elimínelos uno por uno desde la página del dispositivo.",
-      "commandSent": "{{action}} enviado a {{hostname}}",
       "commandCancelled": "{{action}} no se envió a {{hostname}}: el comando se canceló ({{reason}})",
       "compareNeedsTwo": "La comparación requiere al menos 2 dispositivos con agente.",
       "deleteFailed": "No se pudo eliminar {{hostname}}",
       "deviceOnline": "{{hostname}} ya está en línea.",
       "inventoryRefreshRequested": "Se solicitó la actualización del inventario de {{hostname}}. Datos actualizados en 1–2 minutos.",
-      "maintenanceOff": "Mantenimiento desactivado",
-      "maintenanceOn": "Mantenimiento iniciado",
       "multibootLinked": "Se vincularon {{count}} dispositivos como perfiles de arranque múltiple.",
       "networkSkipped_one": "1 dispositivo de red omitido — esta acción solo aplica a dispositivos con agente.",
       "networkSkipped_other": "{{count}} dispositivos de red omitidos — esta acción solo aplica a dispositivos con agente.",
       "networkSkipped": "{{count}} dispositivos de red omitidos — esta acción solo aplica a dispositivos con agente.",
-      "restored": "Restaurado",
       "scriptQueueFailed": "No se pudo poner el script en cola",
       "scriptOutcomeNotKnown": "El servidor no respondió, por lo que no se sabe si el script se puso en cola. La lista de ejecuciones del script lo muestra.",
       "scriptOutcomeNotKnownDevices": "El servidor no respondió, por lo que no se sabe en cuántos de los {{devices}} dispositivos se puso en cola el script. La lista de ejecuciones del script lo muestra.",
@@ -3722,6 +3747,9 @@
       "unchecked": "Aún no se comprobó si este activo tiene páginas web",
       "notConfirmed": "El análisis no comprobó si una página web responde en este puerto.",
       "notVerified": "No se pudo verificar el certificado de este activo para esta dirección. Para conectarte, marca la casilla de abajo.",
+      "tabBlocked": "Su navegador bloqueó la pestaña nueva. Puede abrir la página web manualmente durante unos 10 minutos.",
+      "openByHand": "Abrir la interfaz web en una pestaña nueva",
+      "linkExpired": "El enlace venció. Presione Conectar para obtener uno nuevo.",
       "otherPort": "Otro puerto",
       "otherPortHint": "Abrir una página web en un puerto que el análisis no cubre"
     },
@@ -3808,6 +3836,7 @@
     "unlink": "Desconectar",
     "unlinking": "Desvinculando…",
     "autoLinkSuppressed": "La vinculación automática está desactivada para este activo porque alguien lo desvinculó. Vincúlalo manualmente para reactivarla.",
+    "autoLinkSuppressedRead": "La vinculación automática está desactivada para este activo porque alguien lo desvinculó.",
     "linkManually": "Vincular manualmente…",
     "linkManuallySelectDevice": "Seleccionar un dispositivo",
     "linkManuallyLinking": "Vinculando…",
@@ -3834,8 +3863,10 @@
     "settings": {
       "title": "Configuración de {{name}}",
       "subtitle": "Administra cada sección por separado.",
+      "readOnly": "Puede ver esta configuración. Cambiarla requiere permiso para editar dispositivos.",
       "navLabel": "Secciones de configuración del activo",
       "unsavedChanges": "Cambios sin guardar",
+      "discardMessage": "Lo que ingresó en esta sección no se ha guardado. Si continúa, se pierde.",
       "refreshFailed": "Se guardó, pero no se pudo actualizar la página. Vuelve a cargarla para ver el cambio.",
       "sections": {
         "identity": "Identidad",
@@ -3880,6 +3911,7 @@
         "addCheck": "Agregar comprobación",
         "never": "nunca",
         "leaveBlankToKeep": "Guardado — deja el campo vacío para conservar el valor actual",
+        "stored": "Guardado",
         "snmpVersion": "Versión de SNMP",
         "pollingInterval": "Intervalo de sondeo (segundos)",
         "community": "Cadena de comunidad",
@@ -4060,6 +4092,7 @@
       "empty": {
         "title": "Todavía no se está monitoreando nada",
         "titleWithCheck": "Sin datos de estado SNMP",
+        "checkActive": "Hay una verificación de red activa para este activo, por lo que la accesibilidad sigue monitoreándose.",
         "descriptionWithCheck": "Hay una verificación de red activa para este activo, por lo que la accesibilidad sigue monitoreándose. Activa SNMP para recopilar también datos de estado.",
         "action": "Configurar monitoreo",
         "benefit": {
@@ -4254,6 +4287,7 @@
     "decommissionOldDevice": "Quitar dispositivo antiguo",
     "decommissionSucceeded": "Dispositivo antiguo quitado",
     "message": "Este dispositivo podría reemplazar a {{hostname}}: revisa y quita el registro antiguo.",
+    "messageNoAction": "Este dispositivo podría reemplazar a {{hostname}}.",
     "oldDeviceDecommissioned": "Dispositivo antiguo quitado: no queda nada por revisar.",
     "oldDeviceUnavailable": "El registro del dispositivo antiguo ya no está disponible.",
     "title": "Posible inscripción duplicada",
@@ -4519,6 +4553,9 @@
     "cancelled": "Acción en cola cancelada",
     "cancelFailed": "No se pudo cancelar la acción en cola",
     "loadFailed": "No se pudieron cargar las acciones en cola.",
+    "showAll": "Mostrar todas ({{number}})",
+    "showAllOrMore": "Mostrar todas ({{number}} o más)",
+    "showFewer": "Mostrar menos",
     "empty": "No hay acciones en cola",
     "powerHold": {
       "title": "{{action}} está esperando un comando en ejecución",
@@ -4544,7 +4581,7 @@
     "linkSearchDevices": "Buscar dispositivos",
     "linkSearchAssets": "Buscar activos de red",
     "linkMoreMatches": "Se muestran {{shown}} de {{total}}. Busque para acotar la lista.",
-    "linkNoneFound": "No hay coincidencias en esta organización.",
+    "linkNoneFound": "No hay coincidencias en el sitio de este activo.",
     "linkReadFailed": "No se pudo leer la lista.",
     "linkToDevice": "Vincular",
     "linkToAsset": "Vincular",
@@ -4627,7 +4664,7 @@
   },
   "hardwareHealth": {
     "title": "Almacenamiento y RAID",
-    "hardware": "Equipo",
+    "hardware": "Hardware",
     "ok": "Saludable",
     "warning": "Advertencia",
     "critical": "Crítico",
@@ -5257,6 +5294,7 @@
       "loadFailed": "No se pudieron cargar los mensajes.",
       "retry": "Reintentar",
       "loadMore": "Cargar más",
+      "backToList": "Volver a la lista",
       "selectPrompt": "Selecciona un mensaje para ver los detalles de entrega.",
       "detailLoadFailed": "No se pudo cargar este mensaje.",
       "notFound": "No se encontró este mensaje.",
@@ -5940,6 +5978,8 @@
     },
     "partnerRefusedReason": "No disponible: la regla usa una condición por organización o grupo de dispositivos, que no se puede usar en un grupo de todo el socio.",
     "lagHint": "La ventana de tiempo de esta regla es inferior a {{minutes}} minutos. Las reglas que dependen del tiempo se vuelven a evaluar cada {{minutes}} minutos, por lo que la actualización de la membresía puede demorarse hasta {{minutes}} minutos.",
+    "reviewHint": "Los scripts, las automatizaciones y las implementaciones de software se ejecutan en un dispositivo de este grupo solo después de que se admita en la lista de revisión del grupo: la regla usa {{fields}}, datos que informa el propio dispositivo.",
+    "reviewHintReferenced": "Los scripts, las automatizaciones y las implementaciones de software se ejecutan en un dispositivo de este grupo solo después de que se admita en la lista de revisión del grupo: la regla hace referencia a un grupo con lista de revisión ({{groups}}).",
     "notSavedTitle": "No se guardó con el grupo",
     "nameRequired": "El nombre del grupo es obligatorio.",
     "conditionRequired": "Agrega al menos una condición de filtro a un grupo dinámico.",
@@ -6332,6 +6372,9 @@
     },
     "toasts": {
       "commandSent": "{{action}}: comando enviado a {{hostname}}",
+      "commandQueued": "{{action}} en cola para {{hostname}}.",
+      "commandNeedsApproval": "{{action}} en cola para {{hostname}}. Se ejecuta solo después de que alguien apruebe el dispositivo.",
+      "commandExpires": "Vence el {{date}}.",
       "homebrewFailed": "No se pudo poner en cola la instalación de Homebrew para {{hostname}}",
       "homebrewQueued": "Instalación de Homebrew en cola para {{hostname}}. Se ejecuta como el usuario con sesión en la consola.",
       "sessionsCleared_one": "Se borró {{count}} sesión de {{hostname}}",
@@ -6546,7 +6589,13 @@
       "folder": "Carpeta de inicio",
       "service": "Servicio",
       "scheduled_task": "Tarea programada",
-      "login_item": "Ítem de inicio"
+      "login_item": "Ítem de inicio",
+      "run_key": "Registro",
+      "startup_folder": "Carpeta de inicio",
+      "launch_agent": "Agente de inicio (launchd)",
+      "launch_daemon": "Daemon de inicio (launchd)",
+      "cron": "Tarea de cron",
+      "init_d": "Script de init.d"
     },
     "totalBootTime": "Tiempo total de arranque",
     "join": {

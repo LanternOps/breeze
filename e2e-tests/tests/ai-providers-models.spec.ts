@@ -4,6 +4,9 @@ import { clearRefreshState } from '../test-helpers';
 import { persistStorageState } from '../auth-state';
 import { PartnerAiModelsPage } from '../pages/PartnerAiModelsPage';
 import { ScriptAuthoringPage } from '../pages/ScriptAuthoringPage';
+import { SPEC_LOCK_HOOK_MS, claimSpecLock } from '../helpers/specLock';
+import { AI_MODELS_LOCK } from '../helpers/topologyAiSeed';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * AI Providers & Models (W04, #7602): the browser slice of the registry UI.
@@ -55,13 +58,17 @@ test.describe('AI Providers & Models', () => {
   let ctx: BrowserContext;
   let authedPage: Page;
   let models: PartnerAiModelsPage;
+  let releaseModels: (() => void) | undefined;
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
-    ctx = await browser.newContext({ storageState: workerStorageState });
+  test.beforeAll(async ({ openWorkerContext }) => {
+    test.setTimeout(SPEC_LOCK_HOOK_MS);
+    releaseModels = await claimSpecLock(AI_MODELS_LOCK);
+    ctx = await openWorkerContext();
     authedPage = await ctx.newPage();
     models = new PartnerAiModelsPage(authedPage);
   });
   test.afterAll(async ({ workerStorageState }) => {
+    releaseModels?.();
     if (ctx) await persistStorageState(ctx, workerStorageState);
     await ctx?.close();
   });

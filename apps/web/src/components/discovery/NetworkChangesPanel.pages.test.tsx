@@ -121,6 +121,12 @@ describe('network changes past the first page', () => {
     expect(screen.queryByTestId('changes-load-more')).toBeNull();
   });
 
+  it('says it for one event', async () => {
+    stored = events(1);
+    panel();
+    expect(await screen.findByText('1 event loaded')).toBeInTheDocument();
+  });
+
   it('says "more" when the route gives no total', async () => {
     withTotal = false;
     stored = events(201);
@@ -182,7 +188,7 @@ describe('network changes past the first page', () => {
     await screen.findByText('400 of 700 events loaded');
     await selectAll();
     await acknowledgeSelected();
-    await waitFor(() => expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 400 event(s).' }));
+    await waitFor(() => expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 400 events.' }));
     expect(bulkCalls.map((ids) => ids.length)).toEqual([200, 200]);
     expect(await screen.findByText('300 events loaded')).toBeInTheDocument();
   });
@@ -198,7 +204,7 @@ describe('network changes past the first page', () => {
     await acknowledgeSelected();
     await waitFor(() => expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Second part refused' })));
     expect(await screen.findByText('200 events loaded')).toBeInTheDocument();
-    expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 200 event(s).' });
+    expect(toasts).toHaveBeenCalledWith({ type: 'success', message: 'Acknowledged 200 events.' });
     // The question stays, about the ones that are left: a second answer sends those alone.
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Acknowledge the ticked events (200)');
     await act(async () => { fireEvent.click(screen.getByTestId('changes-acknowledge-confirm')); });

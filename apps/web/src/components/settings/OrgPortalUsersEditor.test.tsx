@@ -66,6 +66,16 @@ beforeEach(() => {
 });
 
 describe('OrgPortalUsersEditor', () => {
+  it('a long address breaks before its @ first, and inside a word only where nothing else helps', async () => {
+    fetchWithAuth.mockResolvedValue(ok({ data: [
+      { id: 'pu-1', email: 'firstname.lastname@example.com', name: 'A', status: 'active', effectiveStatus: 'active', lastLoginAt: null, invitedAt: null, browserAccess: 'none', identityProviders: [] },
+    ] }));
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    const address = await screen.findByText('firstname.lastname@example.com');
+    expect(address.innerHTML).toBe('firstname.lastname<wbr>@example.com');
+    expect(address).not.toHaveClass('break-all');
+  });
+
   it('badges show identity providers and no browser access', async () => {
     fetchWithAuth.mockResolvedValue(ok({ data: [
       { id: 'pu-1', email: 'a@acme.example', name: 'A', status: 'active', effectiveStatus: 'active', lastLoginAt: null, invitedAt: null, browserAccess: 'none', identityProviders: ['entra', 'google'] },
@@ -190,7 +200,7 @@ describe('OrgPortalUsersEditor', () => {
 
     const notice = await screen.findByTestId('portal-users-refresh-error');
     expect(notice).toHaveAttribute('role', 'alert');
-    expect(screen.getByTestId('portal-users-table-row-a')).toBeInTheDocument();
+    expect(shownUsers()).toEqual(['b', 'c']);
     expect(screen.getAllByLabelText('Select r1@acme.example')[0]!).toBeChecked();
     for (const id of ['portal-users-bulk-invite', 'portal-user-disable-a', 'portal-user-delete-a', 'portal-user-delete-b',
       'portal-user-resend-b', 'portal-user-enable-c', 'portal-user-identity-restore-i1', 'portal-user-identity-remove-i1']) {

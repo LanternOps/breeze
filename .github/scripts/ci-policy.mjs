@@ -24,6 +24,7 @@ export const POLICY_FILES = Object.freeze([
   // Route a changed own test to the job that runs it (routeOwnTest).
   'apps/api/vitest.integration.config.ts',
   'e2e-tests/playwright.auth-browser-transition.config.ts',
+  'e2e-tests/playwright.narrow-windows.config.ts',
   'e2e-tests/playwright.topology-worker.config.ts',
   // Named integration suites (W07b1) and the selector that reads them on PR
   // runs and in the integration sequencer (W07b2, shadow).

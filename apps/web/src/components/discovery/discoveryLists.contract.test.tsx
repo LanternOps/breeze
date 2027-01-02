@@ -96,6 +96,20 @@ const open = async (address: string, text: string): Promise<HTMLElement> => {
 };
 const rowOf = (text: string): HTMLElement => desktop().getAllByText(starting(text))[0].closest('tr')!;
 
+const heads = () => desktop().getAllByRole('columnheader').map((head) => head.textContent).filter(Boolean);
+
+describe('the columns that a narrow window shows first', () => {
+  it('are the event and its state in the network changes', async () => {
+    await open('/discovery#changes', 'host-new');
+    expect(heads()).toEqual(['Event', 'Status', 'Profile', 'Detected', 'Linked Device', 'Row actions']);
+  });
+
+  it('are the schedule and the known assets in the baselines', async () => {
+    await open('/discovery#baselines', '10.0.0.0/24');
+    expect(heads()).toEqual(['Subnet', 'Schedule', 'Known assets', 'Site', 'Last scan', 'Row actions']);
+  });
+});
+
 describe('Discovery profiles', () => {
   const ACTIONS = ['View jobs', 'Run now', 'Edit profile', 'Delete profile'];
 

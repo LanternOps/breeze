@@ -15,6 +15,7 @@ import HashLink from '../shared/HashLink';
 import ReliabilityBaselineSection, { type ReliabilityBaselineDetails } from './ReliabilityBaselineSection';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useDeviceTimezone } from './deviceTimezone';
 
 type ReliabilityTopIssue = {
   type: 'crashes' | 'hangs' | 'services' | 'hardware' | 'uptime';
@@ -145,6 +146,10 @@ function factorCount30d(snapshot: ReliabilitySnapshot, factor: string): number |
   }
 }
 
+/** The factors with words of their own in every language. A new one shows the English label of the answer. */
+const NAMED_FACTORS = new Set(['uptime', 'crashes', 'hangs', 'serviceFailures', 'hardwareErrors']);
+
+/** Goes to the AI chat, so it stays English. */
 function buildReliabilitySeedPrompt(snapshot: ReliabilitySnapshot, drivers: ReliabilityDriver[]): string {
   const mtbf = snapshot.mtbfHours === null ? 'unknown' : `${Math.round(snapshot.mtbfHours)}h`;
   const driverText = drivers.length > 0
@@ -160,10 +165,10 @@ function buildReliabilitySeedPrompt(snapshot: ReliabilitySnapshot, drivers: Reli
   ].join(' ');
 }
 
-function formatDate(value: string): string {
+function formatDate(value: string, timeZone: string | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return formatDateTime(date, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return formatDateTime(date, { timeZone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 // Points a factor currently contributes to the overall score (weight × health).
@@ -307,11 +312,11 @@ const EVENT_LOG_LINK_CLASS =
   'ml-2 underline decoration-muted-foreground/40 underline-offset-2 transition-colors hover:decoration-current hover:text-foreground ' +
   'rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1';
 
-function formatOffenderWhen(value: string | null): string | null {
+function formatOffenderWhen(value: string | null, timeZone: string | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return formatDateTime(date, { month: 'short', day: 'numeric' });
+  return formatDateTime(date, { timeZone, month: 'short', day: 'numeric' });
 }
 
 function OffenderGroup({
@@ -327,6 +332,7 @@ function OffenderGroup({
   testId: string;
   linkFor: (offender: ReliabilityOffender) => EventLogLink | null;
 }) {
+  const timezone = useDeviceTimezone();
   if (offenders.length === 0) return null;
   return (
     <div data-testid={testId}>
@@ -336,7 +342,7 @@ function OffenderGroup({
       </div>
       <ul className="mt-2 space-y-1.5">
         {offenders.map((offender) => {
-          const when = formatOffenderWhen(offender.lastOccurrence);
+          const when = formatOffenderWhen(offender.lastOccurrence, timezone);
           const link = linkFor(offender);
           return (
             <li key={offender.key} className="flex items-center justify-between gap-3 text-sm">
@@ -377,6 +383,7 @@ function OffenderGroup({
 export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPanelProps) {
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const mlFlags = useMlFeatureFlags(useRecordOrgId());
   const [snapshot, setSnapshot] = useState<ReliabilitySnapshot | null>(null);
@@ -606,6 +613,8 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
     );
   }
 
+  const factorName = (driver: ReliabilityDriver): string =>
+    NAMED_FACTORS.has(driver.factor) ? t(/* i18n-dynamic */ `deviceReliabilityPanel.factors.${driver.factor}`) : driver.label;
   const ageDays = deviceAgeDays(snapshot.enrolledAt);
   // Workstation-profile devices score uptime at 0% weight (they sleep/reboot by
   // design), so a perfect uptime% next to a low score reads as a contradiction —
@@ -615,7 +624,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
   const uptimeDriver = (snapshot.drivers ?? []).find((driver) => driver.factor === 'uptime');
   const topDrag = (snapshot.drivers ?? [])[0];
   const topDragCount = topDrag ? factorCount30d(snapshot, topDrag.factor) : null;
-  const atRiskDragLabel = topDrag?.label ?? (
+  const atRiskDragLabel = topDrag ? factorName(topDrag) : (
     snapshot.topIssues[0]
       ? t(/* i18n-dynamic */ `deviceReliabilityPanel.issueLabels.${issueLabels[snapshot.topIssues[0].type]}`)
       : null
@@ -634,7 +643,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
     if (!scoringWindow) return null;
     const { sources, exact } = eventLogSources(snapshot.osType, row, driver);
     const source = sources?.join(', ');
-    const fmt = (iso: string) => formatDateTime(new Date(iso), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const fmt = (iso: string) => formatDateTime(new Date(iso), { timeZone: timezone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     const range = { from: fmt(scoringWindow.from), to: fmt(scoringWindow.to) };
     const label = exact ? t('deviceReliabilityPanel.eventLogLinkExact') : t('deviceReliabilityPanel.eventLogLinkWindow');
     return {
@@ -719,14 +728,14 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   <span data-testid="reliability-top-drag">{t('deviceReliabilityPanel.biggestDrag')}</span>
                   <HelpTooltip
                     text={t('deviceReliabilityPanel.biggestDragTooltip', {
-                      label: topDrag.label,
+                      label: factorName(topDrag),
                       score: topDrag.score,
                       weight: topDrag.weight,
                     })}
                   />
                 </div>
                 <div className="text-sm font-medium">
-                  {topDrag.label}
+                  {factorName(topDrag)}
                   {topDragCount !== null && (
                     <span className="text-muted-foreground"> · {formatCount(topDragCount)} {windowPhrase}</span>
                   )}
@@ -763,7 +772,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
               aria-label={t('deviceReliabilityPanel.scoreBreakdownAria', {
                 items: scoredFactors
                   .map((driver) => t('deviceReliabilityPanel.scoreBreakdownItem', {
-                    label: driver.label,
+                    label: factorName(driver),
                     earned: Math.round(earnedPoints(driver)),
                     weight: Math.round(driver.weight),
                   }))
@@ -777,7 +786,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   className="h-2 bg-muted"
                   style={{ width: `${driver.weight}%` }}
                   title={t('deviceReliabilityPanel.factorTitle', {
-                    label: driver.label,
+                    label: factorName(driver),
                     earned: Math.round(earnedPoints(driver)),
                     weight: Math.round(driver.weight),
                     score: driver.score,
@@ -795,7 +804,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
               />
             </div>
           )}
-          <p className="mt-2 text-xs text-muted-foreground">{t('deviceReliabilityPanel.updated', { date: formatDate(snapshot.computedAt) })}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{t('deviceReliabilityPanel.updated', { date: formatDate(snapshot.computedAt, timezone) })}</p>
         </div>
 
         <div className="flex flex-col items-start gap-2 xl:items-end">
@@ -847,7 +856,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
               const factorLink =
                 LINKED_FACTORS.has(driver.factor) &&
                 (problem || (unweighted && (factorCount30d(snapshot, driver.factor) ?? 0) > 0))
-                  ? buildEventLogLink({ factor: driver.factor }, driver.label)
+                  ? buildEventLogLink({ factor: driver.factor }, factorName(driver))
                   : null;
               const eventLogLinkEl = factorLink ? (
                 <HashLink
@@ -869,9 +878,9 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2"
                   title={
                     unweighted
-                      ? t('deviceReliabilityPanel.notScoredTitle', { label: driver.label })
+                      ? t('deviceReliabilityPanel.notScoredTitle', { label: factorName(driver) })
                       : t('deviceReliabilityPanel.scoredTitle', {
-                          label: driver.label,
+                          label: factorName(driver),
                           score: driver.score,
                           earned: formatNumber(earnedPoints(driver), { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
                           weight: driver.weight,
@@ -879,7 +888,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   }
                 >
                   <span className={`w-36 shrink-0 text-sm font-medium ${problem ? '' : 'text-muted-foreground'}`}>
-                    {driver.label}
+                    {factorName(driver)}
                   </span>
                   <span className="min-w-0 flex-1 text-xs text-muted-foreground">
                     {unweighted ? (

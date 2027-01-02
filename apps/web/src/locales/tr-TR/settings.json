@@ -625,8 +625,8 @@
         "partner": "İş ortağı varsayılanı",
         "none": "Varsayılan yok"
       },
-      "noCrossFunding": "Breeze kredileri ile iş ortağının kendi anahtarı arasında yedeğe geçme",
-      "crossFundingLocked": "İş ortağı tarafından izin verilmiyor",
+      "noCrossFunding": "Yalnızca aynı şekilde ödenen yedek modelleri kullan: Breeze kredileriyle veya iş ortağının kendi anahtarıyla",
+      "crossFundingLocked": "Her zaman açık: iş ortağı ikisi arasında geçişe izin vermiyor",
       "fallbackInherit_one": "Devral — {{count}} yedek model (iş ortağı)",
       "fallbackInherit_other": "Devral — {{count}} yedek model (iş ortağı)",
       "fallbackOnlyThese": "Yalnızca bu yedek modeller",
@@ -1242,10 +1242,10 @@
   },
   "partnerRemoteAccess": {
     "title": "Uzaktan Araç Sağlayıcıları",
-    "description": "Kullanıcılar bir cihazda <connect>Masaüstüne Bağlan</connect> seçeneğine tıkladığında başlatılacak üçüncü taraf uzak masaüstü araçlarını (RustDesk, TeamViewer, AnyDesk, vb.) yapılandırın. Her cihazın, yapılandırılmış anahtarın altındaki özel alanlarında eşleşen cihaz başına tanımlayıcı ayarına ihtiyacı vardır. Varsayılan sağlayıcı olmadan yerleşik WebRTC masaüstü oturumu kullanılır.",
+    "description": "Kullanıcılar bir cihazda <connect>Masaüstüne Bağlan</connect> seçeneğine tıkladığında başlatılacak üçüncü taraf uzak masaüstü araçlarını (RustDesk, TeamViewer, AnyDesk, vb.) yapılandırın. Her cihazın, yapılandırılmış anahtarın altındaki özel alanlarında eşleşen cihaz başına tanımlayıcı ayarına ihtiyacı vardır. Varsayılan sağlayıcı olmadan Breeze Viewer kullanılır.",
     "addProvider": "Sağlayıcı ekle",
-    "builtIn": "Yerleşik (Breeze WebRTC masaüstü oturumu)",
-    "builtInDescription": "Varsayılan. Connect Desktop, cihazda bir tarayıcı içi WebRTC oturumu açar. Hiçbir üçüncü taraf aracı dahil değildir.",
+    "builtIn": "Yerleşik (Breeze Viewer)",
+    "builtInDescription": "Varsayılan. “Masaüstünü Bağlayın”, Breeze Viewer uygulamasını açar ve cihaza bağlar. Üçüncü taraf bir araç kullanılmaz.",
     "empty": "Ek uzaktan araç sağlayıcısı yapılandırılmadı. RustDesk, ScreenConnect, TeamViewer vb. entegre etmek için <add>Sağlayıcı ekle</add> seçeneğini tıklayın.",
     "default": "Varsayılan",
     "removeProvider": "Sağlayıcıyı kaldır",
@@ -1693,54 +1693,6 @@
     "previewHeadline": "Hesabınızda oturum açın",
     "previewDescription": "Teknisyen oturum açma ekranının yaklaşık önizlemesi.",
     "save": "Marka bilinci oluşturmayı koruyun"
-  },
-  "brandingEditor": {
-    "imagePreview": "{{title}} önizleme",
-    "selectedFile": "Seçilen: {{fileName}}",
-    "fetchFailed": "Markalama getirilemedi",
-    "loadFailed": "Markalama yüklenemedi",
-    "noOrganization": "Hiçbir kuruluş seçilmedi",
-    "saveFailed": "Markalama kaydedilemedi",
-    "uploadFailed": "Marka varlıkları yüklenemedi",
-    "saved": "Markalama ayarları kaydedildi.",
-    "saveError": "Markalama kaydedilirken bir şeyler ters gitti.",
-    "resetSuccess": "Değişiklikler son kaydedilen duruma sıfırlanır.",
-    "loading": "Markalama ayarları yükleniyor...",
-    "title": "Markalama editörü",
-    "description": "{{name}} için logoları, renkleri ve stili özelleştirin.",
-    "reset": "Sıfırla",
-    "save": "Marka bilinci oluşturmayı koruyun",
-    "logos": "Logolar",
-    "lightLogo": "Işık modu logosu",
-    "lightLogoDescription": "E-postalarda ve portalda açık renkli arka planda görüntülenir.",
-    "logoHelp": "SVG veya PNG, önerilen 512x512.",
-    "darkLogo": "Karanlık mod logosu",
-    "darkLogoDescription": "Koyu arka planlarda ve karanlık modda görüntülenir.",
-    "favicon": "Site simgesi",
-    "browserIcon": "Tarayıcı simgesi",
-    "browserIconDescription": "Tarayıcı sekmelerinde ve yer imlerinde kullanılır.",
-    "browserIconHelp": "ICO, PNG veya SVG (en az 32x32).",
-    "primaryColor": "Ana renk",
-    "secondaryColor": "İkincil renk",
-    "customCss": "Özel CSS (gelişmiş)",
-    "customCssHelp": "CSS, kaydedildikten sonra portalınıza ve e-posta şablonlarınıza eklenir.",
-    "livePreview": "Canlı önizleme",
-    "emailPreview": "E-posta şablonu önizlemesi",
-    "lightLogoPreview": "Işık logosu önizlemesi",
-    "weeklySummary": "Haftalık etkinlik özeti",
-    "helloPreview": "Merhaba Priya,",
-    "emailBodyPreview": "Bu hafta 12 bileti kapattınız. Ortalama yanıt süreniz 23 dakikaydı.",
-    "viewDashboard": "Kontrol panelini görüntüle",
-    "questions": "Sorularınız mı var? {{email}}",
-    "portalPreview": "Portal markalama önizlemesi",
-    "faviconPreview": "Site simgesi önizlemesi",
-    "portalLogoPreview": "Portal logosu önizlemesi",
-    "newRequest": "Yeni istek",
-    "openRequests": "İstekleri aç",
-    "csatScore": "CSAT puanı",
-    "darkLogoPreview": "Koyu logo önizlemesi",
-    "darkHeader": "Karanlık mod başlığı",
-    "darkAssetsPreview": "Karanlık varlıkların önizlemesi"
   },
   "enrollmentKeys": {
     "createFailed": "Kayıt anahtarı oluşturulamadı",
@@ -2223,6 +2175,7 @@
       "load": "Onay güvenliği politikası yüklenemedi.",
       "save": "Onay güvenliği politikası kaydedilemedi."
     },
+    "noPartner": "Hesabınız hiçbir iş ortağına ait değil; bu nedenle bu kuruluşun iş ortağının kuralı burada gösterilemez.",
     "scopeNote": "Bu kuralı tüm kuruluşlar için iş ortağı hesabınız belirler. Yalnızca iş ortağı ayarlarında değiştirilebilir.",
     "partnerSettingsLink": "İş ortağı ayarlarında onay güvenliğini aç"
   },
@@ -2997,7 +2950,7 @@
     "disabled": "Devre Dışı",
     "managedByPartner": "İş ortağı tarafından yönetiliyor",
     "approvalMode": "Onay Modu",
-    "perStepDefault": "Adım Başına (varsayılan)",
+    "perStepDefault": "Adım Başına",
     "actionPlan": "Eylem Planı",
     "autoApprove": "Otomatik Onayla",
     "hybridPlanAbort": "Hibrit Plan + İptal",
@@ -3072,12 +3025,12 @@
   },
   "aiAgentsPage": {
     "schedules": {
-      "title": "Zamanlanmış taramalar",
-      "description": "Bu aracının filo taramasını çalıştıran cron zamanlamaları. Temel çizgiyi iş ortakları belirler; kuruluşlar yalnızca daraltabilir.",
-      "partnerOnly": "Tarama zamanlamaları yalnızca iş ortağı genelindeki bir aracıya eklenebilir.",
+      "title": "Zamanlamalar",
+      "description": "Bu aracıyı başlatan cron zamanlamaları. Temel çizgiyi iş ortakları belirler; kuruluşlar yalnızca daraltabilir.",
+      "partnerOnly": "Zamanlamalar yalnızca iş ortağı genelindeki bir aracıya eklenebilir.",
       "loading": "Zamanlamalar yükleniyor…",
-      "loadFailed": "Tarama zamanlamaları yüklenemedi.",
-      "empty": "Henüz tarama zamanlaması yok.",
+      "loadFailed": "Zamanlamalar yüklenemedi.",
+      "empty": "Henüz zamanlama yok.",
       "add": "Zamanlama ekle",
       "edit": "Düzenle",
       "save": "Zamanlamayı kaydet",
@@ -3115,9 +3068,9 @@
       "overrideHint": "Bu kuruluşun, iş ortağı temel çizgisini geçersiz kılması. Her zaman temel çizginin sıklığıyla çalışır.",
       "overrideSummary": "Bu kuruluş: {{state}} · {{kinds}}",
       "overrideSummaryNarrative": "Bu kuruluş: {{state}}",
-      "tightenOnly": "Geçersiz kılma temel çizgiyi yalnızca daraltabilir: taramayı kapatabilir veya denetim çıkarabilir, asla ekleyemez.",
+      "tightenOnly": "Geçersiz kılma temel çizgiyi yalnızca daraltabilir: çalışmaları kapatabilir veya denetim çıkarabilir, asla ekleyemez.",
       "noKinds": "Denetim yok",
-      "lastRun": "Son çalışma {{at}} · {{total}} kuruluştan {{admitted}} tanesi tarandı, {{skipped}} atlandı.",
+      "lastRun": "Son çalışma {{at}} · {{total}} kuruluştan {{admitted}} tanesi için başlatıldı, {{skipped}} atlandı.",
       "nextRun": "Sonraki çalışma {{at}} ({{timezone}})",
       "nextRunInvalid": "Geçersiz zamanlama",
       "nextRunNone": "Önümüzdeki bir yıl içinde çalışma yok.",
@@ -3146,7 +3099,7 @@
         "baselineIsOverride": "O zamanlama zaten bir geçersiz kılma. Geçersiz kılmalar zincirlenemez.",
         "baselineNotPartnerRow": "O temel çizginin sahibi yok ve geçersiz kılınamaz.",
         "baselineAgentMismatch": "O temel çizgi başka bir aracıya ait.",
-        "agentNotPartnerWide": "Tarama zamanlamaları iş ortağı genelinde bir aracı gerektirir.",
+        "agentNotPartnerWide": "Zamanlamalar yalnızca iş ortağı genelindeki bir aracıya eklenebilir.",
         "agentKindNotTriage": "Yalnızca bir triyaj aracısı zamanlanabilir.",
         "agentKindNotDesigner": "Bir filo tasarımı zamanlaması bir Filo tasarımcısı aracısını hedeflemelidir.",
         "agentKindNotPatch": "Bir yama planı zamanlaması bir Yama aracısını hedeflemelidir.",
@@ -3362,6 +3315,7 @@
       "severities": "En az bir uyarı önem derecesi seçin.",
       "org": "Kuruluşa ait bir aracı oluşturmadan önce bir kuruluş seçin.",
       "allKindsTaken": "Bu sahip için her aracı türünün zaten bir aracısı var. Bunun yerine var olan bir aracıyı düzenleyin.",
+      "actAck": "Önce “Bu aracının yapabilecekleri” altındaki ifadeyi onaylayın.",
       "unsavedSchedule": "Kaydedilmemiş bir zamanlamanız var. Aracıyı kaydetmeden önce onu kaydedin veya iptal edin."
     },
     "editor": {
@@ -3371,7 +3325,8 @@
       "scopeLegend": "Şunun için geçerli",
       "allOrgs": "Tüm kuruluşlar",
       "allOrgsHint": "(iş ortağı genelinde temel çizgi)",
-      "thisOrg": "Yalnızca bu kuruluş"
+      "thisOrg": "Yalnızca bu kuruluş",
+      "thisOrgNeedsOrg": "Önce başlıktan bir kuruluş seçin."
     },
     "sections": {
       "scope": "Ne zaman çalışır",
@@ -5587,6 +5542,7 @@
         "read_only": "Salt okunur: aracı için her zaman kullanılabilir, bu nedenle bu girişin hiçbir etkisi yok."
       },
       "remove": "Kaldır",
+      "removeFor": "Kaldır: {{name}}",
       "operationsCount_one": "{{total}} işlemden {{selected}} tanesi",
       "operationsCount_other": "{{total}} işlemden {{selected}} tanesi",
       "capabilityCount_one": "{{count}} yetenek",
@@ -5596,9 +5552,11 @@
       "ungrantedOperations_one": "İncelenecek {{count}} verilmemiş işlem",
       "ungrantedOperations_other": "İncelenecek {{count}} verilmemiş işlem",
       "ungrantedOperationsReview": "İncele",
+      "ungrantedOperationsReviewFor": "İncele: {{name}}",
       "ungrantedOperationsHint": "Bu yetenek tamamıyla seçildi, ancak bu aracı bu işlemlere sahip değil. Sahip olması gerekenleri işaretleyin, ardından kaydedin. “İzlemeyi bırak” bu notu kaldırır ve hiçbir izin vermez.",
       "ungrantedOperationTag": "Verilmedi",
       "ungrantedOperationsStopTracking": "İzlemeyi bırak",
+      "ungrantedOperationsStopTrackingFor": "İzlemeyi bırak: {{name}}",
       "highImpactConfirm": {
         "title": "“{{capability}}” yeteneğindeki işlemlere izin verilsin mi?",
         "message_one": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
@@ -6729,10 +6687,6 @@
       "use": "Kullanma"
     }
   },
-  "roleSelector": {
-    "currentRole": "Mevcut görev",
-    "assignNewRole": "Yeni rol ata"
-  },
   "rolesPage": {
     "loadingRoles": "Roller yükleniyor...",
     "accessDenied": "Rolleri yönetme izniniz yok.",
@@ -7589,12 +7543,14 @@
       "settingsSaved": "Ayarlar kaydedildi",
       "typeSaved": "Kuruluş türü kaydedildi"
     },
+    "extensionsEmpty": "Hiçbir uzantı bir kuruluşa ayar eklemiyor.",
     "errors": {
       "fetchDetails": "Kuruluş ayrıntıları getirilemedi",
       "generic": "Bir hata oluştu",
       "saveName": "Kuruluş adı kaydedilemedi",
       "saveSettings": "Ayarlar kaydedilemedi",
-      "saveType": "Kuruluş türü kaydedilemedi"
+      "saveType": "Kuruluş türü kaydedilemedi",
+      "providerOnly": "Bu sayfa hizmet sağlayıcınızın ekibi içindir. Bu ayarlara sizin için bakabilir veya onları değiştirebilirler."
     }
   },
   "pax8": {
@@ -8646,7 +8602,7 @@
     },
     "orgAccess": {
       "title": "Kuruluş erişimi",
-      "description": "Bir iş ortağının hangi kuruluşlara erişebileceğini seçin.",
+      "description": "Bu kişinin hangi kuruluşlara erişebileceğini seçin.",
       "level": "Erişim düzeyi",
       "all": "Tüm kuruluşlar",
       "selected": "Belirli kuruluşlar",
@@ -9735,6 +9691,8 @@
     }
   },
   "wispMemory": {
+    "tabRefusedPermission": "“{{tab}}” gösterilemiyor: rolünüzde {{permission}} izni eksik. Gerekiyorsa bir yöneticiden erişim isteyin.",
+    "tabRefusedAllOrganizations": "“{{tab}}” gösterilemiyor: yalnızca tüm kuruluşlara erişimi olan kişiler içindir. Gerekiyorsa bir yöneticiden erişim isteyin.",
     "title": "Wisp belleği",
     "description": "Wisp’in sizin, bir müşteri veya tüm ekibiniz için hatırladıklarını inceleyin; onaylayın veya geri çekin.",
     "tabs": {

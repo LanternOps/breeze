@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import RegistryEditor, { type RegistryValue } from './RegistryEditor';
 import { ActionError } from '@/lib/runAction';
 
@@ -209,5 +210,70 @@ describe('the focus while the registry saves and reads again', () => {
     expect(onGetValues).toHaveBeenCalledTimes(2);
     await act(async () => { again.resolve(listed([text('Shell', 'x')])); });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Registry Editor' })).toHaveFocus());
+  });
+});
+
+it('the number of values is said only once they are read', async () => {
+  const answer = Promise.withResolvers<ReturnType<typeof listed<RegistryValue>>>();
+  show({ onGetValues: () => answer.promise });
+  await screen.findByRole('treeitem', { name: /A/ }).catch(() => null);
+  expect(screen.queryByText(/^\d+ values?$/)).toBeNull();
+  await act(async () => { answer.resolve(listed([text('Shell', 'explorer'), text('Theme', 'dark')])); });
+  expect(screen.getByText('2 values')).toBeInTheDocument();
+});
+
+it('no number of values stands beside a failed read', async () => {
+  show({ onGetValues: async () => { throw new Error('The device is offline.'); } });
+  await screen.findByText(/The device is offline\./);
+  expect(screen.queryByText(/^\d+ values?$/)).toBeNull();
+});
+
+describe('leaving the page with an entry that is not saved', () => {
+  const held = () => {
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const stays = !confirmLeave();
+    leave.mockRestore();
+    return stays;
+  };
+
+  it('a changed value holds the page until it is dropped', async () => {
+    show();
+    const { window } = await editShell();
+    expect(held()).toBe(false);
+    await userEvent.type(within(window).getByLabelText('Value Data'), '!');
+    expect(held()).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await openWith(within(await dialog('Discard unsaved changes?')).getByRole('button', { name: 'Discard changes' }));
+    expect(held()).toBe(false);
+  });
+});
+
+describe('the name of a new key that is not created', () => {
+  const openKey = async () => {
+    show();
+    const opener = await screen.findByTestId('registry-new-key');
+    await openWith(opener);
+    return { opener, window: await dialog('New Key') };
+  };
+
+  it('nothing typed: it closes without a question', async () => {
+    await openKey();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each(['Escape', 'Close', 'Cancel'])('%s asks once, and the page is held', async (way) => {
+    const { opener, window: shown } = await openKey();
+    await userEvent.type(within(shown).getByLabelText('Key Name'), 'Settings');
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    expect(confirmLeave()).toBe(false);
+    leave.mockRestore();
+    if (way === 'Escape') await userEvent.keyboard('{Escape}');
+    else await openWith(within(shown).getByRole('button', { name: way }));
+    await dialog('Discard unsaved changes?');
+    expect(within(shown).getByLabelText('Key Name')).toHaveValue('Settings');
+    await openWith(screen.getByTestId('settings-discard-confirm'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
   });
 });

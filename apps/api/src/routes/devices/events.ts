@@ -40,6 +40,15 @@ const eventsParamSchema = z.object({
 
 const eventsQuerySchema = z.object({
   search: z.string().max(200).optional(),
+  // Comma-separated codes of the actions that the page shows under the words of
+  // `search` in its own language. They only widen that search; the service passes
+  // over a code it does not know, so that a newer page does not fail.
+  searchActions: z
+    .string()
+    .max(8000)
+    .optional()
+    .transform((v) => v?.split(',').map((s) => s.trim()).filter(Boolean))
+    .pipe(z.array(z.string()).max(250).optional()),
   category: eventCategorySchema.optional(),
   result: z.enum(AUDIT_RESULTS).optional(),
   initiatedBy: z
@@ -92,7 +101,7 @@ eventsRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const { id: deviceId } = c.req.valid('param');
-    const { search, category, result, initiatedBy, from, to, page, limit, actions, withTotal, includeAutomated } =
+    const { search, searchActions, category, result, initiatedBy, from, to, page, limit, actions, withTotal, includeAutomated } =
       c.req.valid('query');
 
     const device = await getDeviceWithOrgAndSiteCheck(c, deviceId, auth);
@@ -104,6 +113,6 @@ eventsRoutes.get(
     }
 
 
-    return c.json(await queryDeviceEventFeed(device, { search, category, result, initiatedBy, from, to, page, limit, actions, withTotal, includeAutomated }));
+    return c.json(await queryDeviceEventFeed(device, { search, searchActions, category, result, initiatedBy, from, to, page, limit, actions, withTotal, includeAutomated }));
   }
 );

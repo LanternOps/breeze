@@ -1,46 +1,40 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { formatNumber } from '../../lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
-import { formatMoney, type InvoiceReload } from './invoiceTypes';
+import type { InvoiceReload } from './invoiceTypes';
 import { formatDate } from './shared/format';
-
-/** One line of GET /invoices/:id/time-changes: its time entry was corrected after the draft was created. */
-export interface TimeChange {
-  lineId: string;
-  description: string | null;
-  workDate: string | null;
-  lineQuantity: string;
-  lineTotal: string;
-  entryQuantity: string;
-  entryTotal: string;
-}
+import { comesOffText, fromHours, shownChange, sourceValue, startsUnticked, type SourceChange, type SourceChangesAnswer, type TimeChange } from './sourceChanges';
 
 interface Question {
   invoiceId: string;
-  lines: TimeChange[];
-  then: () => void;
+  lines: SourceChange[];
+  /** The API names everything that differs and checks the answer once more at the issue; an older one knows hours only. */
+  checked: boolean;
+  then: Then;
 }
+/** The answer that the issue has to carry; undefined when the API does not check one, or nothing could be read. */
+type Then = (answer?: SourceChangesAnswer) => void;
 
 /**
- * Before a draft is issued: when time entries were corrected since, ask which
- * hours to bill (#15335). `ask(then)` goes on to `then` at once when nothing
- * differs, else after the answer. `then` opens the issue's own question, so
- * nothing is issued here.
+ * Before a draft is issued: when time entries or parts were changed, written
+ * off or deleted since, ask what to bill (#15335). `ask(then)` goes on to
+ * `then` at once when nothing differs, else after the answer. `then` opens the
+ * issue's own question, so nothing is issued here.
  */
-export function useTimeChangesQuestion({ invoiceId, currency, hasTimeLines, canEdit, refresh }: {
+export function useTimeChangesQuestion({ invoiceId, currency, hasSourceLines, canEdit, refresh }: {
   invoiceId: string;
   currency: string;
-  hasTimeLines: boolean;
+  /** A line bills a time entry or a part; else there is nothing to compare. */
+  hasSourceLines: boolean;
   canEdit: boolean;
   refresh: InvoiceReload;
-}): { ask: (then: () => void) => void; checking: boolean; dialog: ReactNode } {
+}): { ask: (then: Then, again?: boolean) => void; checking: boolean; dialog: ReactNode } {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t);
   const [checking, setChecking] = useState(false);
@@ -51,29 +45,37 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasTimeLines, canE
   const shownInvoice = useRef(invoiceId);
   shownInvoice.current = invoiceId;
 
-  const ask = useCallback((then: () => void) => {
-    if (!hasTimeLines) { then(); return; }
+  // `again`: the server just refused because something changed. Without a new answer nothing goes on then.
+  const ask = useCallback((then: Then, again = false) => {
+    if (!hasSourceLines) { then(); return; }
     if (busy.current) return;
     busy.current = true;
     setChecking(true);
     void (async () => {
-      let lines: TimeChange[] | null = null;
+      let lines: SourceChange[] | null = null;
+      let checked = false;
       try {
         const res = await fetchWithAuth(`/invoices/${invoiceId}/time-changes`);
-        const body = res.ok ? ((await res.json()) as { data?: { lines?: TimeChange[] } }) : null;
-        if (Array.isArray(body?.data?.lines)) lines = body.data.lines;
+        const body = res.ok ? ((await res.json()) as { data?: { lines?: TimeChange[]; changes?: SourceChange[] } }) : null;
+        checked = Array.isArray(body?.data?.changes);
+        if (Array.isArray(body?.data?.changes)) lines = body.data.changes;
+        else if (Array.isArray(body?.data?.lines)) lines = body.data.lines.map(fromHours);
       } catch { /* said below */ }
       busy.current = false;
       setChecking(false);
       if (shownInvoice.current !== invoiceId) return;
       if (lines === null) showToast({ type: 'warning', message: stableT('invoiceActions.timeChanges.notChecked') });
-      if (!lines?.length) { then(); return; }
-      setLeft(new Set());
-      setQuestion({ invoiceId, lines, then });
+      if (lines === null && again) return;
+      if (!lines?.length) { then(checked ? { kept: [], taken: [] } : undefined); return; }
+      setLeft(startsUnticked(lines));
+      setQuestion({ invoiceId, lines, checked, then });
     })();
-  }, [hasTimeLines, invoiceId, stableT]);
+  }, [hasSourceLines, invoiceId, stableT]);
 
-  const chosen = question?.lines.filter((l) => !left.has(l.lineId)) ?? [];
+  const ticked = (line: SourceChange) => !line.keepable || !left.has(line.lineId);
+  const chosen = question?.lines.filter(ticked) ?? [];
+  // Issuing refuses a line that has nothing behind it any more: the invoice cannot stay as it is.
+  const mustChange = question?.lines.some((l) => !l.keepable) ?? false;
   const takeOver = async () => {
     if (!question || saving || chosen.length === 0) return;
     setSaving(true);
@@ -82,31 +84,46 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasTimeLines, canE
         request: () => fetchWithAuth(`/invoices/${invoiceId}/time-changes`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lines: chosen.map(({ lineId, entryQuantity }) => ({ lineId, entryQuantity })) }),
+          body: JSON.stringify(question.checked
+            ? { changes: chosen.map(shownChange) }
+            : { lines: chosen.map(({ lineId, sourceQuantity }) => ({ lineId, entryQuantity: sourceQuantity })) }),
         }),
         errorFallback: t('invoiceActions.timeChanges.error'),
         successMessage: t('invoiceActions.timeChanges.takenOver', { count: chosen.length }),
-        friendly: (code) => (code === 'TIME_ENTRY_CHANGED' ? t('invoiceActions.timeChanges.changedAgain') : undefined),
+        friendly: (code) => (code === 'TIME_ENTRY_CHANGED' ? t('invoiceActions.timeChanges.changedAgain')
+          : code === 'NO_VISIBLE_LINES' ? t('invoiceActions.timeChanges.nothingLeft') : undefined),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       // The issue's own question names the amount: read the new one first.
       await refresh();
       setQuestion(null);
-      question.then();
+      question.then(question.checked
+        ? { taken: chosen.map(shownChange), kept: question.lines.filter((l) => !ticked(l)).map(shownChange) } : undefined);
     } catch (err) {
       handleActionError(err, t('invoiceActions.timeChanges.error'));
       if (err instanceof ActionError && err.code === 'TIME_ENTRY_CHANGED') {
         setQuestion(null);
-        ask(question.then);
+        ask(question.then, true);
       }
     } finally {
       setSaving(false);
     }
   };
 
-  const hours = (quantity: string, total: string) => t('invoiceActions.timeChanges.hours', {
-    hours: formatNumber(Number(quantity), { maximumFractionDigits: 2 }), amount: formatMoney(total, currency),
-  });
+  const keep = () => {
+    if (!question) return;
+    setQuestion(null);
+    question.then(question.checked ? { kept: question.lines.map(shownChange), taken: [] } : undefined);
+  };
+  const cell = (line: SourceChange, side: 'line' | 'source') => {
+    const { amount, price } = sourceValue(t, line, side, currency);
+    return (
+      <td className="px-3 py-2 align-top tabular-nums">
+        {amount}
+        {price && <span className="block text-xs text-muted-foreground">{price}</span>}
+      </td>
+    );
+  };
   const open = question !== null && question.invoiceId === invoiceId;
   const close = () => { if (!saving) setQuestion(null); };
 
@@ -125,7 +142,10 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasTimeLines, canE
               </tr>
             </thead>
             <tbody className="divide-y">
-              {question?.lines.map((line) => (
+              {question?.lines.map((line) => {
+                const comesOff = comesOffText(t, line);
+                const why = `invoice-time-change-why-${line.lineId}`;
+                return (
                 <tr key={line.lineId} data-testid={`invoice-time-change-${line.lineId}`}>
                   <td className="px-3 py-2">
                     <label className="flex items-start gap-2">
@@ -133,8 +153,9 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasTimeLines, canE
                         <input
                           type="checkbox"
                           className="mt-0.5"
-                          checked={!left.has(line.lineId)}
-                          disabled={saving}
+                          checked={ticked(line)}
+                          disabled={saving || !line.keepable}
+                          aria-describedby={comesOff ? why : undefined}
                           onChange={(e) => {
                             const next = new Set(left);
                             if (e.target.checked) next.delete(line.lineId); else next.add(line.lineId);
@@ -147,27 +168,32 @@ export function useTimeChangesQuestion({ invoiceId, currency, hasTimeLines, canE
                         {line.workDate && <span className="block text-xs text-muted-foreground">{formatDate(line.workDate)}</span>}
                       </span>
                     </label>
+                    {comesOff && <p id={why} className="mt-1 text-xs text-muted-foreground">{comesOff}</p>}
                   </td>
-                  <td className="px-3 py-2 tabular-nums">{hours(line.lineQuantity, line.lineTotal)}</td>
-                  <td className="px-3 py-2 tabular-nums">{hours(line.entryQuantity, line.entryTotal)}</td>
+                  {cell(line, 'line')}
+                  {cell(line, 'source')}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
+        {mustChange && !canEdit && <p className="mt-3 text-sm" data-testid="invoice-time-changes-no-edit">{t('invoiceActions.timeChanges.needsEditor')}</p>}
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <button type="button" onClick={close} disabled={saving} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50">
             {t('common:actions.cancel')}
           </button>
-          <button
-            type="button"
-            onClick={() => { const next = question?.then; setQuestion(null); next?.(); }}
-            disabled={saving}
-            data-testid="invoice-time-changes-keep"
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          >
-            {t('invoiceActions.timeChanges.keep')}
-          </button>
+          {!mustChange && (
+            <button
+              type="button"
+              onClick={keep}
+              disabled={saving}
+              data-testid="invoice-time-changes-keep"
+              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+            >
+              {t('invoiceActions.timeChanges.keep')}
+            </button>
+          )}
           {canEdit && (
             <button
               type="button"

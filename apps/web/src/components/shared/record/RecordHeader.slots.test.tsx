@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { RecordHeader } from './RecordHeader';
 import type { RecordHeaderSpec } from './types';
@@ -21,6 +22,7 @@ const header = (spec: Partial<RecordHeaderSpec<object>>) => (
 );
 
 beforeEach(() => {
+  useAuthStore.setState({ user: { permissions: [{ resource: 'organizations', action: 'read' }] } as never });
   useOrgStore.setState({
     organizations: [{ id: ORG, name: 'Acme Corp' }, { id: 'org-2', name: 'Other Co' }] as never,
     organizationsLoaded: true,

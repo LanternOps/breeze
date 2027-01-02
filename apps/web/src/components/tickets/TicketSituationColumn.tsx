@@ -29,7 +29,7 @@ interface Props {
   /** Deep-link for caller verification, only where the page does not own the hash. */
   verificationHash?: string;
   onCallerChanged: () => void;
-  onFieldSave: (patch: Record<string, unknown>) => void;
+  onFieldSave: (patch: Record<string, unknown>) => void | Promise<void>;
   onTypeChange: (ticketType: TicketType) => void;
   onCategoryChange: (categoryId: string | null) => void;
   onChecklistCounts: (counts: { done: number; total: number; known: boolean }) => void;

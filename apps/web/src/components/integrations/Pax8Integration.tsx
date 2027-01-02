@@ -15,6 +15,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { HttpError } from "../../lib/httpError";
 import { runAction, handleActionError, mayHaveHappened, ActionError } from "../../lib/runAction";
+import { CHIP_TONE } from "../shared/chipTones";
 import { showToast } from "../shared/Toast";
 import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
@@ -34,6 +35,7 @@ import {
   type Pax8MappingSummary,
 } from "./matching/pax8Suggestions";
 import { waitForSyncCompletion } from "./pax8SyncPoll";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import {
   Pax8DisconnectButton,
   Pax8DisconnectedNotice,
@@ -96,10 +98,13 @@ export default function Pax8Integration() {
 
   // Config form
   const [name, setName] = useState("Pax8");
+  // The name that the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [keptName, setKeptName] = useState("Pax8");
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  useUnsavedForm(name !== keptName || [clientId, clientSecret, webhookSecret].some((typed) => typed !== ""));
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -162,10 +167,17 @@ export default function Pax8Integration() {
     setIntegration(data);
     setKept(data ? null : (disconnected ?? null));
     if (data) {
-      if (fill) setName(data.name);
+      if (fill) {
+        setName(data.name);
+        setKeptName(data.name);
+      }
     }
     // The form goes on with the name from before, unless another was typed.
-    else if (disconnected) setName((typed) => (typed === "Pax8" ? disconnected.name : typed));
+    else if (disconnected) {
+      const nameFromBefore = (current: string) => (current === "Pax8" ? disconnected.name : current);
+      setName(nameFromBefore);
+      setKeptName(nameFromBefore);
+    }
     return data;
   }, []);
 
@@ -292,8 +304,10 @@ export default function Pax8Integration() {
       setIntegration(result);
       setKept(null);
       setName(result.name);
+      setKeptName(result.name);
       setClientId("");
       setClientSecret("");
+      setShowSecret(false);
       setWebhookSecret("");
       await fetchCompaniesAndSubs();
     } catch (err) {
@@ -680,9 +694,9 @@ export default function Pax8Integration() {
     integration?.lastSyncStatus === "failed";
   const syncStatusColor =
     integration?.lastSyncStatus === "success"
-      ? "text-emerald-600"
+      ? "text-success-ink"
       : lastSyncFailed
-        ? "text-red-600"
+        ? "text-destructive-ink"
         : "text-muted-foreground";
   const syncStatusLabel = (() => {
     const status = integration?.lastSyncStatus;
@@ -706,7 +720,7 @@ export default function Pax8Integration() {
         actions={
           isConfigured && lastSyncFailed ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs text-red-700"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.danger}`}
               data-testid="pax8-status-sync-failed"
             >
               <AlertTriangle className="h-3.5 w-3.5" />{" "}
@@ -714,14 +728,14 @@ export default function Pax8Integration() {
             </span>
           ) : isConfigured ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}
               data-testid="pax8-status-connected"
             >
               <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
             </span>
           ) : (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}
               data-testid="pax8-status-disconnected"
             >
               <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
@@ -779,7 +793,7 @@ export default function Pax8Integration() {
               {t("pax8Integration.clientID")}
               {integration?.hasClientId && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-client-id"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -807,7 +821,7 @@ export default function Pax8Integration() {
               {t("pax8Integration.clientSecret")}
               {integration?.hasClientSecret && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-client-secret"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -819,6 +833,7 @@ export default function Pax8Integration() {
               <input
                 id="pax8-client-secret"
                 type={showSecret ? "text" : "password"}
+                autoComplete="new-password"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={
@@ -826,13 +841,13 @@ export default function Pax8Integration() {
                     ? t("pax8Integration.storedSecret")
                     : t("pax8Integration.clientSecretPlaceholder")
                 }
-                className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
                 data-testid="pax8-client-secret"
               />
               <button
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
-                className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showSecret
                     ? t("pax8Integration.hideSecret")
@@ -856,7 +871,7 @@ export default function Pax8Integration() {
               </span>{" "}
               {integration?.hasWebhookSecret && (
                 <span
-                  className="ml-1 inline-flex items-center gap-1 text-xs text-emerald-600"
+                  className="ml-1 inline-flex items-center gap-1 text-xs text-success-ink"
                   data-testid="pax8-has-webhook-secret"
                 >
                   <CheckCircle2 className="h-3 w-3" />{" "}
@@ -867,6 +882,7 @@ export default function Pax8Integration() {
             <input
               id="pax8-webhook-secret"
               type="password"
+              autoComplete="new-password"
               value={webhookSecret}
               onChange={(e) => setWebhookSecret(e.target.value)}
               placeholder={
@@ -945,7 +961,7 @@ export default function Pax8Integration() {
           )}
           {testResult && (
             <span
-              className={`inline-flex items-center gap-1 text-sm ${testResult.ok ? "text-emerald-600" : "text-red-600"}`}
+              className={`inline-flex items-center gap-1 text-sm ${testResult.ok ? "text-success-ink" : "text-destructive-ink"}`}
               data-testid="pax8-test-result"
             >
               {testResult.ok ? (
@@ -990,7 +1006,7 @@ export default function Pax8Integration() {
               <div className="flex justify-between gap-4 text-muted-foreground">
                 <span>{t("pax8Integration.lastError")}</span>
                 <span
-                  className="text-right text-red-600"
+                  className="text-right text-destructive-ink"
                   data-testid="pax8-sync-error"
                 >
                   {integration.lastSyncError}

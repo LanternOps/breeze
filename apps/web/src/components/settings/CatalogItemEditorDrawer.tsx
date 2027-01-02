@@ -1138,7 +1138,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
                             value={c.componentItemId}
                             onChange={(e) => patchComponent(idx, { componentItemId: e.target.value })}
                             aria-label={rowNumber}
-                            className="h-9 flex-1 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                             data-testid={`catalog-bundle-item-${idx}`}
                           >
                             <option value="">{t('catalogItemEditorDrawer.selectItem')}</option>
@@ -1237,12 +1237,12 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
               )}
 
               {!detailLoading && !detailLoadFailed && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={newOverrideOrgId}
                   onChange={(e) => pickOverrideOrg(e.target.value)}
                   aria-label={t('catalogItemEditorDrawer.overrideOrganization')}
-                  className="h-9 flex-1 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  className="h-9 min-w-0 flex-1 basis-28 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   data-testid="catalog-override-org"
                 >
                   <option value="">{t('catalogItemEditorDrawer.selectOrganization')}</option>

@@ -106,6 +106,13 @@ describe('TimezoneSelect', () => {
       expect(onChange).toHaveBeenCalledWith('Asia/Kolkata');
     });
 
+    it.each(['canberra', 'Australia/ACT', 'nsw'])('a zone with several former names is found by %s', (query) => {
+      setup();
+      fireEvent.click(screen.getByTestId('tz-trigger'));
+      fireEvent.change(screen.getByTestId('tz-search'), { target: { value: query } });
+      expect(screen.getByTestId('tz-option-Australia/Sydney')).toBeInTheDocument();
+    });
+
     it('a click outside after a search for the same zone changes nothing', () => {
       const onChange = setup('Asia/Calcutta');
       fireEvent.click(screen.getByTestId('tz-trigger'));

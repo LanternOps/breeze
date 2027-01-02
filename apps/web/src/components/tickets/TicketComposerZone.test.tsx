@@ -35,7 +35,7 @@ function liveZone(live: AssistLive | null, ticketOverrides: Record<string, unkno
       ticket={{ id: 'tk-1', orgId: 'org', subject: 'Help', internalNumber: 'T-1', deviceId: null, status: 'open', submitterName: 'Pat (form)', assist: assistInfo, ...ticketOverrides } as never}
       merged={false}
       canWrite
-      resolve={{ open: false, note: createStore(() => ''), noteRef: { current: null }, onCancel: vi.fn(), onSubmit: vi.fn() }}
+      resolve={{ open: false, note: createStore(() => ''), noteRef: { current: null }, onShowAlert: vi.fn(), onCancel: vi.fn(), onSubmit: vi.fn() }}
       pending={{ open: null, reason: createStore(() => ''), onCancel: vi.fn(), onSubmit: vi.fn() }}
       checklistConfirm={null}
       checklistCounts={null}

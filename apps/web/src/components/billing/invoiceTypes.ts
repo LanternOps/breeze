@@ -45,6 +45,8 @@ export interface InvoiceSummary {
   orgId: string;
   siteId: string | null;
   status: InvoiceStatus;
+  /** The void invoice that it was reissued from. */
+  replacesInvoiceId?: string | null;
   currencyCode: string;
   /** Stamped when the invoice is issued. The email uses this for money glyphs. */
   documentLocale?: string | null;
@@ -221,6 +223,8 @@ export interface AccountingSyncSummary {
   /** An invoice in the accounting system may be this one, and a person has to
    *  decide. Absent on older API responses. */
   question?: AccountingPushQuestion | null;
+  /** In the books of an accounting that is connected now. Absent on older API responses. */
+  inBooks?: boolean;
 }
 
 import type { AccountingPushQuestion, InvoiceAutopayView } from '@breeze/shared';
@@ -236,7 +240,15 @@ export interface InvoiceDetail {
   invoice: InvoiceSummary;
   lines: InvoiceLine[];
   /** The records behind the invoice that this reader may open. Absent on older API responses. */
-  source?: { contracts: { id: string; name: string }[]; quote: { id: string; quoteNumber: string | null } | null };
+  source?: { contracts: { id: string; name: string }[]; quote: { id: string; quoteNumber: string | null } | null;
+    /** A quote is behind it, also when this reader may not open that quote. This and those below: absent on older API responses. */
+    fromQuote?: boolean;
+    /** A contract's billing period is claimed by it. */
+    billsPeriod?: boolean;
+    /** The void invoice it was reissued from, and the one that replaced it. A draft has no number. */
+    replaces?: { id: string; invoiceNumber: string | null } | null;
+    replacedBy?: { id: string; invoiceNumber: string | null } | null;
+  };
   branding?: InvoiceBranding;
   /** Whether the partner has an active Stripe Connect account (gates "Send
    *  payment link"). `null` when it could not be read: then nobody is asked to
@@ -359,7 +371,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 // Money/date formatters live in ./shared/format (the canonical copies, shared
 // with quotes + contracts); re-exported here so existing './invoiceTypes'
 // import sites are unaffected.
-export { formatMoney, formatDate, sumByCurrency, amountsByCode, formatByCurrency } from './shared/format';
+export { formatMoney, quantityText, formatDate, sumByCurrency, amountsByCode, formatByCurrency } from './shared/format';
 
 /** Convert a stored tax-rate FRACTION (e.g. '0.07') to a percent string for an
  *  input ('7'), rounding the percent to 3 decimals — equivalently the numeric(8,5)

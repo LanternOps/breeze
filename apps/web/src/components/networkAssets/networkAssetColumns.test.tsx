@@ -264,6 +264,13 @@ describe('the cells of a printer', () => {
     expect(within(el).queryByTestId('mini-supply-bar')).toBeNull();
   });
 
+  it('Supplies of a printer paused before it ever reported says so, and does not offer to set it up', () => {
+    const el = show({ assetId: 'p1', state: 'not_monitored', stateReason: 'paused', supplies: [] }, 'supplies');
+    expect(el).toHaveTextContent('Monitoring paused');
+    expect(el).not.toHaveTextContent('Not monitored');
+    expect(within(el).queryByTestId('printer-setup-p1')).toBeNull();
+  });
+
   it('Lowest supply: the level, else what the printer says of its toner', () => {
     expect(show({ supplies: [supply({ percent: 60 }), supply({ instance: '2', label: 'Cyan', percent: 8 })] }, 'lowest')).toHaveTextContent('Cyan: 8 % left');
     const none = [supply({ percent: null, levelState: 'unknown' as never })];

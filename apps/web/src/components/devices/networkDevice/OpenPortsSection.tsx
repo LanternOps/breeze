@@ -12,7 +12,7 @@ import { describePort } from '../../discovery/portCatalog';
 import type { OpenPortEntry } from '../../networkAssets/assetTypes';
 import { Section } from './primitives';
 import { PORT_KIND_LABEL_KEYS } from './format';
-import { ProxyConnectPopover } from './ProxyConnectPopover';
+import { ProxyConnectPopover, useMayOpenWebUi } from './ProxyConnectPopover';
 import type { DeviceOption, MoreAgents } from './types';
 
 // A wide scan can turn up dozens of open ports; cap the row list at this many
@@ -55,6 +55,7 @@ export function OpenPortsSection({
 }) {
   const { t } = useTranslation('devices');
   const list = useRef<HTMLDivElement>(null);
+  const mayOpenWebUi = useMayOpenWebUi();
   // The row whose panel is open. It stays where it was until the panel is
   // closed, also when a refresh no longer brings its port or its page.
   const [held, setHeld] = useState<{ entry: OpenPortEntry; index: number } | null>(null);
@@ -111,7 +112,7 @@ export function OpenPortsSection({
                       </p>
                     )}
                   </div>
-                  {page || held?.entry.port === p.port ? (
+                  {mayOpenWebUi && (page || held?.entry.port === p.port) ? (
                     <ProxyConnectPopover
                       assetId={assetId}
                       assetIp={assetIp}

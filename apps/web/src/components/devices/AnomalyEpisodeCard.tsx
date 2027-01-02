@@ -14,6 +14,7 @@ import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AnomalyEpisodeMembers from './AnomalyEpisodeMembers';
 import { formatEpisodeSentence, ordinal } from './anomalyEpisodeSentence';
+import { useDeviceTimezone } from './deviceTimezone';
 import '../../lib/i18n';
 
 export type AnomalyEpisodeCardProps = {
@@ -42,15 +43,22 @@ const CLOSE_REASON_LABEL_KEY: Record<string, string> = {
   snoozed: 'deviceAnomaliesPanel.closeReason.snoozed',
 };
 
-function formatWhen(value: string): string {
-  return formatDateTime(new Date(value), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const ANOMALY_KINDS = new Set(['spike', 'drop', 'trend', 'memory_growth', 'disk_growth', 'network_egress', 'process_runaway']);
+
+/** The kind of an anomaly in the language of the page; one that this build does not know, as it is. */
+export function anomalyKindLabel(kind: string, t: TFunction): string {
+  return ANOMALY_KINDS.has(kind) ? t(/* i18n-dynamic */ `devices:deviceAnomaliesPanel.kind.${kind}`) : kind.replace(/_/g, ' ');
+}
+
+function formatWhen(value: string, timeZone: string | undefined): string {
+  return formatDateTime(new Date(value), { timeZone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 /** Closed-chip text. Expiry and detection_off stand alone; the rest show the window. */
-function closedChipLabel(episode: MetricAnomalyEpisodeDto, t: TFunction): string {
+function closedChipLabel(episode: MetricAnomalyEpisodeDto, t: TFunction, timezone: string | undefined): string {
   if (episode.closeReason === 'expired_offline' && episode.deviceLastSeenAt) {
     // A9: W02's deviceLastSeenAt says how long the device has been silent.
-    return t('deviceAnomaliesPanel.closeReason.expiredOfflineSince', { when: formatWhen(episode.deviceLastSeenAt) });
+    return t('deviceAnomaliesPanel.closeReason.expiredOfflineSince', { when: formatWhen(episode.deviceLastSeenAt, timezone) });
   }
   if (episode.closeReason === 'expired_offline' || episode.closeReason === 'expired_no_data' || episode.closeReason === 'detection_off') {
     // i18n-dynamic: the key is looked up from CLOSE_REASON_LABEL_KEY by a
@@ -60,16 +68,17 @@ function closedChipLabel(episode: MetricAnomalyEpisodeDto, t: TFunction): string
   }
   // Resolve and dismiss both close with closeReason 'user'; status tells them apart.
   const reason = (episode.closeReason ?? 'user') === 'user' && episode.status === 'dismissed' ? 'userDismissed' : episode.closeReason ?? 'user';
-  return `${formatWhen(episode.firstSeenAt)} – ${formatWhen(episode.lastSeenAt)} · ${t(/* i18n-dynamic */ CLOSE_REASON_LABEL_KEY[reason]!)}`;
+  return `${formatWhen(episode.firstSeenAt, timezone)} – ${formatWhen(episode.lastSeenAt, timezone)} · ${t(/* i18n-dynamic */ CLOSE_REASON_LABEL_KEY[reason]!)}`;
 }
 
 export default function AnomalyEpisodeCard({
   deviceId, episode, focused = false, compact = false, onChanged, onStale,
 }: AnomalyEpisodeCardProps) {
   const { t } = useTranslation('devices');
+  const timezone = useDeviceTimezone();
   const mlFlags = useMlFeatureFlags(useRecordOrgId());
   // PATCH of an episode asks for alerts:write, whatever the action.
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const mayAct = can('alerts', 'write') && !compact;
   const [updating, setUpdating] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -119,7 +128,7 @@ export default function AnomalyEpisodeCard({
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
           <AlertTriangle className="h-3.5 w-3.5" />
-          {episode.anomalyType.replace(/_/g, ' ')}
+          {anomalyKindLabel(episode.anomalyType, t)}
         </span>
         {focused && (
           <span className="inline-flex rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
@@ -135,11 +144,11 @@ export default function AnomalyEpisodeCard({
         {episode.ongoing ? (
           <span data-testid="anomaly-episode-chip-ongoing" className="inline-flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
             <Clock className="h-3 w-3" />
-            {t('deviceAnomaliesPanel.ongoingSince', { when: formatWhen(episode.firstSeenAt) })}
+            {t('deviceAnomaliesPanel.ongoingSince', { when: formatWhen(episode.firstSeenAt, timezone) })}
           </span>
         ) : (
           <span data-testid="anomaly-episode-chip-closed" className="inline-flex items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
-            {closedChipLabel(episode, t)}
+            {closedChipLabel(episode, t, timezone)}
           </span>
         )}
         {episode.recurrenceCount >= 1 && (
@@ -149,7 +158,7 @@ export default function AnomalyEpisodeCard({
         )}
         {episode.snoozed && episode.snoozedUntil && (
           <span className="inline-flex rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
-            {t('deviceAnomaliesPanel.dismissedSnoozedUntil', { when: formatWhen(episode.snoozedUntil) })}
+            {t('deviceAnomaliesPanel.dismissedSnoozedUntil', { when: formatWhen(episode.snoozedUntil, timezone) })}
           </span>
         )}
         {episode.promoted && episode.linkedAlertId && can('alerts', 'read') && (
@@ -158,6 +167,11 @@ export default function AnomalyEpisodeCard({
             <ExternalLink className="h-3 w-3" />
             {t('deviceAnomaliesPanel.openAlert')}
           </a>
+        )}
+        {episode.promoted && episode.linkedAlertId && permissions && !can('alerts', 'read') && (
+          <span className="inline-flex rounded-full border bg-muted px-2 py-0.5 text-muted-foreground">
+            {t('deviceAnomaliesPanel.anomalyPromotedToAlert')}
+          </span>
         )}
         {!compact && (
           // bucketCount = distinct anomalous 5-minute buckets (W01 deviation 4) —

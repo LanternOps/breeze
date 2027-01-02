@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import QuotesPage from './QuotesPage';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { confirmLeave } from '../../../lib/unsavedWork';
 import { CREATE_INTENT_STORAGE_KEY, requestCreate } from '../../../lib/keyboard/createIntent';
 
 vi.mock('../../../stores/auth', () => ({
@@ -205,8 +206,66 @@ describe('QuotesPage', () => {
     fireEvent.click(screen.getByTestId('quotes-create-open'));
     fireEvent.change(await screen.findByTestId('quotes-create-title'), { target: { value: 'Office move' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     fireEvent.click(screen.getByTestId('quotes-create-open'));
     expect(await screen.findByTestId('quotes-create-title')).toHaveValue('');
+  });
+
+  it('asks before what was chosen in the create dialog is lost, stays while it creates, and lets the new quote open', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    let create!: (answer: Response) => void;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>((resolve) => { create = resolve; });
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input.startsWith('/orgs/sites')) return json({ data: [{ id: 'site-1', name: 'Head office' }] });
+      if (input.startsWith('/quotes')) return json({ data: QUOTES });
+      return json({}, false, 404);
+    });
+    try {
+      render(<QuotesPage />);
+      await screen.findByTestId('quotes-table');
+      const panel = () => screen.getByTestId('quotes-create-dialog').closest('[role="dialog"]')!;
+      const leave = [
+        () => fireEvent.keyDown(panel(), { key: 'Escape' }),
+        () => fireEvent.click(panel().parentElement!),
+        () => fireEvent.click(within(panel() as HTMLElement).getByRole('button', { name: 'Cancel' })),
+      ];
+      // The organization it opens with was chosen by nobody: no question.
+      for (const go of leave) {
+        fireEvent.click(screen.getByTestId('quotes-create-open'));
+        expect(screen.getByTestId('quotes-create-org')).toHaveValue('org-1');
+        expect(confirmLeave()).toBe(true);
+        go();
+        expect(screen.queryByTestId('quotes-create-dialog')).toBeNull();
+      }
+      fireEvent.click(screen.getByTestId('quotes-create-open'));
+      await screen.findByRole('option', { name: 'Head office' });
+      fireEvent.change(screen.getByTestId('quotes-create-site'), { target: { value: 'site-1' } });
+      for (const go of leave) {
+        go();
+        fireEvent.keyDown(screen.getByTestId('settings-discard-dialog'), { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+        expect(screen.getByTestId('quotes-create-site')).toHaveValue('site-1');
+      }
+      expect(confirmLeave()).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByTestId('quotes-create-submit'));
+      for (const go of leave) go();
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+      expect(screen.getByTestId('quotes-create-dialog')).toBeInTheDocument();
+      // `navigateTo` asks `confirmLeave`: the quote is created, nothing is left to lose.
+      const free: boolean[] = [];
+      navigateTo.mockImplementation(() => { free.push(confirmLeave()); });
+      await act(async () => { create(json({ data: { id: 'q-new' } })); });
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/quotes/q-new'));
+      expect(free).toEqual([true]);
+    } finally {
+      navigateTo.mockReset();
+      ask.mockRestore();
+      useOrgStore.setState({ currentOrgId: null });
+    }
   });
 
   // Hover reveals nothing on a touch screen, and a narrow window scrolls the last column away.
@@ -416,6 +475,21 @@ describe('QuotesPage', () => {
       await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
       expect(screen.queryByRole('heading', { level: 1, name: 'Quotes' })).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 2, name: 'Quotes' })).toBeInTheDocument();
+    });
+
+    it('takes the name from the record: it reads no organizations, and the create dialog names the one', async () => {
+      fetchMock.mockImplementation(async (input: string) => {
+        if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+        if (input.startsWith('/quotes')) return json({ data: QUOTES });
+        return json({}, false, 404);
+      });
+      render(<QuotesPage lockedOrgId="org-1" lockedOrgName="Name of the record" />);
+      await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('quotes-create-open'));
+      const orgSelect = screen.getByTestId('quotes-create-org') as HTMLSelectElement;
+      expect(orgSelect.value).toBe('org-1');
+      expect(within(orgSelect).getByText('Name of the record')).toBeInTheDocument();
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations'))).toEqual([]);
     });
 
     // The org list is a single, server-default-sized page — a partner with

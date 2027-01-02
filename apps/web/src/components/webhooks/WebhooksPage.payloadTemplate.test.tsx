@@ -13,6 +13,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow } from './rowMenu.testutil';
 
 // #9653. The form had a "Template (JSON)" editor with a live preview, and the
 // details card a "Payload template preview", but the API has no template field
@@ -69,8 +70,8 @@ describe('WebhooksPage — payload template is not offered (#9653)', () => {
 
   it('has no template editor in the form and does not send payloadTemplate on save', async () => {
     render(<WebhooksPage />);
-    const [editButton] = await screen.findAllByTitle('Edit webhook');
-    fireEvent.click(editButton!);
+    await screen.findByTestId('webhooks-table-row-wh-1');
+    await chooseInRow('edit');
 
     expect(document.getElementById('payload-template')).toBeNull();
     expect(screen.queryByText('Template (JSON)')).toBeNull();

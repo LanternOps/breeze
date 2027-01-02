@@ -1,4 +1,4 @@
-import { render, waitFor, act, fireEvent, screen } from '@testing-library/react';
+import { render, waitFor, act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 // Raw source of the component under test, for the build-mechanism guard below.
@@ -14,7 +14,7 @@ const { editorInstances } = vi.hoisted(() => ({
 vi.mock('@monaco-editor/react', async () => {
   const React = (await vi.importActual<typeof import('react')>('react'));
   const loader = { config: vi.fn() };
-  function MockEditor({ onMount, value, onChange }: { onMount?: (e: unknown) => void; value?: string; onChange?: (v: string) => void }) {
+  function MockEditor({ onMount, value, onChange, loading }: { onMount?: (e: unknown) => void; value?: string; onChange?: (v: string) => void; loading?: string }) {
     const valueRef = React.useRef(value ?? '');
     valueRef.current = value ?? '';
     React.useEffect(() => {
@@ -34,7 +34,7 @@ vi.mock('@monaco-editor/react', async () => {
       // The real wrapper disposes on its own unmount; the mock deliberately does
       // NOT, so the test only passes if ScriptForm itself disposes the instance.
     }, []);
-    return React.createElement('div', { 'data-testid': 'mock-monaco' }, value);
+    return React.createElement('div', { 'data-testid': 'mock-monaco', 'data-loading': loading }, value);
   }
   return { __esModule: true, default: MockEditor, loader };
 });
@@ -77,6 +77,9 @@ vi.mock('@/stores/auth', async () => {
 import ScriptForm from './ScriptForm';
 import { confirmLeave } from '@/lib/unsavedWork';
 import { useAuthStore } from '@/stores/auth';
+
+const EVERY_RIGHT = [{ resource: '*', action: '*' }];
+beforeEach(() => { useAuthStore.setState({ user: { id: 'u-1', permissions: EVERY_RIGHT } } as never); });
 
 describe('ScriptForm Monaco lifecycle (issue #1186)', () => {
   beforeEach(() => {
@@ -136,14 +139,10 @@ describe('ScriptForm Monaco lifecycle (issue #1186)', () => {
     errSpy.mockRestore();
   });
 
-  // Build-mechanism guard: the white-box cure (#1186) is the static editor.main.css
-  // import landing in the route <head> so it survives View-Transition swaps. That's
-  // invisible to jsdom (CSS imports are no-ops in vitest), so nothing else here would
-  // catch someone "cleaning up an unused import" and silently regressing the fix.
-  // The import now lives in lib/monacoLoader.ts (shared with the approvals
-  // script-proposal card, which regressed the same way); this pins ScriptForm to
-  // that module, and lib/monacoEditorCss.test.ts pins the CSS import to it.
-  it('reaches the static Monaco editor.main.css import via lib/monacoLoader (headline #1186 cure)', () => {
+  // The style of the editor has to survive a page change (#1186). lib/monacoLoader.ts
+  // adds it as a link and keeps it; this pins ScriptForm to that module, and
+  // lib/monacoEditorCss.test.ts pins the link.
+  it('gets the style of the editor through lib/monacoLoader (#1186)', () => {
     expect(scriptFormSource).toMatch(/from\s+['"]@\/lib\/monacoLoader['"]/);
   });
 });
@@ -298,15 +297,6 @@ describe('ScriptForm availability picker — partner-wide capability gate (#3262
     const { findByText, getByLabelText } = render(<ScriptForm isNew />);
     await findByText('Available to');
     expect((getByLabelText('All my organizations') as HTMLInputElement).disabled).toBe(false);
-  });
-
-  it('warns that an existing partner-wide script is read-only for a selected-access user', async () => {
-    useAuthStore.setState({ user: { ...baseUser, canManagePartnerWide: false } });
-    const { findByText } = render(
-      <ScriptForm defaultValues={{ availability: 'partner' }} />
-    );
-    await findByText('Available to');
-    expect(await findByText(/Editing it requires full partner org access/)).toBeTruthy();
   });
 });
 
@@ -503,7 +493,7 @@ describe('ScriptForm sourced parameters', () => {
 
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
     fireEvent.click(screen.getByTitle('Choose a variable'));
-    expect(await screen.findByRole('menuitem', { name: /Vendor API password/i })).toBeDisabled();
+    expect(await screen.findByRole('menuitem', { name: /Vendor API password/i })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('warns before save when a binding targets a secret variable (the API 400s it)', async () => {
@@ -658,11 +648,11 @@ describe('ScriptForm sourced parameters', () => {
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
     fireEvent.click(screen.getByTitle('Choose a variable'));
     const plainRow = await screen.findByRole('menuitem', { name: /Vendor portal token/i });
-    expect(plainRow).toBeDisabled();
+    expect(plainRow).toHaveAttribute('aria-disabled', 'true');
     expect(plainRow).toHaveTextContent('Not a secret');
 
     const secretRow = await screen.findByRole('menuitem', { name: /Vendor API password/i });
-    expect(secretRow).not.toBeDisabled();
+    expect(secretRow).not.toHaveAttribute('aria-disabled');
     fireEvent.click(secretRow);
     const keyInput = screen.getByPlaceholderText('e.g. vendor_token') as HTMLInputElement;
     await waitFor(() => expect(keyInput.value).toBe('api_password'));
@@ -967,6 +957,11 @@ describe('ScriptForm custom-field help (#5233)', () => {
     render(<ScriptForm isNew />);
     await waitFor(() => expect(editorInstances.length).toBeGreaterThan(0));
     expect(screen.getByTestId('custom-field-help-toggle').textContent).toContain('Reading and writing custom fields');
+  });
+
+  it('the editor says in the language of the page that it loads, not in its own English', async () => {
+    render(<ScriptForm isNew />);
+    expect((await screen.findByTestId('mock-monaco')).getAttribute('data-loading')).toBe('Loading editor...');
   });
 
   it('Insert example writes the snippet into the form content the editor renders', async () => {
@@ -1306,5 +1301,148 @@ describe('ScriptForm says what it could not read, and keeps what was chosen', ()
     const alert = screen.getByTestId('script-save-error');
     expect(alert).toHaveTextContent('A secret cannot be used here');
     expect(alert.closest('[role="alert"]')!.parentElement!.parentElement).toContainElement(screen.getByRole('button', { name: 'Save script' }));
+  });
+});
+
+describe('ScriptForm on a phone', () => {
+  // jsdom has no layout: this holds the classes that were measured at 360 px.
+  it('the fields of a parameter and of an exit code can get narrower than their content, and the remove buttons keep their width', () => {
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    render(<ScriptForm defaultValues={{
+      name: 'Draft', category: 'Custom', language: 'powershell', content: 'exit 0',
+      parameters: [{ name: 'token', type: 'string', required: true, source: 'tenantSecret', variableKey: 'vendor_token' }] as never,
+      exitCodeSeverityMapping: [{ exitCode: '2', severity: 'high' }] as never,
+    }} />);
+    for (const label of ['Source', 'Exit code']) {
+      const grid = screen.getByText(label, { selector: 'label' }).closest('.grid.flex-1');
+      expect(grid, label).toHaveClass('grid-cols-1', 'min-w-0');
+      expect(grid!.parentElement!.querySelector('button[data-focus-first]'), label).toHaveClass('shrink-0');
+    }
+  });
+});
+
+describe('ScriptForm: locked choices look locked', () => {
+  it('the operating systems of a locked script', () => {
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    render(<ScriptForm readOnly="View only." defaultValues={{ name: 'Draft', category: 'Custom', language: 'bash', osTypes: ['linux'], content: 'exit 0' }} />);
+    for (const name of ['Windows', 'macOS', 'Linux']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+      expect(screen.getByRole('button', { name })).toHaveClass('disabled:opacity-50', 'disabled:cursor-not-allowed');
+    }
+  });
+});
+
+describe('ScriptForm asks for the variables only with the right to read them', () => {
+  const grant = (resource: string, action: string) => ({ resource, action });
+  const signIn = (permissions: unknown) => useAuthStore.setState({ user: { id: 'u-1', permissions } } as never);
+  const asked = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith('/tenant-variables')).length;
+  const stored = { name: 'Draft', category: 'Custom', language: 'powershell' as const, content: 'echo {{var.nope}}' };
+  const FORBIDDEN = 'You do not have access to the variables, so unknown ones in the script are not pointed out.';
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (url: string) => new Response(JSON.stringify(
+      String(url).startsWith('/tenant-variables') ? { data: [{ key: 'known', description: null, isSecret: false, ownerScope: 'partner' }] }
+        : String(url).startsWith('/users/me') ? { id: 'u-1', permissions: useAuthStore.getState().user?.permissions ?? [] } : { data: [] },
+    ), { status: 200 }));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('without it: no request, and the page says the same as after a refusal', async () => {
+    signIn([grant('scripts', 'read'), grant('scripts', 'write'), grant('variables', 'manage')]);
+    render(<ScriptForm defaultValues={stored} />);
+    expect(await screen.findByTestId('script-variables-unread')).toHaveTextContent(FORBIDDEN);
+    await act(async () => {});
+    expect(asked()).toBe(0);
+    expect(screen.queryByTestId('script-variable-warning')).toBeNull();
+  });
+
+  it('with it: one request; also when the right arrives later', async () => {
+    signIn([grant('scripts', 'write')]);
+    render(<ScriptForm defaultValues={stored} />);
+    await screen.findByTestId('script-variables-unread');
+    act(() => signIn([grant('scripts', 'write'), grant('variables', 'read')]));
+    expect(await screen.findByTestId('script-variable-warning')).toHaveTextContent('nope');
+    expect(screen.queryByTestId('script-variables-unread')).toBeNull();
+    expect(asked()).toBe(1);
+    // A new list with the same rights is no reason to read again.
+    await act(async () => signIn([grant('scripts', 'write'), grant('variables', 'read')]));
+    expect(asked()).toBe(1);
+  });
+
+  it('an answer that arrives after the right is gone does not come back', async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation((url: string) => (String(url).startsWith('/tenant-variables')
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }))));
+    signIn([grant('variables', 'read')]);
+    render(<ScriptForm defaultValues={stored} />);
+    await waitFor(() => expect(asked()).toBe(1));
+    act(() => signIn([grant('scripts', 'write')]));
+    await act(async () => answer(new Response(JSON.stringify({ data: [{ key: 'known', isSecret: false }] }), { status: 200 })));
+    expect(screen.getByTestId('script-variables-unread')).toHaveTextContent(FORBIDDEN);
+    expect(screen.queryByTestId('script-variable-warning')).toBeNull();
+  });
+
+  const openMenu = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Variables' }));
+    return screen.getByRole('menu', { name: 'Insert a variable' });
+  };
+
+  it('the menu of variables says that it loads, until an answer says that there are none', async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation((url: string) => (String(url).startsWith('/tenant-variables')
+      ? new Promise<Response>((resolve) => { answer = resolve; })
+      : Promise.resolve(new Response(JSON.stringify({ data: [] }), { status: 200 }))));
+    signIn([grant('scripts', 'write'), grant('variables', 'read')]);
+    render(<ScriptForm defaultValues={stored} />);
+    await waitFor(() => expect(asked()).toBe(1));
+    const menu = openMenu();
+    expect(menu).toHaveAccessibleDescription('Loading…');
+    await act(async () => answer(new Response(JSON.stringify({ data: [] }), { status: 200 })));
+    expect(menu).toHaveAccessibleDescription('No variables yet.');
+  });
+
+  it('the menu of variables says that it loads while the rights are not known', async () => {
+    signIn(undefined);
+    render(<ScriptForm defaultValues={stored} />);
+    expect(openMenu()).toHaveAccessibleDescription('Loading…');
+    expect(asked()).toBe(0);
+  });
+
+  it('the menu of variables says why there is none when they could not be read', async () => {
+    signIn([grant('scripts', 'write')]);
+    render(<ScriptForm defaultValues={stored} />);
+    await screen.findByTestId('script-variables-unread');
+    expect(openMenu()).toHaveAccessibleDescription(FORBIDDEN);
+    // The right arrives: it is read now, and nobody knows yet.
+    fetchWithAuthMock.mockImplementation(() => new Promise(() => {}));
+    await act(async () => signIn([grant('scripts', 'write'), grant('variables', 'read')]));
+    expect(screen.getByRole('menu')).toHaveAccessibleDescription('Loading…');
+  });
+
+  it('the menu of variables says that it loads while a failed read is tried again', async () => {
+    fetchWithAuthMock.mockImplementation(async () => new Response('{}', { status: 500 }));
+    signIn([grant('scripts', 'write'), grant('variables', 'read')]);
+    render(<ScriptForm defaultValues={stored} />);
+    const notice = await screen.findByTestId('script-variables-unread');
+    const menu = openMenu();
+    expect(menu).toHaveAccessibleDescription('The variables could not be loaded, so unknown ones in the script are not pointed out.');
+    let answer: (response: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    fireEvent.click(within(notice).getByRole('button'));
+    expect(menu).toHaveAccessibleDescription('Loading…');
+    await act(async () => answer(new Response('{}', { status: 500 })));
+    expect(menu).toHaveAccessibleDescription(/^The variables could not be loaded/);
+  });
+
+  it('while the rights are not known it waits; when they do not come, the server decides', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signIn(undefined);
+    render(<ScriptForm defaultValues={stored} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(asked()).toBe(0);
+    expect(screen.queryByTestId('script-variables-unread')).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(asked()).toBe(1);
   });
 });

@@ -122,6 +122,8 @@ export function useSecondFactorStepUp(): {
   const [choosing, setChoosing] = useState(false);
   const live = useRef(true);
   const current = useRef<Pending | null>(null);
+  const codeField = useRef<HTMLInputElement>(null);
+  const promptBox = useRef<HTMLDivElement | null>(null);
   /** The last grant minted here and not yet known to be spent. */
   const lastGrant = useRef<{ id: string; at: number } | null>(null);
   /** Advanced by every host close, so a run that started before it opens no prompt. */
@@ -147,6 +149,7 @@ export function useSecondFactorStepUp(): {
    * of method keeps the same element, so it does not move the page again.
    */
   const reveal = useCallback((node: HTMLDivElement | null) => {
+    promptBox.current = node;
     if (!node) return;
     scrollWithinNearest(node, { block: 'center' });
     node.focus({ preventScroll: true });
@@ -267,7 +270,16 @@ export function useSecondFactorStepUp(): {
       if (!live.current || current.current !== active) return;
       await resubmit(active, grant);
     } finally {
-      if (live.current) setBusy(false);
+      if (live.current) {
+        setBusy(false);
+        // Wrong, used, or perhaps used when no answer came: a code is not sent twice.
+        setCode('');
+        // Sent with the button, which goes off without a code: the next thing to do is to type one.
+        // Not if the person has gone on to something outside the prompt.
+        const at = document.activeElement;
+        const stayed = !at || at === document.body || promptBox.current?.contains(at);
+        if (current.current === active && stayed) codeField.current?.focus();
+      }
     }
   };
 
@@ -386,6 +398,7 @@ export function useSecondFactorStepUp(): {
       {needsCode && (
         <label className="block text-sm">{mode === 'sms' ? t('secondFactorStepUp.smsCode') : t('secondFactorStepUp.code')}
           <input
+            ref={codeField}
             data-testid="second-factor-stepup-code"
             className="mt-1 h-10 w-full rounded border bg-background px-3"
             inputMode="numeric"
@@ -394,7 +407,8 @@ export function useSecondFactorStepUp(): {
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
             onKeyDown={submitOnEnter(code.length === 6 && (mode !== 'sms' || smsSent), () => void confirm())}
-            disabled={busy}
+            // Not `disabled`, which would drop the focus.
+            readOnly={busy}
           />
         </label>
       )}

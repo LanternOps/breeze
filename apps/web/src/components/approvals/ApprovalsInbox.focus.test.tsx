@@ -247,6 +247,14 @@ describe('ApprovalsInbox: a refused decision', () => {
     expect(screen.getByTestId('approvals-announcement')).toBeEmptyDOMElement();
   });
 
+  it('reads out that the password is needed, which no toast says', async () => {
+    mocks.decide.mockRejectedValue(new ActionError('no', 401, undefined, { error: 'reauth_required' }));
+    await show(card('a', { riskTier: 'critical', approvalScope: 'supervised' }), card('b'));
+    await press(() => button('a'));
+    await screen.findByTestId('approval-error-a');
+    expect(screen.getByTestId('approvals-announcement')).toHaveTextContent(/critical request/i);
+  });
+
   it('keeps the focus on Approve when the card now asks for more before it can be approved', async () => {
     mocks.decide.mockRejectedValue(new ActionError('no', 401, undefined, { error: 'reauth_required' }));
     await show(card('a', { riskTier: 'critical', approvalScope: 'supervised' }), card('b'));
@@ -507,8 +515,8 @@ describe('ApprovalsInbox: names of the buttons', () => {
     expect(screen.getByRole('button', { name: 'Approve: Install updates, HOST-a, Example Org' })).toBe(button('a'));
     expect(screen.getByRole('button', { name: 'Approve: Install updates, HOST-b, Example Org' })).toBe(button('b'));
     expect(screen.getByRole('button', { name: 'Approve and always allow: Install updates, HOST-b, Example Org' })).toBe(button('b', 'always-allow'));
-    expect(screen.getByRole('button', { name: 'Approve all (2): manage_patches:install, Example Org' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Deny all (2): manage_patches:install, Example Org' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve all (2): Manage patches: Install a patch, Example Org' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Deny all (2): Manage patches: Install a patch, Example Org' })).toBeInTheDocument();
   });
 
   it('the heading says of which organization and device the request is', async () => {

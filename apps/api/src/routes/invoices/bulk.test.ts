@@ -3,8 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../services/invoiceService', () => ({
   deleteDraftInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(),
   getInvoiceTimeChanges: vi.fn(async () => []), takeOverTimeHours: vi.fn(),
+  draftsWithSourceLines: vi.fn(), getInvoiceSourceChanges: vi.fn(async () => ({ lines: [], changes: [] })), takeOverSourceChanges: vi.fn(),
 }));
-vi.mock('../../services/invoiceListQuery', () => ({ draftsWithTimeLines: vi.fn(), countInvoices: vi.fn(), getInvoiceTotals: vi.fn() }));
+vi.mock('../../services/invoiceListQuery', () => ({ countInvoices: vi.fn(), getInvoiceTotals: vi.fn() }));
 vi.mock('../../services/invoiceStaffSend', () => ({ sendInsteadOfPass: vi.fn() }));
 vi.mock('../../services/billingEnabled', () => ({ assertBillingEnabledForPartner: vi.fn() }));
 vi.mock('../../services/billingEvidence', () => ({
@@ -42,8 +43,9 @@ vi.mock('../../services/auditEvents', async (importActual) => ({
 
 import { invoiceRoutes } from './index';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { deleteDraftInvoice, getInvoiceTimeChanges, issueInvoice, takeOverTimeHours, voidInvoice } from '../../services/invoiceService';
-import { draftsWithTimeLines } from '../../services/invoiceListQuery';
+import {
+  deleteDraftInvoice, draftsWithSourceLines, getInvoiceSourceChanges, getInvoiceTimeChanges, issueInvoice, takeOverSourceChanges, takeOverTimeHours, voidInvoice,
+} from '../../services/invoiceService';
 import { InvoiceServiceError } from '../../services/invoiceTypes';
 import { assertBillingEnabledForPartner } from '../../services/billingEnabled';
 
@@ -114,6 +116,9 @@ describe('hours corrected since the draft was made', () => {
   const L2 = '55555555-5555-4555-8555-555555555555';
   const change = (lineId: string, over: object = {}) => ({ lineId, timeEntryId: `t-${lineId}`, description: 'Toner', workDate: null, lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00', ...over });
   const seen = (lineId: string, over: object = {}) => ({ lineId, lineQuantity: '1.50', lineTotal: '150.00', entryQuantity: '2.00', entryTotal: '200.00', ...over });
+  const source = (lineId: string, over: object = {}) => ({
+    lineId, kind: 'changed' as const, lineQuantity: '1.00', lineUnitPrice: '100.00', lineTotal: '100.00', sourceQuantity: '1.00', sourceUnitPrice: '50.00', sourceTotal: '50.00', ...over,
+  });
   const refuses = (...ids: string[]) => vi.mocked(issueInvoice).mockImplementation(async (id: string) => {
     if (ids.includes(id)) throw new InvoiceServiceError('changed', 409, 'TIME_ENTRY_CHANGED');
     return { id, orgId: ORG } as never;
@@ -221,19 +226,83 @@ describe('hours corrected since the draft was made', () => {
     }
   });
 
+  describe('the answer to everything that differs', () => {
+    const answer = (take: object[], keep: object[]) => ({ ids: [A], timeChanges: [{ invoiceId: A, changes: { take, keep } }] });
+    const nowDiffers = (...changes: object[]) => vi.mocked(getInvoiceSourceChanges).mockResolvedValue({ lines: [], changes } as never);
+
+    it('a draft in which nothing differed is issued only when that is still so', async () => {
+      await post('/bulk-issue', answer([], []));
+      expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything(), { sourceChanges: { kept: [], taken: [] } });
+      expect(takeOverSourceChanges).not.toHaveBeenCalled();
+    });
+
+    it('takes over, audits from what to what, then issues with the whole answer', async () => {
+      nowDiffers(source(L1), source(L2));
+      vi.mocked(takeOverSourceChanges).mockResolvedValue({ invoiceId: A, orgId: ORG, changes: [source(L1)] } as never);
+      const { data } = await (await post('/bulk-issue', answer([source(L1)], [source(L2)]))).json();
+      expect(data).toMatchObject({ succeeded: 1 });
+      expect(vi.mocked(takeOverSourceChanges).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(issueInvoice).mock.invocationCallOrder[0]!);
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'invoice.source_lines.taken_over', resourceId: A,
+        details: { bulk: true, lines: [{ lineId: L1, kind: 'changed', from: { quantity: '1.00', unitPrice: '100.00', total: '100.00' }, to: { quantity: '1.00', unitPrice: '50.00', total: '50.00' } }] },
+      }));
+      expect(issueInvoice).toHaveBeenCalledWith(A, expect.anything(), { sourceChanges: { kept: [source(L2)], taken: [source(L1)] } });
+    });
+
+    it.each([
+      ['another price', [source(L1, { sourceUnitPrice: '40.00', sourceTotal: '40.00' })]],
+      ['written off by now', [source(L1, { kind: 'not_billable', sourceQuantity: null, sourceUnitPrice: null, sourceTotal: null })]],
+      ['one more line', [source(L1), source(L2)]],
+      ['nothing differs any more', []],
+    ])('takes nothing over and leaves the draft out: %s', async (_what, now) => {
+      nowDiffers(...now);
+      const { data } = await (await post('/bulk-issue', answer([source(L1)], []))).json();
+      expect(data).toMatchObject({ succeeded: 0, leftOutForHours: [A], notIssued: [A] });
+      expect(takeOverSourceChanges).not.toHaveBeenCalled();
+      expect(issueInvoice).not.toHaveBeenCalled();
+    });
+
+    it('needs the permission to edit invoices to take over, and refuses a line with two answers', async () => {
+      expect((await post('/bulk-issue', answer([source(L1)], [source(L1)]))).status).toBe(400);
+      gate.grants = [{ resource: 'invoices', action: 'send' }];
+      expect((await post('/bulk-issue', answer([source(L1)], []))).status).toBe(403);
+      expect(issueInvoice).not.toHaveBeenCalled();
+    });
+  });
+
   describe('GET /bulk-time-changes', () => {
     it('answers in one request for the ticked ids, with the drafts that differ only', async () => {
-      vi.mocked(draftsWithTimeLines).mockResolvedValue([A, B]);
-      changesOf({ [B]: [change(L1)] });
+      vi.mocked(draftsWithSourceLines).mockResolvedValue([A, B, ORG]);
+      vi.mocked(getInvoiceSourceChanges).mockImplementation(async (id: string) => (
+        id === B ? { lines: [change(L1)], changes: [source(L1)] } : id === ORG ? { lines: [], changes: [source(L2)] } : { lines: [], changes: [] }) as never);
       const res = await invoiceRoutes.request(`/bulk-time-changes?ids=${A},${B},${ORG}`);
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ data: [{ invoiceId: B, lines: [change(L1)] }] });
-      expect(draftsWithTimeLines).toHaveBeenCalledWith([A, B, ORG], expect.objectContaining({ partnerId: 'p1' }));
-      expect(getInvoiceTimeChanges).toHaveBeenCalledTimes(2);
+      // `data` is what an older page reads: the hours, and no draft that differs in something else only.
+      expect(await res.json()).toEqual({
+        data: [{ invoiceId: B, lines: [change(L1)] }],
+        changes: [{ invoiceId: B, changes: [source(L1)] }, { invoiceId: ORG, changes: [source(L2)] }],
+      });
+      expect(draftsWithSourceLines).toHaveBeenCalledWith([A, B, ORG], expect.objectContaining({ partnerId: 'p1' }));
+      expect(getInvoiceSourceChanges).toHaveBeenCalledTimes(3);
+    });
+    it('leaves out a draft whose organization has billing off, and answers for the others', async () => {
+      vi.mocked(draftsWithSourceLines).mockResolvedValue([A, B]);
+      vi.mocked(getInvoiceSourceChanges).mockImplementation(async (id: string) => {
+        if (id === A) throw new InvoiceServiceError('Not found', 404, 'BILLING_DISABLED');
+        return { lines: [change(L1)], changes: [source(L1)] } as never;
+      });
+      const res = await invoiceRoutes.request(`/bulk-time-changes?ids=${A},${B}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [{ invoiceId: B, lines: [change(L1)] }], changes: [{ invoiceId: B, changes: [source(L1)] }] });
+    });
+    it('fails as a whole for any other reason', async () => {
+      vi.mocked(draftsWithSourceLines).mockResolvedValue([A, B]);
+      vi.mocked(getInvoiceSourceChanges).mockRejectedValue(new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND'));
+      expect((await invoiceRoutes.request(`/bulk-time-changes?ids=${A},${B}`)).status).toBe(404);
     });
     it('is limited as the bulk is', async () => {
       const ids = (n: number) => Array.from({ length: n }, () => A).join(',');
-      vi.mocked(draftsWithTimeLines).mockResolvedValue([]);
+      vi.mocked(draftsWithSourceLines).mockResolvedValue([]);
       expect((await invoiceRoutes.request(`/bulk-time-changes?ids=${ids(50)}`)).status).toBe(200);
       for (const bad of [ids(51), '', 'nope']) expect((await invoiceRoutes.request(`/bulk-time-changes?ids=${bad}`)).status).toBe(400);
     });

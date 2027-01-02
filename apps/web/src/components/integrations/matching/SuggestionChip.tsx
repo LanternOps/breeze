@@ -12,7 +12,7 @@ export function SuggestionChip(p: {
   return (
     <span
       data-testid={p.testId}
-      className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/5 px-2.5 py-0.5 text-xs"
+      className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border border-primary/30 bg-primary/5 px-2.5 py-0.5 text-xs"
     >
       <span className="font-medium">{p.label}</span>
       {p.detail && <span className="text-muted-foreground">{p.detail}</span>}

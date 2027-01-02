@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { Minus, TrendingDown, TrendingUp } from "lucide-react";
+import { useChartWidth } from "@/hooks/usePrinting";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import {
@@ -70,6 +71,8 @@ const lineDotClasses: Record<string, string> = {
 const trendIcon = { improving: TrendingUp, declining: TrendingDown, stable: Minus };
 /** The compared organization's line, beside the parts of the score. */
 const COMPARED = "compared";
+/** Up to 90 days of readings of every organization: the server gives one query a minute (`requestStatementTimeout.ts`). */
+const TRENDS_LIMIT_MS = 60_000;
 async function readTrends(url: string, signal: AbortSignal, orgId?: string): Promise<TrendsData> {
   const json = await readBody<{ data?: TrendsData }>(await fetchWithAuth(url, { signal, ...(orgId ? { orgIdOverride: orgId } : {}) }));
   if (!json.data) throw new Error(`[TrendsPage] the answer of ${url} holds no data`);
@@ -79,6 +82,7 @@ const PERIODS = ["7d", "30d", "90d"] as const;
 type Period = (typeof PERIODS)[number];
 export default function TrendsPage() {
   const { t } = useTranslation("security");
+  const chartWidth = useChartWidth();
   const [address, setAddress] = useHashState<{ period: Period; compare: string }>({ period: "30d", compare: "" }, (hash) => {
     const { tab, params } = parseHashGrammar(hash, PERIODS);
     return { period: (tab as Period | null) ?? "30d", compare: params.compare?.[0] ?? "" };
@@ -109,7 +113,7 @@ export default function TrendsPage() {
   const { data, error, loading, reload } = useRead(
     `${scope.orgId ?? ""}|${url}`,
     (_key, signal) => readTrends(url, signal),
-    { keepOnFailure: (data) => data.dataPoints.length > 0 },
+    { keepOnFailure: (data) => data.dataPoints.length > 0, timeoutMs: TRENDS_LIMIT_MS },
   );
   // With all organizations in view, one of them can be drawn beside their common line.
   const organizations = useOrgStore((s) => s.organizations);
@@ -118,6 +122,7 @@ export default function TrendsPage() {
   const comparison = useRead(
     compared ? `${compared.id}|${url}` : null,
     (_key, signal) => readTrends(url, signal, compared!.id),
+    { timeoutMs: TRENDS_LIMIT_MS },
   );
   const comparedPoints = compared ? comparison.data?.dataPoints : undefined;
   const points = useMemo(() => {
@@ -308,7 +313,7 @@ export default function TrendsPage() {
           </div>
         )}
         <div className="h-96">
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width={chartWidth} height="100%">
             <LineChart data={points}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
@@ -329,6 +334,7 @@ export default function TrendsPage() {
                   <Line
                     key={key}
                     type="monotone"
+                    isAnimationActive={false}
                     dataKey={key}
                     name={lineLabelMap[key]}
                     stroke={color}
@@ -340,6 +346,7 @@ export default function TrendsPage() {
               {compared && comparedPoints && (
                 <Line
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey={COMPARED}
                   name={t("securityTrendsPage.compare.line", { name: compared.name })}
                   stroke="#64748b"

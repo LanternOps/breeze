@@ -321,6 +321,7 @@
       "promptTemplates": "Votre accès est limité à certains sites. Les modèles de prompts valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
       "aiAgents": "Votre accès est limité à certains sites. Les agents IA valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
       "scriptAuthoring": "Votre accès est limité à certains sites. Les paramètres de rédaction de scripts valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
+      "identityRecipes": "Votre accès est limité à certains sites. Les recettes pour intégrer une personne ou gérer son départ agissent sur des comptes de toute l’organisation : vous ne pouvez pas les lancer. Une personne dont l’accès n’est pas limité à des sites peut les lancer.",
       "aiDataPolicy": "Votre accès est limité à certains sites. Les paramètres de données et de confidentialité de l’IA valent pour toute l’organisation : vous pouvez les consulter, mais pas les modifier. Une personne dont l’accès n’est pas limité à des sites peut les modifier.",
       "googleWorkspace": "Votre accès est limité à certains sites. La connexion à Google Workspace vaut pour toute l’organisation : vous pouvez la consulter, mais pas la modifier. Une personne dont l’accès n’est pas limité à des sites peut la modifier.",
       "microsoft365": "Votre accès est limité à certains sites. La connexion à Microsoft 365 vaut pour toute l’organisation : vous pouvez la consulter, mais pas la modifier. Une personne dont l’accès n’est pas limité à des sites peut la modifier.",
@@ -519,7 +520,7 @@
     "noFields": "Aucun champ ne correspond à votre recherche",
     "group": {
       "label": "Groupe",
-      "match": "Groupe : Match",
+      "match": "Groupe : correspondance",
       "all": "Tous (ET)",
       "any": "N’importe quel (OR)",
       "remove": "Supprimer le groupe"
@@ -624,6 +625,7 @@
       "macExample": "par exemple, AA :BB :CC",
       "hostnameExample": "Par exemple, SRV-Web-01",
       "softwareExample": "par exemple, Chrome",
+      "softwareFullNameExample": "par exemple, Google Chrome",
       "enterValue": "Saisir la valeur",
       "selectValue": "Sélectionner une valeur",
       "unknownGroup": "Groupe inconnu",
@@ -672,6 +674,7 @@
         "runsOn_one": "S'exécute sur {{count}} appareil admis.",
         "runsOn_other": "S'exécute sur {{count}} appareils admis.",
         "runsOnNone": "S'exécute sur 0 appareil tant que des membres ne sont pas admis.",
+        "runsOnFiltered": "S'exécute sur les appareils admis qui correspondent aux filtres de l'affectation.",
         "policyRunsOn_one": "Les scripts et automatisations de cette stratégie s'exécutent sur {{count}} appareil admis.",
         "policyRunsOn_other": "Les scripts et automatisations de cette stratégie s'exécutent sur {{count}} appareils admis.",
         "policyRunsOnNone": "Les scripts et automatisations de cette stratégie s'exécutent sur 0 appareil tant que des membres ne sont pas admis.",
@@ -815,7 +818,7 @@
     },
     "org": {
       "allOrganizations": "Toutes les organisations",
-      "selectTitle": "Organisation sélectionnée (Cmd+O)",
+      "selectTitle": "Sélectionner une organisation ({{shortcut}})",
       "switching": "Changement en cours…",
       "organizations": "Organisations",
       "noneAvailable": "Aucune organisation disponible",
@@ -859,10 +862,10 @@
       "menu": "Menu",
       "openMenu": "Ouvrir le menu de navigation",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Aide et documentation",
       "ticketReply": "Réponse au ticket",
-      "helpTitle": "Aide & Documentation (Cmd+Shift+H)",
+      "helpTitle": "Aide & Documentation ({{keys}})",
       "theme": "Thème",
       "themeOptions": {
         "light": "Lumière",
@@ -1006,6 +1009,7 @@
       "collapseSections": "Réduire toutes les sections",
       "closeMenu": "Fermer le menu",
       "recent": "Récents",
+      "recentHistory": "Historique : {{name}}",
       "hideRecent": "Masquer les récents",
       "showRecent": "Afficher les récents",
       "pinned": "Épinglées",
@@ -1022,7 +1026,7 @@
     "orgRequired": {
       "title": "Sélectionnez une organisation",
       "description": "Cette page affiche une organisation à la fois.",
-      "moreHint": "Une autre organisation ? Utilisez le sélecteur ci-dessus (⌘O)."
+      "moreHint": "Une autre organisation ? Utilisez le sélecteur ci-dessus ({{shortcut}})."
     },
     "orgLoadFailed": {
       "title": "Impossible de charger vos organisations",
@@ -1079,6 +1083,18 @@
     "cta": "Comment migrer"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "Numéro de sécurité sociale américain",
+        "email": "Adresse e-mail",
+        "cardNumber": "Numéro de carte de paiement",
+        "medicalRecord": "Dossier médical ou diagnostic",
+        "awsAccessKey": "Clé d’accès AWS",
+        "privateKey": "Clé privée",
+        "secretInText": "Mot de passe, jeton ou clé dans le texte",
+        "bankAccount": "Numéro de compte ou d’acheminement bancaire"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "Estimation IA : {{guidance}}{{suffix}}",
@@ -2133,6 +2149,7 @@
         "ticketFallback": "Ticket",
         "running": "Minuteur en marche, {{duration}}",
         "stopTimer": "Arrêter le minuteur",
+        "alreadyStopped": "Ce minuteur a déjà été arrêté.",
         "stoppedElsewhere": "Ce minuteur a déjà été arrêté, ce texte n'a donc pas été enregistré. Copiez-le si vous en avez besoin pour l'entrée de temps.",
         "stoppedUnanswered": "Le minuteur est arrêté. Ce texte est peut-être déjà enregistré : vérifiez d'abord l'entrée de temps et copiez le texte s'il n'y figure pas.",
         "longTimer": "Entrée de temps enregistrée. Le minuteur a tourné pendant {{duration}}. Si vous avez arrêté de travailler plus tôt, corrigez la fin.",
@@ -2151,7 +2168,10 @@
           "entryDrawnByBlock": "Cette entrée a été déduite d’un bloc d’heures prépayées. Seule sa description peut encore être modifiée.",
           "notOwnEntryDelete": "Vous ne pouvez supprimer que vos propres entrées de temps.",
           "entryDeleteLost": "L’entrée a changé pendant sa suppression. Rechargez et réessayez.",
-          "entryNotFound": "Cette entrée n’existe plus."
+          "entryNotFound": "Cette entrée n’existe plus.",
+          "ticketCurrency": "Le client de ce ticket est facturé dans une autre devise ; le temps ne peut donc pas y être déplacé.",
+          "ticketMerged": "Ce ticket a été fusionné avec un autre. Choisissez le ticket dans lequel il a été fusionné.",
+          "workTypeArchived": "Ce type de travail est archivé. Choisissez-en un autre."
         },
         "errors": {
           "bulkApprovalFailed": "L’approbation en masse a échoué. Réessayez.",
@@ -2247,7 +2267,9 @@
         "deleteConfirmTitle": "Supprimer l’entrée de temps ?",
         "deleteConfirmMessage": "Cette action supprime définitivement l’entrée de {{duration}} du ticket {{ticket}}. Elle est irréversible.",
         "deleteConfirmMessageNoTicket": "Cette action supprime définitivement l’entrée de {{duration}}. Elle est irréversible.",
-        "noteInvoiceCue": "Les clients voient cette note sur leur facture, sauf si vos paramètres de facturation masquent les notes."
+        "noteInvoiceCue": "Les clients voient cette note sur leur facture, sauf si vos paramètres de facturation masquent les notes.",
+        "ticketStays": "Aucun autre ticket n’est choisi : le temps reste sur {{ticket}}.",
+        "ticketRecalculated": "Le caractère facturable et le taux sont recalculés pour ce ticket à l’enregistrement."
       },
       "sourceBadge": {
         "timer": "Minuteur",
@@ -2442,7 +2464,6 @@
       },
       "FindingsFeed": {
         "title": "Constats de la flotte",
-        "description": "Des tendances inter-appareils qui méritent une seule action plutôt que plusieurs",
         "kinds": {
           "metricAnomalyPattern": "Anomalie de métrique",
           "logCorrelation": "Corrélation de journaux",
@@ -2624,7 +2645,7 @@
       "HelpPanel": {
         "documentation": "Documentation",
         "openInNewTab": "Ouvrir dans un nouvel onglet",
-        "closeShortcut": "Fermeture (Cmd+Shift+H)",
+        "closeShortcut": "Fermeture ({{keys}})",
         "loadError": "Impossible de charger la documentation dans le panneau latéral.",
         "embedBlocked": "Les documents intégrés sont bloqués sur cette application Origin. Ouvrirz la page dans un nouvel onglet à la place."
       }
@@ -2963,7 +2984,7 @@
           },
           "search": {
             "title": "Rechercher n’importe quoi",
-            "description": "Appuyez sur Cmd+K pour trouver instantanément les appareils, tickets, scripts, alertes ou paramètres."
+            "description": "Appuyez sur {{keys}} pour trouver instantanément les appareils, tickets, scripts, alertes ou paramètres."
           },
           "switchOrgs": {
             "title": "Changer d’organisation",
@@ -2971,7 +2992,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Posez des questions sur votre flotte, dépannez les problèmes ou générez des rapports. Appuyez sur ⌘⇧A à tout moment."
+            "description": "Posez des questions sur votre flotte, dépannez les problèmes ou générez des rapports. Appuyez sur {{keys}} à tout moment."
           }
         },
         "skipTour": "Ignorer la visite",
@@ -3043,9 +3064,9 @@
           "builtin": "action intégrée {{action}}"
         },
         "targetDevices": {
-          "none": "Aucun dispositif ciblé dans cette suggestion",
-          "one": "appareil {{id}}",
-          "many": "{{count}} dispositifs : {{ids}}"
+          "none": "Aucun appareil ciblé dans cette suggestion",
+          "one": "Un appareil",
+          "many": "{{count}} appareils"
         },
         "errors": {
           "loadFailed": "Impossible de charger les solutions suggérées",
@@ -3187,6 +3208,18 @@
           "saved": "Enregistré comme étapes révisées",
           "failed": "Impossible d’enregistrer les étapes révisées",
           "stepsLabel": "Étapes (une par ligne)"
+        },
+        "builtinActions": {
+          "reboot": "Redémarrer l’appareil",
+          "restart_service": "Redémarrer un service",
+          "kill_process": "Arrêter un processus",
+          "disk_cleanup": "Nettoyage du disque"
+        },
+        "sources": {
+          "alert": "Cette alerte",
+          "anomaly": "Cette anomalie",
+          "correlation": "Ce groupe d’alertes",
+          "rca": "Cette analyse des causes racines"
         }
       }
     },
@@ -3613,13 +3646,18 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "Impossible de charger {{name}}",
+      "loadFailedHint": "Breeze a peut-être été mis à jour depuis l’ouverture de cette page. En cas de nouvel échec, rechargez la page."
+    },
     "loading": "Chargement…",
     "error": {
       "title": "Impossible de charger ce contenu",
       "timeoutTitle": "Le chargement a pris trop de temps",
       "timeoutHint": "Réessayez dans un instant.",
       "retry": "Réessayer",
-      "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes."
+      "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes.",
+      "permissions": "Impossible de charger vos autorisations"
     },
     "noMatch": {
       "titleFor": "Aucune correspondance : {{object}}",
@@ -3788,6 +3826,9 @@
     "none": "Aucun appareil ne correspond",
     "failed": "Impossible de charger les appareils",
     "label": "Dispositif"
+  },
+  "openAfterRead": {
+    "readFirst": "Les données n'ont pas pu être relues après votre modification ; l'élément ne s'ouvre donc pas avec des valeurs peut-être anciennes. Choisissez d'abord « Réessayer », puis ouvrez-le à nouveau."
   },
   "loadErrors": {
     "unexpected": "Une erreur inattendue s’est produite. Veuillez réessayer.",

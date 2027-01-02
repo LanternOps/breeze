@@ -4,6 +4,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { useOpensRecords } from '../../../hooks/useOpensRecords';
 import { EntityLink } from '../../shared/EntityLink';
+import { titleWhileCut } from '../../shared/titleWhileCut';
 import { ColumnChooser, DeviceCell, useListPreferences } from '../../shared/list';
 import { ListCards } from '../../shared/list/ListCards';
 import { ListSortSelect } from '../../shared/list/ListSortSelect';
@@ -35,6 +36,11 @@ export const isOutdated = (row: FleetTimeRow, device: Device) =>
   || (device.siteId || null) !== row.siteId
   || (device.displayName || null) !== (row.displayName || null) || device.hostname !== row.hostname;
 
+/** What the report is not about: cut in the table, whole on hover and for a screen reader. */
+const ShortName = ({ children }: { children: ReactNode }) => (
+  <span className="block truncate sm:max-w-28" onPointerEnter={titleWhileCut}>{children}</span>
+);
+
 function useTimeColumns(): ListColumn<FleetTimeRow>[] {
   const { t } = useTranslation('devices');
   const opens = useOpensRecords();
@@ -51,6 +57,8 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
           <DeviceCell
             device={{ id: row.deviceId, name: rowName(row), hostname: row.hostname, status: isRemoved(row) ? null : row.status }}
             showOrg={false}
+            // Two names can differ in their last letters only, so a long one goes on in the next line.
+            className="sm:min-w-40 sm:max-w-44 [&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:wrap-break-word [&_.truncate]:[word-break:normal]"
           />
           {isRemoved(row) && (
             <span
@@ -64,26 +72,12 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
       ),
     },
     {
-      id: 'organization',
-      label: t('timeFleet.organization'),
-      sortKey: 'organization',
-      card: 'subtitle',
-      cell: (row) => <EntityLink kind="org" id={opens.org ? row.orgId : ''} name={row.orgName} tone="muted" />,
-    },
-    {
-      id: 'site',
-      label: t('timeFleet.site'),
-      cell: (row) => row.siteId && row.siteName
-        ? <EntityLink kind="site" id={opens.site ? row.siteId : ''} name={row.siteName} tone="muted" />
-        : t('timeFleet.none'),
-    },
-    {
       id: 'health',
       label: t('timeFleet.health'),
       sortKey: 'health',
       cell: (row) => (
         <>
-          <span className={`rounded border px-2 py-0.5 ${HEALTH_BADGE[row.view.health]}`}>
+          <span className={`inline-block whitespace-nowrap rounded border px-2 py-0.5 ${HEALTH_BADGE[row.view.health]}`}>
             {t(/* i18n-dynamic */ `timeFleet.healthLabels.${row.view.health}`)}
           </span>
           {row.view.stale && <div className="mt-1 text-warning">{t('timeFleet.stale')}</div>}
@@ -104,6 +98,20 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
         : t('timeFleet.none'),
     },
     {
+      id: 'organization',
+      label: t('timeFleet.organization'),
+      sortKey: 'organization',
+      card: 'subtitle',
+      cell: (row) => <ShortName><EntityLink kind="org" id={opens.org ? row.orgId : ''} name={row.orgName} tone="muted" /></ShortName>,
+    },
+    {
+      id: 'site',
+      label: t('timeFleet.site'),
+      cell: (row) => row.siteId && row.siteName
+        ? <ShortName><EntityLink kind="site" id={opens.site ? row.siteId : ''} name={row.siteName} tone="muted" /></ShortName>
+        : t('timeFleet.none'),
+    },
+    {
       id: 'role',
       label: t('timeFleet.role'),
       sortKey: 'role',
@@ -119,11 +127,7 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
       id: 'received',
       label: t('timeFleet.received'),
       sortKey: 'received',
-      cell: (row) => (
-        <span className="whitespace-nowrap">
-          {row.view.receivedAt ? formatDateTime(row.view.receivedAt) : t('timeFleet.never')}
-        </span>
-      ),
+      cell: (row) => (row.view.receivedAt ? formatDateTime(row.view.receivedAt) : t('timeFleet.never')),
     },
   ], [t, opens.org, opens.site]);
 }
@@ -160,11 +164,13 @@ export default function TimeDeviceList({ rows, total, page, summary, selection, 
   const { t } = useTranslation('devices');
   const columns = useTimeColumns();
   const ids = useMemo(() => columns.map(({ id }) => id), [columns]);
+  // With the role and the time source the last column lies under the row menu at 1280 px.
+  const shownAtFirst = useMemo(() => ids.filter((id) => id !== 'role' && id !== 'source'), [ids]);
   const locked = useMemo(() => columns.filter((column) => column.locked).map(({ id }) => id), [columns]);
   const prefs = useListPreferences({
     listId: TIME_DEVICES_LIST_ID,
     columnIds: ids,
-    defaultColumns: ids,
+    defaultColumns: shownAtFirst,
     lockedColumns: locked,
   });
   const visible = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);

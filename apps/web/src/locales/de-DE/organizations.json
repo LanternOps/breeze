@@ -144,7 +144,8 @@
       }
     },
     "archived": {
-      "banner": "Diese Organisation ist archiviert und schreibgeschützt. Stellen Sie sie wieder her, um Änderungen vorzunehmen."
+      "banner": "Diese Organisation ist archiviert und schreibgeschützt. Stellen Sie sie wieder her, um Änderungen vorzunehmen.",
+      "bannerReadOnly": "Diese Organisation ist archiviert und schreibgeschützt."
     },
     "lifecycle": {
       "inaccessible": "Diese Organisation ist {{status}}, daher sind ihre Live-Daten nicht verfügbar. Sie können sie weiterhin in der Organisationsliste sehen.",
@@ -424,6 +425,7 @@
         "unpublished": "Nicht veröffentlicht",
         "published": "Veröffentlicht am {{date}}",
         "publicUrl": "Öffentliche Seite",
+        "urlAfterPublish": "Funktioniert, sobald Sie veröffentlichen",
         "copy": "Link kopieren",
         "copied": "Link kopiert",
         "copyFailed": "Der Link konnte nicht kopiert werden.",
@@ -528,6 +530,7 @@
       },
       "content": {
         "introLabel": "Einleitung",
+        "introCount": "{{used}} von {{max}} Zeichen, Formatierung eingerechnet",
         "contactLabel": "E-Mail-Adresse des Sicherheitskontakts",
         "contactInvalid": "Geben Sie eine gültige E-Mail-Adresse ein.",
         "websiteLabel": "Webseite",
@@ -823,8 +826,6 @@
       "devices_other": "{{count}} Geräte",
       "sites_one": "{{count}} Standort",
       "sites_other": "{{count}} Standorte",
-      "archivedBadge": "Archiviert",
-      "archivingBadge": "Wird archiviert…",
       "keptIndefinitely": "Wird unbegrenzt aufbewahrt",
       "purgeToday": "Wird heute endgültig gelöscht",
       "purgeCountdown_one": "Wird in {{count}} Tag endgültig gelöscht",

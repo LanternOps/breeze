@@ -57,7 +57,7 @@ export interface NetworkAssetFacts {
 
 export type NetworkAssetPrinterFacts = Pick<
   PrinterFleetRow,
-  'serialNumber' | 'state' | 'stateReason' | 'lastPolledAt' | 'lifeCount' | 'pages30d' | 'pages30dPartial' | 'errors' | 'supplies'
+  'serialNumber' | 'state' | 'stateReason' | 'lastPolledAt' | 'lifeCount' | 'pages30d' | 'pages30dPartial' | 'errors' | 'supplies' | 'webPages'
 >;
 
 export interface NetworkAssetListRow {

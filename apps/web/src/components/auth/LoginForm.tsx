@@ -163,16 +163,11 @@ export default function LoginForm({
       </div>
 
       {!collapsed && (
-        <div ref={passwordBlockRef} className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label htmlFor="password" className="text-sm font-medium">
-              {t('fields.password', { defaultValue: 'Password' })}
-            </label>
-            <a href="/forgot-password" className="text-sm text-primary hover:underline">
-              {t('login.forgotPassword', { defaultValue: 'Forgot password?' })}
-            </a>
-          </div>
-          <div>
+        <div ref={passwordBlockRef} className="grid grid-cols-[1fr_auto] items-center gap-y-2">
+          <label htmlFor="password" className="justify-self-start text-sm font-medium">
+            {t('fields.password', { defaultValue: 'Password' })}
+          </label>
+          <div className="col-span-2">
             <input
               id="password"
               type="password"
@@ -185,6 +180,10 @@ export default function LoginForm({
             />
             <FieldError id={passwordErrorId} testId="login-password-error">{errors.password?.message}</FieldError>
           </div>
+          {/* After the field for Tab, above it for the eye: who types without looking must not open it. */}
+          <a href="/forgot-password" className="col-start-2 row-start-1 text-sm text-primary hover:underline">
+            {t('login.forgotPassword', { defaultValue: 'Forgot password?' })}
+          </a>
         </div>
       )}
 
@@ -200,7 +199,7 @@ export default function LoginForm({
             type="submit"
             aria-disabled={waiting || undefined}
             data-testid="org-sso-button"
-            className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+            className="flex min-h-11 w-full py-2 items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {t('login.signInWithProvider', {
               defaultValue: `Sign in with ${ssoPrompt.providerName}`,
@@ -242,7 +241,7 @@ export default function LoginForm({
               onClick={() => { if (!waiting) ssoPrompt.onSelect(); }}
               aria-disabled={waiting || undefined}
               data-testid="org-sso-button"
-              className="flex h-11 w-full items-center justify-center rounded-md border border-input bg-background text-sm font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+              className="flex min-h-11 w-full py-2 items-center justify-center rounded-md border border-input bg-background text-sm font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
               {t('login.signInWithProvider', {
                 defaultValue: `Sign in with ${ssoPrompt.providerName}`,

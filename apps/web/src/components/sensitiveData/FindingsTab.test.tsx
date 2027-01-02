@@ -260,3 +260,32 @@ describe('a page past the end', () => {
     expect(asked().map((query) => query.get('page'))).toEqual(['2', '1']);
   });
 });
+
+describe('which file and which device a finding is about', () => {
+  const heads = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
+
+  it('shows the device directly behind the path, and the risk before the pattern', async () => {
+    await start();
+    await waitFor(() => expect(rows()).toHaveLength(25));
+    expect(heads().slice(0, 5)).toEqual(['File Path', 'Device', 'Type', 'Risk', 'Pattern']);
+  });
+
+  it('tells two long paths apart by their file names', async () => {
+    const folder = '/srv/share/finance/archive/customers/2026/exports/';
+    routes['/sensitive-data/report'] = () => answer({ data: [finding('a', `${folder}cards-a.csv`), finding('b', `${folder}cards-b.csv`)], pagination: { total: 2 } });
+    await start();
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    for (const [i, name] of ['cards-a.csv', 'cards-b.csv'].entries()) {
+      const short = rows()[i]!.querySelector('[aria-hidden="true"]');
+      expect(short?.textContent).toMatch(new RegExp(`^/srv/share/fin….*${name}$`));
+    }
+  });
+
+  it('gives the name of the device a line of its own, on a card under the path', async () => {
+    await start();
+    const card = (await screen.findAllByText('/home/u/.npm/lock')).map((node) => node.closest('li')).find(Boolean)!;
+    const device = within(card).getByText('host-1').closest('[data-finding-device]')!;
+    expect(device).toHaveClass('[&>div]:flex-wrap', '[&>div>:first-child]:basis-full');
+    expect(within(card).queryByText('Device')).toBeNull();
+  });
+});

@@ -2170,6 +2170,7 @@
       "unlinkedToast": "Dispositivo del proveedor desvinculado",
       "errorUnlink": "No se pudo desvincular el dispositivo del proveedor",
       "error": "No se pudo cargar el estado de la copia de seguridad externa",
+      "denied": "No tiene permiso para ver el estado de la copia de seguridad externa.",
       "alsoCheck": "Revise también las conexiones de copia de seguridad de terceros en Integraciones."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",

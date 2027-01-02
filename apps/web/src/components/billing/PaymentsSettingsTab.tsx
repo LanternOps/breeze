@@ -189,16 +189,20 @@ export function usePaymentSettings(orgId?: string) {
     baseline: null as string | null,
     /** The draft as loaded, to tell whether anything is unsaved. */
     loaded: null as string | null,
+    /** The server refused the read: no second attempt helps. */
+    denied: false,
     affirmations: { notified: false, cost: false }, error: false, loading: true, saving: false });
-  const { view, reminders, baseline, loaded, affirmations, error, loading, saving } = state.scope === scope
-    ? state : { view: null, reminders: null, baseline: null, loaded: null, affirmations: { notified: false, cost: false }, error: false, loading: true, saving: false };
+  const { view, reminders, baseline, loaded, affirmations, error, denied, loading, saving } = state.scope === scope
+    ? state : { view: null, reminders: null, baseline: null, loaded: null, affirmations: { notified: false, cost: false }, error: false, denied: false, loading: true, saving: false };
   const load = useCallback(async () => {
     if (!scope.active) return;
     const request = ++scope.request;
     const isCurrent = () => scope.active && scope.request === request;
-    setState(current => ({ ...current, scope, view: null, reminders: null, baseline: null, loading: true, error: false }));
+    setState(current => ({ ...current, scope, view: null, reminders: null, baseline: null, loading: true, error: false, denied: false }));
+    let refused = false;
     try {
       const response = await fetchWithAuth(scope.path);
+      refused = response.status === 403;
       if (!response.ok) throw new Error('load');
       const nextView: PaymentSettingsView = await response.json();
       if (!nextView.values || !nextView.effective?.remindersEnabled || !nextView.inherited?.remindersEnabled) throw new Error('shape');
@@ -208,14 +212,14 @@ export function usePaymentSettings(orgId?: string) {
       if (isCurrent()) setState(current => ({ ...current, view: nextView, reminders: nextReminders, baseline: nextBaseline,
         loaded: JSON.stringify([nextView.values, nextReminders]) }));
     } catch {
-      if (isCurrent()) setState(current => ({ ...current, view: null, reminders: null, baseline: null, error: true }));
+      if (isCurrent()) setState(current => ({ ...current, view: null, reminders: null, baseline: null, error: true, denied: refused }));
     } finally {
       if (isCurrent()) setState(current => ({ ...current, loading: false }));
     }
   }, [scope, orgId]);
   useEffect(() => {
     scope.active = true;
-    setState({ scope, view: null, reminders: null, baseline: null, loaded: null, affirmations: { notified: false, cost: false }, error: false, loading: true, saving: false });
+    setState({ scope, view: null, reminders: null, baseline: null, loaded: null, affirmations: { notified: false, cost: false }, error: false, denied: false, loading: true, saving: false });
     void load();
     return () => { scope.active = false; ++scope.request; };
   }, [scope, load]);
@@ -249,7 +253,7 @@ export function usePaymentSettings(orgId?: string) {
       if (scope.active) setState(current => ({ ...current, saving: false }));
     }
   };
-  return { view, reminders, affirmations, loading, saving, invalid, changed, error, load, save, stepUpPrompt: stepUp.prompt,
+  return { view, reminders, affirmations, loading, saving, invalid, changed, error, denied, load, save, stepUpPrompt: stepUp.prompt,
     setAffirmations: (value: FeeAffirmations) => setState(current =>
       scope.active && current.scope === scope ? { ...current, affirmations: value } : current),
     setReminders: (value: ReminderDraft) => setState(current =>

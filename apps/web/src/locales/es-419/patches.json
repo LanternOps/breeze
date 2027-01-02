@@ -712,7 +712,7 @@
       "autoApprove": "Aprobar automáticamente",
       "manual": "Manual"
     },
-    "holdAfterRelease": "Mantener después del lanzamiento",
+    "holdAfterRelease": "Espera después del lanzamiento",
     "days": "días",
     "fields": {
       "name": "Nombre",
@@ -726,14 +726,16 @@
     "placeholders": {
       "name": "p.ej. Piloto, amplio",
       "description": "Opcional: para qué sirve este anillo",
-      "noDeadline": "Sin fecha límite"
+      "noDeadline": "Cuando termina la espera"
     },
     "help": {
-      "rolloutOrder": "Los números más bajos aparecen primero."
+      "rolloutOrder": "Solo define el lugar del anillo en la lista. Para que un anillo espere más que otro, active «Aprobar automáticamente» y asígnele más días en «Espera después del lanzamiento».",
+      "deadlineDays": "Días después de que termina el tiempo de «Espera después del lanzamiento» o, si no hay espera, después del lanzamiento. Luego, un parche aprobado que aún falta cuenta como vencido en el cumplimiento de parches. Sin un valor, cuenta en cuanto termina la espera. Sin fecha de lanzamiento (por ejemplo, Linux, winget, Homebrew), el día en que el dispositivo tuvo el parche pendiente por primera vez cuenta como lanzamiento. Nada se instala por sí solo cuando pasan los días.",
+      "rebootGraceHours": "Se guarda con el anillo, pero aún no se usa. Cuánto tiempo puede un usuario posponer un reinicio se define en la configuración de parches de la política de configuración."
     },
     "installEnforcement": {
       "title": "Instalar aplicación",
-      "description": "Cuánto tiempo tienen los dispositivos para aplicar parches aprobados y cuánto tiempo un usuario puede posponer el reinicio. El comportamiento de reinicio en sí se establece según la política en la pestaña Parche."
+      "description": "Cuándo los parches aprobados cuentan como vencidos y qué versiones se retienen. Cuándo se instalan los parches y se reinician los dispositivos se define en la configuración de parches de la política de configuración."
     },
     "featureUpdates": {
       "title": "Actualizaciones de funciones de Windows",

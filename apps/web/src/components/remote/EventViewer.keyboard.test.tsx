@@ -97,6 +97,18 @@ describe('the event log without a mouse', () => {
     expect(await screen.findByText('event 7')).toBeInTheDocument();
   });
 
+  it('the failure of one filter never shows as the answer to another', async () => {
+    const answer = Promise.withResolvers<EventPage>();
+    show(vi.fn().mockRejectedValueOnce(new Error('The device is offline.')).mockReturnValue(answer.promise));
+    await screen.findByText('The device is offline.');
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Error' }));
+    expect(screen.queryByText('The device is offline.')).toBeNull();
+    expect(screen.queryByText(/^No event/)).toBeNull();
+    await act(async () => { answer.reject(new Error('The log is locked.')); });
+    expect(await screen.findByText('The log is locked.')).toBeInTheDocument();
+  });
+
   it('the log that is open already, chosen again, keeps its failure', async () => {
     show(vi.fn().mockRejectedValue(new Error('The device is offline.')));
     await screen.findByText('The device is offline.');

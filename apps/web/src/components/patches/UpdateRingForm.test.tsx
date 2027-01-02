@@ -168,6 +168,11 @@ describe('UpdateRingForm — ring auto-approve (#1317)', () => {
     ).toBeInTheDocument();
   });
 
+  it('an empty deadline says what it means, not that there is none', () => {
+    render(<UpdateRingForm onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText('Deadline (days)')).toHaveAttribute('placeholder', 'When the hold ends');
+  });
+
   it('submits deadlineDays as null when left blank', async () => {
     const onSubmit = vi.fn();
     render(<UpdateRingForm onSubmit={onSubmit} />);
@@ -797,5 +802,16 @@ describe('UpdateRingForm indefinitely held warning (#13079)', () => {
     fireEvent.change(screen.getByTestId('ring-auto-approve-deferral'), { target: { value: '0' } });
     await waitFor(() => expect(screen.queryByTestId('ring-held-preview-failed')).toBeNull());
     errSpy.mockRestore();
+  });
+});
+
+describe('UpdateRingForm — says what a field really does', () => {
+  it.each([
+    ['Rollout order', /only sets the place of the ring in the list/i],
+    ['Deadline (days)', /counts as overdue.*Nothing is installed/i],
+    ['Reboot grace (hours)', /not used yet/i],
+  ])('%s', (label, text) => {
+    render(<UpdateRingForm onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText(label)).toHaveAccessibleDescription(text);
   });
 });

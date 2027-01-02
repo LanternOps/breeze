@@ -148,7 +148,13 @@ export default function DeviceFunctionField({ deviceId, functionKey, functionSou
         <dt className="text-sm text-muted-foreground">
           {editing ? <label htmlFor={selectId}>{t('deviceInfoTab.function')}</label> : t('deviceInfoTab.function')}
         </dt>
-        <dd data-focus-row="function" className="text-sm font-medium text-right flex items-center gap-2 flex-wrap justify-end">
+        <dd
+          data-focus-row="function"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && editing && !saving) setEditing(false);
+          }}
+          className="text-sm font-medium text-right flex items-center gap-2 flex-wrap justify-end"
+        >
           {editing ? (
             <>
               <select

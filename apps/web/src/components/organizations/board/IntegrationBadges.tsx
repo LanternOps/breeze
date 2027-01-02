@@ -115,7 +115,7 @@ export default function IntegrationBadges({
           'aria-label': ariaLabel,
           title,
           className: [
-            'inline-flex gap-1 border px-2 py-0.5 text-xs',
+            'inline-flex gap-1 max-sm:max-w-full border px-2 py-0.5 text-xs',
             shownReason ? 'items-start rounded-xl leading-tight' : 'items-center rounded-full leading-none',
             badge.state === 'not_linked' ? 'border-dashed text-muted-foreground' : 'border-border text-foreground',
             badge.muted ? 'opacity-60' : '',
@@ -127,17 +127,18 @@ export default function IntegrationBadges({
             <span data-dot aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${shownReason ? 'mt-1' : ''} ${DOT_CLASS[badge.state]}`} />
             {shownReason ? (
               // One run of text, and a break anywhere: otherwise the longest word of the reason widens the table.
-              <span>
+              <span className="max-sm:[overflow-wrap:anywhere]">
                 {text}
                 <span className="[overflow-wrap:anywhere] text-muted-foreground">{` · ${shownReason}`}</span>
               </span>
             ) : (
-              text
+              // The label of a custom link is free text. The `title` of the badge has it in full. Only on the cards: in the table a badge wraps, and a column as wide as its longest badge would push the others. The room above and below is for the letters that reach out of a line of this height.
+              <span className="max-sm:-my-0.5 max-sm:truncate max-sm:py-0.5">{text}</span>
             )}
           </>
         );
         return opens ? (
-          <li key={testId} className="inline-flex">
+          <li key={testId} className="inline-flex max-sm:max-w-full">
             <a {...pill} href={opens.href} onClick={(event) => openPage(event, opens)}>
               {content}
             </a>

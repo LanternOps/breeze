@@ -234,7 +234,7 @@ export default function CustomFieldsPage() {
   const formOpen = modalMode === 'create' || modalMode === 'edit';
   useEffect(() => { setOpenedForm(formOpen ? latestForm.current : null); }, [formOpen]);
   const formDirty = formOpen && openedForm !== null && formState !== openedForm;
-  const { requestClose, discardDialog, release } = useDiscardGuard({
+  const { requestClose, discardDialog } = useDiscardGuard({
     dirty: formDirty,
     busy: submitting,
     onClose: handleCloseModal,
@@ -424,17 +424,22 @@ export default function CustomFieldsPage() {
         : '/custom-fields';
       const method = modalMode === 'edit' ? 'PATCH' : 'POST';
 
-      await runAction({
+      const saved = await runAction<{ data?: Partial<CustomField> }>({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
         errorFallback: t('customFieldsPage.errors.save'),
-        successMessage: modalMode === 'edit'
-          ? t('customFieldsPage.toasts.updated')
-          : t('customFieldsPage.toasts.created'),
       });
 
-      release();
-      await fetchFields();
+      // The window goes, the row shows what was saved, then the message; the list is read behind them.
+      const edited = modalMode === 'edit' ? selectedField : null;
       handleCloseModal();
+      const row = saved?.data;
+      if (edited) setFields((shown) => shown.map((field) => (field.id === edited.id ? { ...field, ...(payload as Partial<CustomField>), ...row } : field)));
+      else if (row?.id) setFields((shown) => [...shown.filter(({ id }) => id !== row.id), row as CustomField]);
+      showToast({
+        type: 'success',
+        message: edited ? t('customFieldsPage.toasts.updated') : t('customFieldsPage.toasts.created'),
+      });
+      void fetchFields();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -456,12 +461,12 @@ export default function CustomFieldsPage() {
       await runAction({
         request: () => fetchWithAuth(`/custom-fields/${selectedField.id}`, { method: 'DELETE' }),
         errorFallback: t('customFieldsPage.errors.delete'),
-        successMessage: t('customFieldsPage.toasts.deleted'),
       });
 
       // The question and the row go at once; the list is read behind them.
       handleCloseModal();
       setFields((shown) => shown.filter((field) => field.id !== selectedField.id));
+      showToast({ type: 'success', message: t('customFieldsPage.toasts.deleted') });
       void fetchFields();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;

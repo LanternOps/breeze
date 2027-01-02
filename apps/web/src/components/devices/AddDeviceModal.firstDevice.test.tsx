@@ -298,6 +298,17 @@ describe('AddDeviceModal when a device arrives', () => {
     expect(navigateTo).toHaveBeenCalledWith('/devices/d1');
   });
 
+  it.each(['tab-installer', 'tab-cli'])('says so above the steps of %s, where the person is looking', (tab) => {
+    setStore(atOrgA);
+    const live = liveSource();
+    render(<AddDeviceModal isOpen onClose={vi.fn()} liveEvents={live.source} />);
+    fireEvent.click(screen.getByTestId(tab));
+    live.enrolled('d1', 'PC-1', 'org-a', 'site-a');
+    const firstControl = [...screen.getByRole('dialog').querySelectorAll('select, input')][0]!;
+    expect(region().compareDocumentPosition(screen.getByTestId(tab))).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    expect(region().compareDocumentPosition(firstControl)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('with no organization chosen yet it claims no device', () => {
     const live = liveSource();
     render(<AddDeviceModal isOpen onClose={vi.fn()} liveEvents={live.source} />);

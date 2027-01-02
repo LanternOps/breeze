@@ -149,6 +149,8 @@ export default function SettingsSectionNav({ groups, activeKey, onNavigate, sele
           }}
           className="h-10 w-full rounded-md border bg-background px-3 text-sm"
         >
+          {/* A link can open a section that is not listed: the select then names none, and every listed one can be picked. */}
+          {!groups.some(group => group.items.some(item => item.key === activeKey)) && <option value={activeKey} disabled hidden />}
           {groups.map(group => (
             <optgroup key={group.label} label={group.label}>
               {group.items.map(item => (

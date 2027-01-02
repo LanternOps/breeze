@@ -619,7 +619,11 @@ describe('what the server leaves out or refuses is said on the page', () => {
     expect(within(row).getByTestId('group-execution-review-link')).toHaveAttribute('href', reviewListHref('group-2', 'proposed'));
   });
 
-  it('a partner-wide reviewed group: the numbers, without a link', async () => {
+  it.each([
+    ['a person of the partner: where to review them', 'partner'],
+    ['a person of one organization: no link', 'organization'],
+  ] as const)('a partner-wide reviewed group for %s', async (_label, scope) => {
+    useAuthStore.setState({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope }))}.y` } as never });
     override = (url) => (url.split('?')[0] === '/device-groups' ? json({
       data: [
         { id: 'group-1', name: 'Servers', type: 'static', deviceCount: 2, deviceIds: [DEV_A, DEV_B] },
@@ -632,7 +636,7 @@ describe('what the server leaves out or refuses is said on the page', () => {
     });
     const row = within(await chooseScript()).getByTestId('group-script-group-group-2');
     expect(row).toHaveTextContent('Runs on 1 admitted device. 4 proposals are not admitted.');
-    expect(within(row).queryByTestId('group-execution-review-link')).not.toBeInTheDocument();
+    expect(within(row).queryAllByTestId('group-execution-review-link')).toHaveLength(scope === 'partner' ? 1 : 0);
   });
 
   it('devices at sites the person has no access to', async () => {
@@ -726,6 +730,28 @@ describe('what the server leaves out or refuses is said on the page', () => {
     // Said once, beside the button.
     expect(errorToasts()).toHaveLength(1);
     await waitFor(() => expect(listReads()).toBe(1 + 2 * readsAgain));
+  });
+
+  it('tells two groups with the same name apart by their owner', async () => {
+    useOrgStore.setState({
+      currentOrgId: null, allOrgs: true,
+      organizations: [{ id: 'org-1', partnerId: 'p-1', name: 'Customer One' } as never, { id: 'org-2', partnerId: 'p-1', name: 'Customer Two' } as never],
+    });
+    const listed = LIST_RESPONSES['/device-groups'] as { data: Record<string, unknown>[] };
+    override = (url) => {
+      const path = url.split('?')[0];
+      if (path === '/device-groups') return json({ ...listed, data: listed.data.map((group, i) => ({ ...group, name: 'Servers', orgId: `org-${i + 1}` })) });
+      if (path === PREVIEW_URL) return json({ error: 'server text', code: 'GROUP_NOT_FOUND', groupIds: ['group-1', 'group-2'] }, 404);
+      return undefined;
+    };
+    render(<DeviceGroupsPage />);
+    await waitFor(() => expect(screen.getAllByText('Servers')).toHaveLength(2));
+    // First checkbox is "select all groups".
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    fireEvent.click(await screen.findByTestId('groups-run-script'));
+    await waitFor(() => expect(errorToasts().map((toast) => toast.message)).toEqual([
+      expect.stringMatching(/Servers · Customer One, Servers · Customer Two/),
+    ]));
   });
 
   it.each([

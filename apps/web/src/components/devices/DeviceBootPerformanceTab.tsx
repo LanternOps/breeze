@@ -81,10 +81,10 @@ function formatBootTime(seconds: number | null): string {
   return `${mins}m ${secs}s`;
 }
 
-function formatTimestampShort(value: string): string {
+function formatTimestampShort(value: string, timeZone?: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return formatDate(date, { month: "short", day: "numeric" });
+  return formatDate(date, { timeZone, month: "short", day: "numeric" });
 }
 
 function formatTimestampFull(value: string, timezone?: string): string {
@@ -103,8 +103,11 @@ function getImpactBadgeClass(score: number | null): string {
 function formatStartupType(type: string, t: TFunction): string {
   if (type === "launchd") return "launchd";
   if (type === "systemd") return "systemd";
-  return t(/* i18n-dynamic */ `recordWords.startup.${type}`, { defaultValue: type });
+  return t(/* i18n-dynamic */ `recordWords.startup.${type}`, { defaultValue: type.replaceAll("_", " ") });
 }
+
+// The sign beside it has the colour of the line; recharts would write the word in it too, too pale to read.
+const legendWord = (word: string) => <span className="text-muted-foreground">{word}</span>;
 
 export default function DeviceBootPerformanceTab({
   deviceId,
@@ -414,7 +417,7 @@ export default function DeviceBootPerformanceTab({
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="bootTimestamp"
-                  tickFormatter={formatTimestampShort}
+                  tickFormatter={(value) => formatTimestampShort(String(value), timezone)}
                   tick={{ fontSize: 12 }}
                   className="text-muted-foreground"
                   interval="preserveStartEnd"
@@ -435,7 +438,7 @@ export default function DeviceBootPerformanceTab({
                     name,
                   ]}
                 />
-                <Legend />
+                <Legend formatter={legendWord} />
                 <Area
                   type="monotone"
                   dataKey="biosSeconds"
@@ -475,7 +478,7 @@ export default function DeviceBootPerformanceTab({
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
                 <XAxis
                   dataKey="bootTimestamp"
-                  tickFormatter={formatTimestampShort}
+                  tickFormatter={(value) => formatTimestampShort(String(value), timezone)}
                   tick={{ fontSize: 12 }}
                   className="text-muted-foreground"
                   interval="preserveStartEnd"
@@ -496,7 +499,7 @@ export default function DeviceBootPerformanceTab({
                     t("recordWords.totalBootTime"),
                   ]}
                 />
-                <Legend />
+                <Legend formatter={legendWord} />
                 <Line
                   type="monotone"
                   dataKey="totalBootSeconds"

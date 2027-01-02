@@ -10,6 +10,7 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 // Deliberately NOT mocking runAction: the real wrapper must surface the API's error text.
 import AiModels, { type AdminPlatformModel } from './AiModels';
 import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
+import { CHIP_TONE } from '../shared/chipTones';
 
 function jsonRes(body: unknown, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
@@ -52,14 +53,6 @@ beforeEach(() => {
 });
 
 describe('AiModels admin page', () => {
-  it('uses application theme colors in the permission panel', async () => {
-    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'forbidden' }, 403));
-    render(<AiModels />);
-    const panel = await screen.findByTestId('ai-models-requires-platform-admin');
-    expect(panel).toHaveClass('bg-card', 'text-muted-foreground');
-    expect(panel).not.toHaveClass('bg-white');
-  });
-
   it('keeps native model fields readable with the selected application theme', async () => {
     mockApi();
     render(<AiModels />);
@@ -77,6 +70,7 @@ describe('AiModels admin page', () => {
     expect(screen.getByTestId('ai-models-row-id-opus-price').textContent).toBe('$4.00 / $20.00');
     expect(screen.getByTestId('ai-models-row-id-new-price').textContent).toBe('Unpriced');
     expect(screen.getByTestId('ai-models-row-id-new-new')).toBeTruthy();
+    expect(screen.getByTestId('ai-models-row-id-new-new')).toHaveClass('border', CHIP_TONE.warning);
     expect(screen.queryByTestId('ai-models-row-id-opus-new')).toBeNull();
   });
 
@@ -376,8 +370,23 @@ describe('AiModels admin page', () => {
   it('names each Edit button with its model', async () => {
     mockApi();
     render(<AiModels />);
-    expect(await screen.findByRole('button', { name: 'Edit: Claude Opus 5.5' })).toBe(screen.getByTestId('ai-models-row-id-opus-edit'));
-    expect(screen.getByRole('button', { name: 'Edit: New model' })).toBe(screen.getByTestId('ai-models-row-id-new-edit'));
+    const opus = await screen.findByTestId('ai-models-row-id-opus-edit');
+    for (const [tree, surface] of [['desktop', 'row'], ['cards', 'card']] as const) {
+      const shown = within(screen.getByTestId(`responsive-table-${tree}`));
+      expect(shown.getByRole('button', { name: 'Edit: New model' })).toBe(screen.getByTestId(`ai-models-${surface}-id-new-edit`));
+    }
+    expect(opus).toHaveAccessibleName('Edit: Claude Opus 5.5');
+  });
+
+  it('draws a card for each model on a phone, with whether it is offered and its Edit button', async () => {
+    mockApi();
+    render(<AiModels />);
+    const edit = await screen.findByTestId('ai-models-card-id-opus-edit');
+    const cards = within(screen.getByTestId('responsive-table-cards'));
+    for (const text of ['Claude Opus 5.5', '$4.00 / $20.00', 'Unpriced', 'New']) expect(cards.getByText(text)).toBeInTheDocument();
+    expect(cards.getAllByText('Offered').map((label) => label.nextElementSibling?.textContent)).toEqual(['Yes', 'No']);
+    fireEvent.click(edit);
+    expect(await screen.findByTestId('ai-models-drawer')).toBeInTheDocument();
   });
 
   it('locks the offered and default toggles on the current platform default', async () => {

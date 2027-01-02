@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { sourceBadgeLabelKey } from './timeEntrySource';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
+import TicketChoice, { type ChosenTicket } from '../tickets/TicketChoice';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
 import ReadFailed from '../shared/ReadFailed';
@@ -27,7 +28,7 @@ import { formatNumber } from '../../lib/i18n/format';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
-import { onTimerChanged, deleteTimeEntryAction } from '../../lib/timerActions';
+import { onTimerChanged, deleteTimeEntryAction, refreshRunningTimer, withApprovalHold } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { useOpensRecords } from '@/hooks/useOpensRecords';
@@ -58,7 +59,7 @@ import { useDiscardGuard } from '../settings/useDiscardGuard';
 // ---------------------------------------------------------------------------
 
 /** The answer to an edit. `approvalReset`: the entry was approved, and no longer is. */
-type SavedEntry = Partial<TsEntry> & { approvalReset?: true };
+type SavedEntry = Partial<TsEntry> & { approvalReset?: true; approvalHold?: unknown };
 
 interface TsDay {
   date: string;
@@ -82,7 +83,13 @@ interface TsSheet {
 const entryId = (entry: TsEntry) => entry.id;
 type RowTicks = ListRowSelection<TsEntry>;
 
+const ticketOf = (entry: TsEntry): ChosenTicket | null => (entry.ticketId
+  ? { id: entry.ticketId, internalNumber: entry.ticketNumber, subject: entry.ticketSubject ?? '', orgName: entry.orgName }
+  : null);
+
 interface EditForm {
+  /** Null: none chosen, and the time stays where it is. */
+  ticket: ChosenTicket | null;
   workTypeId: string | null;
   description: string;
   isBillable: boolean;
@@ -148,6 +155,15 @@ function writeHash(week: string, tech: string | null): void {
 // ---------------------------------------------------------------------------
 // Friendly error codes
 // ---------------------------------------------------------------------------
+
+// The chosen ticket, not the entry, is what these 404s do not find.
+const TICKET_GONE = new Set(['TICKET_NOT_FOUND', 'TICKET_ORG_DENIED']);
+const EDIT_FRIENDLY: Record<string, string> = {
+  ...FRIENDLY,
+  CURRENCY_MISMATCH: 'friendly.ticketCurrency',
+  TICKET_MERGED: 'friendly.ticketMerged',
+  WORK_TYPE_NOT_FOUND: 'friendly.workTypeArchived',
+};
 
 // #8133: refusals of a DELETE. NOT_OWN_ENTRY and ENTRY_BILLED need delete
 // wording (the edit copy says "edit"); the rest reuse FRIENDLY.
@@ -236,7 +252,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const { users, usersFailed, loadUsers } = useTechnicians();
   const [adminDenied, setAdminDenied] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<EditForm>({ workTypeId: null, description: '', isBillable: true, hourlyRate: '' });
+  const [editForm, setEditForm] = useState<EditForm>({ ticket: null, workTypeId: null, description: '', isBillable: true, hourlyRate: '' });
   // Start and end, for an entry whose times this person may correct; else null.
   const [timesEdit, setTimesEdit] = useState<TimesEdit | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TsEntry | null>(null);
@@ -260,6 +276,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
       canLogTime && !!entry.endedAt && !entry.isApproved && entry.billingStatus !== 'billed',
     [canLogTime],
   );
+  // To another ticket: as above, and also a timer that runs and, for an approver,
+  // the time of somebody else. Who may change which entry, the server decides.
+  const canEditTicket = (entry: TsEntry) => canWriteTime && can('tickets', 'read') && !entry.isApproved && entry.billingStatus !== 'billed';
   const [logOpen, setLogOpen] = useState(false);
   // Whether something is typed in the Log time form.
   const [logTyped, setLogTyped] = useState(false);
@@ -306,7 +325,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const friendly = useCallback((code: string): string | undefined => {
-    const key = FRIENDLY[code];
+    if (code === 'TICKET_WRONG_PARTNER') return t('tickets:timerActions.ticketWrongPartner');
+    if (TICKET_GONE.has(code)) return t('tickets:timerActions.ticketNotFound');
+    const key = EDIT_FRIENDLY[code];
     return key ? t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${key}`) : undefined;
   }, [t]);
   const deleteFriendly = useCallback((code: string): string | undefined => {
@@ -527,6 +548,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const editSession = useRef(0);
   // As the form was opened: only what differs from it is somebody's work.
   const openedForm = useRef(editForm);
+  const ticketChosen = () => editForm.ticket !== null && editForm.ticket.id !== openedForm.current.ticket?.id;
+  /** Another ticket brings its own billing, unless somebody set the entry's by hand. */
+  const ticketRecalculates = (entry: TsEntry) => !entry.billingOverridden && ticketChosen();
   const editDirty = editingId !== null && (JSON.stringify(editForm) !== JSON.stringify(openedForm.current)
     || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
   editDirtyRef.current = editDirty;
@@ -580,6 +604,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
     selectionRef.current.untickRows([entry]);
     setEditingId(entry.id);
     const form: EditForm = {
+      ticket: ticketOf(entry),
       workTypeId: entry.workTypeId ?? null,
       description: entry.description ?? '',
       isBillable: entry.isBillable,
@@ -616,6 +641,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
       setTimesEdit((cur) => cur && { ...cur, refusal });
       return;
     }
+    // Chosen here, not merely other than the entry's now: somebody may have moved it meanwhile.
+    const movedTo = editForm.ticket && editForm.ticket.id !== openedForm.current.ticket?.id ? editForm.ticket : null;
+    if (movedTo && (entry.isApproved || entry.billingStatus === 'billed')) {
+      // Approved or invoiced since the form was opened: the choice is not dropped in silence.
+      showToast({ type: 'error', message: entry.isApproved ? t('longTail.time.TimesheetPage.friendly.approvedImmutable') : t('longTail.time.TimesheetPage.friendly.entryBilledEdit') });
+      return;
+    }
     const newDay = newTimes.startedAt ? timesheetDayOf(newTimes.startedAt) : null;
     const newWeek = newDay ? timesheetWeekOf(newDay) : week;
     // The person may have gone to the entry's new week meanwhile.
@@ -632,7 +664,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
       ? { description: editForm.description || null, ...newTimes }
       : {
           description: editForm.description || null,
-          ...(editForm.workTypeId !== (entry.workTypeId ?? null) ? { workTypeId: editForm.workTypeId } : {}),
+          ...(movedTo ? { ticketId: movedTo.id } : {}),
+          // Without it the new ticket would bring its own in place of the one shown.
+          ...(editForm.workTypeId !== (entry.workTypeId ?? null) || (movedTo && editForm.workTypeId) ? { workTypeId: editForm.workTypeId } : {}),
           ...(canManageBilling && editForm.isBillable !== entry.isBillable ? { isBillable: editForm.isBillable } : {}),
           ...(canManageBilling && editForm.hourlyRate !== (entry.hourlyRate ?? '') ? { hourlyRate: editForm.hourlyRate === '' ? null : Number(editForm.hourlyRate) } : {}),
           ...newTimes,
@@ -653,7 +687,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
         successMessage: (answer: { data?: SavedEntry }) => {
           // Any edit takes an approval away, also one this page has not read yet.
           const approval = answer.data?.approvalReset ? t('longTail.time.TimesheetPage.toasts.approvalRemoved') : null;
-          const withApproval = (sentence: string) => (approval ? `${sentence} ${approval}` : sentence);
+          const withApproval = (sentence: string) => withApprovalHold(approval ? `${sentence} ${approval}` : sentence, answer.data);
           const start = answer.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt;
           const day = timesheetDayOf(start);
           const entryWeek = timesheetWeekOf(day);
@@ -665,7 +699,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
             return withApproval(t('longTail.time.TimesheetPage.toasts.entryListed', { day: dayLabel(day) }));
           }
           const updated = t('longTail.time.TimesheetPage.toasts.entryUpdated');
-          return approval ? withApproval(`${updated}.`) : updated;
+          return withApproval(approval ? `${updated}.` : updated);
         },
         friendly,
         parseSuccess: (data) => requireApiAnswer(data) as { data?: SavedEntry },
@@ -676,7 +710,14 @@ function WeekTimesheet({ active }: { active: boolean }) {
         },
       });
       isSaved = true;
+      // The header names the ticket of a running timer.
+      if (movedTo && !entry.endedAt) refreshRunningTimer();
       setEditingId((cur) => (cur === entry.id ? null : cur));
+      if (movedTo) {
+        // As below: Edit must open with the ticket that was saved.
+        const now = { ticketId: movedTo.id, ticketNumber: movedTo.internalNumber, ticketSubject: movedTo.subject, orgName: movedTo.orgName ?? null };
+        setSheet((cur) => cur && { ...cur, days: cur.days.map((d) => ({ ...d, entries: d.entries.map((e) => (e.id === entry.id ? { ...e, ...now } : e)) })) });
+      }
       if (timesSent) {
         // Until the sheet is read again, Edit must open with what was saved.
         const now = { startedAt: saved.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt, endedAt: saved.data?.endedAt ?? newTimes.endedAt ?? entry.endedAt };
@@ -704,7 +745,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
       // BQ-6: a 404 means the entry was deleted out from under the edit (e.g.
       // by another session) — leaving the form open just edits a ghost row.
       // Exit edit mode and refetch so it disappears from the list.
-      if (err instanceof ActionError && err.status === 404) {
+      if (err instanceof ActionError && err.status === 404 && !TICKET_GONE.has(err.code ?? '')) {
         setEditingId((cur) => (cur === entry.id ? null : cur));
         void loadSheet(week, tech, true);
       }
@@ -783,7 +824,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
             onChange={(e) => handleTechChange(e.target.value)}
             aria-label={t('longTail.time.TimesheetPage.selectTechnician')}
             data-testid="timesheet-tech-select"
-            className="h-8 max-w-full rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
+            className="h-8 max-w-48 rounded-md border bg-background py-0 pl-2 pr-8 text-sm"
           >
             <option value="">{t('longTail.time.TimesheetPage.myTimesheet')}</option>
             {users.map((u) => (
@@ -988,6 +1029,26 @@ function WeekTimesheet({ active }: { active: boolean }) {
                           <p className="mt-1 w-full text-xs text-muted-foreground" data-testid="time-entry-note-invoice-cue">
                             {t('longTail.time.TimesheetPage.noteInvoiceCue')}
                           </p>
+                          {(canEditTicket(entry) || ticketChosen()) && (
+                            <div className="w-full max-w-xl space-y-1">
+                              <span id={`timesheet-edit-ticket-label-${entry.id}`} className="block text-xs text-muted-foreground">{t('tickets:ticketTimeBilling.chooseTicket')}</span>
+                              <TicketChoice
+                                value={editForm.ticket}
+                                onChange={(ticket) => setEditForm((f) => ({ ...f, ticket }))}
+                                testId="timesheet-edit-ticket"
+                                labelId={`timesheet-edit-ticket-label-${entry.id}`}
+                              />
+                              {/* Always there, so that a screen reader hears what appears in it. */}
+                              <div role="status" className="text-xs text-muted-foreground">
+                                {entry.ticketId && !editForm.ticket && (
+                                  <p data-testid="timesheet-edit-ticket-stays">
+                                    {t('longTail.time.TimesheetPage.ticketStays', { ticket: entry.ticketNumber ?? entry.ticketSubject ?? '' })}
+                                  </p>
+                                )}
+                                {ticketRecalculates(entry) && <p data-testid="timesheet-edit-ticket-recalculated">{t('longTail.time.TimesheetPage.ticketRecalculated')}</p>}
+                              </div>
+                            </div>
+                          )}
                           {timesEdit?.entryId === entry.id && (
                             <EntryTimesFields edit={timesEdit} onEdit={(change) => setTimesEdit((cur) => cur && change(cur))} />
                           )}
@@ -1000,7 +1061,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                               testId="timesheet-edit-work-type"
                             />
                           </div>
-                          <BillingOutcome stamp={entry} overrides={canManageBilling ? { ...(editForm.isBillable !== entry.isBillable ? { isBillable: editForm.isBillable } : {}), ...(editForm.hourlyRate !== (entry.hourlyRate ?? '') ? { hourlyRate: editForm.hourlyRate === '' ? null : editForm.hourlyRate } : {}) } : undefined} pending={!entry.billingOverridden && editForm.workTypeId !== (entry.workTypeId ?? null)} testId={`timesheet-edit-outcome-${entry.id}`} />
+                          {!ticketRecalculates(entry) && <BillingOutcome stamp={entry} overrides={canManageBilling ? { ...(editForm.isBillable !== entry.isBillable ? { isBillable: editForm.isBillable } : {}), ...(editForm.hourlyRate !== (entry.hourlyRate ?? '') ? { hourlyRate: editForm.hourlyRate === '' ? null : editForm.hourlyRate } : {}) } : undefined} pending={!entry.billingOverridden && editForm.workTypeId !== (entry.workTypeId ?? null)} testId={`timesheet-edit-outcome-${entry.id}`} />}
                           <label className="flex items-center gap-1 text-sm">
                             <input
                               type="checkbox"
@@ -1084,7 +1145,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                                 {t('longTail.time.TimesheetPage.approved')}
                               </span>
                             )}
-                            {isAwaitingApproval(entry) && <AwaitingApprovalChip entryId={entry.id} className="order-2 self-center lg:order-none" />}
+                            {isAwaitingApproval(entry) && <AwaitingApprovalChip entry={entry} className="order-2 self-center lg:order-none" />}
                             {!entry.isBillable && (
                               <span className="order-2 self-center text-xs text-muted-foreground lg:order-none">{t('longTail.time.TimesheetPage.nonBillable')}</span>
                             )}

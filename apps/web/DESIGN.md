@@ -258,7 +258,7 @@ Breeze's web console is the room an MSP technician works in all day: a well-run 
 
 Materially, the console is cool slate paper. Every neutral sits on a 220–224° blue-grey hue at low saturation, from the 98% page ground to the 14% ink. Depth comes from hairline borders and a near-invisible 1px shadow, not from elevation; real shadows appear only on layers that float, and they grow with float distance. Dark mode is the same room at night: deep navy-charcoal surfaces (7–10% lightness, never pure black), a lightened primary, and status fills that carry dark labels. The technician sets the room's density (comfortable, compact, dense) and its typeface (Plus Jakarta Sans or the OS system font), so both are runtime preferences, not fixed constants.
 
-The confirmed visual anti-reference is PRODUCT.md's "AI vibe-coded" list: gradient text, glassmorphism, neon-on-dark, identical card grids. The build honours it. There are no `bg-clip-text` uses, `backdrop-blur` appears only on four overlay veils, and gradients appear only as functional texture: scroll-fade masks at the edges of scrolling rows and the 1px dot grid behind the topology canvases. One faint card wash (`components/alerts/AlertsSummary.tsx`, card to `secondary/30`) is the lone decorative gradient.
+The confirmed visual anti-reference is PRODUCT.md's "AI vibe-coded" list: gradient text, glassmorphism, neon-on-dark, identical card grids. The build honours it. There are no `bg-clip-text` uses, `backdrop-blur` appears only on four overlay veils, and gradients appear only as functional texture: scroll-fade masks at the edges of scrolling rows, the shade at an edge of a tab strip that has more behind it, and the 1px dot grid behind the topology canvases. One faint card wash (`components/alerts/AlertsSummary.tsx`, card to `secondary/30`) is the lone decorative gradient.
 
 **Key Characteristics:**
 - Cool slate neutrals; one slate-blue working accent; four status hues that mean state only
@@ -285,7 +285,7 @@ One cool slate family for every neutral, one slate-blue ink for action, four sta
 - **Alarm Red** (`destructive`; dark `hsl(4 80% 64%)`): breach, destructive actions, errors. Darkened under #7511 so red text on a plain card and the label on a red fill both clear AA; `globals.destructiveContrast.test.ts` holds that line.
 - **Healthy Green** (`success`; dark `hsl(152 52% 44%)`): healthy or done: online, passed, paid, resolved. In dark mode its fill carries a dark label (`hsl(152 50% 8%)`).
 - **Caution Amber** (`warning`; dark `hsl(40 90% 52%)`): waiting or at risk, as a fill or tint only. The fill carries a dark brown label (`warning-foreground`). As text on a light card it is 2.3:1.
-- **Burnt Amber** (`warning-strong`; dark equals `warning`): the non-text warning indicator in light mode: thin rings, outlines, dots, icons, and count text (about 4.4–4.6:1). It marks the unsaved-edit ring and tab count badges.
+- **Burnt Amber** (`warning-strong`; dark equals `warning`): the non-text warning indicator in light mode: thin rings, outlines, dots, icons, and count text (about 4.4–4.6:1). It marks the unsaved-edit ring.
 - **Info Sky** (`info`; dark `hsl(205 80% 62%)`): informational and "updating / awaiting" states, deliberately a different hue from the primary.
 - **Idle Grey** (`chart-neutral`; dark `hsl(224 14% 34%)`): the "inactive / not yet" segment in status charts. Its lightness sits far from `success` so the green and grey pair separates under colour-vision deficiency. It is below 3:1 against a card by design, like a meter track, so a segment in it always carries a visible label and count.
 
@@ -379,7 +379,7 @@ The shell is a full-height, three-zone frame (`layouts/DashboardLayout.astro`). 
 
 **Density (signature, user preference):** `<html data-density>` takes `comfortable` (the default, with no overrides at all), `compact` (about 25–35% tighter), or `dense` (about 40–55% tighter). The rules retune the standard padding, gap, space-y, and margin utilities inside `main` only, tighten the menu rows (`[data-nav-row]`), and shrink the header and the brand band beside it to 56px or 48px. They never touch the rest of the sidebar, floating UI, or `[data-document-root]` paper (`densityIsolation.test.ts`).
 
-**Layers:** page content, then in-page sticky elements (z-10 to z-20), then chrome overlays such as the popped-out sidebar and right-dock panels (z-30 to z-40), then modals, menus, and toasts (z-50), then the onboarding tour highlight (z-61). Toasts stack bottom-right, 24px in, lifting to 96px at `lg:` when a page stamps `data-toast-rail` for a sticky right rail.
+**Layers:** page content, then in-page sticky elements (z-10 to z-20), then chrome overlays such as the popped-out sidebar and right-dock panels (z-30 to z-40), then modals and menus (z-50), then the onboarding tour highlight (z-61), then toasts (z-70). While a menu is open, the toast stack lies under it, except while the keyboard is in a toast. Toasts stack bottom-right, 24px in, lifting to 96px at `lg:` when a page stamps `data-toast-rail` for a sticky right rail.
 
 ### Named Rules
 **The Wayfinding Strip Rule.** The domain strip is the only place a status hue names a place rather than a state. It stays 2px, full-bleed, `aria-hidden`, and textless, and a new area picks its colour in `getAccentClass`, never in the page.
@@ -446,7 +446,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Neutral chips:** `bg-muted` with foreground text at 70% in light and `muted-foreground` in dark (`NEUTRAL_CHIP_TEXT`).
 - **Priority and type:** neutral, ranked by weight and fill instead of hue. On the ticket board Urgent is a solid foreground tag, High an outline, Normal is not shown, and Low is faint.
 - **Scope badge** (`shared/ScopeBadge.tsx`): a 12px icon plus a label; organization is neutral, partner-wide is a primary tint, system is neutral with a package icon.
-- **Count badge:** fully round, `warning/15` fill, `warning-strong` tabular text (`shared/OverflowTabs.tsx`).
+- **Count badge:** fully round, `warning/15` fill, `warning-ink` tabular text (`shared/OverflowTabs.tsx`).
 - **Beta** (`shared/MaturityBadge.tsx`): the only maturity label. `feature` key from `@breeze/shared` `FEATURE_MATURITY`; never hand-write a Beta/Alpha/Preview chip.
 - **Filter chips** (`shared/filter/FilterBar.tsx`, `ActiveChips.tsx`; device lists use its preset `devices/DeviceFilterToolbar.tsx`): bordered `muted` pills under the row of search, one-click filters, Add filter, Groups and Advanced; a condition with no value or one the list cannot take is dashed `warning`.
 
@@ -474,9 +474,9 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Record header** (`shared/record/RecordHeader.tsx`): a card (8px radius, hairline, `bg-card`, `shadow-xs`, 24px padding, 16px below `md`: `p-6 max-md:p-4`, so that compact and dense reach it). The first row holds the Headline title with its status and the actions on the right; the actions take their own row when the title has less than 20rem left. Identity, scope line and facts follow at full width, never beside the actions. A pane with a frame of its own (the ticket) passes `framed={false}`.
 
 ### Dialogs, Drawers & Menus
-- **Dialog** (`shared/Dialog.tsx`): portaled. The veil is `bg-background/80`, fading in over 150ms ease-out. The panel is 8px radius, hairline, `bg-card`, Float shadow, `max-w-lg` by default (md to 5xl available), and scales in from 0.95 over 200ms `cubic-bezier(0.25, 1, 0.5, 1)`. It traps focus, closes on Escape, returns focus to the trigger, and swallows the second half of a double-click that lands after close.
+- **Dialog** (`shared/Dialog.tsx`): portaled. The veil is `bg-background/80`, fading in over 150ms ease-out. The panel is 8px radius, hairline, `bg-card`, Float shadow, `max-w-lg` by default (md to 5xl available), and scales in from 0.95 over 200ms `cubic-bezier(0.25, 1, 0.5, 1)`. It traps focus, closes on Escape, returns focus to the trigger, and swallows the second half of a double-click that lands after close. A dialog taller than the window scrolls with its layer, 16px from the edges. While its body is still loading, the dialog itself has the first focus.
 - **Confirm dialog** (`shared/ConfirmDialog.tsx`): `max-w-md` with 24px padding, a 40px round tinted icon chip (destructive or warning), a Title-sm heading, and a muted message. Actions sit right-aligned with a 12px gap: outline Cancel, then the filled confirm.
-- **Drawer** (`shared/Drawer.tsx`): full height on the right edge with a hairline left border and the Sheet shadow. The header is `px-5 py-4` over a hairline. It slides in over 220ms `cubic-bezier(0.22, 1, 0.36, 1)`.
+- **Drawer** (`shared/Drawer.tsx`): full height on the right edge with a hairline left border and the Sheet shadow. The header is `px-5 py-4` over a hairline. It slides in over 220ms `cubic-bezier(0.22, 1, 0.36, 1)`. Its content brings its own scroll and margin: `min-h-0 flex-1 overflow-y-auto px-5 py-4`.
 - **Action menu** (`shared/ActionMenu.tsx`): `bg-popover`, hairline, 6px radius, Menu shadow, 176px minimum width, 4px vertical padding, optional 12px muted item descriptions, and hairline separators.
 
 ### Tables
@@ -485,7 +485,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Responsive:** `ResponsiveTable` swaps to stacked cards below `sm`.
 
 ### Toasts
-- A bottom-right stack, 280–400px wide, 8px radius, hairline, Float shadow, entering with the fade-up settle (400ms). Success is a card with a green check icon; warning is a card with a `warning/50` border and an amber icon; error is a **filled** destructive toast with `role="alert"`. `runAction` fires one for every mutation.
+- A bottom-right stack, 280–400px wide, 8px radius, hairline, Float shadow, entering with the fade-up settle (400ms). Success is a card with a green check icon; warning is a card with a `warning/50` border and an amber icon; error is a **filled** destructive toast with `role="alert"`. `runAction` fires one for every mutation, except where the result stands in a status region beside its button (Huntress and SentinelOne: save and sync).
 - A toast with a button stays 20 seconds and its time stands still under the focus or the mouse; all others stay five. F8 goes to the newest one with a button. A request that waits for Undo shares the toast's clock (`lib/undoClock.ts`), never a timer of its own.
 
 ### Code & Terminal Surfaces

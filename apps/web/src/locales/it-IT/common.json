@@ -321,6 +321,7 @@
       "promptTemplates": "Il tuo accesso è limitato ad alcune sedi. I template prompt valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
       "aiAgents": "Il tuo accesso è limitato ad alcune sedi. Gli agenti AI valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
       "scriptAuthoring": "Il tuo accesso è limitato ad alcune sedi. Le impostazioni per la creazione di script valgono per l’intera organizzazione, quindi puoi visualizzarle ma non modificarle. Può modificarle chi non ha un accesso limitato ad alcune sedi.",
+      "identityRecipes": "Il tuo accesso è limitato ad alcune sedi. Le ricette per l’inserimento o l’uscita di una persona agiscono su account dell’intera organizzazione, quindi non puoi avviarle. Può avviarle chi non ha un accesso limitato ad alcune sedi.",
       "aiDataPolicy": "Il tuo accesso è limitato ad alcune sedi. Le impostazioni su dati e privacy dell’IA valgono per l’intera organizzazione, quindi puoi visualizzarle ma non modificarle. Può modificarle chi non ha un accesso limitato ad alcune sedi.",
       "googleWorkspace": "Il tuo accesso è limitato ad alcune sedi. La connessione a Google Workspace vale per l’intera organizzazione, quindi puoi visualizzarla ma non modificarla. Può modificarla chi non ha un accesso limitato ad alcune sedi.",
       "microsoft365": "Il tuo accesso è limitato ad alcune sedi. La connessione a Microsoft 365 vale per l’intera organizzazione, quindi puoi visualizzarla ma non modificarla. Può modificarla chi non ha un accesso limitato ad alcune sedi.",
@@ -624,6 +625,7 @@
       "macExample": "ad esempio, AA:BB:CC",
       "hostnameExample": "ad esempio, srv-web-01",
       "softwareExample": "ad esempio, Chrome",
+      "softwareFullNameExample": "ad esempio, Google Chrome",
       "enterValue": "Inserisci il valore",
       "selectValue": "Seleziona un valore",
       "unknownGroup": "Gruppo sconosciuto",
@@ -672,6 +674,7 @@
         "runsOn_one": "Viene eseguito su {{count}} dispositivo ammesso.",
         "runsOn_other": "Viene eseguito su {{count}} dispositivi ammessi.",
         "runsOnNone": "Viene eseguito su 0 dispositivi finché non vengono ammessi dei membri.",
+        "runsOnFiltered": "Viene eseguito sui dispositivi ammessi che corrispondono ai filtri dell'assegnazione.",
         "policyRunsOn_one": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivo ammesso.",
         "policyRunsOn_other": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivi ammessi.",
         "policyRunsOnNone": "Gli script e le automazioni di questa policy vengono eseguiti su 0 dispositivi finché non vengono ammessi dei membri.",
@@ -815,7 +818,7 @@
     },
     "org": {
       "allOrganizations": "Tutte le organizzazioni",
-      "selectTitle": "Seleziona organizzazione (Cmd+O)",
+      "selectTitle": "Seleziona organizzazione ({{shortcut}})",
       "switching": "Cambio…",
       "organizations": "Organizzazioni",
       "noneAvailable": "Nessuna organizzazione disponibile",
@@ -859,10 +862,10 @@
       "menu": "Menù",
       "openMenu": "Apri il menu di navigazione",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Aiuto e documenti",
       "ticketReply": "Risposta al ticket",
-      "helpTitle": "Guida e documenti (Cmd+Shift+H)",
+      "helpTitle": "Guida e documenti ({{keys}})",
       "theme": "Tema",
       "themeOptions": {
         "light": "Chiaro",
@@ -1006,6 +1009,7 @@
       "collapseSections": "Comprimi tutte le sezioni",
       "closeMenu": "Chiudi menu",
       "recent": "Recenti",
+      "recentHistory": "Cronologia: {{name}}",
       "hideRecent": "Nascondi recenti",
       "showRecent": "Mostra recenti",
       "pinned": "Fissate",
@@ -1022,7 +1026,7 @@
     "orgRequired": {
       "title": "Seleziona un'organizzazione",
       "description": "Questa pagina mostra un'organizzazione alla volta.",
-      "moreHint": "Cerchi un'altra organizzazione? Usa lo switcher sopra (⌘O)."
+      "moreHint": "Cerchi un'altra organizzazione? Usa lo switcher sopra ({{shortcut}})."
     },
     "orgLoadFailed": {
       "title": "Impossibile caricare le tue organizzazioni",
@@ -1079,6 +1083,18 @@
     "cta": "Come eseguire la migrazione"
   },
   "longTail": {
+    "sensitiveData": {
+      "patterns": {
+        "socialSecurity": "Numero di previdenza sociale USA",
+        "email": "Indirizzo e-mail",
+        "cardNumber": "Numero di carta di pagamento",
+        "medicalRecord": "Cartella clinica o diagnosi",
+        "awsAccessKey": "Chiave di accesso AWS",
+        "privateKey": "Chiave privata",
+        "secretInText": "Password, token o chiave nel testo",
+        "bankAccount": "Numero di conto o codice bancario"
+      }
+    },
     "catalog": {
       "CatalogEnrichButton": {
         "aiEstimate": "Stima AI: {{guidance}}{{suffix}}",
@@ -2133,6 +2149,7 @@
         "ticketFallback": "ticket",
         "running": "Timer in corso, {{duration}}",
         "stopTimer": "Arresta il timer",
+        "alreadyStopped": "Questo timer è già stato arrestato.",
         "stoppedElsewhere": "Questo timer è già stato arrestato, quindi il testo non è stato salvato. Copialo se ti serve per la voce di tempo.",
         "stoppedUnanswered": "Il timer si è fermato. Il testo potrebbe essere già salvato: controlla prima la voce di tempo e copia il testo se lì manca.",
         "longTimer": "Voce di tempo salvata. Il timer è rimasto attivo per {{duration}}. Se hai smesso di lavorare prima, correggi la fine.",
@@ -2151,7 +2168,10 @@
           "entryDrawnByBlock": "Questa voce è stata scalata da un blocco di ore prepagate. Si può ancora modificare solo la descrizione.",
           "notOwnEntryDelete": "Puoi eliminare solo le tue voci di tempo.",
           "entryDeleteLost": "La voce è cambiata durante l’eliminazione. Ricarica e riprova.",
-          "entryNotFound": "Questa voce non esiste più."
+          "entryNotFound": "Questa voce non esiste più.",
+          "ticketCurrency": "Il cliente di questo ticket è fatturato in un’altra valuta, quindi il tempo non può essere spostato lì.",
+          "ticketMerged": "Questo ticket è stato unito a un altro. Scegli il ticket in cui è stato unito.",
+          "workTypeArchived": "Questo tipo di lavoro è archiviato. Scegline un altro."
         },
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",
@@ -2247,7 +2267,9 @@
         "deleteConfirmTitle": "Eliminare la voce di tempo?",
         "deleteConfirmMessage": "Questa azione rimuove definitivamente la voce di {{duration}} dal ticket {{ticket}}. Non può essere annullata.",
         "deleteConfirmMessageNoTicket": "Questa azione rimuove definitivamente la voce di {{duration}}. Non può essere annullata.",
-        "noteInvoiceCue": "I clienti vedono questa nota nella fattura, a meno che le impostazioni di fatturazione non nascondano le note."
+        "noteInvoiceCue": "I clienti vedono questa nota nella fattura, a meno che le impostazioni di fatturazione non nascondano le note.",
+        "ticketStays": "Nessun altro ticket scelto: il tempo resta su {{ticket}}.",
+        "ticketRecalculated": "La fatturabilità e la tariffa vengono ricalcolate per questo ticket al salvataggio."
       },
       "sourceBadge": {
         "timer": "Timer",
@@ -2442,7 +2464,6 @@
       },
       "FindingsFeed": {
         "title": "Rilevazioni della flotta",
-        "description": "Schemi trasversali ai dispositivi che meritano una sola azione invece di molte",
         "kinds": {
           "metricAnomalyPattern": "Anomalia di metrica",
           "logCorrelation": "Correlazione dei log",
@@ -2624,7 +2645,7 @@
       "HelpPanel": {
         "documentation": "Documentazione",
         "openInNewTab": "Apri in una nuova scheda",
-        "closeShortcut": "Chiudi (Cmd+Shift+H)",
+        "closeShortcut": "Chiudi ({{keys}})",
         "loadError": "Impossibile caricare la documentazione nel pannello laterale.",
         "embedBlocked": "I documenti incorporati sono bloccati su questa origine dell'app. Apri invece la pagina in una nuova scheda."
       }
@@ -2963,7 +2984,7 @@
           },
           "search": {
             "title": "Cerca qualsiasi cosa",
-            "description": "Premi Cmd+K per trovare immediatamente dispositivi, ticket, script, avvisi o impostazioni."
+            "description": "Premi {{keys}} per trovare immediatamente dispositivi, ticket, script, avvisi o impostazioni."
           },
           "switchOrgs": {
             "title": "Cambia organizzazione",
@@ -2971,7 +2992,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Poni domande sulla tua flotta in linguaggio naturale, risolvi i problemi o genera report. Premi ⌘⇧A in qualsiasi momento."
+            "description": "Poni domande sulla tua flotta in linguaggio naturale, risolvi i problemi o genera report. Premi {{keys}} in qualsiasi momento."
           }
         },
         "skipTour": "Salta il tour",
@@ -3044,8 +3065,8 @@
         },
         "targetDevices": {
           "none": "Nessun dispositivo di destinazione in questo suggerimento",
-          "one": "dispositivo {{id}}",
-          "many": "{{count}} dispositivi: {{ids}}"
+          "one": "Un dispositivo",
+          "many": "{{count}} dispositivi"
         },
         "errors": {
           "loadFailed": "Impossibile caricare le correzioni suggerite",
@@ -3187,6 +3208,18 @@
           "saved": "Salvato come passaggi verificati",
           "failed": "Impossibile salvare i passaggi verificati",
           "stepsLabel": "Passaggi (uno per riga)"
+        },
+        "builtinActions": {
+          "reboot": "Riavvia il dispositivo",
+          "restart_service": "Riavvia un servizio",
+          "kill_process": "Termina un processo",
+          "disk_cleanup": "Pulizia del disco"
+        },
+        "sources": {
+          "alert": "Questo avviso",
+          "anomaly": "Questa anomalia",
+          "correlation": "Questo gruppo di avvisi",
+          "rca": "Questa analisi della causa principale"
         }
       }
     },
@@ -3613,13 +3646,18 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "Impossibile caricare {{name}}",
+      "loadFailedHint": "Breeze potrebbe essere stato aggiornato dopo l’apertura di questa pagina. Se non riesce di nuovo, ricarica la pagina."
+    },
     "loading": "Caricamento…",
     "error": {
       "title": "Impossibile caricare questo contenuto",
       "timeoutTitle": "Il caricamento ha richiesto troppo tempo",
       "timeoutHint": "Riprova tra un momento.",
       "retry": "Riprova",
-      "refreshFailed": "Impossibile aggiornare questo contenuto. I dati mostrati potrebbero non essere aggiornati."
+      "refreshFailed": "Impossibile aggiornare questo contenuto. I dati mostrati potrebbero non essere aggiornati.",
+      "permissions": "Impossibile caricare le tue autorizzazioni"
     },
     "noMatch": {
       "titleFor": "Nessuna corrispondenza: {{object}}",
@@ -3788,6 +3826,9 @@
     "none": "Nessun dispositivo corrisponde",
     "failed": "Impossibile caricare i dispositivi",
     "label": "Dispositivo"
+  },
+  "openAfterRead": {
+    "readFirst": "Non è stato possibile rileggere i dati dopo la modifica, quindi l'elemento non si apre con valori che potrebbero essere vecchi. Scegli prima \"Riprova\", poi aprilo di nuovo."
   },
   "loadErrors": {
     "unexpected": "Si è verificato un errore imprevisto. Riprova.",

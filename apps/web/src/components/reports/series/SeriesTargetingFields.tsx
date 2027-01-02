@@ -50,7 +50,7 @@ export function SeriesTargetingFields({
     });
 
   return (
-    <fieldset data-testid="series-targeting" className="space-y-3">
+    <fieldset data-testid="series-targeting" className="min-w-0 space-y-3">
       <legend className="text-xs font-medium uppercase text-muted-foreground">{t('reports.series.targeting.legend')}</legend>
       {(['all', 'selected'] as const).map((mode) => (
         <label key={mode} className="flex items-start gap-2 text-sm">
@@ -84,7 +84,7 @@ export function SeriesTargetingFields({
           shown.map((org) => (
             <label key={org.id} className="flex items-center gap-2 rounded px-1 py-1 text-sm hover:bg-muted/40">
               <input type="checkbox" data-testid={`series-target-org-${org.id}`} checked={isCovered(org.id)} onChange={() => toggle(org.id)} />
-              {org.name}
+              <span className="min-w-0 wrap-break-word">{org.name}</span>
             </label>
           ))
         )}

@@ -10,12 +10,13 @@ import { usePermissions } from '../../lib/permissions';
 import { useJwtClaims } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
-import { EntityLink } from '../shared/EntityLink';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { focusLost } from '../shared/overlayFocus';
 import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp';
 import ChangeCurrencyDialog, { type CurrencyChangeMode } from './ChangeCurrencyDialog';
 import {
@@ -28,6 +29,7 @@ import {
   STATUS_ROLES,
   formatDate,
   formatMoney,
+  quantityText,
   lineTaxAmount,
   pctFromFraction,
   sellerLines,
@@ -70,7 +72,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
-  const { invoice, lines } = detail;
+  const { invoice, lines, source } = detail;
   const canPushInvoices = can('invoices', 'write');
   // Where a push from the sync card goes when the invoice has no mapping row
   // yet: the partner's active connection, iff it can push invoices. Only asked
@@ -213,6 +215,17 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // Save PATCHes /invoices/:id/due-date.
   const [dueDateEditing, setDueDateEditing] = useState(false);
   const [dueDateDraft, setDueDateDraft] = useState(invoice.dueDate ?? '');
+  // The control that was pressed goes away, or is switched off while the date is saved: where the focus goes on.
+  const dueDateFocus = useRef<'field' | 'button' | null>(null);
+  const dueDateFieldRef = useRef<HTMLInputElement>(null);
+  const dueDateButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (busy || !dueDateFocus.current) return;
+    const target = dueDateFocus.current === 'field' ? dueDateFieldRef.current : dueDateButtonRef.current;
+    dueDateFocus.current = null;
+    // Not when the person went on elsewhere meanwhile.
+    if (focusLost()) target?.focus();
+  }, [dueDateEditing, busy]);
   // Re-seed from the prop DURING RENDER, never from a passive effect (#4807;
   // same defect and remedy as InvoiceEditor's notes/terms drafts — #2925,
   // #3219, #3277, #3980, #4033 — and AiBudgetThresholdsInput, #4659/#4805). A
@@ -298,7 +311,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // Deposit-aware charge amount — matches what the server's pay route charges
   // (computeChargeNow, the single source of truth), so the deposit strip never
   // advertises a figure different from the actual charge. `depositDue` null = no deposit.
-  const hasDeposit = invoice.depositDue != null;
+  // A void invoice asks for nothing.
+  const hasDeposit = invoice.depositDue != null && invoice.status !== 'void' && invoice.status !== 'refunded';
   const chargeNow = computeChargeNow({
     depositDue: invoice.depositDue ?? null,
     amountPaid: invoice.amountPaid,
@@ -320,6 +334,10 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // it belongs beside Issue & Send, and only there is it reachable from the
   // workspace header as well as this rail.
 
+  // A new due date is not sent to the accounting. An older API only says when the invoice was sent there.
+  const sync = detail.accountingSync;
+  const dueDateInBooks = sync && (sync.inBooks ?? (!!sync.lastSyncedAt && !sync.remoteDeleted)) ? ACCOUNTING_PROVIDER_NAMES[sync.provider] : null;
+
   const saveDueDate = useCallback(async () => {
     if (busy || !dueDateDraft) return;
     setBusy(true);
@@ -329,21 +347,25 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           method: 'PATCH', body: JSON.stringify({ dueDate: dueDateDraft }),
         }),
         errorFallback: t('invoiceDetail.dueDate.updateError'),
-        successMessage: t('invoiceDetail.dueDate.updateSuccess'),
+        successMessage: dueDateInBooks
+          ? t('invoiceDetail.dueDate.updateSuccessBooks', { provider: dueDateInBooks }) : t('invoiceDetail.dueDate.updateSuccess'),
         onUnauthorized: UNAUTHORIZED,
       });
+      dueDateFocus.current = 'button';
       setDueDateEditing(false);
       refresh();
     } catch (err) {
+      dueDateFocus.current = 'field';
       handleActionError(err, t('invoiceDetail.dueDate.updateError'));
     } finally {
       setBusy(false);
     }
-  }, [busy, dueDateDraft, invoice.id, refresh, t]);
+  }, [busy, dueDateDraft, dueDateInBooks, invoice.id, refresh, t]);
 
   // Voiding releases time and parts, never the period of a contract: only the
   // reissue in the same dialog bills that again.
-  const madeByContract = detail.lines.some((l) => l.sourceType === 'contract');
+  const madeByContract = source?.billsPeriod ?? detail.lines.some((l) => l.sourceType === 'contract');
+  const madeByQuote = Boolean(source?.fromQuote || source?.quote);
 
   // Client-side mirror of the server's OVERPAYMENT check (kept server-side too):
   // compare in whole cents so 0.1 + 0.2 style float noise can't misfire.
@@ -597,7 +619,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               );
             }}
             columns={[
-              { key: 'qty', header: t('invoiceDetail.lines.qty'), align: 'right' as const, cell: (l: InvoiceLine) => l.quantity },
+              { key: 'qty', header: t('invoiceDetail.lines.qty'), align: 'right' as const, cell: (l: InvoiceLine) => quantityText(l.quantity) },
               { key: 'price', header: t('invoiceDetail.lines.price'), align: 'right' as const, cell: (l: InvoiceLine) => formatMoney(l.unitPrice, currency) },
               ...(internalView ? [
                 { key: 'cost', header: t('invoiceDetail.lines.cost'), align: 'right' as const, cell: (l: InvoiceLine) => (l.costBasis == null ? '—' : formatMoney(l.costBasis, currency)) },
@@ -649,7 +671,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 {t(/* i18n-dynamic */ chargeBlockedKey(detail.autopay.chargeBlockedReason)!, {nsSeparator:false})}</p>)}
           </section>}
           <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="invoice-detail-summary">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <StatusPill
                 role={STATUS_ROLES[invoice.status].role}
                 label={invoiceStatusLabel}
@@ -658,13 +680,15 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               />
               {canEditDueDate ? (
                 dueDateEditing ? (
-                  <span className="flex items-center gap-1">
+                  <span className="flex min-w-0 flex-wrap items-center gap-1">
                     <input
+                      ref={dueDateFieldRef}
                       type="date"
                       value={dueDateDraft}
                       onChange={(e) => setDueDateDraft(e.target.value)}
                       disabled={busy}
                       aria-label={t('invoiceDetail.dueDate.aria')}
+                      aria-describedby={dueDateInBooks ? 'invoice-due-date-books' : undefined}
                       data-testid="invoice-due-date-input"
                       className="h-7 rounded-md border bg-background px-1.5 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
                     />
@@ -676,7 +700,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                       {t('common:actions.save')}
                     </button>
                     <button
-                      type="button" onClick={() => { setDueDateDraft(invoice.dueDate ?? ''); setDueDateEditing(false); }} disabled={busy}
+                      type="button" onClick={() => { dueDateFocus.current = 'button'; setDueDateDraft(invoice.dueDate ?? ''); setDueDateEditing(false); }} disabled={busy}
                       data-testid="invoice-due-date-cancel"
                       className="rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"
                     >
@@ -685,8 +709,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                   </span>
                 ) : (
                   <button
+                    ref={dueDateButtonRef}
                     type="button"
-                    onClick={() => setDueDateEditing(true)}
+                    onClick={() => { dueDateFocus.current = 'field'; setDueDateEditing(true); }}
                     data-testid="invoice-due-date-edit"
                     className="text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
                   >
@@ -697,16 +722,32 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 <span className="text-xs text-muted-foreground">{t('invoiceDetail.dueDate.display', { date: formatDate(invoice.dueDate) })}</span>
               )}
             </div>
+            {canEditDueDate && dueDateEditing && dueDateInBooks && (
+              <p id="invoice-due-date-books" className="mb-3 text-xs text-muted-foreground" data-testid="invoice-due-date-books">
+                {t('invoiceDetail.dueDate.books', { provider: dueDateInBooks })}
+              </p>
+            )}
+            {(source?.replaces || source?.replacedBy) && (
+              <p className="mb-3 flex min-w-0 flex-wrap gap-x-3 text-sm" data-testid="invoice-detail-reissue">
+                {source.replaces && (
+                  <EntityLink kind="invoice" id={source.replaces.id} tone="muted" className={WHOLE_ENTITY_NAME} name={t('invoiceDetail.reissue.replaces', { number: source.replaces.invoiceNumber ?? '—' })} />
+                )}
+                {source.replacedBy && (
+                  <EntityLink kind="invoice" id={source.replacedBy.id} tone="muted" className={WHOLE_ENTITY_NAME} name={source.replacedBy.invoiceNumber
+                    ? t('invoiceDetail.reissue.replacedBy', { number: source.replacedBy.invoiceNumber }) : t('invoiceDetail.reissue.replacedByDraft')} />
+                )}
+              </p>
+            )}
             <dl className="space-y-1 text-sm tabular-nums">
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceDetail.summary.subtotal')}</dt><dd>{formatMoney(invoice.subtotal, currency)}</dd></div>
+              <div className="flex min-w-0 flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">{t('invoiceDetail.summary.subtotal')}</dt><dd>{formatMoney(invoice.subtotal, currency)}</dd></div>
               {showTax && (
-                <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceDetail.summary.tax')}{invoice.taxRate ? ` (${pctFromFraction(invoice.taxRate)}%)` : ''}</dt><dd>{formatMoney(invoice.taxTotal, currency)}</dd></div>
+                <div className="flex min-w-0 flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">{t('invoiceDetail.summary.tax')}{invoice.taxRate ? ` (${pctFromFraction(invoice.taxRate)}%)` : ''}</dt><dd>{formatMoney(invoice.taxTotal, currency)}</dd></div>
               )}
-              <div className="flex min-w-0 justify-between gap-2 font-semibold"><dt>{t('invoiceDetail.summary.total')}</dt><dd className="break-words">{formatMoney(invoice.total, currency)}</dd></div>
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceDetail.summary.paid')}</dt><dd>{formatMoney(invoice.amountPaid, currency)}</dd></div>
+              <div className="flex min-w-0 flex-wrap justify-between gap-x-2 font-semibold"><dt>{t('invoiceDetail.summary.total')}</dt><dd className="break-words">{formatMoney(invoice.total, currency)}</dd></div>
+              <div className="flex min-w-0 flex-wrap justify-between gap-x-2"><dt className="text-muted-foreground">{t('invoiceDetail.summary.paid')}</dt><dd>{formatMoney(invoice.amountPaid, currency)}</dd></div>
             </dl>
             {/* Balance-due focal number */}
-            <div className="mt-3 flex min-w-0 items-end justify-between gap-2 border-t pt-3">
+            <div className="mt-3 flex min-w-0 flex-wrap items-end justify-between gap-x-2 border-t pt-3">
               {invoice.status === 'void' || invoice.status === 'refunded' ? (
                 // A void or refunded invoice owes nothing — show the state, not a stale balance.
                 <span className="text-2xl font-semibold uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-void-state">
@@ -717,13 +758,13 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 // (#8786) so an operator recording an offline deposit payment sees
                 // it first; the full balance stays visible as the secondary line.
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-end justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-end justify-between gap-x-2">
                     <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-headline-label">{t('invoiceDetail.summary.depositDueNow')}</span>
                     <span className="break-words text-2xl font-semibold tabular-nums" data-testid="invoice-detail-deposit-due-now">
                       {formatMoney(chargeNow.amount, currency)}
                     </span>
                   </div>
-                  <div className="mt-1 flex min-w-0 justify-between gap-2 text-sm text-muted-foreground">
+                  <div className="mt-1 flex min-w-0 flex-wrap justify-between gap-x-2 text-sm text-muted-foreground">
                     <span className="shrink-0">{t('invoiceDetail.summary.balanceDue')}</span>
                     <span className="break-words tabular-nums" data-testid="invoice-detail-balance">{formatMoney(invoice.balance, currency)}</span>
                   </div>
@@ -763,7 +804,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           {invoice.sellerSnapshot && (
             <div className="rounded-lg border bg-card p-4" data-testid="invoice-detail-from">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceDetail.from')}</h3>
-              <div className="space-y-0.5 text-sm">
+              <div className="space-y-0.5 [overflow-wrap:anywhere] text-sm">
                 {invoice.sellerSnapshot.name && (
                   <p className="font-medium" data-testid="invoice-detail-from-name">{invoice.sellerSnapshot.name}</p>
                 )}
@@ -802,7 +843,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           {invoice.termsAndConditions && (
             <div className="rounded-lg border bg-card p-4" data-testid="invoice-detail-terms">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceDetail.terms')}</h3>
-              <p className="whitespace-pre-wrap text-sm text-muted-foreground">{invoice.termsAndConditions}</p>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-muted-foreground">{invoice.termsAndConditions}</p>
             </div>
           )}
 
@@ -1127,9 +1168,13 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           <div>
             <h2 id="invoice-void-title" className="text-lg font-semibold">{t('invoiceDetail.void.title')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {madeByContract
-                ? t('invoiceDetail.void.contractDescription', { reissue: t('invoiceDetail.void.reissue') })
-                : t('invoiceDetail.void.description')}
+              {madeByContract && madeByQuote
+                ? t('invoiceDetail.void.quoteContractDescription', { reissue: t('invoiceDetail.void.reissue') })
+                : madeByContract
+                  ? t('invoiceDetail.void.contractDescription', { reissue: t('invoiceDetail.void.reissue') })
+                  : madeByQuote
+                    ? t('invoiceDetail.void.quoteDescription', { reissue: t('invoiceDetail.void.reissue') })
+                    : t('invoiceDetail.void.description')}
             </p>
           </div>
           <label className="flex flex-col gap-1 text-sm">

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchWithAuth = vi.fn();
 const showToast = vi.fn();
 const navigateTo = vi.fn();
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import("@/lib/scrollWithin").scrollWithinNearest>(() => true));
 let permissions: Array<{ resource: string; action: string }>;
 
 vi.mock("../../stores/auth", () => ({
@@ -20,6 +21,7 @@ vi.mock("../shared/ResponsiveTable", async (importOriginal) => ({
   ResponsiveTable: ({ table }: { table: React.ReactNode }) => <div>{table}</div>,
 }));
 vi.mock("../shared/Toast", () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
+vi.mock("@/lib/scrollWithin", () => ({ scrollWithinNearest }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 vi.mock("../../lib/authScope", () => ({
   loginPathWithNext: () => "/login",
@@ -233,6 +235,30 @@ describe("disconnecting Pax8 on its page", () => {
     expect(within(refusal).getByRole("link").getAttribute("href")).toBe("/settings/organizations/org-a#pax8/order-9");
     expect(showToast).not.toHaveBeenCalled();
     expect(screen.getByTestId("pax8-status-connected")).toBeTruthy();
+  });
+
+  it("brings each refusal into view, after the question is gone, and reads it out", async () => {
+    server.disconnect = async () => json({
+      error: "An order is open.", code: "PAX8_ORDER_OPEN", openOrders: 1, orderId: "order-9", orgId: "org-a", organizationName: "Example Customer",
+    }, 409);
+    // The question gives the focus back to its button, which scrolls too: the box comes last.
+    const shown: Array<{ box: Element; question: Element | null; focus: Element | null }> = [];
+    scrollWithinNearest.mockImplementation((box) => {
+      shown.push({ box, question: screen.queryByRole("dialog"), focus: document.activeElement });
+      return true;
+    });
+    render(<Pax8Integration />);
+    const button = await screen.findByTestId("pax8-disconnect");
+    for (const times of [1, 2]) {
+      button.focus();
+      fireEvent.click(button);
+      await screen.findByRole("dialog");
+      confirm();
+      const refusal = await screen.findByRole("alert");
+      expect(refusal).toBe(screen.getByTestId("pax8-disconnect-refused"));
+      await waitFor(() => expect(shown).toHaveLength(times));
+      expect(shown.at(-1)).toEqual({ box: refusal, question: null, focus: button });
+    }
   });
 
   it("stays open on Escape while the disconnect is on its way", async () => {

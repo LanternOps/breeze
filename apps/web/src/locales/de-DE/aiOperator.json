@@ -425,6 +425,7 @@
       "started": "Gestartet {{time}}",
       "settled": "Abgeschlossen {{time}}",
       "waitingApproval": "Wartet auf die Genehmigung des Plans.",
+      "waitingActionApproval": "Wartet auf die Genehmigung der Aktion.",
       "waitingMaintenanceWindow": "Wartet auf das Wartungsfenster, bevor die nächste Änderung läuft.",
       "waitingExecution": "Läuft: wartet auf den Abschluss der aktuellen Änderung.",
       "waitingOther": "Wartet: {{reason}}.",
@@ -541,7 +542,7 @@
     "availableTo": "Temporäres Passwort für {{name}} verfügbar bis {{date}}",
     "availableToNoDate": "Temporäres Passwort für {{name}} verfügbar",
     "askTo": "Bitten Sie {{name}}, das temporäre Passwort weiterzugeben — nur diese Person kann es anzeigen",
-    "reveal": "In „KI-Governance, Zulassungen“ anzeigen",
+    "reveal": "In „KI-Governance, Genehmigungen“ anzeigen",
     "revealed": "Temporäres Passwort bereits angezeigt",
     "expired": "Temporäres Passwort ist abgelaufen, ohne angezeigt worden zu sein",
     "expiredRecovery": "Setzen Sie das Passwort zurück. Erstellen Sie kein zweites Konto.",
@@ -551,6 +552,6 @@
     "theApprover": "die Person, die die Kontoerstellung genehmigt hat",
     "whoReveals": "Nur die Person, die die Kontoerstellung genehmigt hat, kann ein temporäres Passwort anzeigen, und zwar einmalig – nicht der Techniker, der diese Aufgabe gestartet hat. Übergeben Sie es persönlich oder telefonisch.",
     "noRevealer": "Breeze hat niemanden gefunden, der dieses temporäre Passwort anzeigen kann.",
-    "revealNeedsFeedAccess": "Nur Sie können es in „KI-Governance, Zulassungen“ anzeigen, aber Ihre Rolle kann diese Seite nicht öffnen. Bitten Sie einen Administrator um Zugriff auf das KI-Sitzungsprotokoll."
+    "revealNeedsFeedAccess": "Nur Sie können es in „KI-Governance, Genehmigungen“ anzeigen, aber Ihre Rolle kann diese Seite nicht öffnen. Bitten Sie einen Administrator um Zugriff auf das KI-Sitzungsprotokoll."
   }
 }

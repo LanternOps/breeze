@@ -8,6 +8,7 @@ import { useTicketMessageText } from './ticketActionContext';
 import { runClientAction } from '../../lib/runClientAction';
 import { watchOutcome } from '../../lib/billingWrite';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useReadOnReturn } from './useReadOnReturn';
 import { useListFocus } from '../shared/list/useListFocus';
 import {
   addChecklistItem,
@@ -145,6 +146,24 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Read again behind the person's back: not over a change that is being saved
+  // or was saved meanwhile, nor where it would take an open form with its text.
+  const shown = useRef({ items, busy, saveOpen });
+  useLayoutEffect(() => { shown.current = { items, busy, saveOpen }; });
+  useReadOnReturn(async () => {
+    const before = shown.current;
+    if (orgScope || before.busy) return;
+    const { items: now } = await listChecklist(fetchWithAuth, ticketId);
+    const { items: stillShown, busy: saving, saveOpen: naming } = shown.current;
+    if (ticketId !== latestTicketId.current || saving || stillShown !== before.items) return;
+    const edited = latestEdit.current.id;
+    if ((edited && !now.some((i) => i.id === edited)) || (naming && now.length === 0)) return;
+    // As after its last step was deleted here: the card stays, with what is typed in it.
+    if (stillShown.length > 0 && now.length === 0) setStarted(true);
+    setItems(now);
+    setLoadFailed(false);
+  });
 
   // Reset add/edit form state when switching tickets, same as TicketPartsCard.
   useEffect(() => {
@@ -519,7 +538,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                         type="button"
                         onClick={() => void saveEdit()}
                         aria-disabled={!editLabel.trim() || busy}
-                        className={`rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-white ${WAITS}`}
+                        className={`rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground ${WAITS}`}
                         data-testid={`ticket-checklist-edit-save-${item.id}`}
                       >
                         {t('actions.save')}
@@ -539,7 +558,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                       aria-label={item.label}
                       data-testid={`ticket-checklist-toggle-${item.id}`}
                     />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <span className={item.done ? 'text-muted-foreground line-through' : undefined}>
                         {item.label}
                       </span>

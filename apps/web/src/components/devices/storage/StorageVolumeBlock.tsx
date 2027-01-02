@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { HardDrive } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useChartWidth } from '@/hooks/usePrinting';
 import type { YAxisTickContentProps } from 'recharts';
 import type { DeviceVolumeHistory } from '@breeze/shared';
 import { formatStorage } from './storageSize';
@@ -69,6 +70,7 @@ function formatGb(value: unknown): string {
 
 export default function StorageVolumeBlock({ volume, all, today }: Props) {
   const { t } = useTranslation('devices');
+  const chartWidth = useChartWidth();
   const now = volumeNow(volume);
   const forecast = volume.forecast;
   const forecastText = useForecastText(forecastSentence(volume, all, today));
@@ -154,7 +156,7 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
         </p>
       ) : (
         <div data-testid="device-storage-chart" className="h-56">
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width={chartWidth} height="100%">
             <LineChart data={rows}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
@@ -186,6 +188,7 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
               />
               <Legend />
               <Line
+                isAnimationActive={false}
                 type="stepAfter"
                 dataKey="capacityGb"
                 name={t('deviceStorageCard.legendCapacity')}
@@ -195,6 +198,7 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
                 connectNulls={false}
               />
               <Line
+                isAnimationActive={false}
                 type="monotone"
                 dataKey="usedGb"
                 name={t('deviceStorageCard.legendUsed')}
@@ -205,6 +209,7 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
               />
               {hasEstimated && (
                 <Line
+                  isAnimationActive={false}
                   type="monotone"
                   dataKey="estimatedGb"
                   name={t('deviceStorageCard.legendEstimated')}
@@ -218,6 +223,7 @@ export default function StorageVolumeBlock({ volume, all, today }: Props) {
               )}
               {hasProjection && (
                 <Line
+                  isAnimationActive={false}
                   type="linear"
                   dataKey="projectionGb"
                   name={t('deviceStorageCard.legendProjection')}

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  invoiceSourceChanges,
+  sameSourceChanges,
+  tookOverAsShown,
   sameTimeChanges,
   planTimeLineRefresh,
   summarizeRefresh,
   type RefreshEntry,
   type RefreshLine,
+  type RefreshPart,
+  type SourceLine,
 } from './invoiceTimeLineRefresh';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -151,5 +156,71 @@ describe('what was shown against what is so now', () => {
     ['no difference any more', []],
   ])('%s is not what was shown', (_what, now) => {
     expect(sameTimeChanges(now, [change()])).toBe(false);
+  });
+});
+
+describe('invoiceSourceChanges', () => {
+  const PART = '44444444-4444-4444-8444-444444444444';
+  const time = (over: Partial<SourceLine> = {}): SourceLine => ({
+    id: LINE, sourceType: 'time_entry', sourceId: ENTRY, description: 'Replaced toner', quantity: '1.50', unitPrice: '100.00', lineTotal: '150.00',
+    workDate: '2026-09-16', customerVisible: true, ...over,
+  });
+  const partLine = time({ sourceType: 'part', sourceId: PART, quantity: '1.00', unitPrice: '300.00', lineTotal: '300.00', workDate: null });
+  const part = (over: Partial<RefreshPart> = {}): RefreshPart => ({
+    id: PART, orgId: ORG, ticketId: null, catalogItemId: null, description: 'Toner', quantity: '1.00', unitPrice: '300.00', costBasis: null,
+    isBillable: true, billingStatus: 'not_billed', currencyCode: 'USD', ...over,
+  });
+  const verdict = (l: SourceLine, e?: RefreshEntry, p?: RefreshPart, currencyCode = 'USD') => invoiceSourceChanges(
+    [l], { entries: new Map(e ? [[e.id, e]] : []), parts: new Map(p ? [[p.id, p]] : []) }, { orgId: ORG, currencyCode },
+  ).map(({ kind, keepable, sourceQuantity, sourceUnitPrice, sourceTotal }) => [kind, keepable, sourceQuantity, sourceUnitPrice, sourceTotal]);
+
+  it('says nothing when nothing differs, however the numbers are written', () => {
+    expect(verdict(time({ quantity: '1.5', unitPrice: '100' }), entry())).toEqual([]);
+    expect(verdict(partLine, undefined, part())).toEqual([]);
+    expect(verdict(time({ sourceType: 'manual', sourceId: null }))).toEqual([]);
+  });
+
+  it.each<[string, Partial<RefreshEntry>, unknown[]]>([
+    ['hours', { durationMinutes: 120 }, ['changed', true, '2.00', '100.00', '200.00']],
+    ['rate', { hourlyRate: '50.00' }, ['changed', true, '1.50', '50.00', '75.00']],
+    ['not billable', { isBillable: false, hourlyRate: null }, ['not_billable', true, null, null, null]],
+    ['a contract covers it', { billingStatus: 'contract', hourlyRate: null }, ['not_billable', false, null, null, null]],
+    ['no charge', { billingStatus: 'no_charge' }, ['not_billable', false, null, null, null]],
+    ['no rate', { hourlyRate: null }, ['no_rate', true, null, null, null]],
+    ['another customer', { orgId: PART }, ['gone', false, null, null, null]],
+  ])('time entry: %s', (_what, over, expected) => expect(verdict(time(), entry(over))).toEqual([expected]));
+
+  it.each<[string, Partial<RefreshEntry>]>([
+    ['billed by another invoice', { billingStatus: 'billed', hourlyRate: '50.00' }],
+    ['waiting for approval', { billingStatus: 'awaiting_approval', hourlyRate: '50.00' }],
+    ['another currency', { currencyCode: 'EUR', hourlyRate: '50.00' }],
+    ['still running', { endedAt: null, hourlyRate: '50.00' }],
+  ])('leaves it to the refusals of the issue: %s', (_what, over) => expect(verdict(time(), entry(over))).toEqual([]));
+
+  it('compares a part, in a currency without decimals too', () => {
+    expect(verdict(partLine, undefined, part({ quantity: '2.00', unitPrice: '30.00' }))).toEqual([['changed', true, '2.00', '30.00', '60.00']]);
+    expect(verdict(partLine, undefined, part({ isBillable: false }))).toEqual([['not_billable', true, null, null, null]]);
+    expect(verdict(partLine)).toEqual([['gone', false, null, null, null]]);
+    expect(verdict(partLine, undefined, part({ quantity: '1.50', unitPrice: '333.00', currencyCode: 'JPY' }), 'JPY')).toEqual([['changed', true, '1.50', '333.00', '500.00']]);
+  });
+
+  it('asks about a hidden line only when issuing would refuse it', () => {
+    const hidden = time({ customerVisible: false });
+    expect(verdict(hidden, entry({ hourlyRate: '50.00' }))).toEqual([]);
+    expect(verdict(hidden, entry({ isBillable: false, hourlyRate: null }))).toEqual([]);
+    expect(verdict(hidden)).toEqual([['gone', false, null, null, null]]);
+  });
+
+  it('an answer fits only what was shown, and a line that was taken over bills just that', () => {
+    const sources = { entries: new Map([[ENTRY, entry({ hourlyRate: '50.00' })]]), parts: new Map() };
+    const now = invoiceSourceChanges([time()], sources, { orgId: ORG, currencyCode: 'USD' });
+    expect(sameSourceChanges(now, now.map((c) => ({ ...c, sourceTotal: '75' })))).toBe(true);
+    for (const shown of [[], [{ ...now[0]!, sourceUnitPrice: '40.00' }], [{ ...now[0]!, kind: 'gone' as const }], [{ ...now[0]!, sourceTotal: null }]]) {
+      expect(sameSourceChanges(now, shown)).toBe(false);
+    }
+    expect(tookOverAsShown([time({ unitPrice: '50.00', lineTotal: '75.00' })], now)).toBe(true);
+    expect(tookOverAsShown([time()], now)).toBe(false);
+    expect(tookOverAsShown([], now)).toBe(false);
+    expect(tookOverAsShown([], [{ ...now[0]!, kind: 'gone', sourceQuantity: null, sourceUnitPrice: null, sourceTotal: null }])).toBe(true);
   });
 });

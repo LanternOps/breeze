@@ -5,7 +5,7 @@ import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { parseListHash } from '../shared/list/useListHashState';
 import { JOB_STATUSES } from './backupJobFilterCatalog';
 import {
-  BACKUP_JOBS_HASH, backupJobFilterSupports, devicesOfJobs, jobListAcrossOrgSwitch, jobOfHash, jobsOfDeviceHash, keepListOnJobLink, matchesBackupJob,
+  BACKUP_JOBS_HASH, backupJobFilterSupports, devicesOfJobs, jobOfHash, jobsOfDeviceHash, keepListOnJobLink, matchesBackupJob,
 } from './backupJobFilter';
 
 type Entry = FilterConditionGroup['conditions'][number];
@@ -161,36 +161,5 @@ describe('a link to a job', () => {
   });
   it('has nothing to keep from another tab', () => {
     expect(keepListOnJobLink('#overview&job=b', '#mssql')).toBe('#overview&job=b');
-  });
-});
-
-describe('what stays when the organization changes', () => {
-  const kept = (hash: string) => {
-    const next = jobListAcrossOrgSwitch(hash);
-    return next === null ? null : parseListHash(next).filter;
-  };
-  it('the status stays; the configuration, the search, the job and the place go', () => {
-    const next = jobListAcrossOrgSwitch(`#overview&job=a&q=alpha&page=2&${link(and(status('failed'), config('Nightly')))}`)!;
-    expect(next).toMatch(/^filters=[\w-]+$/);
-    expect(parseListHash(next).filter).toEqual(and(status('failed')));
-  });
-  it('keeps an old link by the same rule', () => {
-    expect(kept('#class=failed&config=Nightly')).toEqual(and(status('failed')));
-  });
-  it('drops an "any of" that names a configuration whole, and keeps one of statuses in its simple form', () => {
-    expect(kept(`#${link(or(status('failed'), config('Nightly')))}`)).toBeNull();
-    expect(kept(`#${link(or(status('failed'), status('partial')))}`)).toEqual(or(status('failed'), status('partial')));
-    expect(kept(`#${link(and(or(status('failed'), status('partial')), config('Nightly')))}`)).toEqual(or(status('failed'), status('partial')));
-  });
-  it.each(['', '#overview', '#overview&job=a', '#config=Nightly', '#restore?snapshot=s1', '#profiles'])('keeps nothing of "%s"', (hash) => {
-    expect(jobListAcrossOrgSwitch(hash)).toBeNull();
-  });
-  it('a device goes, as the configuration does', () => {
-    expect(kept(`#${link(and(status('failed'), device('d-b')))}`)).toEqual(and(status('failed')));
-    expect(kept(`#${link(and(device('d-b')))}`)).toBeNull();
-    expect(kept(`#${link(or(status('failed'), device('d-b')))}`)).toBeNull();
-  });
-  it('a filter that cannot be read goes on holding the list', () => {
-    expect(parseListHash(jobListAcrossOrgSwitch('#filters=%21%21')!).unreadableFilter).toBe('!!');
   });
 });

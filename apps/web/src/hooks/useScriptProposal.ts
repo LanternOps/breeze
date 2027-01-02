@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ScriptProposalDetailDto } from '@breeze/shared';
+import { createCancellableRequest } from '@/lib/cancellableRequest';
 import { fetchScriptProposal, ScriptProposalLoadError } from '@/lib/api/scriptProposals';
 
 /** Abortable read with an explicit reload, following useDeviceOptions.ts:239-267.
@@ -27,24 +28,26 @@ export function useScriptProposal(id: string | null): {
       setLoading(false);
       return;
     }
-    const controller = new AbortController();
+    const request = createCancellableRequest();
     setLoading(true);
-    fetchScriptProposal(id, controller.signal)
+    fetchScriptProposal(id, request.signal)
       .then((dto) => {
+        if (request.cancelled) return;
         setData(dto);
         setError(null);
         setErrorStatus(null);
       })
       .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
+        if (request.cancelled) return;
         setData(null);
         setError(err instanceof Error ? err.message : 'Failed to load proposal');
         setErrorStatus(err instanceof ScriptProposalLoadError ? err.status : null);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        request.settle();
+        if (!request.cancelled) setLoading(false);
       });
-    return () => controller.abort();
+    return () => request.cancel();
   }, [id, nonce]);
 
   return { data, loading, error, errorStatus, reload };

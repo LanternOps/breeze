@@ -6,6 +6,7 @@ import { handleActionError, ActionError } from '../../lib/runAction';
 import { useTicketAction } from './ticketActionContext';
 import { approvalFriendly, formatApprovalAsk, type ApprovalRequest, type DecisionMethod } from '../../lib/ticketApproval';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 type Decision = 'approved' | 'denied';
 
@@ -60,6 +61,13 @@ export default function RecordApprovalDialog({ open, request, onClose, onRecorde
     setBusy(false);
   }, [open, request.id, request.revision]);
 
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && (decision !== 'approved' || method !== 'verbal'
+      || reference !== '' || signerName !== '' || signerEmail !== '' || note !== ''),
+    busy,
+    onClose,
+  });
+
   const valid = reference.trim() !== '' && signerName.trim() !== '';
 
   const submit = async () => {
@@ -100,7 +108,8 @@ export default function RecordApprovalDialog({ open, request, onClose, onRecorde
   const inputClass = 'w-full rounded-md border bg-background px-2 py-1.5 text-sm';
 
   return (
-    <Dialog open={open} onClose={busy ? () => {} : onClose} title={t('ticketApproval.record.title')} maxWidth="md" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={t('ticketApproval.record.title')} maxWidth="md" className="p-6">
       <div data-testid="record-approval-dialog" className="space-y-3">
         <h2 className="text-base font-semibold">{t('ticketApproval.record.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('ticketApproval.record.intro')}</p>
@@ -150,14 +159,16 @@ export default function RecordApprovalDialog({ open, request, onClose, onRecorde
         </label>
 
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} disabled={busy} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="record-approval-cancel">
+          <button type="button" onClick={requestClose} disabled={busy} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="record-approval-cancel">
             {t('common:actions.cancel')}
           </button>
-          <button type="button" onClick={() => void submit()} disabled={!valid || busy} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50" data-testid="record-approval-submit">
+          <button type="button" onClick={() => void submit()} disabled={!valid || busy} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50" data-testid="record-approval-submit">
             {busy ? t('common:states.saving') : t('ticketApproval.record.submit')}
           </button>
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

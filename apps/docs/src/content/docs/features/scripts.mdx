@@ -21,9 +21,9 @@ The **Fleet → Scripts** page opens the Script Library, where you manage all yo
 
 ### Browsing and searching
 
-The Script Library displays your scripts in a searchable list with columns for name, language, category, origin, target OS, last run time, and status. While all organizations are on screen, an **Organization** column says whose each script is. The name opens the script; the last run time, and **Execution History** in the row menu, open its runs. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort, and the open library, import, export or run window.
+The Script Library displays your scripts in a searchable list with columns for name, status, language, category, origin, target OS, and last run time. While all organizations are on screen, an **Organization** column says whose each script is. The name opens the script; the last run time, and **Execution History** in the row menu, open its runs. Search looks in the name and the description. Click **Windows**, **macOS**, **Linux** or **AI proposal** for a common filter, or **Add filter** for category, language, OS, origin, organization and last run. **Organization** is offered when the list holds scripts of several organizations or partner-wide scripts. **Last Run** with *not within last* includes scripts that never ran. A link to the page keeps the filter, the search and the sort, and the open library, import, export or run window.
 
-To change several scripts at once, tick them (at most 200) and click **Change category** or **Delete**. Built-in scripts cannot be ticked. Scripts that cannot be deleted, for example because they have active executions, are skipped and named afterwards. **Delete**, for one script or for the ticked ones, asks first, and you can undo it for 5 seconds after you confirm.
+To change several scripts at once, tick them (at most 200) and click **Change category** or **Delete**. Built-in scripts, and partner-wide scripts that you may not change, cannot be ticked; point at the box to see why. Scripts that cannot be deleted, for example because they have active executions, are skipped and named afterwards. **Delete**, for one script or for the ticked ones, asks first, and you can undo it for 5 seconds after you confirm.
 
 ### Partner-wide vs. organization scripts
 
@@ -58,7 +58,7 @@ Because they run as SYSTEM, both see machine-wide printers only; per-user connec
 
 A **script bundle** is a versioned JSON file that carries whole script libraries between Breeze instances — or in from another RMM — including the metadata that makes a library a library: parameters, category, tags, timeout, run-as level, and exit-code severity mappings.
 
-**Export:** on the Scripts page, click **Export**, select the scripts to include (at most 200 in one bundle), and download the bundle as a `.json` file. Bundles are portable by design: they contain no organization, partner, or user identifiers, and system-library scripts export as ordinary scripts.
+**Export:** on the Scripts page, click **Export**, select the scripts to include (at most 200 in one bundle), and download the bundle as a `.json` file. To fill a bundle from a long list, search for a name and press **Select all**: it takes the scripts that the search shows, and what you selected before stays selected. Bundles are portable by design: they contain no organization, partner, or user identifiers, and system-library scripts export as ordinary scripts.
 
 **Import:** click **Import bundle** and upload either:
 
@@ -123,11 +123,24 @@ Categories and tags travel by name and are created in the importing tenant when 
   Creating and updating scripts requires an MFA-assured session: if your organization or partner MFA policy requires MFA, or your account has a factor enrolled, the save action returns an error until the session has completed MFA. Accounts without an enrolled factor in a tenant that does not require MFA are admitted with a password alone.
 </Aside>
 
+### Viewing a script you cannot change
+
+Open a script from the list to read it. If you do not have the permission to edit scripts (`scripts:write`), the page is view only: you can read every setting and copy the code, and a line at the top says what is missing. With `scripts:execute` you can still run it and use **Test run**.
+
+Built-in scripts are view only. A script that your service provider shares with all its organizations can be changed only by the provider. Partner users need access to all organizations to change a partner-wide script.
+
 ### Duplicating a script
 
 Use **Duplicate script** in the row menu on the Scripts list, or **Duplicate** in the script editor toolbar, to start a new script from an existing one. Breeze copies the content, execution settings, parameter definitions, and tags into a new, fully editable script named `<name> (copy)`. Execution history is not copied; the new script starts with a clean record. Acknowledged security patterns are not copied either: [acknowledge them again](#acknowledging-strict-patterns) on the copy, or it will not run. The same holds for a script you import from the system library.
 
-This is the way to adapt a script from the system library without waiting for permission to edit the original, and the way to branch a working script for a customer who needs a variation. A partner-wide script duplicates as partner-wide by default; when you duplicate a built-in script, the copy goes to your organization; a partner user with several organizations chooses one.
+This is the way to adapt a script from the system library without waiting for permission to edit the original, and the way to branch a working script for a customer who needs a variation. A script of one organization duplicates into that organization, and a partner-wide script duplicates as partner-wide.
+
+Breeze asks for an organization before it makes the copy when the copy cannot have the owner of the original:
+
+- You duplicate a partner-wide script, but you do not have access to all organizations of the partner.
+- You are a partner user and duplicate a built-in script.
+
+Choose the organization under **Copy into**, then click **Duplicate**. The organization selected in the header is chosen already. Only organizations you have access to are offered, and with only one of them nothing is asked. Users of a single organization are never asked: their copy always goes to their own organization.
 
 ### Version history
 
@@ -159,7 +172,7 @@ Each script's detail page also shows a **Provenance panel**: whether it was writ
 
 6. **Confirm and execute.** Click **Execute**. A confirmation banner appears showing the script name, device count, and run-as context. Click **Confirm Execute** to dispatch the script. A progress indicator shows submission status across all targeted devices.
 
-   To run the script later or repeatedly, click **Schedule…** instead. It opens a new flow with the script, its parameters and the devices filled in. The button shows only when Flows are on, and you need the permission to change automations. A schedule belongs to one organization, and a script saved as **Elevated** cannot be scheduled.
+   To run the script later or repeatedly, click **Schedule…** instead. It opens a new flow with the script, its parameters and the devices filled in. The button shows only when Flows are on, and you need the permission to change automations. A schedule belongs to one organization, and a script saved as **Elevated** cannot be scheduled. If you schedule from the **Select Script** picker on the Devices list and some of the chosen devices have a system that the script does not support, Breeze names up to five of them and asks whether to leave them out of the schedule or keep them. Each run is marked as failed for the devices that you keep.
 
 </Steps>
 
@@ -410,7 +423,7 @@ A device that fails a check is not run. It stays in `targets` with a `reasonCode
 
 ## Running on device groups
 
-Instead of picking devices one by one, you can run a script on saved [device groups](/features/device-groups/). In the **Execute Script** dialog, set **Run on** to **Device groups**, then select up to 100 groups. The picker shows each group's device count, marks dynamic groups, and summarizes the unique devices across your selection, how many have a matching operating system, and how many are offline (offline devices run the script when they come online).
+Instead of picking devices one by one, you can run a script on saved [device groups](/features/device-groups/). In the **Execute Script** dialog, set **Run on** to **Device groups**, then select up to 100 groups. The picker shows each group's device count, marks dynamic groups, names the organization of each group when the list holds groups of more than one organization, and summarizes the unique devices across your selection, how many have a matching operating system, and how many are offline (offline devices run the script when they come online). Search finds the name of an organization too. With an organization selected in the header, its groups come first and the others follow under **Other organizations**. Groups of all organizations come last, under **All organizations**. When all other groups belong to one organization, its name stands once above them. The confirmation names the groups you chose, each with its organization. Breeze reads the groups again when you click **Execute** or **Schedule…**, so the confirmation counts the devices that are in them at that moment. A group that was deleted meanwhile is taken out of your selection, and the dialog names it; click again to go on with the others. If the groups can't be read again, the confirmation says so, and the server decides which devices the script runs on.
 
 You can also start from the **Device Groups** page; see [Running a script on groups](/features/device-groups/#running-a-script-on-groups).
 
@@ -483,7 +496,7 @@ From v0.132.0. A partner-wide group has no owning organization. Only a partner u
 - **Audit.** A run that names a partner-wide group is always recorded per organization, as described in [Audit](#audit) below, even when its devices sit in one organization. A rejected request that names a partner-wide group is recorded once (see [Runs across organizations](#runs-across-organizations) for where).
 - **Not supported elsewhere.** The AI assistant and MCP `run_script` with `groupId` still refuse partner groups, because an approved run covers one organization.
 
-In the **Execute Script** dialog, the device-group picker offers the partner's groups, marked **All orgs**, only in the **All organizations** view and only to a partner user with access to all organizations. With an organization selected, or a picker pinned to one organization, it lists only that organization's groups.
+In the **Execute Script** dialog, the device-group picker offers the partner's groups, marked **All orgs**, only to a partner user with access to all organizations: always on the **Scripts** page, elsewhere only in the **All organizations** view. A picker pinned to one organization lists only that organization's groups.
 
 ### Limits and errors
 

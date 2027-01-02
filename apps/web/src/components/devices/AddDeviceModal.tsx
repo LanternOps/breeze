@@ -1135,7 +1135,8 @@ export default function AddDeviceModal({
       // and let the backdrop itself scroll instead.
       alignTop
     >
-      <div className="p-6">
+      {/* A control that takes focus is scrolled out from under the devices that connected, which stay at the top. */}
+      <div className="p-6 [&_:is(a,button,input,select)]:scroll-mt-52">
         <h2 className="text-lg font-semibold mb-4 break-words">{title}</h2>
 
         {/* Under "All organizations": whose device it is comes first. */}
@@ -1186,6 +1187,20 @@ export default function AddDeviceModal({
             </button>
           ))}
         </div>
+
+        {/* Above the steps: a person who waits looks there, not under them. */}
+        <AddDeviceArrivals
+          liveEvents={liveEvents}
+          orgId={targetOrgId}
+          siteId={selectedSiteId}
+          installing={[
+            onboardingToken,
+            generatedLink,
+            downloadSuccess ? "download" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        />
 
         {/* Installer tab */}
         {activeTab === "installer" && (
@@ -1570,7 +1585,7 @@ export default function AddDeviceModal({
                     multi-machine installs explicit and let the operator re-mint. */}
                 {!tokenLoading && !tokenError && (
                   <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-t pt-3">
-                    <div className="flex items-end gap-2">
+                    <div className="flex flex-wrap items-end gap-2">
                       <div>
                         <label
                           htmlFor="cli-device-count"
@@ -1776,19 +1791,6 @@ export default function AddDeviceModal({
             </div>
           </div>
         )}
-
-        <AddDeviceArrivals
-          liveEvents={liveEvents}
-          orgId={targetOrgId}
-          siteId={selectedSiteId}
-          installing={[
-            onboardingToken,
-            generatedLink,
-            downloadSuccess ? "download" : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        />
 
         {/* Footer */}
         <div className="mt-6 flex items-start justify-between gap-4">

@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatBytes } from '@/lib/utils';
 import { ColumnChooser } from '../shared/list/ColumnChooser';
 import { ListCards } from '../shared/list/ListCards';
 import { ListPager } from '../shared/list/ListPager';
@@ -9,7 +10,7 @@ import type { ListColumn } from '../shared/list/types';
 import { useListPreferences } from '../shared/list/useListPreferences';
 import { EmptyState } from '../shared/EmptyState';
 import { MissingValue, NoMatchState } from '../shared/states';
-import { DateCell, formatBytes } from './c2cCells';
+import { DateCell } from './c2cCells';
 import { useItemTypeLabel } from './c2cItemTypes';
 import type { C2CItem } from './c2cTypes';
 import { KeptListRegion } from './KeptListRegion';

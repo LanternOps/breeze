@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useRef, useLayoutEffect, type KeyboardEvent } from 'react';
+import { useState, useEffect, useCallback, useRef, useLayoutEffect, type KeyboardEvent, type RefObject } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FeatureKey } from '@breeze/shared';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import MaturityBadge from './MaturityBadge';
+import { edgeShade, showInStrip, useScrollEdges } from './scrollEdges';
 
 export type OverflowTab = {
   /** Override the interactive test id without changing tab or panel IDs. */
@@ -42,7 +43,7 @@ function CountBadge({ count, testId }: { count?: number; testId?: string }) {
   return (
     <span
       data-testid={testId}
-      className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums text-warning-strong"
+      className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums text-warning-ink"
     >
       {count > 99 ? '99+' : count}
     </span>
@@ -126,9 +127,9 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
   const [menuMaxHeight, setMenuMaxHeight] = useState<number | undefined>(undefined);
 
   // Re-measure whenever the primary set changes (a tab promoted out of
-  // "More", a count badge appearing) — the cached widths would otherwise be
+  // "More", a count badge appearing, the words of another language arriving) — the cached widths would otherwise be
   // stale and the visible slice could drop or duplicate a tab.
-  const primaryKey = primaryTabs.map(t => `${t.id}:${t.count ?? 0}`).join('|');
+  const primaryKey = primaryTabs.map(t => `${t.id}:${t.count ?? 0}:${t.label}`).join('|');
   const lastPrimaryKey = useRef(primaryKey);
   useLayoutEffect(() => {
     if (lastPrimaryKey.current === primaryKey) return;
@@ -187,13 +188,15 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
   const computeVisible = useCallback(() => {
     const container = containerRef.current;
     if (!container || tabWidths.current.length === 0) return;
-    const availableWidth = container.clientWidth;
+    // Widths are read in whole pixels, so each can be half a pixel more: every tab, "More" and the row.
+    const ROUNDING = 0.5;
+    const availableWidth = container.clientWidth - 2 * ROUNDING;
     const gap = 12;
     const moreButtonWidth = moreWidthRef.current || 80;
 
     let totalAll = 0;
     for (let i = 0; i < tabWidths.current.length; i++) {
-      totalAll += tabWidths.current[i] + (i > 0 ? gap : 0);
+      totalAll += tabWidths.current[i] + ROUNDING + (i > 0 ? gap : 0);
     }
     if (totalAll <= availableWidth && secondaryTabs.length === 0) {
       setVisibleCount(primaryTabs.length);
@@ -203,7 +206,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     let total = 0;
     let fits = 0;
     for (let i = 0; i < tabWidths.current.length; i++) {
-      total += tabWidths.current[i] + (i > 0 ? gap : 0);
+      total += tabWidths.current[i] + ROUNDING + (i > 0 ? gap : 0);
       if (total + gap + moreButtonWidth <= availableWidth) {
         fits = i + 1;
       } else {
@@ -241,26 +244,16 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     };
   }, [measured, computeVisible]);
 
-  // Scroll strip: the whole of the open tab stands in it. The strip snaps to the
-  // start of a tab, so it is moved to such a start: a position in between would
-  // snap back and cut the open tab off. It moves the strip only, never the page.
+  const edges = useScrollEdges(navRef, primaryKey, scrollMode);
   const showOpenTab = useCallback(() => {
     const nav = navRef.current;
     const open = tabButtonRefs.current[activeTab];
-    if (!nav || !open) return;
-    const origin = nav.getBoundingClientRect().left - nav.scrollLeft;
-    const startOf = (el: Element) => el.getBoundingClientRect().left - origin;
-    const start = startOf(open);
-    const needed = open.getBoundingClientRect().right - origin - nav.clientWidth;
-    if (start >= nav.scrollLeft && needed <= nav.scrollLeft) return;
-    const snaps = [...nav.querySelectorAll('[role="tab"]')].map(startOf).filter((at) => at >= needed && at <= start);
-    nav.scrollLeft = start < nav.scrollLeft ? start : Math.min(start, ...snaps);
+    if (nav && open) showInStrip(nav, open, [...nav.querySelectorAll('[role="tab"]')]);
   }, [activeTab]);
 
   // A deep link to #alerts, or a tab that a page opens.
   useEffect(() => {
     if (!scrollMode) return;
-    tabButtonRefs.current[activeTab]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     showOpenTab();
   }, [scrollMode, activeTab, showOpenTab]);
 
@@ -446,7 +439,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
           aria-label={ariaLabel}
           className={
             scrollMode
-              ? 'flex min-w-0 flex-1 snap-x snap-mandatory items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+              ? `flex min-w-0 flex-1 snap-x snap-mandatory items-center gap-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${edgeShade(edges)}`
               : 'flex items-center gap-3'
           }
         >

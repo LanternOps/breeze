@@ -15,14 +15,15 @@ import {
   type AdvisorySort,
   type AdvisoryState,
 } from '@/lib/api/patchAdvisories';
+import { wasReplaced } from '../../hooks/requestLimit';
 import { oneValuePerField, valueOfField } from '../patches/oneValueFilter';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { ADVISORY_STATES, patchAdvisoryFilterFields } from './patchAdvisoryFilter';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
-import AccessDenied from '../shared/AccessDenied';
 import { FilterBar } from '../shared/filter/FilterBar';
 import { ObjectList, type ActionTargets, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromThrown, MissingValue } from '../shared/states';
@@ -57,7 +58,8 @@ const toServerQuery = ({ page, pageSize, search, filter, sort }: ListQueryState)
 export default function PatchAdvisoriesAdmin() {
   usePageHistory();
   const { t } = useTranslation('admin');
-  const [unauthorized, setUnauthorized] = useState(false);
+  /** What ended the page. */
+  const [ended, setEnded] = useState<'signedOut' | 'forbidden' | null>(null);
   const [busy, setBusy] = useState(false);
   // Another number reads the page on screen again, in place.
   const [refreshToken, setRefreshToken] = useState(0);
@@ -81,13 +83,13 @@ export default function PatchAdvisoriesAdmin() {
       return page;
     } catch (err) {
       if (err instanceof AdvisoryListRefused) {
-        if (!signal.aborted) setUnauthorized(true);
+        if (!signal.aborted) setEnded(err.status === 401 ? 'signedOut' : 'forbidden');
         throw { kind: 'forbidden', message: '', retryable: false };
       }
       const failure = loadErrorFromThrown(err);
       throw failure && { ...failure, message: t('patchAdvisories.loadFailed') };
     } finally {
-      if (afterChange && !signal.aborted) {
+      if (afterChange && !wasReplaced(signal)) {
         rowsAreOld.current = false;
         setBusy(false);
       }
@@ -121,7 +123,7 @@ export default function PatchAdvisoriesAdmin() {
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return false; // auth redirect handles it
       if (err instanceof ActionError && err.status === 403 && err.code !== 'MFA_REQUIRED') {
-        if (mounted.current) setUnauthorized(true);
+        if (mounted.current) setEnded('forbidden');
         return false;
       }
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
@@ -163,7 +165,7 @@ export default function PatchAdvisoriesAdmin() {
   };
 
   const { requestClose: closeWithdraw, discardDialog } = useDiscardGuard({
-    dirty: !unauthorized && withdrawing !== null && reason !== '',
+    dirty: ended === null && withdrawing !== null && reason !== '',
     busy,
     onClose: () => setWithdrawing(null),
   });
@@ -247,8 +249,9 @@ export default function PatchAdvisoriesAdmin() {
     },
   ];
 
-  if (unauthorized) {
-    return <AccessDenied testId="patch-advisories-unauthorized" message={t('patchAdvisories.unauthorized')} />;
+  const heading = { title: t('patchAdvisories.title'), icon: <ShieldAlert className="h-5 w-5" /> };
+  if (ended) {
+    return <PlatformAdminOnly {...heading} signedOut={ended === 'signedOut'} testId="patch-advisories-unauthorized" />;
   }
 
   const trimmedReason = reason.trim();
@@ -257,8 +260,7 @@ export default function PatchAdvisoriesAdmin() {
   return (
     <div className="space-y-4" data-testid="patch-advisories-admin">
       <PageHeader
-        icon={<ShieldAlert className="h-5 w-5" />}
-        title={t('patchAdvisories.title')}
+        {...heading}
         description={t('patchAdvisories.description')}
       />
       <p className="max-w-3xl rounded-md border bg-muted/30 px-3 py-2 text-sm" data-testid="patch-advisories-note">

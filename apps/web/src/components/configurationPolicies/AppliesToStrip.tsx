@@ -53,9 +53,9 @@ export default function AppliesToStrip({ policyOrgId, summary, status, onEdit, r
           <li
             key={target.key}
             data-testid="config-policy-applies-to-target"
-            className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-0.5 text-sm"
+            className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border bg-muted/40 px-2.5 py-0.5 text-sm"
           >
-            <span data-testid="config-policy-applies-to-target-name" className="font-medium text-foreground">
+            <span data-testid="config-policy-applies-to-target-name" className="min-w-0 font-medium text-foreground">
               <TargetLink level={target.level} id={target.targetId} name={target.text} orgId={policyOrgId ?? undefined} />
             </span>
             {hasFilters(target.roleFilter, target.osFilter) && (
@@ -85,10 +85,12 @@ export default function AppliesToStrip({ policyOrgId, summary, status, onEdit, r
       <span
         data-testid="config-policy-applies-to-not-applied"
         data-tone="warning"
-        className="inline-flex items-start gap-2 text-sm font-medium text-warning"
+        className="inline-flex items-start gap-2 text-sm font-medium text-warning-ink"
       >
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        {t("policies:configurationPolicies.appliesToStrip.notAppliedWarning")}
+        {onEdit
+          ? t("policies:configurationPolicies.appliesToStrip.notAppliedWarning")
+          : t("policies:configurationPolicies.appliesToStrip.notAppliedReadOnly")}
       </span>
     );
   } else if (state === "not_applied" && tone === "neutral") {
@@ -119,7 +121,7 @@ export default function AppliesToStrip({ policyOrgId, summary, status, onEdit, r
         <Target className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         {t("policies:configurationPolicies.appliesToStrip.heading")}
       </h2>
-      <div className="min-w-0 flex-1">{body}</div>
+      <div className="min-w-0 flex-1 basis-full sm:basis-64">{body}</div>
       {reach && (state === "applied" || state === "in_use_through_children") && (
         <ReachCount
           reach={reach}

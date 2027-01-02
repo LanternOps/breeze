@@ -136,6 +136,26 @@ describe('Action approvals keeps what was chosen in the address', () => {
     expect(window.history.length).toBe(steps);
   });
 
+  it('only the filters go: a request that the address names and that was just decided is not read again', async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') ROWS = ROWS.filter((row) => row.id !== uuid(2));
+      return serve(String(url));
+    });
+    await open(`#approval-${uuid(2)}`);
+    fireEvent.change(search(), { target: { value: 'Action 2' } });
+    expect(rows()).toEqual([uuid(2)]);
+    fireEvent.click(screen.getByTestId(`approval-deny-${uuid(2)}`));
+    fireEvent.click(screen.getByTestId(`approval-deny-confirm-${uuid(2)}`));
+    await waitFor(() => expect(rows()).toEqual([]));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    fetchMock.mockClear();
+    fireEvent.click(screen.getByTestId('approvals-clear-filters'));
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('approvalId='))).toEqual([]);
+    expect(screen.queryByTestId('approval-intent-gone-notice')).toBeNull();
+  });
+
   it('takes an order that it does not know as the usual one', async () => {
     await open('#sort=name');
     expect(screen.getByTestId('approvals-sort-expiring')).toHaveAttribute('aria-pressed', 'true');

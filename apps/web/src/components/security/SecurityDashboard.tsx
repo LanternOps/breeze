@@ -25,14 +25,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useChartWidth } from "@/hooks/usePrinting";
 import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
+import { useReadOrgId } from "@/hooks/useReadOrgId";
 import { useOrgStore } from "@/stores/orgStore";
 import { useDeviceOrganizations } from "./useDeviceOrganizations";
 import { loadDeviceListCounts, toDeviceListQuery } from "../../lib/deviceList/deviceListClient";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import ReadFailed from "../shared/ReadFailed";
-import { useRead, type Read } from "../shared/states";
+import { StateRegion, useRead, type Read } from "../shared/states";
 import { MissingValue } from "../shared/states/MissingValue";
 import { scoreBand, scoreWord } from "./scoreBand";
 import { securityListHref } from "./securityListHref";
@@ -42,7 +44,7 @@ import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
-import EncryptionOverviewCard, { useEncryptionCounts } from "./EncryptionOverviewCard";
+import EncryptionOverviewCard, { CountsMissing, useEncryptionCounts } from "./EncryptionOverviewCard";
 import { chartDate } from "./chartDate";
 import { POSTURE_DEVICES_MAX } from "./securityPosture";
 import { PageHeader } from "../shared/PageHeader";
@@ -474,18 +476,37 @@ const OPEN_RECOMMENDATIONS = securityListHref("/security/recommendations", { fie
 
 type CountConditions<K extends string> = Readonly<Record<K, FilterCondition>>;
 
-/** The devices of the page's list in view under each condition. */
-function useDeviceCounts<K extends string>(name: string, conditions: CountConditions<K>): Read<Record<K, number>> {
-  const orgId = useOrgStore((state) => state.currentOrgId);
-  return useRead<Record<K, number>>(`security-overview-${name}|${orgId ?? ""}`, async (_key, signal) => {
+// One request holds at most 8 counts (MAX_LIST_COUNTS). These two cards share one of 7, and the encryption card
+// has one of its own, which reads "not reported" again: so each card stands by one answer.
+const PROTECTION_COUNTS = {
+  antivirusProtected: ANTIVIRUS_COUNTS.protected,
+  antivirusUnprotected: ANTIVIRUS_COUNTS.unprotected,
+  antivirusUnknown: ANTIVIRUS_COUNTS.unknown,
+  firewallEnabled: FIREWALL_COUNTS.enabled,
+  firewallDisabled: FIREWALL_COUNTS.disabled,
+  firewallUnknown: FIREWALL_COUNTS.unknown,
+  notReported: NOT_REPORTED,
+};
+type ProtectionCounts = Record<keyof typeof PROTECTION_COUNTS, number>;
+
+/** The devices of the two pages' lists in view under each condition of the antivirus and the firewall card. */
+function useProtectionCounts(): { antivirus: Read<Record<keyof typeof ANTIVIRUS_COUNTS, number>>; firewall: Read<Record<keyof typeof FIREWALL_COUNTS, number>>; reload: () => void } {
+  const orgId = useReadOrgId();
+  const read = useRead<ProtectionCounts>(`security-overview-protection|${orgId ?? ""}`, async (_key, signal) => {
     const query = toDeviceListQuery(
       { filter: null, search: "", sort: null, page: 1, pageSize: 25, cls: "agent" },
       orgId ? { scope: "org", orgId } : { scope: "all" },
       { include: [{ name: "securityStatus", args: {} }] },
     );
-    const counts = (Object.keys(conditions) as K[]).map((key) => ({ key, filter: { operator: "AND" as const, conditions: [conditions[key]] } }));
-    return (await loadDeviceListCounts({ query, counts }, signal)) as Record<K, number>;
+    const counts = Object.entries(PROTECTION_COUNTS).map(([key, condition]) => ({ key, filter: { operator: "AND" as const, conditions: [condition] } }));
+    return (await loadDeviceListCounts({ query, counts }, signal)) as ProtectionCounts;
   }, { keepOnFailure: () => true });
+  const { data } = read;
+  return {
+    antivirus: { ...read, data: data && { protected: data.antivirusProtected, unprotected: data.antivirusUnprotected, unknown: data.antivirusUnknown, notReported: data.notReported } },
+    firewall: { ...read, data: data && { enabled: data.firewallEnabled, disabled: data.firewallDisabled, unknown: data.firewallUnknown, notReported: data.notReported } },
+    reload: read.reload,
+  };
 }
 
 interface CountRow {
@@ -552,7 +573,7 @@ function DeviceCountsCard<K extends string>({ testId, title, caption, icon: Icon
           <Icon className="h-4 w-4 text-muted-foreground" />
         </div>
       </div>
-      <div className="mt-4 space-y-3">
+      <StateRegion label={title} className="mt-4 space-y-3">
         {counts ? (
           <>
             {read.error && (
@@ -574,11 +595,9 @@ function DeviceCountsCard<K extends string>({ testId, title, caption, icon: Icon
             </div>
           </>
         ) : (
-          <p className="text-xs text-muted-foreground">
-            {read.loading ? t("common:states.loading") : t("securitySecurityDashboard.dataUnavailable")}
-          </p>
+          <CountsMissing read={read} title={title} />
         )}
-      </div>
+      </StateRegion>
       <div className="mt-4 flex items-center justify-between text-xs">
         <span className="text-muted-foreground">{footer}</span>
         <a href={path} className="inline-flex items-center gap-1 text-primary hover:underline">
@@ -604,7 +623,9 @@ export default function SecurityDashboard({
   timezone,
 }: SecurityDashboardProps) {
   const { t } = useTranslation("security");
+  const chartWidth = useChartWidth();
   const currentOrgId = useOrgStore((s) => s.currentOrgId) ?? null;
+  const readOrgId = useReadOrgId();
   // Every answer keeps the organization it is about, and only that of the
   // organization in view is shown: after a switch nothing of the former one
   // stays, also when the next read fails. A failed refresh keeps the numbers.
@@ -631,8 +652,7 @@ export default function SecurityDashboard({
   const [adminPending, setAdminPending] = useState(true);
   const adminLoading = !adminReporting && adminPending;
   const [loading, setLoading] = useState(true);
-  const antivirus = useDeviceCounts("antivirus", ANTIVIRUS_COUNTS);
-  const firewall = useDeviceCounts("firewall", FIREWALL_COUNTS);
+  const { antivirus, firewall, reload: reloadProtection } = useProtectionCounts();
   const encryption = useEncryptionCounts();
   // Monotonic request id: a slow response for the previous org must not
   // overwrite the data for the org just switched to.
@@ -689,19 +709,16 @@ export default function SecurityDashboard({
     setLoading(false);
   }, []);
   // Refetch when the header switcher changes org (#9642). fetchWithAuth reads the
-  // selected org at call time, so currentOrgId only needs to drive the effect.
+  // selected org at call time, so readOrgId only needs to drive the effect.
   useEffect(() => {
     fetchSecurityData();
-  }, [fetchSecurityData, currentOrgId]);
-  const { reload: reloadAntivirus } = antivirus;
-  const { reload: reloadFirewall } = firewall;
+  }, [fetchSecurityData, readOrgId]);
   const { reload: reloadEncryption } = encryption;
   const refreshAll = useCallback(() => {
     void fetchSecurityData();
-    reloadAntivirus();
-    reloadFirewall();
+    reloadProtection();
     reloadEncryption();
-  }, [fetchSecurityData, reloadAntivirus, reloadFirewall, reloadEncryption]);
+  }, [fetchSecurityData, reloadProtection, reloadEncryption]);
   const score = overview?.securityScore ?? null;
   const band = score === null ? null : scoreBand(score);
   const ovData = overview ?? defaultOverview;
@@ -1036,7 +1053,7 @@ export default function SecurityDashboard({
                       : t("securitySecurityDashboard.dataUnavailable")}
                   </div>
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width={chartWidth} height="100%">
                     <LineChart data={overview.trend}>
                       <CartesianGrid
                         strokeDasharray="3 3"
@@ -1056,6 +1073,7 @@ export default function SecurityDashboard({
                       <Tooltip wrapperClassName="chart-tooltip" labelFormatter={chartDate} />
                       <Line
                         type="monotone"
+                        isAnimationActive={false}
                         dataKey="score"
                         name={t("securitySecurityDashboard.securityScore")}
                         stroke={band?.line ?? "hsl(var(--muted-foreground))"}
@@ -1277,7 +1295,7 @@ export default function SecurityDashboard({
                 <>
                   <div className="mt-4 grid grid-cols-2 gap-3">
                     <div>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="hyphens-auto wrap-break-word text-xs text-muted-foreground">
                         {t("securitySecurityDashboard.defaultAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
@@ -1285,7 +1303,7 @@ export default function SecurityDashboard({
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="hyphens-auto wrap-break-word text-xs text-muted-foreground">
                         {t("securitySecurityDashboard.weakAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
@@ -1304,7 +1322,7 @@ export default function SecurityDashboard({
                             className="-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-2 text-xs hover:bg-muted/50"
                           >
                             <div className="min-w-0">
-                              <p className="font-medium">{device.name}</p>
+                              <p className="font-medium [overflow-wrap:anywhere]">{device.name}</p>
                               {device.hostname && (
                                 <p
                                   className="truncate text-muted-foreground"
@@ -1327,13 +1345,17 @@ export default function SecurityDashboard({
                             <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                           </a>
                         ))}
-                        {/* No address of the audit page lists only the flagged devices, so the rest is text. */}
-                        {flaggedDevices > adminDevices.length && !flaggedCountIsMinimum && (
-                          <p className="py-2 text-xs text-muted-foreground">
-                            {t("securitySecurityDashboard.moreDevices", {
-                              count: flaggedDevices - adminDevices.length,
-                            })}
-                          </p>
+                        {flaggedDevices > adminDevices.length && (
+                          <a
+                            href="/security/admin-audit#accounts=any_issue"
+                            className="block py-2 text-xs text-primary hover:underline"
+                          >
+                            {flaggedCountIsMinimum
+                              ? t("securitySecurityDashboard.viewAllFlagged")
+                              : t("securitySecurityDashboard.moreDevices", {
+                                  count: flaggedDevices - adminDevices.length,
+                                })}
+                          </a>
                         )}
                       </div>
                     ) : (
@@ -1423,7 +1445,7 @@ export default function SecurityDashboard({
                   sortedRecommendations.map((rec) => (
                     <div key={rec.id} className="rounded-md bg-muted/30 p-4">
                       <div className="flex items-start justify-between gap-4">
-                        <div>
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
                           <p className="text-sm font-medium">{rec.title}</p>
                           {rec.description && (
                             <p className="mt-1 text-xs text-muted-foreground">
@@ -1433,7 +1455,7 @@ export default function SecurityDashboard({
                         </div>
                         <span
                           className={cn(
-                            "rounded-full border px-2 py-1 chart-legend-xs font-semibold uppercase",
+                            "shrink-0 rounded-full border px-2 py-1 chart-legend-xs font-semibold uppercase",
                             priorityStyles[rec.priority],
                           )}
                         >

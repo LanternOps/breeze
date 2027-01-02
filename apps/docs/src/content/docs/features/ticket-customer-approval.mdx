@@ -68,7 +68,7 @@ In the ticket's **Approvals** section, **Customer approvals** lists every reques
 - **Record decision** -- capture the customer's decision when it came by another route. Choose **Approved** or **Denied**, answer **How was it given?** (verbal, email, signed document or other), and enter a **Reference** (required, for example an email subject or document number) and the **Customer name**. This needs the **Record Customer Approval** permission (`tickets:record_approval`) in addition to ticket edit permission.
 - **Write off** held time -- in the ticket's time list or the timesheet, once the request was denied, has expired or was cancelled; while the customer can still answer, it is not offered. It sets the entry to no charge, audited. This needs the `time_entries:manage_billing` permission.
 
-Held entries show an **Awaiting customer approval** chip in the ticket time list and the timesheet. If no approver is on file, the panel says so and suggests adding a billing contact or recording the decision on behalf.
+Held entries show an **Awaiting customer approval** chip in the ticket time list and the timesheet. Once their request was denied, has expired or was cancelled, the chip says **Not approved**, **Approval expired** or **Request cancelled** instead. If no approver is on file, the panel says so and suggests adding a billing contact or recording the decision on behalf.
 
 Breeze has no "bill without consent" action: a held entry leaves the hold only by approval, by a write-off, or by being re-evaluated under a higher ceiling.
 

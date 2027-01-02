@@ -617,7 +617,7 @@
   "activity": {
     "title": "Aktivität",
     "columns": {
-      "state": "Status",
+      "state": "Monitorstatus",
       "openSince": "Offen seit",
       "episodesInWindow": "Episoden im Zeitfenster",
       "escalated": "Eskaliert",
@@ -664,6 +664,12 @@
         "failed": "Fehlgeschlagen",
         "skippedPaused": "Übersprungen (Reaktionen pausiert)",
         "skippedNoResponse": "Übersprungen (keine Reaktion konfiguriert)"
+      },
+      "columns": {
+        "startedAt": "Beginn",
+        "endReason": "Ende",
+        "response": "Reaktion",
+        "alert": "Alarm"
       }
     }
   },

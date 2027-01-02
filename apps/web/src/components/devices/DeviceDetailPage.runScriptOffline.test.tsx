@@ -94,7 +94,7 @@ describe('DeviceDetailPage — Run Script for a device that is not online (#1311
     // The existing queued toast, and the hand-off to the Scripts tab where the
     // queued run is listed (with Stop) until the device picks it up.
     expect(vi.mocked(showToast)).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'success', message: 'Script "Cleanup" queued for alpha-01' }),
+      expect.objectContaining({ type: 'success', message: 'Script "Cleanup" queued for alpha-01 — runs if the device reconnects before the run expires' }),
     );
     await waitFor(() => expect(window.location.hash).toBe('#scripts/execution-1'));
   });

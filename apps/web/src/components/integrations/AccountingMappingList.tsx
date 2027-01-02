@@ -6,7 +6,7 @@ import type { FilterFieldDefinition } from "@breeze/shared";
 import { useOpensRecords } from "@/hooks/useOpensRecords";
 import { ACCOUNTING_PROVIDER_NAMES, type AccountingProviderId } from "../../lib/accountingProviders";
 import { oneValuePerField, valueOfField } from "../patches/oneValueFilter";
-import { EntityLink } from "../shared/EntityLink";
+import { EntityLink, WHOLE_ENTITY_NAME } from "../shared/EntityLink";
 import { FilterBar, type QuickFilter } from "../shared/filter";
 import { ObjectList, type ListColumn, type ListQueryState, type ListSource, type ObjectAction } from "../shared/list";
 import { MissingValue, type LoadError } from "../shared/states";
@@ -124,11 +124,11 @@ export function AccountingMappingList({
           : undefined;
         const tone = p.syncStatus === "error" ? "text-destructive-ink" : p.syncStatus === "pending" ? "text-warning-ink" : "text-muted-foreground";
         return (
-          <div className="min-w-0">
+          <div className="min-w-0 sm:max-w-32 2xl:max-w-64">
             <div className="break-words font-medium">
               {p.breezeEntityType === "org"
                 ? // Wraps: a long name on one line would push the record, which is what is decided here, out of view.
-                  <EntityLink kind="org" id={opens.org ? id : ""} name={p.breezeDisplayName} className="[&>span]:whitespace-normal [&>span]:break-words" />
+                  <EntityLink kind="org" id={opens.org ? id : ""} name={p.breezeDisplayName} className={WHOLE_ENTITY_NAME} />
                 : p.breezeDisplayName}
             </div>
             <div data-testid={`${provider}-mapping-status-${id}`} title={hint} className={`text-xs font-normal ${tone}`}>

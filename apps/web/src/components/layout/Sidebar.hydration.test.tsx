@@ -95,7 +95,7 @@ describe('Sidebar hydration (#7498)', () => {
   });
 
   it('positive control: a partner-scoped user still fetches /orgs/partners/me', async () => {
-    state.user.permissions = ORG_VIEWER;
+    state.user.permissions = [...ORG_VIEWER, { resource: 'organizations', action: 'read' }];
     state.scope = 'partner';
     state.token = 'tok';
     await act(async () => { render(<Sidebar currentPath="/devices" />); });

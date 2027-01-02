@@ -6,7 +6,7 @@ import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
-import { conversionFriendly, conversionPaths, fetchPendingCounts, readPartnerConvertResult, readPartnerPreview, unconvertibleReasonKeys, type PartnerConversionPreview, type PartnerConvertResult, type PendingCounts } from './conversionApi';
+import { conversionFriendly, conversionPaths, fetchPendingCounts, readPartnerConvertResult, readPartnerPreview, unconvertibleReasonKeys, unnamedReasonCode, type PartnerConversionPreview, type PartnerConvertResult, type PendingCounts } from './conversionApi';
 
 export interface ConversionPendingBannerProps {
   orgId: string | null;
@@ -26,7 +26,7 @@ function dismiss(key: string) {
 }
 
 export default function ConversionPendingBanner({ orgId, onReview, onConverted, revision }: ConversionPendingBannerProps) {
-  const { t } = useTranslation(['monitoring', 'common']);
+  const { t, i18n } = useTranslation(['monitoring', 'common']);
   const claims = useJwtClaims();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   // POST /conversion/partner/convert-all; access to all organizations alone is no right to change.
@@ -195,7 +195,7 @@ export default function ConversionPendingBanner({ orgId, onReview, onConverted, 
                   ) : null}
                   <div className="mt-1">
                     <span>{t(/* i18n-dynamic */ unconvertibleReasonKeys(item.reason))}</span>
-                    {' '}<code className="break-all text-xs">{item.reason}</code>
+                    {unnamedReasonCode(i18n, item.reason) && <>{' '}<code className="break-all text-xs">{item.reason}</code></>}
                   </div>
                 </li>
               ))}

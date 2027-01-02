@@ -68,6 +68,8 @@ The **Linked Profiles** tab has two actions for this:
 - **Unlink this device** — removes just the current device from the group, leaving the other profiles linked.
 - **Remove link** — dissolves the entire group, unlinking every profile.
 
+**Unlink this device**, **Add boot profile** and **Add guest VM** need `devices:write`; **Remove link** needs `devices:delete`. Without the permission you see the group but not the action.
+
 Breeze asks before both. Confirm with **Unlink** or **Remove link**. For a VM host, it says that unlinking the host dissolves the group and names how many guests are unlinked with it.
 
 If removing a profile would leave the group with only one member, Breeze automatically dissolves the group (a single-profile group is meaningless).

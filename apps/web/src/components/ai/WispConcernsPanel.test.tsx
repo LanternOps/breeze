@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 import { CONCERN_PROPOSAL_STATES, PROPOSAL_VERIFICATION_STATES, WISP_PROPOSAL_REFUSAL_CODES } from '@breeze/shared';
 import { installAstroClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 
@@ -798,4 +799,10 @@ describe('WispConcernsPanel: whose concern it is, and the way to its record', ()
     expect(rowOf('b').getByTestId('wisp-concern-open-b')).toBeTruthy();
     expect(rowOf('c').queryByTestId('wisp-concern-open-c')).toBeNull();
   });
+});
+
+it('writes until when a concern is quiet in the language of the person', async () => {
+  formatsIn('de-DE');
+  await mountWith([concern('a', 'high', { recipient: { snoozedUntil: '2099-03-09T12:00:00Z', digestOnly: false } })]);
+  expect(screen.getByTestId('wisp-concern-quiet')).toHaveTextContent(/9\.3\.2099, \d/);
 });

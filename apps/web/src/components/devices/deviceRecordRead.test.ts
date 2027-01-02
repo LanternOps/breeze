@@ -18,3 +18,15 @@ describe('toRecordDevice: a device whose names the server does not send', () => 
     expect(names()).toEqual([i18n.t('common:states.unknown'), i18n.t('devices:devicesPage.unknownOrg'), i18n.t('devices:devicesPage.unknownSite')]);
   });
 });
+
+describe('the time zone of a device record', () => {
+  it.each([
+    ['America/Denver', 'America/Denver'],
+    // What a site has that never chose a zone.
+    ['UTC', undefined],
+    ['Mars/Olympus', undefined],
+    [undefined, undefined],
+  ])('reads %s as %s', (sent, zone) => {
+    expect(toRecordDevice({ id: 'd1', siteTimezone: sent }).siteTimezone).toBe(zone);
+  });
+});

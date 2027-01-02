@@ -726,14 +726,16 @@
     "placeholders": {
       "name": "es. Pilota, Ampio",
       "description": "Facoltativo — a cosa serve questo anello",
-      "noDeadline": "Nessuna scadenza"
+      "noDeadline": "Quando non è più trattenuta"
     },
     "help": {
-      "rolloutOrder": "I numeri più bassi vengono distribuiti per primi."
+      "rolloutOrder": "Stabilisce solo la posizione dell'anello nell'elenco. Per far attendere un anello più a lungo di un altro, attiva “Approvazione automatica” e assegnagli più giorni in “Trattieni dopo il rilascio”.",
+      "deadlineDays": "Giorni dopo la fine del periodo in “Trattieni dopo il rilascio” o, se la patch non viene trattenuta, dopo il rilascio. In seguito, una patch approvata che manca ancora conta come in ritardo nella conformità delle patch. Senza un valore conta appena non è più trattenuta. Senza una data di rilascio (ad esempio Linux, winget, Homebrew), il giorno in cui la patch è risultata in sospeso sul dispositivo per la prima volta vale come rilascio. Trascorsi i giorni, nulla viene installato da solo.",
+      "rebootGraceHours": "Salvato con l'anello, ma non ancora usato. Per quanto tempo un utente può rimandare un riavvio si imposta nelle impostazioni delle patch del criterio di configurazione."
     },
     "installEnforcement": {
       "title": "Applicazione installazione",
-      "description": "Quanto tempo hanno i dispositivi per installare le patch approvate e per quanto tempo un utente può rimandare il riavvio. Il comportamento di riavvio è configurato per criterio nella scheda Patch."
+      "description": "Quando le patch approvate contano come in ritardo e quali versioni vengono trattenute. Quando le patch vengono installate e i dispositivi riavviati si imposta nelle impostazioni delle patch del criterio di configurazione."
     },
     "featureUpdates": {
       "title": "Aggiornamenti delle funzionalità di Windows",

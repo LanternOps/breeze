@@ -1212,7 +1212,7 @@
     "rpoTargetMinutes": "RPO Ziel (Minuten)",
     "rtoTargetMinutes": "RTO Ziel (Minuten)",
     "minutesError": "Geben Sie eine ganze Zahl von Minuten ein, mindestens 1.",
-    "targetScope": "Zielfernrohr",
+    "targetScope": "Geltungsbereich",
     "devices": "Geräte",
     "deviceGroups": "Gerätegruppen",
     "noDevicesAvailable": "Keine Geräte verfügbar.",
@@ -1568,7 +1568,7 @@
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Disaster Recovery wird geladen...",
-    "disasterRecovery": "Notfallwiederherstellung",
+    "disasterRecovery": "Disaster Recovery",
     "buildRecoveryPlansLaunchRehearsalsAndTrackLive": "Erstellen Sie Wiederherstellungspläne, starten Sie Proben und verfolgen Sie den Fortschritt der Live-Ausführung.",
     "earlyAccess": "Die Orchestrierung der Notfallwiederherstellung befindet sich im Early Access. DR-Pläne, Wiederherstellungsgruppen und Probeläufe funktionieren, sollten aber gründlich in einer Testumgebung geprüft werden, bevor Sie sich im Ernstfall darauf verlassen.",
     "refresh": "Aktualisieren",
@@ -2170,6 +2170,7 @@
       "unlinkedToast": "Verknüpfung des Anbietergeräts gelöst",
       "errorUnlink": "Verknüpfung des Anbietergeräts konnte nicht gelöst werden",
       "error": "Externer Sicherungsstatus konnte nicht geladen werden",
+      "denied": "Sie sind nicht berechtigt, den externen Sicherungsstatus anzuzeigen.",
       "alsoCheck": "Prüfen Sie auch die Verbindungen zu externen Backup-Produkten unter \"Integrationen\"."
     },
     "saasAccountsSubtitle": "Microsoft 365 / Google Workspace",

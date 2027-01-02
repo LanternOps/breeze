@@ -5,6 +5,7 @@ import { organizationAnswers } from './answers/organizations';
 import { serviceAnswers } from './answers/service';
 import { shellAnswers, user } from './answers/shell';
 import type { Answer, Answers } from './answers/types';
+import { LANGUAGE } from './language';
 import { ID, NOW } from './names';
 
 const SETS: Record<string, Answers> = { shellAnswers, deviceAnswers, organizationAnswers, serviceAnswers, operationAnswers };
@@ -34,11 +35,19 @@ export type Stage = {
   pending: Set<string>;
   /** How many requests were made so far. */
   asked: () => number;
-  /** Addresses that no made-up answer knows. They got an empty one. */
+  /** Addresses that no made-up answer knows. They got an empty one, and the spec fails for them. */
   unanswered: Set<string>;
   /** What the page threw and nobody caught. */
   errors: string[];
 };
+
+/**
+ * The web server draws with today's date and the browser with the day of the answers, so the timesheet, which
+ * names the week, differs in a text when it comes alive. React says so (#418) and draws it again. On any other
+ * page, and for anything but a text, #418 is a fault of the page.
+ */
+const isWeekOfTheTimesheet = (address: string, message: string): boolean =>
+  new URL(address).pathname === '/timesheet' && message.includes('React error #418;') && message.includes('args[]=text&');
 
 /**
  * Puts the made-up API, the clock and the signed-in person in front of the page. Call before the first `goto`.
@@ -50,7 +59,10 @@ export async function setStage(page: Page, options: { signedIn: boolean; refused
 
   // The date stands still at the day of the answers. Timers run on.
   await page.clock.setFixedTime(new Date(NOW));
-  await page.addInitScript(({ signedIn, person, ids }) => {
+  // The choice of a person stands in the browser's storage and in a cookie, which the web server draws by (lib/appearance.ts).
+  await page.context().addCookies([{ name: 'breeze.locale', value: LANGUAGE, domain: '127.0.0.1', path: '/' }]);
+  await page.addInitScript(({ signedIn, person, ids, language }) => {
+    localStorage.setItem('breeze.locale', language);
     localStorage.setItem('breeze-onboarding-complete', 'true');
     // A build with a version number tells every new person what is new, on top of every page.
     localStorage.setItem('breeze.whatsNew.lastSeenVersion', '9999.0.0');
@@ -60,12 +72,10 @@ export async function setStage(page: Page, options: { signedIn: boolean; refused
       state: { currentPartnerId: ids.partner, currentOrgId: ids.org, lastOrgId: ids.org, allOrgs: false, serviceManagementMode: 'native', recentOrgIds: [] },
       version: 0,
     }));
-  }, { signedIn: options.signedIn, person: user, ids: ID });
+  }, { signedIn: options.signedIn, person: user, ids: ID, language: LANGUAGE });
 
   page.on('pageerror', (error) => {
-    // The web server draws with today's date and the browser with the day of the answers, so a page that
-    // names the week differs when it comes alive. React says so (#418) and draws it again.
-    if (!error.message.includes('React error #418')) errors.push(error.message);
+    if (!isWeekOfTheTimesheet(page.url(), error.message)) errors.push(error.message);
   });
   // The live event socket opens and stays silent.
   await page.routeWebSocket(/.*/, () => {});

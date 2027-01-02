@@ -17,6 +17,7 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useSortedPages } from './useSortedPages';
 import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { STICKY_HEAD_SHADE } from '../shared/list/parts';
 
 type KnownGuest = {
   id: string;
@@ -115,7 +116,7 @@ export default function KnownGuestsSettings() {
     }
     setSaving(true);
     try {
-      await runAction({
+      const added = await runAction<{ data?: KnownGuest }>({
         request: () => fetchWithAuth('/partner/known-guests', {
           method: 'POST',
           body: JSON.stringify({ macAddress: mac, label: label.trim(), notes: notes.trim() || undefined }),
@@ -125,8 +126,10 @@ export default function KnownGuestsSettings() {
         onUnauthorized: toLogin,
       });
       setMac(''); setLabel(''); setNotes('');
-      setGuests(unlessEmpty);
-      await fetchGuests();
+      // The list shows the guest before it is read again.
+      const guest = added?.data;
+      setGuests((prev) => (prev && guest?.id ? [...prev.filter((row) => row.id !== guest.id), guest] : unlessEmpty(prev)));
+      void fetchGuests();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('knownGuestsSettings.errors.add') });
@@ -144,13 +147,14 @@ export default function KnownGuestsSettings() {
     try {
       await runAction({
         request: () => fetchWithAuth(`/partner/known-guests/${guest.id}`, { method: 'DELETE' }),
-        successMessage: t('partnerSettingsPage.knownGuests.removed'),
         errorFallback: t('knownGuestsSettings.errors.remove'),
         onUnauthorized: toLogin,
       });
+      // The question and the row go at once, then the message; the list is read behind them.
       setPendingRemove(null);
       setGuests((prev) => prev && prev.filter((row) => row.id !== guest.id));
-      await fetchGuests();
+      showToast({ type: 'success', message: t('partnerSettingsPage.knownGuests.removed') });
+      void fetchGuests();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('knownGuestsSettings.errors.remove') });
@@ -249,7 +253,7 @@ export default function KnownGuestsSettings() {
                     <thead className="bg-muted/40">
                       <tr className="text-left text-xs text-muted-foreground">
                         {COLUMNS.map((key) => <SortableTh key={key} {...list.column(key, columnLabel[key])} className="px-4 py-3" />)}
-                        {canWrite && <th className="sticky right-0 bg-muted px-4 py-3 text-right font-medium">{t('common:labels.actions')}</th>}
+                        {canWrite && <th className={`sticky right-0 ${STICKY_HEAD_SHADE} px-4 py-3 text-right font-medium`}>{t('common:labels.actions')}</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y">

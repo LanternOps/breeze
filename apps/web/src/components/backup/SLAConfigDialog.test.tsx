@@ -149,10 +149,7 @@ describe('SLAConfigDialog API contract', () => {
 
   it.each<[string, () => void]>([
     ['the devices', () => fireEvent.click(screen.getByLabelText(/h1/))],
-    ['the groups', () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Device Groups' }));
-      fireEvent.click(screen.getByLabelText('Servers'));
-    }],
+    ['the groups', () => fireEvent.click(screen.getByLabelText('Servers'))],
     ['the RPO minutes', () => fireEvent.change(screen.getByLabelText(/RPO/), { target: { value: '45' } })],
     ['the RTO minutes', () => fireEvent.change(screen.getByLabelText(/RTO/), { target: { value: '45' } })],
     ['the days of grace', () => fireEvent.change(screen.getByTestId('sla-seed-grace'), { target: { value: '7' } })],
@@ -248,6 +245,110 @@ describe('SLAConfigDialog API contract', () => {
     expect(lastWrite()!.body).not.toHaveProperty('targetGroups');
   });
 
+  const D = (n: number) => `${n}1111111-1111-4111-8111-111111111111`;
+  const serveBoth = (devices: 'read' | 'refused' = 'read') => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH' || init?.method === 'POST') return Promise.resolve(ok({ data: {} }));
+      if (url === '/device-groups') return Promise.resolve(ok({ data: [{ id: 'g-1', name: 'Servers' }, { id: 'g-2', name: 'Laptops' }] }));
+      if (devices === 'refused') return Promise.resolve({ ok: false, status: 500, json: vi.fn().mockResolvedValue({}) } as unknown as Response);
+      return Promise.resolve(ok({
+        data: [1, 2].map((n) => ({ id: D(n), hostname: `h${n}`, displayName: null, osType: 'linux', status: 'online', siteId: null, siteName: null })),
+        page: { nextCursor: null, returned: 2, total: 2, hasMore: false, observedAt: '' },
+      }));
+    });
+  };
+  const mixed = {
+    id: 'c-2', name: 'Mixed', rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: true, alertOnBreach: true,
+    targetDevices: [D(1), D(2)], targetGroups: ['g-1'],
+  };
+
+  it('shows the devices and the groups of a scope that has both, each with its number (SB10)', async () => {
+    serveBoth();
+    render(<SLAConfigDialog config={mixed} onClose={vi.fn()} />);
+    const devices = screen.getByRole('group', { name: 'Devices' });
+    const groups = screen.getByRole('group', { name: 'Device Groups' });
+    expect(await within(devices).findByLabelText(/h1/)).toBeChecked();
+    expect(await within(groups).findByLabelText('Servers')).toBeChecked();
+    expect(devices).toHaveTextContent('2 devices selected');
+    expect(groups).toHaveTextContent('1 group selected');
+    fireEvent.click(within(groups).getByLabelText('Laptops'));
+    expect(groups).toHaveTextContent('2 groups selected');
+  });
+
+  it('keeps the devices when the groups change, and the groups when the devices change (SB10)', async () => {
+    serveBoth();
+    const { unmount } = render(<SLAConfigDialog config={mixed} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText('Laptops'));
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    // Absent means "unchanged" to the API.
+    expect(lastWrite()!.body).toMatchObject({ targetGroups: ['g-1', 'g-2'] });
+    expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
+    unmount();
+
+    fetchMock.mockClear();
+    render(<SLAConfigDialog config={mixed} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText(/h2/));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^update$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body).toMatchObject({ targetDevices: [D(1)] });
+    expect(lastWrite()!.body).not.toHaveProperty('targetGroups');
+  });
+
+  it('creates with devices and groups at once (SB10)', async () => {
+    serveBoth();
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Both' } });
+    fireEvent.click(await screen.findByLabelText(/h1/));
+    fireEvent.click(await screen.findByLabelText('Servers'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^create$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body).toMatchObject({ targetDevices: [D(1)], targetGroups: ['g-1'] });
+  });
+
+  it('saves a change of the groups while the devices cannot be read (SB10)', async () => {
+    serveBoth('refused');
+    render(<SLAConfigDialog config={mixed} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText('Laptops'));
+    expect(screen.getByRole('group', { name: 'Devices' })).toHaveTextContent('2 devices selected');
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
+  });
+
+  it('saves groups alone after the devices were cleared, though the devices cannot be read (SB10)', async () => {
+    serveBoth('refused');
+    render(<SLAConfigDialog config={mixed} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText('Laptops'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection: Devices' }));
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()?.body).toMatchObject({ targetDevices: [] }));
+  });
+
+  it('clears devices and groups that are no longer listed, so that others can be chosen (SB10)', async () => {
+    const config = {
+      id: 'c-1', name: 'Gold', rpoTargetMinutes: 1, rtoTargetMinutes: 1, isActive: true,
+      targetDevices: ['22222222-2222-4222-8222-222222222222'], targetGroups: ['gone'],
+    };
+    render(<SLAConfigDialog config={config} onClose={vi.fn()} />);
+    const devices = within(screen.getByRole('group', { name: 'Devices' }));
+    await devices.findByRole('alert');
+    fireEvent.click(devices.getByRole('button', { name: 'Clear selection: Devices' }));
+    // The button goes; the keyboard stays at this part of the form.
+    expect(screen.getByRole('group', { name: 'Devices' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection: Device Groups' }));
+    await waitFor(() => expect(devices.getByLabelText(/h1/)).toBeEnabled());
+    fireEvent.click(devices.getByLabelText(/h1/));
+    const update = screen.getByRole('button', { name: /^update$/i });
+    await waitFor(() => expect(update).toBeEnabled());
+    fireEvent.click(update);
+    await waitFor(() => expect(lastWrite()?.body).toMatchObject({
+      targetDevices: ['11111111-1111-4111-8111-111111111111'], targetGroups: [],
+    }));
+  });
+
   it('sends the scope once it changes', async () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) => Promise.resolve(ok(
       init?.method === 'PATCH' ? { data: {} } : { data: [{ id: 'g-1', name: 'Servers' }, { id: 'g-2', name: 'Laptops' }] })));
@@ -259,7 +360,7 @@ describe('SLAConfigDialog API contract', () => {
     fireEvent.click(await screen.findByLabelText(/Laptops/));
     fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
     await waitFor(() => expect(lastWrite()).toBeDefined());
-    expect(lastWrite()!.body).toMatchObject({ targetDevices: [], targetGroups: ['g-1', 'g-2'] });
+    expect(lastWrite()!.body).toMatchObject({ targetGroups: ['g-1', 'g-2'] });
   });
 
   it('lets a legacy empty-scope row be retuned without sending targets, but refuses clearing a real scope', async () => {

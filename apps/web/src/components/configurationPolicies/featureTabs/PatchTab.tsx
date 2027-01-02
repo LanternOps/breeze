@@ -15,6 +15,8 @@ import { fetchWithAuth } from "../../../stores/auth";
 import { extractApiError } from "@/lib/apiError";
 import { Dialog } from "../../shared/Dialog";
 import { Switch } from "../../shared/Switch";
+import { useJwtClaims } from "@/lib/authScope";
+import { usePermissions } from "@/lib/permissions";
 import { useRegisterDirtyForm } from "@/lib/keyboard/useRegisterDirtyForm";
 import UpdateRingForm, {
   DiscardRingChangesDialog,
@@ -268,8 +270,14 @@ export default function PatchTab({
   // Only a successful load can say a linked ring is missing from the list.
   const [ringsLoaded, setRingsLoaded] = useState(false);
   const [ringsFailed, setRingsFailed] = useState(false);
+  // What GET /update-rings asks for. While it is not known yet, the server decides.
+  const claims = useJwtClaims();
+  const { permissions, can } = usePermissions();
+  const mayReadRings =
+    !(claims.status === "resolved" && claims.claims.scope === "organization") &&
+    (permissions === undefined || can("devices", "read"));
   // Rings belong to the partner: an organization user is refused by design.
-  const [ringsDenied, setRingsDenied] = useState(false);
+  const [ringsDenied, setRingsDenied] = useState(!mayReadRings);
   const [settings, setSettings] = useState<PatchDeploymentSettings>(() => ({
     ...defaults,
     ...settingsFromInline(effectiveLink?.inlineSettings),
@@ -294,11 +302,12 @@ export default function PatchTab({
     else setRingEditorOpen(false);
   };
   const fetchRings = useCallback(async () => {
-    setRingsLoading(true);
     setRingsFailed(false);
-    setRingsDenied(false);
     // A stale list must not mark a linked (or just-created) ring unavailable.
     setRingsLoaded(false);
+    setRingsDenied(!mayReadRings);
+    setRingsLoading(mayReadRings);
+    if (!mayReadRings) return;
     try {
       const response = await fetchWithAuth("/update-rings");
       // fetchWithAuth doesn't throw on 4xx/5xx — without this the picker would
@@ -326,7 +335,7 @@ export default function PatchTab({
     } finally {
       setRingsLoading(false);
     }
-  }, []);
+  }, [mayReadRings]);
   useEffect(() => {
     fetchRings();
   }, [fetchRings]);
@@ -670,7 +679,7 @@ export default function PatchTab({
               )}
             </p>
           </div>
-        ) : (
+        ) : ringsDenied && !selectedRingId ? null : (
           <p
             className="mt-2 text-xs text-muted-foreground"
             data-testid="patch-ring-owns-approval-hint"
@@ -701,13 +710,6 @@ export default function PatchTab({
               {selectedRing.deadlineDays == null
                 ? i18n.t("common:labels.none")
                 : `${selectedRing.deadlineDays}d`}
-            </span>
-            <span>
-              {i18n.t(
-                "policies:configurationPolicies.featureTabs.patchTab.rebootGrace",
-              )}
-              {selectedRing.gracePeriodHours}
-              {i18n.t("policies:configurationPolicies.featureTabs.patchTab.h")}
             </span>
           </div>
         )}
@@ -1328,12 +1330,13 @@ export default function PatchTab({
             )}
           </button>
         </div>
+        {/* Not in the part that scrolls: the button that was pressed is at its end. */}
+        {ringEditorError && (
+          <div role="alert" className="mx-6 mt-4 shrink-0 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {ringEditorError}
+          </div>
+        )}
         <div className="overflow-y-auto px-6 py-5">
-          {ringEditorError && (
-            <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {ringEditorError}
-            </div>
-          )}
           <UpdateRingForm
             key={
               ringEditorMode === "edit" ? (selectedRing?.id ?? "edit") : "new"

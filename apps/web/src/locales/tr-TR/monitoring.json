@@ -617,7 +617,7 @@
   "activity": {
     "title": "Etkinlik",
     "columns": {
-      "state": "Durum",
+      "state": "İzleyici durumu",
       "openSince": "Şu zamandan beri açık",
       "episodesInWindow": "Pencere içindeki olaylar",
       "escalated": "Yükseltildi",
@@ -664,6 +664,12 @@
         "failed": "Başarısız",
         "skippedPaused": "Atlandı (yanıtlar duraklatıldı)",
         "skippedNoResponse": "Atlandı (yanıt yapılandırılmadı)"
+      },
+      "columns": {
+        "startedAt": "Başlangıç",
+        "endReason": "Bitiş",
+        "response": "Yanıt",
+        "alert": "Uyarı"
       }
     }
   },

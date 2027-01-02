@@ -51,6 +51,18 @@ describe('OnboardingTour', () => {
     expect(window.localStorage.getItem(DONE)).toBe('true');
   });
 
+  it.each([['MacIntel', 'Cmd'], ['Win32', 'Ctrl']])('on %s names the shortcuts with %s', (platform, modifier) => {
+    const system = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+    page({ search: true, 'ai-assistant': true });
+    render(<OnboardingTour />);
+    pass(1500);
+    pass(500);
+    expect(screen.getByText(new RegExp(`Press ${modifier}\\+K to`))).toBeInTheDocument();
+    next();
+    expect(screen.getByText(new RegExp(`Press ${modifier}\\+Shift\\+A anywhere`))).toBeInTheDocument();
+    system.mockRestore();
+  });
+
   it('skips a target that is not drawn, shows no card without one, and counts only what it shows', () => {
     page({ 'sidebar-nav': false, search: true, 'org-switcher': false, 'ai-assistant': true });
     render(<OnboardingTour />);

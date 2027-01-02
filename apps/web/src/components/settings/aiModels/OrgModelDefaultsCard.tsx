@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -17,6 +17,7 @@ import { navigateTo } from '@/lib/navigation';
 import { DEFAULT_SOURCE_KEYS, ROLE_LABEL_KEYS, SURFACE_LABEL_KEYS, registryFriendly, unavailableIds, unavailableModelLabel } from './surfaceLabels';
 import { FallbackListEditor } from './FallbackListEditor';
 import { useReportDirty } from '../useReportDirty';
+import { ReadOnlySaidAbove } from '../PermissionFieldset';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const onUnauthorized = () => { void navigateTo('/login', { replace: true }); };
@@ -220,6 +221,7 @@ const inheritLabel = (t: TFunction, value: string | null) =>
 
 export default function OrgModelDefaultsCard({ orgId, onDirty }: { orgId: string; onDirty?: (dirty?: boolean) => void }) {
   const { t } = useTranslation('settings');
+  const saidAbove = useContext(ReadOnlySaidAbove);
   const [dto, setDto] = useState<AiOrgModelDefaultsDto | null>(null);
   const [hidden, setHidden] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -330,7 +332,7 @@ export default function OrgModelDefaultsCard({ orgId, onDirty }: { orgId: string
           {t('aiModels.org.partnerLink')}
         </a>
       </div>
-      {!dto.canEdit && (
+      {!dto.canEdit && !saidAbove && (
         <p data-testid="org-model-defaults-readonly" className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
           {t('aiModels.org.readonly')}
         </p>

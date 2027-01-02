@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
 vi.mock('../../shared/Toast', () => ({
@@ -18,7 +19,7 @@ const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function connect() {
-  vi.spyOn(window, 'open').mockReturnValue(null);
+  vi.spyOn(window, 'open').mockReturnValue({} as Window);
   render(
     <ProxyConnectPopover
       assetId="asset-1"

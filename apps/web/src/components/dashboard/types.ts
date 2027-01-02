@@ -4,6 +4,7 @@
 
 import type { AlertSubjectFields } from '../alerts/AlertSubjectChip';
 import type { AuditCorrectionFields } from '../audit/AuditCorrectionMark';
+import type { AuditActionResult } from '../audit/AuditLogDetail';
 
 /** GET /devices/stats — apps/api/src/routes/devices/stats.ts */
 export interface DeviceStats {
@@ -123,6 +124,8 @@ export interface AuditLogEntry extends AuditCorrectionFields {
   /** `role` is the kind of actor: `user`, `agent`, `api_key`, `system`. */
   user?: { id: string; name: string; email: string; role?: string };
   action: string;
+  /** An older server may leave it out. */
+  result?: AuditActionResult;
   resourceType?: string;
   targetType?: string;
   target?: string;

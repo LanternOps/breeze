@@ -199,7 +199,9 @@ function ExecutionRow({
             {!inChat && (
               <span>{t('devicePlaybookHistory.duration', { duration: computeDuration(execution.startedAt, execution.completedAt) })}</span>
             )}
-            <span>{t('devicePlaybookHistory.triggeredBy', { user: execution.triggeredBy })}</span>
+            <span>{t('devicePlaybookHistory.triggeredBy', {
+              user: t(/* i18n-dynamic */ `recordWords.source.${execution.triggeredBy}`, { defaultValue: execution.triggeredBy }),
+            })}</span>
           </div>
           {inChat && <p className="mt-0.5 text-xs text-muted-foreground">{t('devicePlaybookHistory.chat.endNotRecorded')}</p>}
         </div>

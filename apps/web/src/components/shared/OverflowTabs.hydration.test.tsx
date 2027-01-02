@@ -59,7 +59,8 @@ describe.each([
     expect(tablist()).toHaveClass('overflow-x-auto', 'snap-x');
     expect(tablist().querySelectorAll('[role="tab"]')).toHaveLength(3);
     for (const tab of tablist().querySelectorAll('[role="tab"]')) expect(tab).toHaveClass('shrink-0');
-    expect(scrolled).toContain(activeId);
+    // The strip moves itself. `scrollIntoView` would move the page too, away from the place that Back came to.
+    expect(scrolled).toEqual([]);
   });
 
   it.each([390, 820, 1440])('%i px: the first render asks for what the server drew', async (width) => {

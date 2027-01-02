@@ -1,0 +1,134 @@
+/* What becomes of a page on paper.
+
+   On the screen the page scrolls inside a frame as high as the window. Paper has
+   no scrolling, so that frame would cut the page after the first sheet.
+
+   Imported above tailwindcss and in no layer, so these rules win over every
+   utility class. The dark theme needs nothing here: globals.css gives it to the
+   screen alone. Each `data-frame` of DashboardLayout.astro is named below
+   (layouts/dashboardPrint.test.ts). */
+@media print {
+  :root {
+    --background: 0 0% 100%;
+    --card: 0 0% 100%;
+    /* A colour that carries a meaning (a status, a severity) is printed. */
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* As high as the content, and nothing is clipped. */
+  [data-frame='window'],
+  [data-frame='column'],
+  [data-frame='page'] {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+
+  /* `cover` stays: it hides a page from a person who may not see it. */
+  [data-frame='cover'] {
+    display: contents;
+  }
+
+  [data-frame='skip-link'],
+  [data-frame='session'],
+  [data-frame='sidebar'],
+  [data-frame='top-bar'],
+  [data-frame='accent'],
+  [data-frame='notices'],
+  [data-frame='dock'],
+  [data-frame='shortcuts'],
+  [data-frame='messages'],
+  [data-frame='news'],
+  [data-frame='tour'] {
+    display: none;
+  }
+
+  /* A box that scrolls inside the page shows all that it holds. Of the boxes that
+     scroll sideways only those with a table: a strip of tabs or filters would run
+     over what stands beside it. What is folded up (`inert`) stays folded. */
+  [data-frame='page'] :is([class*='overflow-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-y-scroll'], [class*='overflow-']:has(table)):not([inert], [inert] *, [aria-hidden='true'], [aria-hidden='true'] *) {
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* Nothing sticks to the edge of a window that is not there. */
+  [data-frame='page'] [class*='sticky'] {
+    position: relative;
+    inset: auto;
+  }
+
+  /* A sheet is narrower than a window and does not scroll sideways, so the cells
+     of a table stand closer and their words wrap. A name keeps room for a few
+     words. A document has set its own columns for paper. */
+  [data-frame='page'] table:not([data-document-root] *) {
+    min-width: 0;
+  }
+  [data-frame='page'] :is(th, td):not([data-document-root] *) {
+    padding-inline: 0.375rem;
+  }
+  [data-frame='page'] td:has(a):not([data-document-root] *) {
+    min-width: 8rem;
+  }
+  [data-frame='page'] :is(th, td, th *, td *):not([data-document-root] *, pre, pre *, [class*='whitespace-pre'], [class*='whitespace-pre'] *) {
+    white-space: normal;
+  }
+
+  /* The column that is pinned to the right edge holds the buttons of a row. One
+     with a switch or a field says something about the row, and stays. */
+  [data-frame='page'] table:not(:has(td[class*='right-0'] :is([role='switch'], input, select))) :is(th, td)[class*='sticky'][class*='right-0'] {
+    display: none;
+  }
+
+  /* Chromium repeats the head of a table on every sheet, without the buttons in it. */
+  [data-frame='page'] thead button {
+    display: contents;
+  }
+  [data-frame='page'] thead button svg {
+    display: none;
+  }
+
+  /* Chromium repeats a foot too: a total stands once, below the last row. */
+  tfoot {
+    display: table-row-group;
+  }
+
+  /* What is read together stays on one sheet. */
+  tr,
+  figure,
+  [data-document-root] > div > section.justify-end,
+  [data-slot='signature'] {
+    break-inside: avoid;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  summary {
+    break-after: avoid;
+  }
+
+  /* "Hide" and its arrow: terms are printed open, and paper cannot fold them. */
+  [data-document-root] summary [aria-hidden] {
+    display: none;
+  }
+
+  /* A document that is printed from its preview stands alone: the title, tabs and
+     buttons of the page around it go, and so do the margins that they leave. */
+  [data-frame='page'] :not(:has([data-print-alone]), [data-print-alone], [data-print-alone] *):where([data-frame='page']:has([data-print-alone]) *) {
+    display: none;
+  }
+  [data-frame='page'] :has([data-print-alone]) {
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  [data-print-alone] {
+    max-width: none;
+  }
+  [data-print-alone] [data-document-root] {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+}

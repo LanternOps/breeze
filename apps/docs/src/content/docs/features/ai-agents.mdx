@@ -50,7 +50,7 @@ You do not have to create the agent by hand. If the organization's partner has n
 
 When a trigger passes admission, the agent opens a **run**. The run is the audit surface: open it to see what triggered the agent, which devices it looked at, and what it concluded.
 
-Runs are triggered by an **alert**, an **anomaly**, a **schedule**, a **ticket**, or **manually**. Under **AI → Agents**, an enabled Patching agent has a **Run now** button; select a single organization first. On the page of a failed run, **Run again** starts the agent on the same device. A run moves through these states:
+Runs are triggered by an **alert**, an **anomaly**, a **schedule**, a **ticket**, or **manually**. Under **AI → Agents**, an enabled Patching agent has a **Run now** button. For an agent of all organizations, select a single organization first. On the page of a failed run, **Run again** starts the agent on the same device. A run moves through these states:
 
 | Status | Meaning |
 |---|---|
@@ -273,11 +273,11 @@ Each verdict shows a confidence percentage and the agent's reasoning. Use **Hide
 
 Verdicts are advisory. If the agent thinks an action is warranted it does not take it: the alert shows **AI suggested an action — review in Action approvals** and the proposal waits for a person.
 
-Thumbs-up and thumbs-down buttons on a verdict record whether it was useful. One person's feedback per verdict is kept.
+Thumbs-up and thumbs-down buttons on a verdict record whether it was useful. They are shown to people with `ai_agents:read`. One person's feedback per verdict is kept.
 
 ## Scheduled sweeps
 
-A sweep is a scheduled pass over your fleet looking for conditions nobody has alerted on yet. Under **AI → Agents**, select **Edit** on the partner-wide **Alert triage** agent, go to **Scheduled sweeps** and select **Add schedule**. Leave **Schedule type** on **Sweep**, then select **Save schedule**. Save or cancel the schedule before you save the agent.
+A sweep is a scheduled pass over your fleet looking for conditions nobody has alerted on yet. Under **AI → Agents**, select **Edit** on the partner-wide **Alert triage** agent, go to **Schedules** and select **Add schedule**. Leave **Schedule type** on **Sweep**, then select **Save schedule**. Save or cancel the schedule before you save the agent.
 
 Choose which checks a sweep runs:
 

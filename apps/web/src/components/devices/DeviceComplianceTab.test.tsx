@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RecordOrgProvider } from '@/hooks/useRecordOrg';
 import DeviceComplianceTab from './DeviceComplianceTab';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -125,6 +126,14 @@ describe('DeviceComplianceTab', () => {
     expect(await screen.findByTestId('device-compliance-empty')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: /assign a configuration policy/i });
     expect(link).toHaveAttribute('href', '/configuration-policies');
+  });
+
+  it('leads to the policies of the organization of the device, whatever the header stands on', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: [], ruleInfo: {} }));
+    const org = '00000000-0000-4000-8000-000000000901';
+    render(<RecordOrgProvider value={org}><DeviceComplianceTab deviceId="dev-1" /></RecordOrgProvider>);
+
+    expect(await screen.findByRole('link', { name: /assign a configuration policy/i })).toHaveAttribute('href', `/configuration-policies#org=${org}`);
   });
 
   it('surfaces the server-provided error message on a non-ok response', async () => {

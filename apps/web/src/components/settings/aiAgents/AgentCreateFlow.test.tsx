@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
+const viewer = vi.hoisted(() => ({ user: null as { canManagePartnerWide: boolean } | null }));
+vi.mock('../../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select(viewer), fetchWithAuth: vi.fn() }));
 
 const orgState = {
   current: {
@@ -142,6 +143,7 @@ function buildFakePreview() {
 }
 
 beforeEach(() => {
+  viewer.user = null;
   fetchMock.mockReset();
   flowsFixture = [];
   orgState.current = {
@@ -470,15 +472,18 @@ describe('AgentCreateFlow — validation gates', () => {
     expect(screen.queryByTestId('ai-agent-policy-decide')).toBeNull(); // never reached Safety
   });
 
-  it('disables Next on Purpose while entering act mode until the acknowledgement is checked', async () => {
+  it('does not leave Purpose while entering act mode until the acknowledgement is checked', async () => {
     mockEndpoints();
     renderFlow();
     fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Act bot' } });
     fireEvent.click(screen.getByTestId('ai-agent-mode-act'));
 
-    expect(screen.getByTestId('agent-create-flow-next')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    expect(screen.queryByTestId('agent-step-does')).toBeNull();
     fireEvent.click(screen.getByTestId('ai-agent-act-ack'));
-    expect(screen.getByTestId('agent-create-flow-next')).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    expect(screen.getByTestId('agent-step-does')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-agent-issues')).toBeNull();
   });
 });
 
@@ -502,6 +507,7 @@ describe('AgentCreateFlow — kind cards and owner scope (moved from AiAgentsPag
   });
 
   it('shows the no-baseline hint for an org draft of a kind with no partner-wide baseline', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
     mockEndpoints();
     renderFlow({ defaultOwnerScope: 'organization', partnerBaselineKinds: new Set() });
     // With no baseline the flow starts partner-wide (#5048 QA); the hint
@@ -528,7 +534,7 @@ describe('AgentCreateFlow — kind cards and owner scope (moved from AiAgentsPag
     expect(screen.queryByTestId('ai-agent-no-baseline-hint')).toBeNull();
   });
 
-  it('disables Next on Purpose (and Create) once every kind is already taken for the current owner, mirroring the drawer\'s availableKinds guard', async () => {
+  it('does not leave Purpose once every kind is already taken for the current owner', async () => {
     orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
     const allKindsTaken: AiAgentDto[] = AI_AGENT_KINDS.map((kind, i) => ({
       ...makeAgents()[0]!,
@@ -539,12 +545,15 @@ describe('AgentCreateFlow — kind cards and owner scope (moved from AiAgentsPag
     renderFlow({ defaultOwnerScope: 'organization', agents: allKindsTaken, partnerBaselineKinds: new Set(AI_AGENT_KINDS) });
 
     expect(screen.getByTestId('ai-agent-kinds-exhausted')).toBeInTheDocument();
-    expect(screen.getByTestId('agent-create-flow-next')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Night watch' } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    expect(screen.queryByTestId('agent-step-does')).toBeNull();
 
     // Switching to the partner axis frees it up again (nothing taken there).
     fireEvent.click(screen.getByTestId('ai-agent-owner-partner'));
     expect(screen.queryByTestId('ai-agent-kinds-exhausted')).toBeNull();
-    expect(screen.getByTestId('agent-create-flow-next')).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    expect(screen.getByTestId('agent-step-does')).toBeInTheDocument();
   });
 });
 
@@ -933,9 +942,105 @@ describe('AgentCreateFlow — keyboard and screen reader', () => {
     await press(user, next());
     await user.click(screen.getByTestId('ai-agent-severity-critical'));
     await user.click(screen.getByTestId('ai-agent-severity-high'));
+    expect(screen.getByRole('checkbox', { name: 'Critical' })).toBeValid();
     await press(user, next());
     expect(screen.getByTestId('agent-create-flow-problems')).toHaveTextContent('Select at least one alert severity.');
     expect(screen.getByRole('checkbox', { name: 'Critical' })).toHaveFocus();
+    expect(screen.getByRole('checkbox', { name: 'Critical' })).toBeInvalid();
+    await user.click(screen.getByRole('checkbox', { name: 'High' }));
+    expect(screen.getByRole('checkbox', { name: 'Critical' })).toBeValid();
+  });
+
+  const ACK = 'Confirm the statement under “What this agent may do” first.';
+
+  it.each([
+    ['acting alone', undefined],
+    ['making designs', 'designer'],
+  ])('Next without the acknowledgement for %s can be reached and pressed, goes to it and says why', async (_what, kind) => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await user.type(screen.getByTestId('ai-agent-name'), 'Night watch');
+    await user.click(screen.getByTestId(kind ? `ai-agent-kind-card-${kind}` : 'ai-agent-mode-act'));
+    expect(next()).toBeEnabled();
+    expect(screen.getByTestId('ai-agent-act-ack')).toBeValid();
+    for (const _again of [1, 2]) {
+      await press(user, next());
+      expect(screen.getByTestId('agent-create-flow-problems')).toHaveTextContent(ACK);
+      expect(screen.getByTestId('ai-agent-act-ack')).toBeInvalid();
+      expect(screen.getByTestId('ai-agent-act-ack')).toHaveFocus();
+    }
+    expect(screen.queryByTestId('agent-step-does')).toBeNull();
+
+    await user.keyboard(' ');
+    expect(screen.getByTestId('ai-agent-act-ack')).toBeValid();
+    // Taken back before the next "Next": nobody asked for it again yet, and the words are gone too.
+    await user.keyboard(' ');
+    expect(screen.getByTestId('ai-agent-act-ack')).toBeValid();
+    await user.keyboard(' ');
+    await press(user, next());
+    expect(heading('What it does')).toHaveFocus();
+    expect(screen.getByTestId('agent-create-flow-problems')).toBeEmptyDOMElement();
+  });
+
+  it('with the acknowledgement and the name missing, it names both and goes to the first on the page', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await user.click(screen.getByTestId('ai-agent-mode-act'));
+    await press(user, next());
+    expect(within(screen.getByTestId('ai-agent-issues')).getAllByRole('listitem').map((item) => item.textContent)).toEqual([ACK, 'Give the agent a name.']);
+    expect(screen.getByTestId('ai-agent-act-ack')).toHaveFocus();
+    await user.keyboard(' ');
+    // Given: only the name is still asked for.
+    expect(within(screen.getByTestId('ai-agent-issues')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Give the agent a name.']);
+    await press(user, next());
+    expect(screen.getByTestId('ai-agent-name')).toHaveFocus();
+  });
+
+  it('a jump ahead in the stepper asks for the acknowledgement too', async () => {
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow();
+    await user.type(screen.getByTestId('ai-agent-name'), 'Night watch');
+    await press(user, next());
+    await press(user, next());
+    await press(user, screen.getByTestId('setup-stepper-step-0'));
+    await user.click(screen.getByTestId('ai-agent-mode-act'));
+    await press(user, screen.getByTestId('setup-stepper-step-2'));
+    expect(screen.getByTestId('agent-create-flow-problems')).toHaveTextContent(ACK);
+    expect(screen.getByTestId('ai-agent-act-ack')).toHaveFocus();
+  });
+
+  it.each([
+    ['goes to whom the agent is for, where that can be chosen', true, true],
+    ['goes to the heading where it is not shown', false, true],
+    ['goes to the heading where only this organization can be chosen', true, false],
+  ])('Next with every kind taken says so and %s', async (_where, showOwnerScope, canManagePartnerWide) => {
+    viewer.user = { canManagePartnerWide };
+    orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
+    mockEndpoints();
+    const user = userEvent.setup();
+    renderFlow({
+      showOwnerScope,
+      defaultOwnerScope: 'organization',
+      agents: AI_AGENT_KINDS.map((kind) => ({ ...makeAgents()[0]!, id: `taken-${kind}`, kind })),
+      partnerBaselineKinds: new Set(AI_AGENT_KINDS),
+    });
+    expect(next()).toBeEnabled();
+    await press(user, next());
+    // Nothing else is asked for: a name would not help.
+    expect(screen.getByTestId('agent-create-flow-problems').textContent).toBe(
+      'Every agent kind already has an agent for this owner. Edit an existing agent instead.',
+    );
+    const canChoose = showOwnerScope && canManagePartnerWide;
+    expect(canChoose ? screen.getByTestId('ai-agent-owner-org') : heading('Purpose and posture')).toHaveFocus();
+    expect(screen.queryByTestId('agent-step-does')).toBeNull();
+
+    // For another owner there is a free kind again: the reason is no longer true.
+    if (!canChoose) return;
+    await user.click(screen.getByTestId('ai-agent-owner-partner'));
+    expect(screen.getByTestId('agent-create-flow-problems')).toBeEmptyDOMElement();
   });
 
   it('a jump that stops at an earlier step goes to the field that is missing there', async () => {

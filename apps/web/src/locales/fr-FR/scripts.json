@@ -764,7 +764,7 @@
     },
     "actions": {
       "selectAllOnline": "Sélectionner tous les appareils en ligne",
-      "clear": "Effacer ({{count}})",
+      "clear": "Effacer la sélection ({{count}})",
       "advancedFilters": "Filtres avancés",
       "executing": "Exécution...",
       "started": "Démarré !",
@@ -793,11 +793,12 @@
       "removedOutside_other": "{{count}} appareils sélectionnés hors des filtres ont été retirés de la sélection.",
       "tooManyConditions": "Filtres avancés peut contenir ici au plus {{left}} conditions. Un filtre en compte au plus {{max}}, et la recherche, le statut et le système d’exploitation utilisent les autres. Supprimez quelques conditions."
     },
-    "matchCount": "{{count}} correspondance",
+    "matchCount_one": "{{count}} correspondance",
+    "matchCount_other": "{{count}} correspondances",
     "empty": {
       "noCompatibleDevices": "Aucun appareil compatible trouvé. Ce script nécessite {{os}}.",
-      "offlineFiltered_one": "Aucun appareil {{status}} ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — afficher tous les appareils pour l'inclure.",
-      "offlineFiltered_other": "Aucun appareil {{status}} ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — afficher tous les appareils pour les inclure.",
+      "offlineFiltered_one": "Aucun appareil à l’état « {{status}} » ne correspond. {{count}} appareil compatible est masqué par le filtre de statut — afficher tous les appareils pour l'inclure.",
+      "offlineFiltered_other": "Aucun appareil à l’état « {{status}} » ne correspond. {{count}} appareils compatibles sont masqués par le filtre de statut — afficher tous les appareils pour les inclure.",
       "showAllDevices": "Afficher tous les appareils"
     },
     "leftOut": {
@@ -807,9 +808,11 @@
     },
     "orSeparator": " ou ",
     "progress": {
-      "submitting": "Envoi à {{count}} appareils...",
+      "submitting_one": "Envoi à {{count}} appareil...",
+      "submitting_other": "Envoi à {{count}} appareils...",
       "submitted": "Envoyé à {{count}} appareils",
-      "admitted": "{{admitted}} appareils sur {{count}} admis dans la file d’attente",
+      "admitted_one": "Admis dans la file d’attente : {{admitted}} sur {{count}}",
+      "admitted_other": "Admis dans la file d’attente : {{admitted}} sur {{count}}",
       "submittingTarget": "Envoi en cours"
     },
     "admission": {
@@ -851,10 +854,15 @@
     },
     "confirm": {
       "title": "Confirmer l’exécution",
-      "description": "Exécuter « {{name}} » sur {{count}} appareil(s) en tant que {{runAs}}. Les scripts sont mis en file d’attente et commencent à s’exécuter immédiatement.",
-      "descriptionOffline": "Exécuter « {{name}} » sur {{count}} appareil(s) en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{offline}} appareil(s) hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne."
+      "question_one": "Exécuter « {{name}} » sur {{count}} appareil en tant que {{runAs}}.",
+      "question_other": "Exécuter « {{name}} » sur {{count}} appareils en tant que {{runAs}}.",
+      "startsNow": "Les scripts sont mis en file d’attente et commencent à s’exécuter immédiatement.",
+      "offlineLater_one": "Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{count}} appareil hors ligne s’exécutera lorsqu’il sera de nouveau en ligne.",
+      "offlineLater_other": "Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{count}} appareils hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
+      "offlineUnknown": "Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et les appareils hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne."
     },
-    "selectedCount": "{{count}} appareil(s) sélectionné(s)",
+    "selectedCount_one": "{{count}} appareil sélectionné",
+    "selectedCount_other": "{{count}} appareils sélectionnés",
     "executeBlocked": "L’exécution est indisponible : un appareil sélectionné ne peut pas exécuter ce script ici (il appartient peut-être à une autre organisation que celle affichée, ou il n’est plus accessible).",
     "languages": {
       "powershell": "PowerShell",
@@ -883,38 +891,54 @@
     "groups": {
       "title": "Sélectionner des groupes d'appareils",
       "searchPlaceholder": "Rechercher des groupes",
-      "selectedCount": "{{count}} groupe(s) sélectionné(s)",
+      "selectedCount_one": "{{count}} groupe sélectionné",
+      "selectedCount_other": "{{count}} groupes sélectionnés",
       "dynamic": "Dynamique",
-      "deviceCount": "{{count}} appareil(s)",
+      "deviceCount_one": "{{count}} appareil",
+      "deviceCount_other": "{{count}} appareils",
       "loading": "Chargement des groupes d'appareils...",
       "loadFailed": "Impossible de charger les groupes d'appareils.",
       "retry": "Réessayer",
       "empty": "Aucun groupe d'appareils trouvé.",
+      "allOrganizationsHint": "Les groupes de toutes les organisations apparaissent lorsque l’en-tête affiche Toutes les organisations.",
       "tooManyGroups": "Une exécution peut cibler au plus {{max}} groupes.",
       "countingMembers": "Dénombrement des membres...",
       "countFailed": "Impossible de dénombrer les membres des groupes sélectionnés. Le serveur vérifie la limite lors de l'exécution.",
       "detailsFailed": "Impossible de lire lesquels de ces appareils correspondent au système d’exploitation du script et lesquels sont hors ligne.",
-      "summaryUnique": "{{count}} appareil(s) unique(s) dans les groupes sélectionnés",
-      "summaryCompatible": "{{count}} peuvent exécuter ce script (système d'exploitation compatible)",
-      "summaryOffline": "{{count}} d'entre eux sont hors ligne et s'exécuteront lorsque l'appareil sera en ligne",
+      "summaryUnique_one": "{{count}} appareil unique dans les groupes sélectionnés",
+      "summaryUnique_other": "{{count}} appareils uniques dans les groupes sélectionnés",
+      "summaryCompatible_one": "{{count}} peut exécuter ce script (système d'exploitation compatible)",
+      "summaryCompatible_other": "{{count}} peuvent exécuter ce script (système d'exploitation compatible)",
+      "summaryOffline_one": "{{count}} d'entre eux est hors ligne et s'exécutera lorsque l'appareil sera en ligne",
+      "summaryOffline_other": "{{count}} d'entre eux sont hors ligne et s'exécuteront lorsque l'appareil sera en ligne",
       "membershipNote": "L'appartenance aux groupes dynamiques correspond à la dernière évaluation et est relue au démarrage de l'exécution.",
       "overCap": "Ces groupes contiennent {{count}} appareils uniques, au-delà de la limite de {{max}} par exécution. Désélectionnez un groupe ou scindez l'exécution.",
-      "submitting": "Envoi à {{count}} groupe(s)...",
+      "submitting_one": "Envoi à {{count}} groupe...",
+      "submitting_other": "Envoi à {{count}} groupes...",
       "warningsTitle": "Remarques du serveur",
-      "confirmDescription": "Exécuter « {{name}} » sur {{groups}} groupe(s) d'appareils en tant que {{runAs}}. Les scripts sont mis en file d'attente et démarrent immédiatement.",
-      "confirmDescriptionOffline": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et {{offline}} appareil(s) hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
-      "confirmDescriptionUnknown": "Exécuter « {{name}} » sur {{groups}} groupe(s) d’appareils en tant que {{runAs}}. Les scripts sont mis en file d’attente maintenant : les appareils en ligne démarrent tout de suite, et les appareils hors ligne s’exécuteront lorsqu’ils seront de nouveau en ligne.",
-      "confirmMembers": "{{count}} appareil(s) unique(s) font partie de ces groupes en ce moment ; l'appartenance est relue lorsque vous confirmez.",
+      "question_one": "Exécuter « {{name}} » sur {{count}} groupe d’appareils en tant que {{runAs}}.",
+      "question_other": "Exécuter « {{name}} » sur {{count}} groupes d’appareils en tant que {{runAs}}.",
+      "confirmMembers_one": "{{count}} appareil unique fait partie de ces groupes en ce moment ; l'appartenance est relue lorsque vous confirmez.",
+      "confirmMembers_other": "{{count}} appareils uniques font partie de ces groupes en ce moment ; l'appartenance est relue lorsque vous confirmez.",
       "confirmMembersUnknown": "Le nombre d'appareils n'est pas encore connu ; l'appartenance est lue lorsque vous confirmez.",
+      "notReadAgain": "Les groupes sélectionnés n’ont pas pu être relus et ont peut-être changé. Le serveur décide sur quels appareils le script s’exécute.",
       "errors": {
         "selectGroup": "Veuillez sélectionner au moins un groupe d'appareils",
         "tooManyTargets": "Ces groupes représentent {{count}} appareils, au-delà de la limite de {{max}} par exécution. Désélectionnez un groupe ou scindez l'exécution.",
         "perGroup": "Appareils par groupe : {{groups}}.",
-        "groupNotFound": "{{count}} groupe(s) sélectionné(s) n'existent plus ou ne sont pas accessibles. Rechargez la liste et réessayez.",
+        "groupNotFound_one": "{{count}} groupe sélectionné n'existe plus ou n'est pas accessible. Vérifiez les groupes sélectionnés et réessayez.",
+        "groupNotFound_other": "{{count}} groupes sélectionnés n'existent plus ou ne sont pas accessibles. Vérifiez les groupes sélectionnés et réessayez.",
+        "takenOut_one": "Ce groupe n’existe plus ou vous n’y avez pas accès : {{groups}}. Il a été retiré de votre sélection.",
+        "takenOut_other": "Ces groupes n’existent plus ou vous n’y avez pas accès : {{groups}}. Ils ont été retirés de votre sélection.",
         "noTargets": "Les groupes sélectionnés ne contiennent aucun appareil que cette exécution puisse cibler ; rien n'a été exécuté.",
         "partnerGroupNeedsAllOrgs": "Pour exécuter un script sur un groupe d'appareils à l'échelle du partenaire, vous devez avoir accès à toutes les organisations du partenaire.",
         "partnerGroupNotForThisRun": "Les groupes d'appareils à l'échelle du partenaire ne peuvent pas être utilisés pour cette exécution."
-      }
+      },
+      "otherOrganizations": "Autres organisations",
+      "unknownGroup": "Groupe d’appareils inconnu",
+      "andMore_one": "et {{count}} autre",
+      "andMore_other": "et {{count}} autres",
+      "showFewer": "Afficher moins"
     },
     "overDeviceCap": "{{count}} appareils sont sélectionnés, au-delà de la limite de {{max}} par exécution. Désélectionnez des appareils ou scindez l’exécution."
   },
@@ -985,6 +1009,10 @@
       "requiresFullPartnerAccess": "Nécessite un accès complet aux organisations du partenaire. Demandez à un administrateur partenaire ayant accès à toutes les organisations.",
       "partnerWideReadOnly": "Ce script s’applique à toutes vos organisations. Sa modification nécessite un accès complet aux organisations du partenaire."
     },
+    "readOnly": {
+      "noWrite": "Lecture seule. Pour apporter des modifications ici, vous devez avoir l’autorisation de modifier les scripts.",
+      "provider": "Lecture seule. Votre fournisseur de services partage ce script avec votre organisation ; lui seul peut le modifier."
+    },
     "fields": {
       "name": "Nom du script",
       "category": "Catégorie",
@@ -1024,7 +1052,7 @@
       "content": "Contenu du script",
       "parameters": "Paramètres",
       "executionSettings": "Paramètres d’exécution",
-      "exitCodeSeverity": "Sévérité des codes de sortie"
+      "exitCodeSeverity": "Gravité des codes de sortie"
     },
     "ai": {
       "toggleTitle": "Activer/désactiver Breeze AI ({{shortcut}})",
@@ -1039,12 +1067,12 @@
     },
     "execution": {
       "timeoutHint": "Le script est arrêté après cette durée. La valeur par défaut 300s (5 min) convient à la plupart des tâches. Maximum 3600s (1 heure).",
-      "elevatedHint": "Utilisez sudo sur macOS/Linux, runas sur Windows."
+      "elevatedHint": "Utilise sudo sur macOS/Linux, runas sur Windows."
     },
     "exitCodeSeverity": {
-      "emptyPrefix": "Associez des codes de sortie spécifiques à des sévérités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, stratégie ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la sévérité configurée ; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
+      "emptyPrefix": "Associez des codes de sortie spécifiques à des gravités d’alerte. Lorsqu’une exécution sans surveillance (planifiée, automatisation, stratégie ou déclenchée par une alerte) renvoie l’un de ces codes, une alerte est créée avec la gravité configurée ; les exécutions manuelles n’en créent jamais. Une exécution ultérieure qui se termine sans erreur la résout. Choisissez",
       "suppressAlert": "Masquer l’alerte",
-      "emptySuffix": "pour marquer un code comme informatif (aucune alerte). Un code non nul non listé utilise la sévérité du code inférieur listé le plus proche, ou moyenne.",
+      "emptySuffix": "pour marquer un code comme informatif (aucune alerte). Un code non nul non listé utilise la gravité du code inférieur listé le plus proche, ou moyenne.",
       "suppressHint": "Masquer l’alerte : le code de sortie est considéré comme informatif et aucun incident n’est créé."
     },
     "keyboardSave": "{{shortcut}} pour enregistrer",
@@ -1131,7 +1159,7 @@
     "customFieldHelp": {
       "title": "Lire et écrire les champs personnalisés",
       "readLabel": "Lecture :",
-      "read": "liez un paramètre à un champ personnalisé (source « Depuis un champ personnalisé de l’appareil »). La valeur arrive sous forme de variable d’environnement",
+      "read": "liez un paramètre à un champ personnalisé (source « À partir d’un champ personnalisé de l’appareil »). La valeur arrive sous forme de variable d’environnement",
       "readPlaceholders": "et d’espace réservé",
       "writeLabel": "Écriture :",
       "write": "affichez une ligne sur stdout sous la forme",
@@ -1282,6 +1310,10 @@
       "tooLate_one": "Trop tard pour annuler : « {{name}} » est déjà en cours de suppression.",
       "tooLate_other": "Trop tard pour annuler : les {{formatted}} scripts sont déjà en cours de suppression."
     },
+    "copy": {
+      "target": "Copier dans",
+      "message": "La copie appartient à une seule organisation. Choisissez laquelle."
+    },
     "library": {
       "target": "Importer dans",
       "allOrgs": "Toutes les organisations du partenaire",
@@ -1305,6 +1337,9 @@
     "exportTitle": "Exporter un bundle de scripts",
     "exportDescription": "Sélectionnez les scripts à télécharger sous forme de bundle JSON portable.",
     "exportSelected": "Exporter {{count}} sélectionnés",
+    "exportSearch": "Rechercher des scripts",
+    "exportChosen": "Sélection : {{chosen}} sur {{total}}. Un bundle contient au plus {{max}} scripts.",
+    "exportObjects": "scripts",
     "exportEmpty": "Aucun script disponible à exporter.",
     "incomplete": "Cette liste n’est pas complète : elle affiche {{shown}} scripts et il y en a d’autres. « Tout sélectionner » ne prend que les scripts affichés.",
     "loadFailed": "Les scripts n’ont pas pu être chargés",

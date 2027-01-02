@@ -358,7 +358,7 @@
     "alreadyEnded": "{{name}} (PID {{pid}}) était déjà terminé.",
     "loadingDetails": "Détails de chargement",
     "noData": "Aucune donnée",
-    "noMatches": "Pas de matchs",
+    "noMatches": "Aucune correspondance",
     "processMemory": "Mémoire de processus",
     "processes": "Processus",
     "searchPlaceholder": "Rechercher par nom ou PID...",
@@ -460,7 +460,6 @@
     "deleteKeyConfirm": "Êtes-vous sûr de vouloir supprimer la clé « {{name}} » ainsi que toutes ses sous-clés et valeurs ? Cette action ne peut être annulée.",
     "deleteValue": "Supprimer la valeur",
     "deleteValueConfirm": "Êtes-vous sûr de vouloir supprimer la valeur « {{name}} » ? Cette action ne peut être annulée.",
-    "device": "Appareil : {{id}}",
     "editValue": "Modifier la valeur",
     "enterDecimalValue": "Entrez la valeur décimale",
     "enterHexBytes": "Saisissez des octets hexadécimaux séparés par des espaces (p. ex., 00 01 02 03)",
@@ -612,16 +611,7 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "L’appareil recherché n’existe pas ou vous n’y avez pas accès.",
-    "deviceNotFoundTitle": "Appareil introuvable",
-    "errorTitle": "Impossible d’ouvrir le terminal",
-    "errors": {
-      "deviceNotFound": "Dispositif non trouvé",
-      "fetchDevice": "Impossible de récupérer l’appareil",
-      "generic": "Une erreur s’est produite"
-    },
-    "offlineWarning": "Le statut actuel de l’appareil est {{status}}. Une tentative de connexion sera tout de même effectuée.",
-    "title": "Titre"
+    "title": "Terminal"
   },
   "remoteToolsPage": {
     "agentRestartingDescription": "L’agent Breeze redémarre. L’appareil se reconnectera automatiquement...",
@@ -694,7 +684,6 @@
     "adjustSearch": "Essayez de modifier votre recherche",
     "arguments": "Arguments",
     "author": "Auteur",
-    "deviceId": "Appareil ID : {{id}}",
     "inFolder": " dans {{folder}}",
     "lastResult": "Dernier résultat",
     "lastRun": "Dernière exécution",

@@ -13,14 +13,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * AccountingConnectionPanel: the assertion is on the panel's own Disconnect
  * control.
  */
-vi.mock("../../lib/permissions", () => ({
-  usePermissions: () => ({
-    permissions: [
-      { resource: "accounting", action: "read" },
-      { resource: "accounting", action: "manage" },
-    ],
-    can: () => true,
-  }),
+vi.mock("../../lib/permissions", async (importActual) => ({
+  ...(await importActual<typeof import("../../lib/permissions")>()),
+  usePermissions: () => ({ permissions: [{ resource: "*", action: "*" }], can: () => true }),
 }));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope: "partner", orgId: null, partnerId: "partner-1" }),

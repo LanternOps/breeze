@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { NETWORK_ISOLATION_TTL } from '@breeze/shared';
+import { confirmLeave } from '@/lib/unsavedWork';
 import IsolateDialog from './IsolateDialog';
 import ReleaseDialog from './ReleaseDialog';
 import IsolationActionDialog from './IsolationActionDialog';
@@ -71,4 +72,29 @@ it('notes an unsupported dead-man release in start mode only when flagged', () =
 it('omits the dead-man note when the flag is missing', () => {
   render(<IsolateDialog deviceId="device-1" onClose={vi.fn()} onSuccess={vi.fn()} />);
   expect(screen.queryByTestId('isolation-dead-man-unsupported')).not.toBeInTheDocument();
+});
+
+it.each(['isolation-reason', 'isolation-incident-title', 'isolation-incident-id'])('asks once before what was typed in %s is dropped, and holds the page', (field) => {
+  const onClose = vi.fn();
+  const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  render(<IsolateDialog deviceId="device-1" onClose={onClose} onSuccess={vi.fn()} />);
+  fireEvent.change(screen.getByTestId(field), { target: { value: 'Contain it' } });
+  expect(confirmLeave()).toBe(false);
+  expect(leave).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByTestId('isolation-cancel'));
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  leave.mockRestore();
+});
+
+it('closes at once with the default hours, and asks once they were changed', () => {
+  const onClose = vi.fn();
+  render(<IsolationActionDialog mode="extend" deviceId="device-1" isolationId="episode-1" onClose={onClose} onSuccess={vi.fn()} />);
+  fireEvent.click(screen.getByTestId('isolation-cancel'));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByTestId('isolation-ttl'), { target: { value: '100' } });
+  fireEvent.click(screen.getByTestId('isolation-cancel'));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
 });

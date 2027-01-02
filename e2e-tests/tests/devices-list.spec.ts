@@ -10,7 +10,7 @@ import {
   waitForDevicesList,
 } from '../helpers/devicesListPreview';
 
-// Devices list (#13852 W2c / #13860; the new list is the default since W3a4): filter, sort, page, "select all
+// Devices list (#13852 W2c / #13860): filter, sort, page, "select all
 // matching" and its 500-device cap on "Run script", and a reload that keeps the view. State lives in
 // window.location.hash (q, filters, sort, page, size). data-testid selectors only.
 //
@@ -38,7 +38,7 @@ function cleanup(): void {
   sql(`DELETE FROM devices WHERE agent_id LIKE '${SEED_PREFIX}%';`);
 }
 
-/** Opens /devices with `hash` and waits for the new list's table. */
+/** Opens /devices with `hash` and waits for the list's table. */
 async function openList(page: Page, hash = ''): Promise<DevicesPage> {
   const devices = new DevicesPage(page);
   await page.goto(`/devices${hash}`);
@@ -50,7 +50,7 @@ const SEEDED = `#q=${SEED_PREFIX}&size=10`;
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('Devices list (new list, default)', () => {
+test.describe('Devices list', () => {
   test.beforeAll(() => {
     seed();
   });
@@ -63,10 +63,9 @@ test.describe('Devices list (new list, default)', () => {
     await pinTemplateOrg(page);
   });
 
-  test('the new list mounts by default and search narrows it to the seeded rows', async ({ authedPage: page }) => {
+  test('the list mounts and search narrows it to the seeded rows', async ({ authedPage: page }) => {
     await waitForDevicesList(page);
     const devices = new DevicesPage(page);
-    await expect(page.getByTestId('device-list-table-card')).toHaveCount(0);
 
     await devices.listSearch().fill(`${SEED_PREFIX}${pad(42)}`);
     await expect.poll(() => hashParams(page).get('q')).toBe(`${SEED_PREFIX}${pad(42)}`);

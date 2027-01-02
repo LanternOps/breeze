@@ -109,7 +109,10 @@ export function useTempPasswordReveal(): TempPasswordReveal {
     if (shown || focusRow.current === null) return;
     const row = focusRow.current;
     focusRow.current = null;
-    document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(row)}"] button`)?.focus();
+    // Back may have opened another tab meanwhile, which has no such row.
+    const place = document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(row)}"] button`)
+      ?? document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    place?.focus();
   }, [shown]);
 
   return {

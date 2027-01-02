@@ -584,7 +584,7 @@
     "searchPlaceholder": "Diese Seite durchsuchen …",
     "filters": {
       "allStatus": "Alle Status",
-      "allTime": "Alle Zeit",
+      "allTime": "Gesamter Zeitraum",
       "lastHour": "Letzte Stunde",
       "lastDay": "Letzte 24 Stunden",
       "lastWeek": "Letzte 7 Tage",
@@ -669,14 +669,14 @@
       "opening": "Breeze AI wird geöffnet..."
     },
     "actions": {
-      "stopGenerating": "Hören Sie auf zu generieren",
+      "stopGenerating": "Generierung stoppen",
       "sendMessage": "Nachricht senden"
     }
   },
   "scriptAiMessages": {
     "tool": {
       "applyFailed": "Konnte nicht auf den Editor angewendet werden",
-      "applied": "Auf den Herausgeber angewendet",
+      "applied": "Auf den Editor angewendet",
       "call": "Werkzeugaufruf"
     },
     "approval": {
@@ -717,7 +717,7 @@
     "object": "Skript",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
-      "executionHistory": "Ausführungsgeschichte",
+      "executionHistory": "Ausführungsverlauf",
       "duplicate": "Duplizieren",
       "run": "Auf Geräten ausführen",
       "create": "Skript erstellen",
@@ -760,17 +760,17 @@
       "userDescription": "Wird im Kontext des aktuell angemeldeten Benutzers ausgeführt, wenn ein Benutzerhelfer verbunden ist."
     },
     "sections": {
-      "selectDevices": "Wählen Sie Geräte aus"
+      "selectDevices": "Geräte auswählen"
     },
     "actions": {
       "selectAllOnline": "Wählen Sie alles online aus",
-      "clear": "Löschen ({{count}})",
+      "clear": "Auswahl aufheben ({{count}})",
       "advancedFilters": "Erweiterte Filter",
-      "executing": "Ausführen...",
+      "executing": "Wird ausgeführt...",
       "started": "Begonnen!",
       "queued": "In Warteschlange",
       "reviewResult": "Ergebnis prüfen",
-      "confirmExecute": "Bestätigen Sie Ausführen",
+      "confirmExecute": "Ausführen bestätigen",
       "execute": "Ausführen"
     },
     "searchPlaceholder": "Nach Hostname suchen...",
@@ -793,11 +793,12 @@
       "removedOutside_other": "{{count}} ausgewählte Geräte außerhalb der Filter wurden aus der Auswahl entfernt.",
       "tooManyConditions": "„Erweiterte Filter“ kann hier höchstens {{left}} Bedingungen enthalten. Ein Filter hat höchstens {{max}}, und Suche, Status und Betriebssystem belegen die übrigen. Entfernen Sie einige Bedingungen."
     },
-    "matchCount": "{{count}} Übereinstimmung",
+    "matchCount_one": "{{count}} Übereinstimmung",
+    "matchCount_other": "{{count}} Übereinstimmungen",
     "empty": {
       "noCompatibleDevices": "Keine kompatiblen Geräte gefunden. Dieses Skript erfordert {{os}}.",
-      "offlineFiltered_one": "Keine {{status}}-Geräte gefunden. {{count}} kompatibles Gerät ist durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um es einzubeziehen.",
-      "offlineFiltered_other": "Keine {{status}}-Geräte gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
+      "offlineFiltered_one": "Keine Geräte mit dem Status „{{status}}“ gefunden. {{count}} kompatibles Gerät ist durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um es einzubeziehen.",
+      "offlineFiltered_other": "Keine Geräte mit dem Status „{{status}}“ gefunden. {{count}} kompatible Geräte sind durch den Statusfilter ausgeblendet — alle Geräte anzeigen, um sie einzubeziehen.",
       "showAllDevices": "Alle Geräte anzeigen"
     },
     "leftOut": {
@@ -805,11 +806,13 @@
       "counted_one": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weiteres Gerät kann dieses Skript ausführen.",
       "counted_other": "Es werden nur Geräte mit dem Status „{{status}}“ aufgeführt. {{formatted}} weitere Geräte können dieses Skript ausführen."
     },
-    "orSeparator": "oder",
+    "orSeparator": " oder ",
     "progress": {
-      "submitting": "Übermittlung an {{count}} Geräte...",
+      "submitting_one": "Übermittlung an {{count}} Gerät...",
+      "submitting_other": "Übermittlung an {{count}} Geräte...",
       "submitted": "An {{count}} Geräte übermittelt",
-      "admitted": "{{admitted}} von {{count}} Geräten zur Warteschlange zugelassen",
+      "admitted_one": "{{admitted}} von {{count}} Gerät zur Warteschlange zugelassen",
+      "admitted_other": "{{admitted}} von {{count}} Geräten zur Warteschlange zugelassen",
       "submittingTarget": "Wird übermittelt"
     },
     "admission": {
@@ -850,11 +853,16 @@
       }
     },
     "confirm": {
-      "title": "Bestätigen Sie die Ausführung",
-      "description": "Führen Sie „{{name}}“ auf {{count}} Geräten als {{runAs}} aus. Skripte werden in die Warteschlange gestellt und beginnen sofort mit der Ausführung.",
-      "descriptionOffline": "„{{name}}“ auf {{count}} Gerät(en) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{offline}} Offline-Gerät(e) laufen, sobald sie wieder online sind."
+      "title": "Ausführung bestätigen",
+      "question_one": "„{{name}}“ auf {{count}} Gerät als {{runAs}} ausführen.",
+      "question_other": "„{{name}}“ auf {{count}} Geräten als {{runAs}} ausführen.",
+      "startsNow": "Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
+      "offlineLater_one": "Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{count}} Offline-Gerät läuft, sobald es wieder online ist.",
+      "offlineLater_other": "Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{count}} Offline-Geräte laufen, sobald sie wieder online sind.",
+      "offlineUnknown": "Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, Offline-Geräte laufen, sobald sie wieder online sind."
     },
-    "selectedCount": "{{count}} Gerät(e) ausgewählt",
+    "selectedCount_one": "{{count}} Gerät ausgewählt",
+    "selectedCount_other": "{{count}} Geräte ausgewählt",
     "executeBlocked": "Ausführen ist nicht verfügbar: Ein ausgewähltes Gerät kann dieses Skript hier nicht ausführen (es gehört möglicherweise zu einer anderen als der angezeigten Organisation oder ist nicht mehr zugänglich).",
     "languages": {
       "powershell": "PowerShell",
@@ -883,38 +891,54 @@
     "groups": {
       "title": "Gerätegruppen auswählen",
       "searchPlaceholder": "Gruppen suchen",
-      "selectedCount": "{{count}} Gruppe(n) ausgewählt",
+      "selectedCount_one": "{{count}} Gruppe ausgewählt",
+      "selectedCount_other": "{{count}} Gruppen ausgewählt",
       "dynamic": "Dynamisch",
-      "deviceCount": "{{count}} Gerät(e)",
+      "deviceCount_one": "{{count}} Gerät",
+      "deviceCount_other": "{{count}} Geräte",
       "loading": "Gerätegruppen werden geladen...",
       "loadFailed": "Gerätegruppen konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
       "empty": "Keine Gerätegruppen gefunden.",
+      "allOrganizationsHint": "Gruppen für alle Organisationen erscheinen, wenn in der Kopfzeile „Alle Organisationen“ steht.",
       "tooManyGroups": "Ein Lauf kann höchstens {{max}} Gruppen als Ziel haben.",
       "countingMembers": "Mitglieder werden gezählt...",
       "countFailed": "Die Mitglieder der ausgewählten Gruppen konnten nicht gezählt werden. Der Server prüft das Limit beim Ausführen.",
       "detailsFailed": "Es konnte nicht gelesen werden, welche dieser Geräte zum Betriebssystem des Skripts passen und welche offline sind.",
-      "summaryUnique": "{{count}} eindeutige(s) Gerät(e) in den ausgewählten Gruppen",
-      "summaryCompatible": "{{count}} können dieses Skript ausführen (passendes Betriebssystem)",
-      "summaryOffline": "{{count}} davon sind offline und laufen, sobald das Gerät online ist",
+      "summaryUnique_one": "{{count}} eindeutiges Gerät in den ausgewählten Gruppen",
+      "summaryUnique_other": "{{count}} eindeutige Geräte in den ausgewählten Gruppen",
+      "summaryCompatible_one": "{{count}} kann dieses Skript ausführen (passendes Betriebssystem)",
+      "summaryCompatible_other": "{{count}} können dieses Skript ausführen (passendes Betriebssystem)",
+      "summaryOffline_one": "{{count}} davon ist offline und läuft, sobald das Gerät online ist",
+      "summaryOffline_other": "{{count}} davon sind offline und laufen, sobald das Gerät online ist",
       "membershipNote": "Die Mitgliedschaft dynamischer Gruppen entspricht der letzten Auswertung und wird beim Start des Laufs erneut gelesen.",
       "overCap": "Diese Gruppen enthalten {{count}} eindeutige Geräte und überschreiten das Limit von {{max}} pro Lauf. Entfernen Sie eine Gruppe oder teilen Sie den Lauf auf.",
-      "submitting": "Wird an {{count}} Gruppe(n) gesendet...",
+      "submitting_one": "Wird an {{count}} Gruppe gesendet...",
+      "submitting_other": "Wird an {{count}} Gruppen gesendet...",
       "warningsTitle": "Hinweise vom Server",
-      "confirmDescription": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden in die Warteschlange gestellt und sofort ausgeführt.",
-      "confirmDescriptionOffline": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, {{offline}} Offline-Gerät(e) laufen, sobald sie wieder online sind.",
-      "confirmDescriptionUnknown": "„{{name}}“ auf {{groups}} Gerätegruppe(n) als {{runAs}} ausführen. Skripte werden jetzt in die Warteschlange gestellt: Online-Geräte starten sofort, Offline-Geräte laufen, sobald sie wieder online sind.",
-      "confirmMembers": "Derzeit gehören {{count}} eindeutige Geräte zu diesen Gruppen; die Mitgliedschaft wird beim Bestätigen erneut gelesen.",
+      "question_one": "„{{name}}“ auf {{count}} Gerätegruppe als {{runAs}} ausführen.",
+      "question_other": "„{{name}}“ auf {{count}} Gerätegruppen als {{runAs}} ausführen.",
+      "confirmMembers_one": "Derzeit gehört {{count}} eindeutiges Gerät zu diesen Gruppen; die Mitgliedschaft wird beim Bestätigen erneut gelesen.",
+      "confirmMembers_other": "Derzeit gehören {{count}} eindeutige Geräte zu diesen Gruppen; die Mitgliedschaft wird beim Bestätigen erneut gelesen.",
       "confirmMembersUnknown": "Die Anzahl der Geräte ist noch nicht bekannt; die Mitgliedschaft wird beim Bestätigen gelesen.",
+      "notReadAgain": "Die ausgewählten Gruppen konnten nicht erneut gelesen werden und haben sich vielleicht geändert. Der Server entscheidet, auf welchen Geräten das Skript läuft.",
       "errors": {
         "selectGroup": "Bitte wählen Sie mindestens eine Gerätegruppe aus",
         "tooManyTargets": "Diese Gruppen ergeben {{count}} Geräte und überschreiten das Limit von {{max}} pro Lauf. Entfernen Sie eine Gruppe oder teilen Sie den Lauf auf.",
         "perGroup": "Geräte pro Gruppe: {{groups}}.",
-        "groupNotFound": "{{count}} ausgewählte Gruppe(n) existieren nicht mehr oder sind nicht zugänglich. Laden Sie die Liste neu und versuchen Sie es erneut.",
+        "groupNotFound_one": "{{count}} ausgewählte Gruppe existiert nicht mehr oder ist nicht zugänglich. Prüfen Sie die ausgewählten Gruppen und versuchen Sie es erneut.",
+        "groupNotFound_other": "{{count}} ausgewählte Gruppen existieren nicht mehr oder sind nicht zugänglich. Prüfen Sie die ausgewählten Gruppen und versuchen Sie es erneut.",
+        "takenOut_one": "Diese Gruppe gibt es nicht mehr, oder Sie haben keinen Zugriff darauf: {{groups}}. Sie wurde aus Ihrer Auswahl entfernt.",
+        "takenOut_other": "Diese Gruppen gibt es nicht mehr, oder Sie haben keinen Zugriff darauf: {{groups}}. Sie wurden aus Ihrer Auswahl entfernt.",
         "noTargets": "Die ausgewählten Gruppen enthalten keine Geräte, auf die dieser Lauf zielen kann; es wurde nichts ausgeführt.",
         "partnerGroupNeedsAllOrgs": "Um ein Skript auf einer partnerweiten Gerätegruppe auszuführen, benötigen Sie Zugriff auf alle Organisationen des Partners.",
         "partnerGroupNotForThisRun": "Partnerweite Gerätegruppen können für diesen Lauf nicht verwendet werden."
-      }
+      },
+      "otherOrganizations": "Andere Organisationen",
+      "unknownGroup": "Unbekannte Gerätegruppe",
+      "andMore_one": "und {{count}} weitere",
+      "andMore_other": "und {{count}} weitere",
+      "showFewer": "Weniger anzeigen"
     },
     "overDeviceCap": "{{count}} Geräte sind ausgewählt und überschreiten das Limit von {{max}} pro Lauf. Heben Sie die Auswahl einiger Geräte auf oder teilen Sie den Lauf auf."
   },
@@ -936,7 +960,7 @@
       "script": "Skript",
       "executions": "Ausführungen"
     },
-    "title": "Ausführungsgeschichte",
+    "title": "Ausführungsverlauf",
     "fields": {
       "language": "Sprache",
       "category": "Kategorie",
@@ -985,6 +1009,10 @@
       "requiresFullPartnerAccess": "Erfordert vollen Partner-Organisationszugriff. Wenden Sie sich an einen Partner-Administrator mit Zugriff auf alle Organisationen.",
       "partnerWideReadOnly": "Dieses Skript gilt für alle Ihre Organisationen. Zum Bearbeiten ist voller Partner-Organisationszugriff erforderlich."
     },
+    "readOnly": {
+      "noWrite": "Nur Ansicht. Um hier etwas zu ändern, benötigen Sie die Berechtigung, Skripte zu bearbeiten.",
+      "provider": "Nur Ansicht. Ihr Dienstleister stellt dieses Skript Ihrer Organisation bereit, daher kann nur er es ändern."
+    },
     "fields": {
       "name": "Skriptname",
       "category": "Kategorie",
@@ -1004,10 +1032,10 @@
       "categoryRequired": "Die Kategorie ist erforderlich",
       "osRequired": "Wählen Sie mindestens ein Betriebssystem aus",
       "contentRequired": "Der Skriptinhalt ist erforderlich",
-      "timeoutRequired": "Geben Sie ein Zeitlimit ein",
-      "timeoutWhole": "Das Zeitlimit muss eine ganze Zahl sein",
-      "timeoutMin": "Das Zeitlimit muss mindestens 1 Sekunde betragen",
-      "timeoutMax": "Das Zeitlimit darf 1 Stunde (3600 Sekunden) nicht überschreiten",
+      "timeoutRequired": "Geben Sie einen Timeout ein",
+      "timeoutWhole": "Der Timeout muss eine ganze Zahl sein",
+      "timeoutMin": "Der Timeout muss mindestens 1 Sekunde betragen",
+      "timeoutMax": "Der Timeout darf 1 Stunde (3600 Sekunden) nicht überschreiten",
       "exitCodeWhole": "Der Exit-Code muss eine nicht negative ganze Zahl sein",
       "exitCodeDuplicate": "Exit-Code {{code}} ist doppelt"
     },
@@ -1031,7 +1059,7 @@
       "button": "Breeze AI"
     },
     "parameters": {
-      "emptyPrefix": "Noch keine Parameter. Mit Parametern können Benutzer zur Laufzeit Werte angeben – verweisen Sie sie in Ihrem Skript als",
+      "emptyPrefix": "Noch keine Parameter. Mit Parametern können Benutzer zur Laufzeit Werte angeben – im Skript verwenden Sie sie als",
       "emptyMiddle": "(PowerShell/Bash) oder",
       "emptySuffix": "(Python).",
       "sourceAriaLabel": "Quelle für Parameter {{index}}",
@@ -1043,7 +1071,7 @@
     },
     "exitCodeSeverity": {
       "emptyPrefix": "Ordnen Sie spezifische Exit-Codes den Schweregraden von Warnungen zu. Wenn ein unbeaufsichtigter Lauf (geplant, Automatisierung, Richtlinie oder durch eine Warnung ausgelöst) einen dieser Codes zurückgibt, wird eine Warnung mit dem konfigurierten Schweregrad ausgelöst; manuelle Läufe lösen nie eine aus. Ein späterer Lauf, der sauber endet, löst sie auf. Wählen Sie",
-      "suppressAlert": "Alarm unterdrücken",
+      "suppressAlert": "Warnung unterdrücken",
       "emptySuffix": "um einen Code als informativ zu markieren (keine Warnung). Ein nicht aufgeführter Exit-Code ungleich null verwendet den nächstniedrigeren aufgeführten Schweregrad oder „Mittel“.",
       "suppressHint": "Warnung unterdrücken – Der Exit-Code wird als Information behandelt, es wird kein Vorfall ausgelöst."
     },
@@ -1071,17 +1099,17 @@
     },
     "parameterTypes": {
       "string": "Text",
-      "number": "Nummer",
+      "number": "Zahl",
       "boolean": "Boolescher Wert",
-      "select": "Auswählen"
+      "select": "Auswahl"
     },
     "severity": {
       "critical": "Kritisch",
       "high": "Hoch",
       "medium": "Mittel",
       "low": "Niedrig",
-      "info": "Infos",
-      "__suppress__": "Alarm unterdrücken"
+      "info": "Info",
+      "__suppress__": "Warnung unterdrücken"
     },
     "os": {
       "windows": "Windows",
@@ -1131,10 +1159,10 @@
     "customFieldHelp": {
       "title": "Benutzerdefinierte Felder lesen und schreiben",
       "readLabel": "Lesen:",
-      "read": "Binden Sie einen Parameter an ein benutzerdefiniertes Feld (Quelle „Aus einem Gerätefeld“). Der Wert kommt als Umgebungsvariable an",
+      "read": "Binden Sie einen Parameter an ein benutzerdefiniertes Feld (Quelle „Aus einem benutzerdefinierten Gerätefeld“). Der Wert kommt an als Umgebungsvariable",
       "readPlaceholders": "und als Platzhalter",
       "writeLabel": "Schreiben:",
-      "write": "Geben Sie eine Zeile auf stdout in der Form aus",
+      "write": "Geben Sie auf stdout eine Zeile in dieser Form aus:",
       "writeGate": "Für das Feld muss unter Einstellungen → Benutzerdefinierte Felder „Skripte dürfen dieses Feld schreiben“ aktiviert sein. Werte werden gegen den Feldtyp geprüft; abgelehnte Schlüssel erscheinen in den Ausführungsdetails.",
       "secretCaveat": "Der geschriebene Wert erscheint auch in der gespeicherten Skriptausgabe — schreiben Sie so niemals ein Geheimnis. Verwenden Sie stattdessen eine geheime Variable.",
       "insertExample": "Beispiel einfügen",
@@ -1260,7 +1288,7 @@
       "importFromLibrary": "Aus Bibliothek importieren",
       "newScript": "Neues Skript",
       "createScript": "Skript erstellen",
-      "deleting": "Löschen..."
+      "deleting": "Wird gelöscht..."
     },
     "empty": {
       "title": "Noch keine Skripte",
@@ -1281,6 +1309,10 @@
       "undone_other": "Die {{formatted}} Skripte wurden nicht gelöscht.",
       "tooLate_one": "Zu spät zum Rückgängigmachen: „{{name}}“ wird bereits gelöscht.",
       "tooLate_other": "Zu spät zum Rückgängigmachen: Die {{formatted}} Skripte werden bereits gelöscht."
+    },
+    "copy": {
+      "target": "Kopieren in",
+      "message": "Die Kopie gehört zu einer einzelnen Organisation. Wählen Sie aus, zu welcher."
     },
     "library": {
       "target": "Importieren in",
@@ -1305,6 +1337,9 @@
     "exportTitle": "Skript-Bundle exportieren",
     "exportDescription": "Skripte auswählen, um sie als portables JSON-Bundle herunterzuladen.",
     "exportSelected": "{{count}} ausgewählte exportieren",
+    "exportSearch": "Skripte suchen",
+    "exportChosen": "{{chosen}} von {{total}} ausgewählt. Ein Bundle enthält höchstens {{max}} Skripte.",
+    "exportObjects": "Skripte",
     "exportEmpty": "Keine Skripte zum Exportieren verfügbar.",
     "incomplete": "Diese Liste ist nicht vollständig: Sie zeigt {{shown}} Skripte, und es gibt weitere. „Alle auswählen“ umfasst nur die angezeigten Skripte.",
     "loadFailed": "Die Skripte konnten nicht geladen werden",
@@ -1353,7 +1388,7 @@
     "noDevices": "Keine kompatiblen Geräte",
     "devicesLoadFailed": "Geräte konnten nicht geladen werden",
     "deviceStatus": {
-      "offline": "nicht verbunden",
+      "offline": "offline",
       "maintenance": "Wartung"
     },
     "run": "Testlauf starten",

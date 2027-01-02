@@ -11,6 +11,19 @@
     "elevated": "Une planification ne peut pas exécuter un script avec des privilèges élevés. Choisissez une autre identité.",
     "identity": "Vous ne pouvez plus choisir l’identité. Prenez celle du script."
   },
+  "osMismatch": {
+    "title": "Certains appareils ne peuvent pas exécuter ce script",
+    "question_one": "{{count}} appareil choisi a un système que {{script}} ne prend pas en charge :",
+    "question_other": "{{count}} appareils choisis ont un système que {{script}} ne prend pas en charge :",
+    "more_one": "et {{count}} de plus",
+    "more_other": "et {{count}} de plus",
+    "unknown_one": "Le système de {{count}} autre appareil n’est pas connu ici. Il reste dans la planification et peut aussi échouer.",
+    "unknown_other": "Le système de {{count}} autres appareils n’est pas connu ici. Ils restent dans la planification et peuvent aussi échouer.",
+    "result": "Si vous les gardez, chaque exécution de la planification est marquée comme échouée pour ces appareils.",
+    "leaveOut": "Les exclure de la planification",
+    "keep": "Les garder",
+    "notice": "Chaque exécution d’une planification est marquée comme échouée pour les appareils dont le système n’est pas pris en charge par le script."
+  },
   "limitPerOrganization": "La limite de 500 s’applique à chaque organisation lors de l’exécution.",
   "checking": "Lecture de l’organisation des appareils…",
   "checkFailed": "L’organisation des appareils n’a pas pu être lue. Réessayez.",

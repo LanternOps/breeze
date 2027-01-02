@@ -20,6 +20,7 @@ import {
   type ScriptLaneEnableSaveBody,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { useJwtClaims } from '@/lib/authScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -344,9 +345,21 @@ export default function ScriptAuthoringPage() {
   }, [orgId, clearOrg, stableT]);
 
   // On its own, so that its Retry leaves the organization's unsaved edits alone. `saved` as above.
+  const jwt = useJwtClaims();
+  const whoIsKnown = jwt.status === 'resolved';
+  // Refused by the server: the card then shows the ceiling from the organization's own answer, read-only.
+  const partnerRefused = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
   const partnerReadSeq = useRef(0);
   const loadPartner = useCallback(async (saved?: PartnerDraft) => {
     const seq = ++partnerReadSeq.current;
+    if (partnerRefused) {
+      setPartnerAccess('readOnly');
+      setPartnerId(null);
+      setPartnerPolicy(null);
+      setPartnerDraft(null);
+      setPartnerReading(false);
+      return;
+    }
     setPartnerReading(true);
     let body: PartnerGetResponse | null = null;
     let access: PartnerAccess = 'notRead';
@@ -356,9 +369,7 @@ export default function ScriptAuthoringPage() {
         body = (await res.json()) as PartnerGetResponse;
         access = body.canManage ? 'manage' : 'readOnly';
       } else if (res.status === 403 || res.status === 400) {
-        // EXPECTED for an org-scoped token (403) and for a caller without a
-        // partner (400), and Retry would change neither: the card then shows
-        // the ceiling from the organization's own answer, read-only.
+        // Retry would change neither: read-only, as for a person of an organization.
         access = 'readOnly';
       }
     } catch (err) {
@@ -382,7 +393,7 @@ export default function ScriptAuthoringPage() {
     }
     // A read that failed takes nothing away: the form waits, locked, for Retry.
     setPartnerReading(false);
-  }, []);
+  }, [partnerRefused]);
 
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
@@ -397,11 +408,12 @@ export default function ScriptAuthoringPage() {
   newestLoadOrg.current = loadOrg;
 
   useEffect(() => {
-    void load();
-    // `load` is itself memoized on [orgId, stableT], and `stableT` never
-    // changes identity (#3632), so this re-runs only when the org actually
-    // changes, not on a locale switch.
-  }, [load]);
+    // Until the token is there, nobody knows whether the partner's policy may be asked for.
+    if (whoIsKnown) void load();
+    // `load` is itself memoized on [orgId, stableT, partnerRefused], and `stableT`
+    // never changes identity (#3632), so this re-runs only when the org or the
+    // person actually changes, not on a locale switch.
+  }, [load, whoIsKnown]);
 
   const ensureReauthTier = useCallback(async (): Promise<ReauthTier | null> => {
     if (reauthTier) return reauthTier;
@@ -837,7 +849,7 @@ export default function ScriptAuthoringPage() {
         </div>
 
         {!partnerCeilingPresent && (
-          <p className="text-xs text-amber-600 dark:text-amber-400 italic">{t('scriptAuthoringPage.partnerCard.missing')}</p>
+          <p className="text-xs text-warning-ink italic">{t('scriptAuthoringPage.partnerCard.missing')}</p>
         )}
 
         {siteLimited && mayChange && orgId && <SiteLimitNotice about="scriptAuthoring" />}

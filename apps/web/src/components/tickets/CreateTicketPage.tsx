@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { ListFetchError } from '../../lib/fetchAllSites';
@@ -13,7 +13,7 @@ import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { coerceFormResponses, type TicketFormField } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
-import { resolvedFormattingLocale } from '@/lib/i18n/format';
+import { formatList } from '@/lib/i18n/format';
 import CreateTicketDeviceField from './CreateTicketDeviceField';
 import TicketFormFields from './TicketFormFields';
 import { FieldReadFailed, TICKET_FIELD_CLASS, TicketCategoryField, TicketDescriptionField, TicketPriorityField, TicketSubjectField, ticketDraftBody, useTicketCategories } from './ticketDraft';
@@ -116,13 +116,24 @@ export default function CreateTicketPage() {
   const [deviceLinkFailed, setDeviceLinkFailed] = useState(false);
   // Without it the device list is refused, so no device is offered.
   const { permissions, can } = usePermissions();
-  const mayLinkDevice = !permissions || can('devices', 'read');
+  const mayLinkDevice = can('devices', 'read');
+  // The shell reads them once for a session. A link that waits for them asks itself,
+  // to know when that has ended: a read that failed must not hold the ticket.
+  const awaitsPermissions = !!linkedDeviceId && !permissions;
+  const [permissionsReadEnded, setPermissionsReadEnded] = useState(false);
+  useEffect(() => {
+    if (!awaitsPermissions) return;
+    let gone = false;
+    setPermissionsReadEnded(false);
+    void fetchAndApplyPreferences().then(() => { if (!gone) setPermissionsReadEnded(true); });
+    return () => { gone = true; };
+  }, [awaitsPermissions]);
   const selectedForm = forms.find((f) => f.id === formId) ?? null;
   const deviceOptions = useDeviceOptions({
     search: deviceSearch,
     orgId: orgId || undefined,
     includeIds: [deviceId, linkedDeviceId].filter(Boolean),
-    enabled: !!orgId,
+    enabled: !!orgId && mayLinkDevice,
   });
 
   const loadOptions = useCallback(async () => {
@@ -194,15 +205,19 @@ export default function CreateTicketPage() {
   // - 'error' gives the link up, so the field does not stay locked.
   // Both say that the ticket has no device.
   // 'loading' and 'stale' still show the previous query's options and decide
-  // nothing. In the pass where the organization changes, even the state is
-  // the previous organization's, so that pass is skipped.
-  const linkedDeviceOrg = useRef(orgId);
+  // nothing. In the pass where the organization changes, or where the list is
+  // first asked for, even the state is the previous one, so that pass is skipped.
+  // A list that is not asked for says 'truncated' too: while the permissions
+  // are not known, that is no answer about the device. When their read has ended
+  // without them, the link is given up as well.
+  const linkedDeviceScope = useRef({ orgId, mayLinkDevice });
   useEffect(() => {
-    if (linkedDeviceOrg.current !== orgId) {
-      linkedDeviceOrg.current = orgId;
+    const before = linkedDeviceScope.current;
+    if (before.orgId !== orgId || before.mayLinkDevice !== mayLinkDevice) {
+      linkedDeviceScope.current = { orgId, mayLinkDevice };
       return;
     }
-    if (!orgId || !linkedDeviceId) return;
+    if (!orgId || !linkedDeviceId || (!permissions && !permissionsReadEnded)) return;
     const state = deviceOptions.state;
     const found = (state === 'ready' || state === 'truncated') && deviceOptions.options.some((d) => d.id === linkedDeviceId);
     if (!found && state !== 'truncated' && state !== 'error') return;
@@ -210,7 +225,7 @@ export default function CreateTicketPage() {
     setPrefilledDeviceId(found ? linkedDeviceId : '');
     setDeviceLinkFailed(!found);
     setLinkedDeviceId('');
-  }, [orgId, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
+  }, [orgId, mayLinkDevice, permissions, permissionsReadEnded, linkedDeviceId, deviceOptions.state, deviceOptions.options, setLinkedDeviceId]);
 
   // Contacts and portal users follow the organization. Reset
   // the selection on org change so a stale requester from the previous org can't
@@ -545,7 +560,7 @@ export default function CreateTicketPage() {
           ? t('createTicketPage.orgChange.title', { org: orgs.find((o) => o.id === askedOrg)?.name })
           : t('createTicketPage.orgChange.titleNone')}
         message={t('createTicketPage.orgChange.message', {
-          items: new Intl.ListFormat(resolvedFormattingLocale(), { style: 'long', type: 'conjunction' }).format(askedOrg === null ? [] : clearedByOrgChange()),
+          items: formatList(askedOrg === null ? [] : clearedByOrgChange()),
         })}
         confirmLabel={t('createTicketPage.orgChange.confirm')}
         cancelLabel={t('createTicketPage.orgChange.keep')}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Info, Loader2, RefreshCw, Sparkles, ChevronRight } from 'lucide-react';
+import { Info, Loader2, Sparkles, ChevronRight } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
@@ -34,7 +34,7 @@ import { useListSelection } from '../shared/list/useListSelection';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { NoMatchState } from '../shared/states/NoMatchState';
-import { StateRegion } from '../shared/states/StateRegion';
+import { StateRegion, borrow } from '../shared/states/StateRegion';
 import { showToast } from '../shared/Toast';
 
 const findingId = (finding: FleetFinding): string => finding.id;
@@ -46,9 +46,13 @@ interface FindingsFeedProps {
   /** Opens one run of the open finding, and `runsRevision` says when to read its history again. */
   onOpenRun?: (runId: string) => void;
   runsRevision?: number;
+  /** Counts up when the page's Refresh was pressed; `onReading` says whether the list is being read. */
+  refreshes?: number;
+  onReading?: (reading: boolean) => void;
 }
 
-export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: FindingsFeedProps) {
+/** The findings of the page that names them: the heading and Refresh are the page's. */
+export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision, refreshes = 0, onReading }: FindingsFeedProps) {
   const { t } = useTranslation('common');
 
   // The list follows the organization switcher (#13852). With one organization
@@ -82,8 +86,18 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
   const view = JSON.stringify([switcherOrgId, filter, filterHash.unreadableFilter ?? null]);
   const query = findingListQuery(held ? null : filter, switcherOrgId);
   const list = useFindingsList({ view, query, canRead: filterHash.ready && scopeResolved && !held });
-  const { applyChanges } = list;
+  const { applyChanges, reading } = list;
   const findings = held ? null : list.rows;
+
+  const reload = useRef(list.reload);
+  reload.current = list.reload;
+  const shownRefreshes = useRef(refreshes);
+  useEffect(() => {
+    if (shownRefreshes.current === refreshes) return;
+    shownRefreshes.current = refreshes;
+    reload.current();
+  }, [refreshes]);
+  useEffect(() => onReading?.(reading), [onReading, reading]);
 
   // ─── The open finding ───────────────────────────────────────────────────
 
@@ -166,7 +180,6 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
   useListFocus(focusRoot, t('longTail.fleet.FindingsFeed.title'));
 
   // The button that opened the question goes with the ticks: focus stays in this part of the page.
-  const titleRef = useRef<HTMLHeadingElement>(null);
   const answered = useRef(false);
   const nothingLeft = question?.findings.length === 0;
   useEffect(() => {
@@ -178,8 +191,11 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
   useEffect(() => {
     if (question || !answered.current) return;
     answered.current = false;
-    if (!document.activeElement || document.activeElement === document.body) titleRef.current?.focus();
-  }, [question]);
+    const root = focusRoot.current;
+    if (!root || (document.activeElement && document.activeElement !== document.body)) return;
+    borrow(root, { tabindex: '-1', role: 'group', 'aria-label': t('longTail.fleet.FindingsFeed.title') });
+    root.focus();
+  }, [question, t]);
 
   const dismissAsked = async (note: string) => {
     if (!question || dismissing) return;
@@ -230,6 +246,7 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
             title={cleanTitle}
             description={t('longTail.fleet.FindingsFeed.empty.bodyClean')}
             variant="plain"
+            headingLevel={2}
             testId="findings-empty"
           />
         )}
@@ -317,28 +334,6 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision }: F
 
   return (
     <div ref={focusRoot} className="rounded-lg border bg-card shadow-xs" data-testid="findings-feed">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
-        <div>
-          <h2 ref={titleRef} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold focus:outline-none">
-            <Sparkles className="h-5 w-5 text-primary" />
-            {t('longTail.fleet.FindingsFeed.title')}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('longTail.fleet.FindingsFeed.description')}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={list.reload}
-          data-testid="findings-refresh"
-          className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors hover:bg-muted"
-        >
-          <RefreshCw className={cn('h-4 w-4', list.reading && 'animate-spin')} />
-          {t('actions.refresh')}
-        </button>
-      </div>
-
       {/* Stays mounted and usable whatever becomes of the list under it. */}
       <div className="flex border-b p-4">
         <FindingFilterBar state={filterHash} supports={supports} byOrganization={byOrganization} />
@@ -437,7 +432,7 @@ function FindingRow({ finding, onSelect, box }: {
           />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="truncate text-sm font-medium">{finding.title}</span>
+              <span className="min-w-0 wrap-break-word text-sm font-medium">{finding.title}</span>
               <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
                 {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
               </span>

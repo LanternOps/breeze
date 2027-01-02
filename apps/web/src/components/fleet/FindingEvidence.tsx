@@ -3,6 +3,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import type { FleetFindingKind, FleetFindingMember } from '@/services/fleetFindings';
 import { familyLabel, formatMetricValue } from '../devices/anomalyEpisodeSentence';
 import { EntityLink } from '../shared/EntityLink';
+import { anomalyKindLabel } from '../devices/AnomalyEpisodeCard';
 
 // The evidence of a finding is written by the job that found it (`producers.ts`
 // in the API's fleetFindings), one form for each kind. A known form is shown as
@@ -41,8 +42,9 @@ export function FindingEvidence({ kind, evidence, members }: Props) {
   if (kind === 'metric_anomaly_pattern') {
     const family = text(values.metricFamily);
     const max = num(values.maxScore);
+    const anomalyKind = text(values.anomalyType);
     fact(t('longTail.fleet.FindingEvidence.metric'), family && familyLabel(family, t));
-    fact(t('longTail.fleet.FindingEvidence.pattern'), text(values.anomalyType)?.replace(/_/g, ' ') ?? null);
+    fact(t('longTail.fleet.FindingEvidence.pattern'), anomalyKind === null ? null : anomalyKindLabel(anomalyKind, t));
     fact(t('longTail.fleet.FindingEvidence.highestScore'), max === null ? null : score(max));
   } else if (kind === 'log_correlation') {
     fact(t('longTail.fleet.FindingEvidence.occurrences'), count(values.totalOccurrences));

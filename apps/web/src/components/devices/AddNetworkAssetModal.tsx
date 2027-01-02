@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 
 // #5213 W02/W03 — hand-enter a network asset. A manual asset IS a
 // discovered_assets row (source='manual'), so this form posts the same
@@ -60,6 +62,7 @@ interface AddNetworkAssetModalProps {
 
 export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defaultSiteId }: AddNetworkAssetModalProps) {
   const { t } = useTranslation('devices');
+  const mayAddCheck = usePermissions().can('alerts', 'write');
   const { currentOrgId, sites, fetchSites } = useOrgStore();
   const orgSites = sites.filter((s) => s.orgId === currentOrgId);
 
@@ -118,6 +121,10 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defau
     onClose();
   };
 
+  // The site fills itself in, and a type is one choice: only text is asked about.
+  const typed = [label, ipAddress, hostname, url, macAddress, manufacturer, model, tags, notes].some((text) => text.trim() !== '');
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: isOpen && !createdAsset && typed, busy: submitting, onClose: handleClose });
+
   const urlRequired = URL_REQUIRED_TYPES.has(assetType);
   const hasIdentity = urlRequired
     ? Boolean(url.trim())
@@ -159,8 +166,9 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defau
         errorFallback: t('addNetworkAssetModal.toasts.createFailed'),
       });
       onCreated?.(result.id);
-      if (urlRequired) {
-        // Website/service: offer the HTTP-check hand-off instead of closing.
+      if (urlRequired && mayAddCheck) {
+        // Website/service: offer the HTTP-check hand-off instead of closing, to
+        // people who may create a monitor.
         // The list has already been refreshed via onCreated above.
         setCreatedAsset({ id: result.id, url: payload.url ?? '' });
       } else {
@@ -177,7 +185,8 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defau
   };
 
   return (
-    <Dialog open={isOpen} onClose={handleClose} title={t('addNetworkAssetModal.title')} maxWidth="lg">
+    <>
+    <Dialog open={isOpen} onClose={requestClose} title={t('addNetworkAssetModal.title')} maxWidth="lg">
       <div className="p-6">
         <h2 className="mb-4 text-lg font-semibold">{t('addNetworkAssetModal.title')}</h2>
         {createdAsset ? (
@@ -401,8 +410,9 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defau
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={handleClose}
-              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+              onClick={requestClose}
+              disabled={submitting}
+              className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
               {t('common:actions.cancel')}
             </button>
@@ -419,5 +429,7 @@ export default function AddNetworkAssetModal({ isOpen, onClose, onCreated, defau
         )}
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

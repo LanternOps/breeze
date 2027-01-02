@@ -2,6 +2,8 @@ import type { BrowserContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { AiAgentsPage } from '../pages/AiAgentsPage';
 import { waitForLoginFormReady } from '../pages/hydration';
+import { sql } from '../helpers/devicesListPreview';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * `/settings/ai-agents` — the four-step guided create flow (`AgentCreateFlow.tsx`,
@@ -69,9 +71,11 @@ async function readAccessToken(page: Page): Promise<string> {
       await page.waitForURL((url) => !/\/login/.test(url.pathname), { timeout: 30_000 });
     }
     await expect.poll(() => token, {
-      message: () => `an authenticated /api/v1 request from the app (at ${page.url()}; seen: ${seen.join(', ') || 'none'})`,
+      message: 'an authenticated /api/v1 request from the app',
       timeout: 30_000,
-    }).toBeTruthy();
+    }).toBeTruthy().catch((err: Error) => {
+      throw new Error(`${err.message}\nat ${page.url()}; seen: ${seen.join(', ') || 'none'}`);
+    });
   } finally {
     page.off('request', onRequest);
   }
@@ -97,6 +101,7 @@ test.beforeAll(async ({ browser }) => {
   // rotation and one of them is signed out. A fresh context signs in on its
   // own and holds its own cookie; `readAccessToken` performs that login.
   ctx = await browser.newContext();
+  await skipProductTour(ctx);
   page = await ctx.newPage();
   token = await readAccessToken(page);
   const res = await page.request.get('/api/v1/ai/agents/tool-catalog', {
@@ -113,6 +118,8 @@ test.afterAll(async () => {
     await page.request.delete(`/api/v1/ai/agents/${createdAgentId}`, {
       headers: { authorization: `Bearer ${token}` },
     });
+    // Deleting only disables it, and a disabled agent keeps its kind: each run would use one up.
+    sql(`DELETE FROM ai_agents WHERE id = '${createdAgentId}';`);
     createdAgentId = null;
   }
   await ctx?.close();

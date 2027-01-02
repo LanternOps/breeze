@@ -12,6 +12,7 @@ vi.mock('@/components/wisp/WispTalkButton', () => ({ default: () => null }));
 
 import InvoiceWorkspace from './InvoiceWorkspace';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { expectReadable } from '../../testUtils/themeContrast';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -216,6 +217,9 @@ describe('the frame of an invoice', () => {
   it('shows money that is not applied on every tab, once', async () => {
     open({ ...invoice('draft'), unappliedCount: 2 } as never);
     expect(await screen.findAllByTestId('autopay-unapplied-banner')).toHaveLength(1);
+    const { className } = screen.getByTestId('autopay-unapplied-banner');
+    expect(className).not.toContain('bg-amber-50');
+    expectReadable('money that is not applied', className, [], ['page']);
     fireEvent.click(screen.getByTestId('invoice-tab-preview'));
     expect(screen.getAllByTestId('autopay-unapplied-banner')).toHaveLength(1);
   });

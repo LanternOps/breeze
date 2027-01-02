@@ -47,6 +47,17 @@ beforeEach(() => {
   fetchMock.mockReset();
 });
 
+describe('the mail address of a deletion request', () => {
+  it('breaks at the @ before it breaks inside a word', async () => {
+    serve({ count: 1 });
+    render(<AccountDeletionRequestsList />);
+    const mail = within(await adminRow('Member 1')).getByText('u1@example.test');
+    expect(mail.innerHTML).toBe('u1<wbr>@example.test');
+    expect(mail).toHaveClass('break-words');
+    expect(mail).not.toHaveClass('break-all');
+  });
+});
+
 describe('the pages of the deletion requests', () => {
   it('say how many requests there are and reach the last one', async () => {
     serve({ count: 60 });

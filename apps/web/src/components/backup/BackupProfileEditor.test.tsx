@@ -32,6 +32,11 @@ const open = () => {
 };
 
 describe('BackupProfileEditor: fields with their label (#14905)', () => {
+  it('no switch is squeezed beside a long text', () => {
+    open();
+    for (const control of screen.getAllByRole('switch')) expect(control).toHaveClass('shrink-0');
+  });
+
   it('names the backup type of SQL Server', async () => {
     open();
     const type = screen.getByRole('combobox', { name: 'Backup type' });
@@ -92,5 +97,25 @@ describe('BackupProfileEditor: Save', () => {
     await act(async () => answer({ ok: false, status: 409, json: async () => ({ error: 'This name is taken' }) } as Response));
     await waitFor(() => expectReady(save));
     expect(save).toHaveFocus();
+  });
+});
+
+describe('BackupProfileEditor: leaving', () => {
+  it('asks about leaving the page, not about closing a window (SB28)', async () => {
+    open();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Servers');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const question = await screen.findByTestId('settings-discard-dialog');
+    expect(question).toHaveTextContent('Leave this page and discard them?');
+    expect(question).not.toHaveTextContent(/window/);
+  });
+
+  it('names what each Add button adds', () => {
+    open();
+    for (const name of ['Paths', 'Exclusion patterns', 'Exclude databases', 'Exclude VMs']) {
+      expect(screen.getByRole('button', { name: `Add: ${name}` })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
   });
 });

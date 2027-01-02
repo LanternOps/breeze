@@ -70,9 +70,12 @@ function stateLabel(t: T, state: AiOperatorTaskStepDto['state']): string {
   }
 }
 
-function waitReasonWords(t: T, reason: AiOperatorWaitReason): string {
+/** The step of a task that is one action, approved as such; the other steps are parts of an approved plan. */
+const ONE_ACTION = 'execute';
+
+function waitReasonWords(t: T, reason: AiOperatorWaitReason, stepKey: string): string {
   switch (reason) {
-    case 'approval': return t('taskPanels.steps.waitingApproval');
+    case 'approval': return stepKey === ONE_ACTION ? t('taskPanels.steps.waitingActionApproval') : t('taskPanels.steps.waitingApproval');
     case 'maintenance_window': return t('taskPanels.steps.waitingMaintenanceWindow');
     case 'execution': return t('taskPanels.steps.waitingExecution');
     case 'information': return t('taskPanels.steps.waitingOther', { reason: t('operatorTaskDetail.waitReason.information') });
@@ -143,7 +146,7 @@ export default function OperatorTaskSteps({ task }: OperatorTaskStepsProps) {
                       </p>
                     )}
                     {waiting && !human && current && task.waitReason && (
-                      <p className="mt-1">{waitReasonWords(t, task.waitReason)}</p>
+                      <p className="mt-1">{waitReasonWords(t, task.waitReason, stepKey)}</p>
                     )}
                     {/* The server's bounded detail, verbatim — e.g. the checklist item, or who completed it. */}
                     {row.detail && <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{row.detail}</p>}

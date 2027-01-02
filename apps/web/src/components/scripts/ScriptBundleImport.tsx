@@ -7,11 +7,12 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '@/lib/runAction';
 import { Dialog } from '../shared/Dialog';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { listRowSelection } from '../shared/list/rowSelection';
 import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 import { useListSelection } from '../shared/list/useListSelection';
 import { showToast } from '../shared/Toast';
-import { loadErrorFromStatus, ReadRegion, useRead } from '../shared/states';
+import { loadErrorFromStatus, NoMatchState, ReadRegion, useRead } from '../shared/states';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { formatNumber } from '@/lib/i18n/format';
 import { asList } from '@/lib/asList';
@@ -100,13 +101,18 @@ export function ScriptBundleExportModal({
 }) {
   const { t } = useTranslation('scripts');
   const [exporting, setExporting] = useState(false);
-  const list = useRead(isOpen ? 'scripts' : null, loadExportableScripts);
+  const [search, setSearch] = useState('');
+  // Up to 50 pages one after the other.
+  const list = useRead(isOpen ? 'scripts' : null, loadExportableScripts, { timeoutMs: 120_000 });
   const listed = list.data?.scripts;
   const scripts = listed ?? [];
   const presentIds = useMemo(() => listed && new Set(listed.map(scriptId)), [listed]);
   const selection = useListSelection<ExportableScript>({ getRowId: scriptId, resetKey: 'export', presentIds });
-  const limit = { max: MAX_BUNDLE_SCRIPTS, reason: t('bundle.exportLimit', { max: MAX_BUNDLE_SCRIPTS }) };
-  const ticks = listRowSelection(selection, { rows: scripts, getRowId: scriptId, rowLabel: scriptName, limit });
+  // What is chosen stays over a search and counts towards the limit; "Select all" and a range take the scripts shown.
+  const needle = search.trim().toLowerCase();
+  const shown = needle ? scripts.filter(script => script.name.toLowerCase().includes(needle)) : scripts;
+  const limit = { max: MAX_BUNDLE_SCRIPTS, reason: t('bundle.exportLimit', { max: MAX_BUNDLE_SCRIPTS }), of: scripts };
+  const ticks = listRowSelection(selection, { rows: shown, getRowId: scriptId, rowLabel: scriptName, limit });
   const chosen = scripts.filter(script => selection.isSelected(script.id));
 
   if (!isOpen) return null;
@@ -148,8 +154,16 @@ export function ScriptBundleExportModal({
         </div>
 
         {scripts.length > 0 && (
-          <div className="border-b px-6 py-2">
-            <SelectPageBox selection={ticks} testId="bundle-export-select-all" label={t('common:list.selection.selectAll')} />
+          <div className="space-y-2 border-b px-6 py-2">
+            <SearchBox framed className="sm:w-full" value={search} onChange={setSearch} scope={t('bundle.exportSearch')} testId="bundle-export-search" />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <SelectPageBox selection={ticks} testId="bundle-export-select-all" label={t('common:list.selection.selectAll')} disabled={shown.length === 0} />
+              {scripts.length > MAX_BUNDLE_SCRIPTS && (
+                <p className="text-sm text-muted-foreground" data-testid="bundle-export-chosen">
+                  {t('bundle.exportChosen', { chosen: formatNumber(chosen.length), total: formatNumber(scripts.length), max: formatNumber(MAX_BUNDLE_SCRIPTS) })}
+                </p>
+              )}
+            </div>
             <span role="status" className="sr-only">{selection.announcement}</span>
           </div>
         )}
@@ -174,8 +188,9 @@ export function ScriptBundleExportModal({
                       {t('bundle.incomplete', { shown: formatNumber(scripts.length) })}
                     </p>
                   )}
+                  {shown.length === 0 && <NoMatchState object={t('bundle.exportObjects')} size="sm" testId="bundle-export-no-match" />}
                   <ul className="space-y-1">
-                    {scripts.map(script => (
+                    {shown.map(script => (
                       <li key={script.id}>
                         <label className="flex cursor-pointer select-none items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
                           <SelectRowBox row={script} id={script.id} selection={ticks} testId={`bundle-export-check-${script.id}`} />
@@ -193,12 +208,11 @@ export function ScriptBundleExportModal({
           </ReadRegion>
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
-          {scripts.length > MAX_BUNDLE_SCRIPTS && <p className="mr-auto text-sm text-muted-foreground">{limit.reason}</p>}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
           <button
             type="button"
             onClick={onClose}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            className="min-h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
           >
             {t('common:actions.cancel')}
           </button>
@@ -206,7 +220,7 @@ export function ScriptBundleExportModal({
             type="button"
             onClick={handleExport}
             disabled={list.data === null || chosen.length === 0 || exporting}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="bundle-export-submit"
           >
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -439,12 +453,12 @@ export function ScriptBundleImportModal({
                 }}
                 data-testid="bundle-import-folder-input"
               />
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={busy}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-4 py-1 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
                   data-testid="bundle-import-choose-files"
                 >
                   <Upload className="h-4 w-4" />
@@ -454,7 +468,7 @@ export function ScriptBundleImportModal({
                   type="button"
                   onClick={() => folderInputRef.current?.click()}
                   disabled={busy}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-4 py-1 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
                   data-testid="bundle-import-choose-folder"
                 >
                   <Upload className="h-4 w-4" />
@@ -636,12 +650,12 @@ export function ScriptBundleImportModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t px-6 py-4">
           <button
             type="button"
             onClick={handleClose}
             disabled={busy}
-            className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
           >
             {result ? t('common:actions.done') : t('common:actions.cancel')}
           </button>
@@ -653,7 +667,7 @@ export function ScriptBundleImportModal({
                 handleClose();
                 void navigateTo(`/scripts/${only.scriptId}`);
               }}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
               data-testid="bundle-import-open-script"
             >
               <ExternalLink className="h-4 w-4" />
@@ -665,7 +679,7 @@ export function ScriptBundleImportModal({
               type="button"
               onClick={handleImport}
               disabled={!bundle || !preview || busy}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               data-testid="bundle-import-submit"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}

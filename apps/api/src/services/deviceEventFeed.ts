@@ -1,5 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { eq, desc, and, ilike, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
+import { eq, desc, and, ilike, inArray, sql, or, gte, lte, SQL, type Column } from 'drizzle-orm';
 import { db } from '../db';
 import { auditLogs, users } from '../db/schema';
 import { categoryOfAction, resolveEventCategory, startsToRead } from './deviceEventCategories';
@@ -136,6 +136,11 @@ export function mergeFeedPage<T extends { sortKey: string; id: string }>(
 
 export interface DeviceEventFeedFilters {
   search?: string;
+  /**
+   * Codes of actions that `search` names in the language of the page. An entry
+   * with one of them is found like one that has the text; see `knownActions`.
+   */
+  searchActions?: string[];
   /** A name of `deviceEventCategories.ts`; one it does not know finds nothing. */
   category?: string;
   result?: (typeof auditLogs.result.enumValues)[number];
@@ -181,7 +186,7 @@ export async function queryDeviceEventFeed(
   device: { id: string; orgId: string },
   filters: DeviceEventFeedFilters
 ): Promise<DeviceEventFeedPage> {
-  const { search, category, result, initiatedBy, from, to, page, limit, actions, withTotal, includeAutomated } =
+  const { search, searchActions, category, result, initiatedBy, from, to, page, limit, actions, withTotal, includeAutomated } =
     filters;
   const deviceId = device.id;
   const offset = (page - 1) * limit;
@@ -239,8 +244,10 @@ export async function queryDeviceEventFeed(
   // __tests__/integration/deviceEventsFeedIndexes.integration.test.ts.
   const commonConditions: SQL[] = [eq(auditLogs.orgId, device.orgId)];
 
-  // `search` matches only the fields the response returns as stored: the
-  // action (also the one a correcting entry names) and the resource name. The
+  // `search` matches what the response returns as stored, the action (also the
+  // one a correcting entry names) and the resource name, and the actions whose
+  // shown name has every word of it ("Updated device"), here in English and by
+  // `searchActions` in the language of the page. The
   // response returns `details` redacted (AI provenance ids and secrets
   // removed), so other keys of the stored `details` JSON are not matched.
   if (search) {
@@ -249,6 +256,7 @@ export async function queryDeviceEventFeed(
       or(
         matchesAction((action) => ilike(action, term)),
         ilike(auditLogs.resourceName, term),
+        ...namedActionConditions(search, searchActions ?? []),
       )!
     );
   }
@@ -532,9 +540,9 @@ const actionLabels: Record<string, string> = {
   'device.recovery_key.reveal': 'Recovery key revealed',
   'device.recovery_key.rotate': 'Recovery key rotation requested',
   'agent.recovery_keys.submit': 'Recovery keys escrowed',
-  'script.execute': 'Script executed',
+  'script.execute': 'Script run requested',
   'script.execute_group_target': 'Script run on device groups requested',
-  'script.execution.cancel': 'Script execution cancelled',
+  'script.execution.cancel': 'Script run stop requested',
   // #5022 / W05: written by scriptDispatch.ts at DISPATCH time (result:
   // 'dispatched'), same tense discipline as the agent.command.* rows below —
   // the row can't know the run's outcome yet, so the copy doesn't claim one.
@@ -558,7 +566,7 @@ const actionLabels: Record<string, string> = {
   // #3525 W05 — the run-wide stop. The copy says the run was stopped, never
   // that every device stopped: in-flight actions close on their own evidence
   // and execute_command / deployment actions cannot be recalled at all.
-  'automation.run.cancel': 'Automation run cancelled',
+  'automation.run.cancel': 'Automation run stop requested',
   'alert.acknowledge': 'Alert acknowledged',
   'alert.resolve': 'Alert resolved',
   'alert.suppress': 'Alert suppressed',
@@ -584,6 +592,384 @@ const actionLabels: Record<string, string> = {
   'maintenance_occurrence.start': 'Maintenance window started',
   'maintenance_occurrence.end': 'Maintenance window ended',
 };
+
+/**
+ * The names that the Activities tab shows (`admin:audit.actions` of the web
+ * app, English) where the label above and the action code lack one of their
+ * words. Only the search reads them;
+ * deviceEventFeed.search.test.ts compares them with the page's own names.
+ */
+const shownNames: Record<string, string> = {
+  'alert.suppress': 'Suppressed an alert',
+  'patch.bulk_approve': 'Approved several patches',
+  'monitor.check.queue': 'Queued a monitor check',
+  'agent.heartbeat.state_change': 'Device state changed',
+  'agent.mtls.quarantined': 'Quarantined device: certificate',
+  'device.command.cancel': 'Cancelled a command',
+  'device.agent_recovery.request': 'Requested an agent restart through the watchdog',
+  'device.agent_token.rotate': 'Rotated the agent token',
+  'device.move_org.source': 'Moved device to another organization',
+  'device.move_org.target': 'Received device from another organization',
+  'device.move_org.failed': 'Move to another organization failed',
+  'device.site_assignment_confirmed': 'Confirmed the site assignment',
+  'device.site_assignment_unconfirmed': 'Cleared the site assignment confirmation',
+  'device.decommission': 'Removed device',
+  'device.permanent_delete': 'Permanently deleted device',
+  'device.restore': 'Restored device',
+  'device.reinstall.requested': 'Requested reattaching a reinstalled machine',
+  'device.software.uninstall.queue': 'Queued a software uninstall',
+  'device.software.update.queue': 'Queued a software update',
+  'device.filesystem.cleanup.execute': 'Ran a disk cleanup',
+  'device.maintenance.enable': 'Turned on maintenance mode',
+  'device.maintenance.disable': 'Turned off maintenance mode',
+  'device.reliability.baseline_set': 'Set the reliability baseline',
+  'device.reliability.baseline_cleared': 'Cleared the reliability baseline',
+  'script.execution.cancel': 'Requested to stop a script run',
+  'agent.eventlogs.submit': 'Reported event logs',
+  'device.wake_on_lan': 'Requested Wake-on-LAN',
+  'device.dev_push': 'Requested a development build push',
+  'device.recovery_key.rotate': 'Requested a recovery key rotation',
+  'device.create': 'Added device',
+  'device.delete': 'Removed device',
+  'device.archive': 'Archived device',
+  'alert.create': 'Raised alert',
+  'alert.dismiss': 'Dismissed alert',
+  'backup.restore.create': 'Started a restore',
+  'backup.restore.cancel': 'Cancelled a restore',
+  'backup.restore.unattested_override': 'Confirmed restore of an unverified snapshot',
+  'ai.command.executed': 'AI queued a command',
+  'ai.script.executed': 'Requested a script run (with AI or a flow)',
+  'script.run': 'Ran script',
+  'script.execute': 'Requested a script run on device',
+  'script.create': 'Created script',
+  'script.update': 'Updated script',
+  'script.delete': 'Deleted script',
+  'script.execute_group_target': 'Requested a script run on device groups',
+  'automation.run.cancel': 'Requested to stop an automation run',
+  'deployment.create': 'Created a deployment',
+  'deployment.start': 'Started a deployment',
+  'deployment.cancel': 'Cancelled a deployment',
+  'software.deployment.create': 'Created a software deployment',
+  'software.deployment.cancel': 'Cancelled a software deployment',
+  'software.uninstall.queue': 'Queued a software uninstall',
+  'patch.decline': 'Declined a patch',
+  'patch.defer': 'Deferred a patch',
+  'discovery.scan.queue': 'Queued a discovery scan',
+  'device.command.queue': 'Queued a command',
+  'device.reinstall.reattached': 'Reattached a reinstalled machine',
+  'device.tpm_baseline.mismatch_dismissed': 'Dismissed a held TPM key change',
+  'device.patch.install.queue': 'Queued a patch installation',
+  'device.patch.rollback.queue': 'Queued a patch rollback',
+  'device.filesystem.scan': 'Started a filesystem scan',
+  'device.filesystem.cleanup.preview': 'Previewed a disk cleanup',
+  'backup.job.run': 'Started a backup',
+  'backup.job.cancel': 'Cancelled a backup',
+  'device.recovery_key.reveal': 'Revealed a recovery key',
+  session_initiated: 'Session initiated',
+  session_offer_submitted: 'Session offer submitted',
+  session_consent_granted: 'Remote session consent granted',
+  session_consent_denied: 'Remote session declined by user',
+  session_consent_blocked_unanswered: 'Remote session blocked: consent prompt not answered',
+  session_consent_blocked_unavailable: 'Remote session blocked: consent prompt unavailable',
+  session_consent_bypassed: 'Remote session started without an answer to the consent prompt',
+  screen_access_consent_blocked: 'Screen access blocked: device requires user consent',
+  'remote.session.ended_by_user': 'Remote session ended by the user',
+  'terminal.session.summary': 'Terminal session summary',
+  'device.command.mark_failed': 'Marked a command as failed',
+  // Named by the rule of the web page (auditActionRule.ts), or with a text there only.
+  'agent.logs.submit': 'Agent › Logs: submitted',
+  'agent.mtls.renew.confirm_denied': 'Agent › Certificate › Renewal › Confirm: denied',
+  'agent.mtls.renew.confirmed': 'Agent › Certificate › Renewal: confirmed',
+  'agent.mtls.renew.denied': 'Agent › Certificate › Renewal: denied',
+  'agent.patches.installed.submit': 'Agent › Patch › Installed: submitted',
+  'agent.patches.pending.submit': 'Agent › Patch › Pending: submitted',
+  'agent.peripheral_events.submit': 'Agent › Peripheral events: submitted',
+  'agent.source.ip.change_limit_reached': 'Agent › Source › IP › Change limit reached',
+  'agent.source.ip.changed': 'Agent › Source › IP: updated',
+  'agent.token.rotate.confirmed': 'Agent › Token › Rotate: confirmed',
+  'agent.token.suspended': 'Agent › Token: suspended',
+  'ai.script.unattended_run': 'Approved an unattended AI script run',
+  'asset.placement.delete': 'Asset › Placement: deleted',
+  'asset.placement.device_wins': 'Asset › Placement › Device wins',
+  'asset.placement.update': 'Asset › Placement: updated',
+  'assist_request.start': 'Assist request: started',
+  'backup.dispatch.denied': 'Backup › Dispatch: denied',
+  'backup.seed.pause': 'Backup › Seed: paused',
+  'backup.seed.resume': 'Backup › Seed: resumed',
+  'backup.vault.create': 'Backup › Vault: created',
+  'backup.vault.sync': 'Queued a vault sync',
+  'backup.verification.run': 'Started a backup verification',
+  'backup.verification_failed': 'Backup verification: failed',
+  'backup_provider.device.link': 'Backup provider device: linked',
+  'backup_provider.device.unlink': 'Backup provider device: unlinked',
+  'bmr.instant_boot.create': 'Started an instant boot',
+  'bmr.recovery.checked_in': 'Bare-metal recovery › Recovery › Checked in',
+  'bmr.recovery.create': 'Bare-metal recovery › Recovery: created',
+  'bmr.token.create': 'Bare-metal recovery › Token: created',
+  'bmr.vm_restore.create': 'Started a VM restore',
+  'cis.remediation.request': 'CIS › Remediation: requested',
+  'create_registry_key': 'Create registry key',
+  'delete_registry_key': 'Delete registry key',
+  'delete_registry_value': 'Delete registry value',
+  'device.auto_update.set': 'Device › Automatic update: set',
+  'device.backup_capability.regressed': 'Device › Backup capability › Regressed',
+  'device.custom_field.import': 'Device › Custom field: imported',
+  'device.custom_field.update': 'Device › Custom field: updated',
+  'device.elevation.actuate': 'Device › Elevation › Actuate',
+  'device.elevation.actuate.rejected': 'Device › Elevation › Actuate: refused',
+  'device.filesystem.system_cleanup.cancel': 'Device › File system › System cleanup: cancelled',
+  'device.filesystem.system_cleanup.late_result': 'Device › File system › System cleanup › Late result',
+  'device.filesystem.system_cleanup.list': 'Device › File system › System cleanup › List',
+  'device.filesystem.system_cleanup.queue': 'Device › File system › System cleanup: queued',
+  'device.filesystem.system_cleanup.run': 'System cleanup run',
+  'device.function.set': 'Device › Function: set',
+  'device.homebrew_bootstrap': 'Device › Homebrew bootstrap',
+  'device.isolation.break_glass_code_view': 'Device › Isolation › Break glass code: viewed',
+  'device.isolation.dead_man_not_enforced': 'Device › Isolation › Dead man not enforced',
+  'device.isolation.extend': 'Device › Isolation: extended',
+  'device.isolation.policy_group_refused': 'Device › Isolation › Policy group: refused',
+  'device.isolation.refused': 'Device › Isolation: refused',
+  'device.isolation.release': 'Requested the end of device isolation',
+  'device.isolation.release_token_issued': 'Device › Isolation › Release token: issued',
+  'device.isolation.release_token_requirement_not_enforced': 'Device › Isolation › Release token requirement not enforced',
+  'device.isolation.request': 'Device › Isolation: requested',
+  'device.oem_updates.observe': 'Device › Oem updates › Observe',
+  'device.oem_updates.run': 'Requested an OEM update run',
+  'device.pam_reconciliation_reset': 'Requested a PAM reconciliation reset',
+  'device.parked.assigned': 'Device › Parked: assigned',
+  'device.parked.expired': 'Device › Parked: expired',
+  'device.patch.broken_install.dismiss': 'Device › Patch › Broken install: dismissed',
+  'device.patch.install.held_override': 'Device › Patch › Install › Held override',
+  'device.patch.recheck.queue': 'Device › Patch › Recheck: queued',
+  'device.patch.repair.queue': 'Device › Patch › Repair: queued',
+  'device.provision': 'Device › Provisioning',
+  'device.provision.credentials_retired': 'Device › Provisioning › Credentials: retired',
+  'device.provision.fetch': 'Device › Provisioning › Fetch',
+  'device.recovery_key.collect': 'Device › Recovery key › Collect',
+  'device.remote_access_launch_url.issued': 'Device › Remote access launch URL: issued',
+  'device.remote_access_launch_url.scheme_rejected': 'Device › Remote access launch URL › Scheme: refused',
+  'device.role.ai_correction': 'Device › Role › AI correction',
+  'device.role.self_reported_privileged_flip_blocked': 'Device › Role › Self reported privileged flip blocked',
+  'device.software.update.held_override': 'Device › Software › Update › Held override',
+  'device.tpm_attestation.failed': 'Device › TPM attestation: failed',
+  'device.tpm_baseline.mismatch': 'Device › TPM baseline › Mismatch',
+  'device.tpm_baseline.recorded': 'Device › TPM baseline: recorded',
+  'device.wake_on_lan.allow_again': 'Device › Wake on lan › Allow again',
+  'device.warranty.refresh': 'Queued a warranty refresh',
+  'device_command.not_received': 'Device command › Not received',
+  'device_command.redelivered': 'Device command › Redelivered',
+  'device_group.device.pin': 'Device group › Device › Pin',
+  'device_group.device.remove': 'Device group › Device: removed',
+  'device_group.device.unpin': 'Device group › Device › Unpin',
+  'diagnostic_access.approved': 'Diagnostic access: approved',
+  'diagnostic_access.denied': 'Diagnostic access: denied',
+  'diagnostic_access.directory_list_authorized': 'Diagnostic access › Directory list: authorized',
+  'diagnostic_access.directory_listed': 'Diagnostic access › Directory listed',
+  'diagnostic_access.file_read': 'Diagnostic access › File read',
+  'diagnostic_access.file_read_authorized': 'Diagnostic access › File read: authorized',
+  'diagnostic_access.requested': 'Diagnostic access: requested',
+  'diagnostic_access.revoked': 'Diagnostic access: revoked',
+  'diagnostic_access.self_approval': 'Diagnostic access › Self approval',
+  'disable_scheduled_task': 'Disable scheduled task',
+  'discovery.asset.link': 'Discovery › Asset: linked',
+  'dr.step.bare_metal_rebuild.dispatch': 'Dr step bare metal rebuild dispatch',
+  'edr.endpoint.link': 'EDR endpoint: linked',
+  'edr.endpoint.unlink': 'EDR endpoint: unlinked',
+  'enable_scheduled_task': 'Enable scheduled task',
+  'endpoint_chat.close': 'Device chat: closed',
+  'endpoint_chat.open': 'Device chat: opened',
+  'file.download': 'File: downloaded',
+  'file_copy': 'File: copied',
+  'file_delete': 'File: deleted',
+  'file_mkdir': 'File mkdir',
+  'file_move': 'File: moved',
+  'file_restore': 'File: restored',
+  'file_trash_purge': 'File trash: permanently deleted',
+  'file_upload': 'File: uploaded',
+  'hyperv.backup': 'Hyper-V › Backup',
+  'hyperv.discover': 'Hyper-V › Discover',
+  'hyperv.restore': 'Started a Hyper-V restore',
+  'kill_process': 'Kill process',
+  'ml.remediation_suggestion.execute': 'Requested a suggested remediation',
+  'mobile.device.action': 'Mobile device › Action',
+  'monitor.escalation.reset': 'Monitor › Escalation: reset',
+  'monitor.test': 'Started a monitor test',
+  'mssql.backup': 'SQL Server › Backup',
+  'mssql.discover': 'SQL Server › Discover',
+  'network.change.link_device': 'Network › Change › Device: linked',
+  'patch.advisory.feed_sync': 'Queued a patch advisory sync',
+  'patch.rollback': 'Queued a patch rollback',
+  'patch.version.release': 'Lifted the hold on a patch version',
+  'portal.asset.checkin': 'Portal › Asset › Checkin',
+  'portal.asset.checkout': 'Portal › Asset checkout',
+  'restart_service': 'Restart service',
+  'run_scheduled_task': 'Run scheduled task',
+  'script.proposal.verification_failed': 'Script proposal › Verification: failed',
+  'script.proposal.verified': 'Script proposal: verified',
+  'sensitive_data.scan.dispatch_denied': 'Sensitive data scan › Dispatch: denied',
+  'set_registry_value': 'Set registry value',
+  'software.deployment.retry': 'Requested a retry of a software deployment',
+  'start_service': 'Service: started',
+  'stop_service': 'Service: stopped',
+  'time_sync.enforced': 'Time sync enforced',
+  'vulnerability.remediate': 'Vulnerability › Remediate',
+  'vulnerability.reopen': 'Vulnerability: reopened',
+};
+
+/** The names of the web app (`audit.commands` of `admin.json`) for `agent.command.<type>`, shown as "Queued command: <name>". */
+const shownCommandNames: Record<string, string> = {
+  agent_rollback_v1: 'Roll back the agent',
+  apply_audit_policy_baseline: 'Apply the audit policy baseline',
+  apply_browser_policy: 'Apply browser policy',
+  apply_cis_remediation: 'Apply CIS remediation',
+  backup_restore: 'Restore backup',
+  backup_run: 'Run backup',
+  backup_stop: 'Stop backup',
+  backup_test_restore: 'Test restore',
+  backup_verify: 'Verify backup',
+  bare_metal_rebuild: 'Bare-metal rebuild',
+  bmr_recover: 'Bare-metal recovery',
+  cancel_reboot: 'Cancel scheduled reboot',
+  capture_pprof: 'Capture agent profile',
+  cis_benchmark: 'Run CIS benchmark',
+  collect_audit_policy: 'Collect audit policy',
+  collect_evidence: 'Collect evidence',
+  collect_reliability_metrics: 'Collect reliability metrics',
+  computer_action: 'Computer action',
+  encrypt_file: 'Encrypt file',
+  encryption_collect_keys: 'Collect recovery keys',
+  encryption_rotate_key: 'Rotate recovery key',
+  execute_containment: 'Execute containment',
+  file_copy: 'Copy file',
+  file_delete: 'Delete file',
+  file_mkdir: 'Create folder',
+  file_rename: 'Rename file',
+  file_trash_purge: 'Purge trash',
+  file_trash_restore: 'Restore file from trash',
+  file_write: 'Write file',
+  filesystem_analysis: 'Filesystem analysis',
+  force_reboot: 'Force reboot',
+  hardware_profile: 'Hardware profile',
+  homebrew_bootstrap: 'Install Homebrew',
+  hyperv_backup: 'Hyper-V backup',
+  hyperv_checkpoint: 'Hyper-V checkpoint',
+  hyperv_restore: 'Hyper-V restore',
+  hyperv_vm_state: 'Change Hyper-V VM state',
+  install_patches: 'Install patches',
+  kill_process: 'Kill process',
+  lock: 'Lock signed-in session',
+  manage_startup_item: 'Manage startup item',
+  mssql_backup: 'SQL Server backup',
+  mssql_restore: 'SQL Server restore',
+  mssql_verify: 'Verify SQL Server backup',
+  notify_user: 'Notify user',
+  patch_scan: 'Scan for patches',
+  peripheral_policy_sync: 'Sync peripheral policy',
+  peripheral_policy_sync_v2: 'Sync peripheral policy',
+  quarantine_file: 'Quarantine file',
+  reboot: 'Reboot',
+  reboot_safe_mode: 'Reboot into safe mode',
+  refresh_inventory: 'Refresh inventory',
+  registry_delete: 'Delete registry value',
+  registry_key_create: 'Create registry key',
+  registry_key_delete: 'Delete registry key',
+  registry_set: 'Set registry value',
+  release_containment: 'Release containment',
+  repair_package: 'Repair package',
+  restart_service: 'Restart service',
+  retract_message: 'Retract message',
+  rollback_patches: 'Roll back patches',
+  schedule_reboot: 'Scheduled reboot',
+  script: 'Run script',
+  script_cancel: 'Cancel script',
+  secure_delete_file: 'Securely delete file',
+  security_collect_status: 'Collect security status',
+  security_scan: 'Run security scan',
+  security_threat_quarantine: 'Quarantine threat',
+  security_threat_remove: 'Remove threat',
+  security_threat_restore: 'Restore threat',
+  self_uninstall: 'Uninstall agent',
+  sensitive_data_scan: 'Scan for sensitive data',
+  set_auto_update: 'Set auto update',
+  set_log_level: 'Set log level',
+  shutdown: 'Shutdown',
+  software_install: 'Install software',
+  software_uninstall: 'Uninstall software',
+  software_update: 'Update software',
+  start_service: 'Start service',
+  stop_service: 'Stop service',
+  system_cleanup_list: 'List system cleanup items',
+  system_cleanup_run: 'Run system cleanup',
+  system_state_collect: 'Collect system state',
+  take_screenshot: 'Take screenshot',
+  task_disable: 'Disable scheduled task',
+  task_enable: 'Enable scheduled task',
+  task_run: 'Run scheduled task',
+  terminal_start: 'Start terminal',
+  time_apply_policy: 'Apply time policy',
+  time_resync: 'Sync clock',
+  time_set_timezone: 'Set time zone',
+  update: 'Update agent',
+  vault_configure: 'Configure vault',
+  vault_sync: 'Sync vault',
+  verify_packages: 'Verify packages',
+  vm_instant_boot: 'Instant-boot VM',
+  vm_restore_from_backup: 'Restore VM from backup',
+  vss_writer_list: 'List VSS writers',
+};
+for (const [type, name] of Object.entries(shownCommandNames)) shownNames[`agent.command.${type}`] = `Queued command: ${name}`;
+
+const wordsOf = (text: string): string[] => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** The words of an action for the search: of its label, its code and its shown name. */
+const searchableNames: ReadonlyArray<[action: string, words: string[]]> = [...new Set([...Object.keys(actionLabels), ...Object.keys(shownNames)])]
+  .map((action) => [action, wordsOf(`${actionLabels[action] ?? ''} ${action} ${shownNames[action] ?? ''}`)]);
+
+/** The actions whose name has every word of `search`, in any order; a word may be cut short ("remov"). */
+export function actionsNamed(search: string): string[] {
+  const asked = wordsOf(search);
+  if (asked.length === 0) return [];
+  return searchableNames
+    .filter(([, words]) => asked.every((part) => words.some((word) => word.startsWith(part))))
+    .map(([action]) => action);
+}
+
+/** The codes that the search knows, of those a page sends with it. Another is passed over: the page may be newer. */
+function knownActions(codes: string[]): string[] {
+  const asked = new Set(codes);
+  return asked.size === 0 ? [] : searchableNames.map(([action]) => action).filter((action) => asked.has(action));
+}
+
+/** The page's entry for the queued commands without a name of their own (`agent.command.<type>`); stands for all of them. */
+const ALL_QUEUED_COMMANDS = 'agent.command.*';
+
+/** The words "Queued command", under which the list shows `agent.command.<type>`. */
+const QUEUED_COMMAND = /^\s*queued\s+command\b/i;
+
+function namedActionConditions(search: string, searchActions: string[]): SQL[] {
+  const conditions: SQL[] = [];
+  const actions = [...new Set([...actionsNamed(search), ...knownActions(searchActions)])];
+  if (actions.length > 0) conditions.push(matchesAction((action) => sql`${action} in ${actions}`));
+  // "Queued a command — Run script": the type stands in the name of the thing.
+  const queuedTypes = actions
+    .filter((code) => code.startsWith('agent.command.') && code !== ALL_QUEUED_COMMANDS)
+    .map((code) => code.slice('agent.command.'.length));
+  if (queuedTypes.length > 0) {
+    conditions.push(and(eq(auditLogs.resourceType, 'device_command'), inArray(auditLogs.resourceName, queuedTypes))!);
+  }
+  if (QUEUED_COMMAND.test(search)) {
+    const types = wordsOf(search.replace(QUEUED_COMMAND, ''));
+    conditions.push(matchesAction((action) => and(
+      sql`${action} LIKE ${likePrefixPattern('agent.command.')}`,
+      ...types.map((word) => ilike(action, `%${word}%`)),
+    )!));
+  }
+  if (searchActions.includes(ALL_QUEUED_COMMANDS)) {
+    // The result that an agent sends back is no queued command, and the list does not call it one.
+    conditions.push(matchesAction((action) => sql`(${action} LIKE ${likePrefixPattern('agent.command.')} AND ${action} <> 'agent.command.result.submit')`));
+  }
+  return conditions;
+}
 
 export function formatActionMessage(action: string, resourceName: string | null, result: string): string {
   const label = actionLabels[action];

@@ -5,6 +5,8 @@ import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './Sc
 import { mappingToRows } from './ScriptFormSchema';
 import ScriptProvenancePanel from './ScriptProvenancePanel';
 import { ScriptScope } from './ScriptScope';
+import { ScriptCopyWindow, useCopyOwner } from './ScriptTarget';
+import { scriptLockText, useScriptLock, useScriptOwnerLock } from './useScriptLock';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
 import { useAskedLinks } from './useAskedLinks';
@@ -12,7 +14,7 @@ import { followRun } from './followRun';
 import { deleteScriptsAfterUndo, ScriptDeleteDialog } from './deleteScripts';
 import type { ScriptParameter } from './ScriptFormSchema';
 import type { Script } from './ScriptList';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { PageHeader } from '../shared/PageHeader';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
@@ -72,8 +74,11 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const [scriptScope, setScriptScope] = useState<ScriptScope | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | LoadError>(openedId ? 'loading' : 'ready');
   const [error, setError] = useState<string>();
+  // That an organization is missing is said at its picker, anything else beside Save.
+  const [ownerError, setOwnerError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [asksOwner, setAsksOwner] = useState(false);
 
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(dirty);
@@ -106,8 +111,11 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   }, [leaving]);
   // The name as it is stored: a save before a test run stays on this page.
   const [storedName, setStoredName] = useState<string>();
-  const { can } = usePermissions(); // UX gates; the API enforces them
-  const mayWritePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
+  const { can, permissions } = usePermissions(); // UX gates; the API enforces them
+
+  // While it is not known, the fields stay as they are and nothing is offered: see `useMayChange`.
+  const lock = useScriptLock(scriptScope);
+  const ownerLock = useScriptOwnerLock();
 
   const isNew = !scriptId;
   // Read-once hand-off from a research draft request; new scripts only. Only the
@@ -190,7 +198,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const handleSubmit = async (values: ScriptSubmitValues) => {
     setSubmitting(true);
     setError(undefined);
+    setOwnerError(undefined);
     let lacksOwner = false;
+    let ownerMissing = false;
 
     try {
       const url = isNew ? '/scripts' : `/scripts/${scriptId}`;
@@ -237,8 +247,10 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
         errorFallback: t('scriptEditPage.errors.save'),
         // The server says it with the name of a field, and without a code.
-        friendly: (reason) => (lacksOwner && reason.startsWith('orgId is required')
-          ? t('scriptEditPage.errors.noOwner', { picker: t('scriptForm.availability.title') }) : undefined),
+        friendly: (reason) => {
+          ownerMissing = lacksOwner && reason.startsWith('orgId is required');
+          return ownerMissing ? t('scriptEditPage.errors.noOwner', { picker: t('scriptForm.availability.title') }) : undefined;
+        },
         successMessage: isNew ? t('scriptEditPage.toast.created') : t('scriptEditPage.toast.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
@@ -254,9 +266,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       }
     } catch (err) {
       handleActionError(err, t('scriptEditPage.errors.save'));
-      // It stays beside Save, where the form is long and the toast is gone by then.
+      // It stays in the form, which is long, and the toast is gone by then.
       if (!(err instanceof ActionError && err.status === 401)) {
-        setError(err instanceof ActionError ? err.message : t('scriptEditPage.errors.save'));
+        (ownerMissing ? setOwnerError : setError)(err instanceof ActionError ? err.message : t('scriptEditPage.errors.save'));
       }
       throw err; // re-throw so ScriptForm knows the save failed
     } finally {
@@ -281,20 +293,21 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const links = useAskedLinks(dirty, (to, saved) => (saved ? void navigateTo(to) : setLeaving({ to })));
 
   const duplicatingRef = useRef(false);
+  const givenUp = useRef({ dirty: false, edits: 0 });
   // #4887: duplicate the script being edited and land on the new copy — the
   // point of duplicating is to edit it now, not to return to the list.
-  const handleDuplicate = async () => {
+  const handleDuplicate = async (orgId?: string) => {
     if (!scriptId || duplicatingRef.current) return;
     duplicatingRef.current = true;
     setDuplicating(true);
-    const gaveUp = dirtyRef.current;
-    const editsGivenUp = edits.current;
+    const { dirty: gaveUp, edits: editsGivenUp } = givenUp.current;
     try {
       const cloned = await runAction<{ id: string }>({
-        request: () => cloneScript(scriptId),
+        request: () => cloneScript(scriptId, orgId ? { orgId } : undefined),
         errorFallback: t('scriptEditPage.errors.duplicate'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      setAsksOwner(false);
       // runAction only throws on a non-2xx/network failure — a 2xx response
       // whose body is missing `id` (never happens today: the route always
       // returns the inserted row) would otherwise silently do nothing but
@@ -315,13 +328,21 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       setDuplicating(false);
     }
   };
+  const copyOwner = useCopyOwner();
+  const startDuplicate = () => {
+    // What the person gave up is what there is now, not what the assistant writes while the organization is chosen.
+    givenUp.current = { dirty: dirtyRef.current, edits: edits.current };
+    const owner = scriptScope ? copyOwner(scriptScope) : {};
+    if (owner === 'ask') setAsksOwner(true);
+    else void handleDuplicate(owner.orgId);
+  };
 
   // Asked before the copy is made: the page goes to the copy, which takes the stored text.
   const duplicate = useDiscardGuard({
     dirty,
     holdsPage: false,
     busy: submitting || duplicating,
-    onClose: () => void handleDuplicate(),
+    onClose: startDuplicate,
     question: {
       title: t('scriptEditPage.duplicateUnsaved.title'),
       message: t('scriptEditPage.duplicateUnsaved.message'),
@@ -419,9 +440,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   }
 
   const mayRun = !isNew && can('scripts', 'execute');
-  // A built-in script is read-only, and one of all organizations takes the right to those.
-  const mayDelete = can('scripts', 'delete') && scriptScope !== null && !scriptScope.isSystem
-    && (scriptScope.orgId !== null || mayWritePartnerWide);
+  const mayDelete = can('scripts', 'delete') && scriptScope !== null && ownerLock(scriptScope) === null;
 
   return (
     <div className="space-y-6" data-testid="script-edit-page" ref={links.root}>
@@ -429,60 +448,63 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         { label: t('scriptEditPage.breadcrumb.scripts'), href: home },
         { label: isNew ? t('scriptEditPage.breadcrumb.new') : (storedName || t('scriptEditPage.breadcrumb.edit')) }
       ]} />
-      <PageHeader
-        title={isNew ? t('scriptEditPage.title.new') : (storedName || t('scriptEditPage.title.edit'))}
-        badge={!isNew && scriptScope && (
-          <ScriptScope orgId={scriptScope.orgId} partnerId={scriptScope.partnerId} isSystem={scriptScope.isSystem} />
-        )}
-        actions={!isNew && (
-          <>
-            {mayDelete && (
-              <button
-                ref={deleteButton}
+      {/* The name of a script may be one long word: it breaks. */}
+      <div className="break-words">
+        <PageHeader
+          title={isNew ? t('scriptEditPage.title.new') : (storedName || t('scriptEditPage.title.edit'))}
+          badge={!isNew && scriptScope && (
+            <ScriptScope orgId={scriptScope.orgId} partnerId={scriptScope.partnerId} isSystem={scriptScope.isSystem} />
+          )}
+          actions={!isNew && (
+            <>
+              {mayDelete && (
+                <button
+                  ref={deleteButton}
+                  type="button"
+                  onClick={() => { if (!deleting) setAsksDelete(true); }}
+                  disabled={submitting || duplicating}
+                  // Not `disabled`: the question gives the focus back to this button as it is answered.
+                  aria-disabled={deleting}
+                  data-testid="script-page-delete"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {t('common:actions.delete')}
+                </button>
+              )}
+              {can('scripts', 'write') && <button
                 type="button"
-                onClick={() => { if (!deleting) setAsksDelete(true); }}
-                disabled={submitting || duplicating}
-                // Not `disabled`: the question gives the focus back to this button as it is answered.
-                aria-disabled={deleting}
-                data-testid="script-page-delete"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                onClick={duplicate.requestClose}
+                disabled={submitting || duplicating || deleting}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Trash2 className="h-4 w-4" />
-                {t('common:actions.delete')}
-              </button>
-            )}
-            {can('scripts', 'write') && <button
-              type="button"
-              onClick={duplicate.requestClose}
-              disabled={submitting || duplicating || deleting}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <Copy className="h-4 w-4" />
-              {t('scriptEditPage.actions.duplicate')}
-            </button>}
-            <a
-              href={`/scripts/${scriptId}/executions`}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
-            >
-              <History className="h-4 w-4" />
-              {t('scriptEditPage.actions.executionHistory')}
-            </a>
-            {mayRun && (
-              <button
-                type="button"
-                onClick={() => void handleRun()}
-                disabled={dirty || submitting || deleting}
-                aria-describedby={dirty ? 'script-page-run-unsaved' : undefined}
-                data-testid="script-page-run"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                <Copy className="h-4 w-4" />
+                {t('scriptEditPage.actions.duplicate')}
+              </button>}
+              <a
+                href={`/scripts/${scriptId}/executions`}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted"
               >
-                <Play className="h-4 w-4" />
-                {t('scriptEditPage.actions.run')}
-              </button>
-            )}
-          </>
-        )}
-      />
+                <History className="h-4 w-4" />
+                {t('scriptEditPage.actions.executionHistory')}
+              </a>
+              {mayRun && (
+                <button
+                  type="button"
+                  onClick={() => void handleRun()}
+                  disabled={dirty || submitting || deleting}
+                  aria-describedby={dirty ? 'script-page-run-unsaved' : undefined}
+                  data-testid="script-page-run"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Play className="h-4 w-4" />
+                  {t('scriptEditPage.actions.run')}
+                </button>
+              )}
+            </>
+          )}
+        />
+      </div>
       {mayRun && dirty && (
         <p id="script-page-run-unsaved" role="status" data-testid="script-page-run-unsaved" className="text-sm text-muted-foreground md:text-right">
           {t('scriptEditPage.runUnsaved')}
@@ -512,6 +534,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         } : undefined)}
         submitLabel={isNew ? t('scriptEditPage.actions.create') : t('scriptEditPage.actions.saveChanges')}
         saveError={error}
+        ownerError={ownerError}
         onDirtyChange={setDirty}
         discarded={leaving !== null}
         categories={categories.names}
@@ -521,6 +544,10 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         isNew={isNew}
         isSystemScript={scriptScope?.isSystem ?? false}
         scriptId={scriptId}
+        readOnly={lock ? scriptLockText(t, lock) : undefined}
+        mayWrite={lock === null}
+        // Permissions that could not be read leave it to the API, as Save: see `useScriptLock`.
+        mayRun={can('scripts', 'execute') || (permissions === undefined && lock !== undefined)}
       />
 
       {running && (
@@ -532,6 +559,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         onConfirm={handleDelete}
         testId="script-page-delete"
       />
+      {asksOwner && (
+        <ScriptCopyWindow busy={duplicating} onCopy={(orgId) => void handleDuplicate(orgId)} onClose={() => setAsksOwner(false)} />
+      )}
       {cancel.discardDialog}
       {duplicate.discardDialog}
       {links.dialog}

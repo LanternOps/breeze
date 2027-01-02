@@ -583,7 +583,6 @@ function TaskDetailPanel({
 
 // Main Component
 export default function ScheduledTasks({
-  deviceId,
   deviceName,
   tasks: propTasks,
   loading: propLoading,
@@ -790,6 +789,12 @@ export default function ScheduledTasks({
     if (detail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) scrollWithinNearest(detail, { block: 'start' });
   }, [opened]);
 
+  // Beside an open task the list goes by its own width (`@container`), not by the window's,
+  // and leaves out first what the details show as well.
+  const column = selectedTaskPath
+    ? { status: 'md:@max-[22rem]:hidden', triggers: 'hidden @4xl:table-cell', runs: 'hidden @4xl:table-cell', result: 'hidden @lg:table-cell' }
+    : { status: '', triggers: 'hidden lg:table-cell', runs: 'hidden md:table-cell', result: 'hidden sm:table-cell' };
+
   // Handle refresh
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -865,7 +870,7 @@ export default function ScheduledTasks({
         </div>
 
         {/* Task List */}
-        <div ref={listRef} className={cn('flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
+        <div ref={listRef} className={cn('@container flex max-h-96 flex-auto flex-col overflow-hidden md:max-h-none md:flex-1', selectedTaskPath ? 'md:w-1/2' : 'md:w-3/4')}>
           {loading && tasks.length === 0 ? (
             <div className="flex-1 flex items-center justify-center">
               <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
@@ -905,12 +910,12 @@ export default function ScheduledTasks({
                 <thead className="sticky top-0 z-10 bg-background bg-linear-to-r from-muted/64 to-muted/64">
                   <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-3">{t('common:labels.name')}</th>
-                    <th className="px-4 py-3">{t('common:labels.status')}</th>
-                    <th className="px-4 py-3 hidden lg:table-cell">{t('scheduledTasks.tabs.triggers')}</th>
-                    <th className="px-4 py-3 hidden md:table-cell">{t('scheduledTasks.nextRun')}</th>
-                    <th className="px-4 py-3 hidden md:table-cell">{t('scheduledTasks.lastRun')}</th>
-                    <th className="px-4 py-3 hidden sm:table-cell">{t('scheduledTasks.lastResult')}</th>
-                    <th className="px-4 py-3 text-right max-xl:sticky max-xl:right-0 max-xl:bg-muted">{t('common:labels.actions')}</th>
+                    <th className={cn('px-4 py-3', column.status)}>{t('common:labels.status')}</th>
+                    <th className={cn('px-4 py-3', column.triggers)}>{t('scheduledTasks.tabs.triggers')}</th>
+                    <th className={cn('px-4 py-3', column.runs)}>{t('scheduledTasks.nextRun')}</th>
+                    <th className={cn('px-4 py-3', column.runs)}>{t('scheduledTasks.lastRun')}</th>
+                    <th className={cn('px-4 py-3', column.result)}>{t('scheduledTasks.lastResult')}</th>
+                    <th className="px-4 py-3 text-right sticky right-0 bg-background bg-linear-to-r from-muted/64 to-muted/64">{t('common:labels.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border bg-card">
@@ -919,7 +924,7 @@ export default function ScheduledTasks({
                       key={task.path}
                       onClick={() => openTask(task.path)}
                       className={cn(
-                        'cursor-pointer transition-colors',
+                        'group cursor-pointer transition-colors',
                         selectedTaskPath === task.path
                           ? 'bg-primary/10'
                           : 'hover:bg-muted'
@@ -942,10 +947,10 @@ export default function ScheduledTasks({
                           <p className="text-xs text-muted-foreground truncate max-w-[200px]">{task.folder}</p>
                         </div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className={cn('px-4 py-3', column.status)}>
                         <StatusBadge status={task.status} />
                       </td>
-                      <td className="px-4 py-3 hidden lg:table-cell">
+                      <td className={cn('px-4 py-3', column.triggers)}>
                         <span className="text-sm text-muted-foreground">
                           {task.triggers[0] ? taskTriggerText(t, task.triggers[0]) : '-'}
                           {task.triggers.length > 1 && (
@@ -955,16 +960,24 @@ export default function ScheduledTasks({
                           )}
                         </span>
                       </td>
-                      <td className="px-4 py-3 hidden md:table-cell">
+                      <td className={cn('px-4 py-3', column.runs)}>
                         <span className="text-sm text-muted-foreground">{task.nextRun ? formatDateTime(task.nextRun) : t('scheduledTasks.notScheduled')}</span>
                       </td>
-                      <td className="px-4 py-3 hidden md:table-cell">
+                      <td className={cn('px-4 py-3', column.runs)}>
                         <span className="text-sm text-muted-foreground">{task.lastRun ? formatDateTime(task.lastRun) : t('scheduledTasks.result.neverRun')}</span>
                       </td>
-                      <td className="px-4 py-3 hidden sm:table-cell">
+                      <td className={cn('px-4 py-3', column.result)}>
                         <ResultBadge code={task.lastResult} lastRun={task.lastRun} />
                       </td>
-                      <td className="px-4 py-3 text-right max-xl:sticky max-xl:right-0 max-xl:bg-card">
+                      {/* Opaque, with the tint of its row on top: the other cells pass under it. */}
+                      <td
+                        className={cn(
+                          'px-4 py-3 text-right sticky right-0 bg-card',
+                          selectedTaskPath === task.path
+                            ? 'bg-linear-to-r from-primary/10 to-primary/10'
+                            : 'transition-colors group-hover:bg-muted'
+                        )}
+                      >
                         <div className="flex items-center justify-end gap-1">
                           <button
                             onClick={e => {
@@ -1053,9 +1066,6 @@ export default function ScheduledTasks({
           {cut && !loadError && (
             <span className="ml-2" data-testid="tasks-coverage">{t('scheduledTasks.listCut', { count: tasks.length, limit: 500 })}</span>
           )}
-        </span>
-        <span className="text-xs">
-          {t('scheduledTasks.deviceId', { id: deviceId })}
         </span>
       </div>
     </div>

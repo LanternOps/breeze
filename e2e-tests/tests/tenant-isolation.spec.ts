@@ -1,9 +1,12 @@
 import { test, expect } from '../fixtures';
+import { persistStorageState } from '../auth-state';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { waitForLoginFormReady } from '../pages/hydration';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /**
  * Cross-tenant isolation through the browser.
@@ -101,8 +104,10 @@ async function loginAsTenantB(browser: Browser, baseURL: string): Promise<Browse
   const password = process.env.E2E_ADMIN_PASSWORD;
   if (!password) throw new Error('E2E_ADMIN_PASSWORD must be set (tenant B shares the seeded admin password)');
   const ctx = await browser.newContext({ baseURL });
+  await skipProductTour(ctx);
   const page = await ctx.newPage();
   await page.goto('/login');
+  await waitForLoginFormReady(page);
   await page.locator('[data-testid="login-email-input"]').fill(TENANT_B_EMAIL);
   await page.locator('[data-testid="login-password-input"]').fill(password);
   await page.locator('[data-testid="login-submit"]').click();
@@ -157,10 +162,10 @@ test.describe('Tenant isolation (browser)', () => {
   let tokenB: string;
   test.setTimeout(180_000);
 
-  test.beforeAll(async ({ browser, workerStorageState }, testInfo) => {
+  test.beforeAll(async ({ browser, openWorkerContext }, testInfo) => {
     b = seedTenantB();
     const baseURL = testInfo.project.use.baseURL as string;
-    ctxA = await browser.newContext({ baseURL, storageState: workerStorageState });
+    ctxA = await openWorkerContext();
     ctxB = await loginAsTenantB(browser, baseURL);
     pageA = await ctxA.newPage();
     pageB = await ctxB.newPage();
@@ -169,7 +174,9 @@ test.describe('Tenant isolation (browser)', () => {
     expect(tokenA).not.toBe(tokenB);
   });
 
-  test.afterAll(async () => {
+  test.afterAll(async ({ workerStorageState }) => {
+    // Tenant A is this worker's own session: without its latest cookie the worker's next spec is signed out.
+    if (ctxA) await persistStorageState(ctxA, workerStorageState);
     await ctxA?.close();
     await ctxB?.close();
   });

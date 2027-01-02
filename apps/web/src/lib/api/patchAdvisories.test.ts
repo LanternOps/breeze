@@ -23,6 +23,7 @@ describe('patch advisories API', () => {
   it.each([[401], [403]])('a %s read is a refusal', async (status) => {
     fetchWithAuth.mockResolvedValue(res(status));
     await expect(listPatchAdvisories(FIRST)).rejects.toBeInstanceOf(AdvisoryListRefused);
+    await expect(listPatchAdvisories(FIRST)).rejects.toMatchObject({ status });
   });
 
   it('a 500, a body with no list and one with no total are errors, not "no advisories"', async () => {

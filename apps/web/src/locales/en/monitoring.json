@@ -664,6 +664,12 @@
         "failed": "Failed",
         "skippedPaused": "Skipped (responses paused)",
         "skippedNoResponse": "Skipped (no response configured)"
+      },
+      "columns": {
+        "startedAt": "Start",
+        "endReason": "End",
+        "response": "Response",
+        "alert": "Alert"
       }
     }
   },

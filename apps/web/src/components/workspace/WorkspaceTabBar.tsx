@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import WorkspaceTab from "./WorkspaceTab";
 import { MAX_TABS, newTabTitle, type TabState } from "@/stores/workspaceStore";
 import { ActionMenu } from "../shared/ActionMenu";
+import { useShortcutKeys } from "@/lib/keyboard/shortcutKeys";
 import { useTranslation } from "react-i18next";
 
 interface WorkspaceTabBarProps {
@@ -33,6 +34,7 @@ export default function WorkspaceTabBar({
   onContinueInPanel,
 }: WorkspaceTabBarProps) {
   const { t } = useTranslation("ai");
+  const keys = useShortcutKeys();
   // At the cap the "+" stays, so the reason is discoverable; its items are
   // disabled rather than evicting a tab (D5).
   const full = tabs.length >= MAX_TABS;
@@ -59,7 +61,7 @@ export default function WorkspaceTabBar({
 
       <div className="mb-0.5">
         <ActionMenu
-          label={t("workspaceTabBar.newTabShortcut")}
+          label={t("workspaceTabBar.newTabShortcut", { keys: keys("Shift+N") })}
           testId="workspace-new-tab-menu"
           triggerClassName="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-300"
           trigger={

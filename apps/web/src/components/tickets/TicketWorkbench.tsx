@@ -8,6 +8,7 @@ import { customerTicketNumber, type TicketTemplateVars } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { listCannedResponses, type CannedResponse } from '../../lib/ticketResponseTemplatesApi';
+import { errorKindOf } from '../../lib/httpError';
 import { ActionError } from '../../lib/runAction';
 import { TicketActionProvider, useTicketMessages } from './ticketActionContext';
 import { showToast } from '../shared/Toast';
@@ -15,9 +16,12 @@ import { useTicketSessionStore } from '../../stores/ticketSessionStore';
 import { useTicketOnScreen } from './useTicketOnScreen';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useReadOnReturn } from './useReadOnReturn';
 import { useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { RecordHeader, RecordState } from '../shared/record';
@@ -182,7 +186,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const workbenchRef = useRef<HTMLDivElement>(null);
   const tabBarRef = useRef<HTMLDivElement>(null);
   const composerZoneRef = useRef<HTMLDivElement>(null);
-  useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
+  const measurePinned = useStickyScrollPadding(workbenchRef, tabBarRef, composerZoneRef, [ticket?.id, !wide]);
   // Soft-delete is tickets:manage-gated (server re-enforces). UX-only gate.
   const { permissions, can } = usePermissions();
   const canManage = can('tickets', 'manage');
@@ -207,7 +211,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // GET /orgs/organizations returns the full org row for partner/system scope,
   // which carries currency_code (wave 1); the parts card needs it for catalog
   // prefill (#3775). Org-scoped callers get a name-only projection → undefined.
-  const [orgs, setOrgs] = useState<OrgOption[]>([]);
+  // The organization switcher reads the same list for every page: that answer is
+  // used here, and the workbench reads its own only where that one is not enough.
+  const switcherOrgs = useOrgStore((s) => s.organizations);
+  const switcherAnswered = useOrgStore((s) => s.organizationsLoaded || s.organizationsFailure === 'failed');
+  const [readOrgs, setReadOrgs] = useState<OrgOption[] | null>(null);
+  const [readingOrgs, setReadingOrgs] = useState(false);
   // Ticket configuration (custom statuses + priority labels). null = not loaded
   // or fetch failed; every render falls back to the static core config.
   const [config, setConfig] = useState<TicketConfig | null>(null);
@@ -216,14 +225,15 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // same transaction as the resolve CAS.
   const [resolveDraftId, setResolveDraftId] = useState<string | null>(null);
 
-  // Partner canned responses for the reply composer. Best-effort: an empty list
-  // (or a failed/forbidden load) simply hides the picker.
+  // Partner canned responses for the reply composer. An empty list hides the
+  // picker; a list that could not be read is said in its place.
   const [cannedTemplates, setCannedTemplates] = useState<CannedResponse[]>([]);
+  const [cannedFailed, setCannedFailed] = useState(false);
   const agentName = useAuthStore((s) => s.user?.name) ?? '';
   // #9180: offer "all organizations" when saving checklist steps as a template.
   // UI hint only — the API re-checks canManagePartnerWidePolicies.
   // Checklists are partner/system-scope only, so this flag alone is the gate.
-  const canSavePartnerWideChecklist = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
 
   // null = picker hidden (no USERS_READ etc.); degrade to a label, with Unassign in More.
   const [fetchedAssignees, setFetchedAssignees] = useState<UserOption[] | null>(null);
@@ -261,10 +271,14 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const mutationEpochRef = useRef(0);
   const askedRef = useRef(0);
   const answeredRef = useRef(0);
+  /** When the ticket was last read, for a return to the window; 0 while it was not. */
+  const readAtRef = useRef(0);
   const hasTicketRef = useRef(false);
   hasTicketRef.current = ticket !== null;
   const load = useCallback(async (opts?: { background?: boolean; keepIfUnchanged?: boolean }) => {
     const background = opts?.background ?? false;
+    // After an action, or asked for by the person: if this read fails, the next return to the window reads at once.
+    if (!opts?.keepIfUnchanged) readAtRef.current = 0;
     const requestedId = ticketId;
     const epoch = mutationEpochRef.current;
     const asked = ++askedRef.current;
@@ -281,6 +295,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       if (stale()) return;
       if (!next) throw { kind: 'error', retryable: true } satisfies LoadError;
       answeredRef.current = asked;
+      readAtRef.current = Date.now();
       setTicket((prev) => (opts?.keepIfUnchanged && prev && prev.id === next.id && sameTicket(prev, next) ? prev : next));
       setRefreshFailed(false);
     } catch (e) {
@@ -309,25 +324,39 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   onReadyRef.current = onReady;
   useEffect(() => { if (loadedId) onReadyRef.current?.(loadedId); }, [loadedId]);
 
-  // Load the partner's canned responses once; failure just leaves the picker hidden.
+  // Load the partner's canned responses once, and again when asked to.
   // Response templates are partner-only on the API: an organization-scope token
   // gets an empty picker without asking (#13578).
   const orgScope = useIsOrganizationScope();
+  const readingCannedRef = useRef(false);
+  const loadCanned = useCallback(async (): Promise<boolean> => {
+    readingCannedRef.current = true;
+    try {
+      setCannedTemplates(await listCannedResponses());
+      setCannedFailed(false);
+      return true;
+    } catch (e) {
+      console.debug('[TicketWorkbench] canned responses unavailable', e);
+      setCannedTemplates([]);
+      // Refused is not failed: another try would be refused, too.
+      setCannedFailed(errorKindOf(e) === 'other');
+      return false;
+    } finally {
+      readingCannedRef.current = false;
+    }
+  }, []);
   useEffect(() => {
     if (orgScope) {
       setCannedTemplates([]);
+      setCannedFailed(false);
       return;
     }
-    listCannedResponses()
-      .then(setCannedTemplates)
-      .catch((e) => {
-        // Best-effort: hide the picker on failure, but leave a breadcrumb so a
-        // real load error (403 regression, malformed payload, 500) is
-        // distinguishable from "this partner has no templates".
-        console.debug('[TicketWorkbench] canned responses unavailable; hiding picker', e);
-        setCannedTemplates([]);
-      });
-  }, [orgScope]);
+    void loadCanned();
+  }, [orgScope, loadCanned]);
+  const retryCanned = useCallback(async () => {
+    if (readingCannedRef.current) return;
+    if (!(await loadCanned())) showToast({ type: 'error', message: stableT('cannedResponsePicker.loadFailed') });
+  }, [loadCanned, stableT]);
 
   // Merge-variable values resolved from the current ticket + signed-in agent,
   // applied when a canned response is inserted into the composer. `partner_name`
@@ -377,6 +406,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Join live: the same background reload every mutation uses (the composer
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
+  // The cards beside it (time, parts, checklist, related tickets) do the same for themselves.
+  useReadOnReturn(async () => { if (hasTicketRef.current) await reloadLiveFeed(); }, readAtRef);
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
   useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
   useEffect(() => {
@@ -412,6 +443,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const formOpenWhenLeavingRef = useRef(false);
   formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
   useEffect(() => {
+    readAtRef.current = 0;
     setTicket(null);
     setResolveOpen(false);
     resolutionNote.setState('');
@@ -434,6 +466,24 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       showToast({ type: 'warning', message: stableT('ticketWorkbench.toast.statusChangeNotSaved') });
     };
   }, [ticketId, stableT, resolutionNote, pendingReason]);
+
+  // The move deletes the drafts of the assistant. They are read when its window
+  // opens: those on the page can be from a while ago. 0 until that is known.
+  const moveOpen = moveOrgOpen && canMove;
+  const [draftsToMove, setDraftsToMove] = useState<number | null>(0);
+  useEffect(() => {
+    setDraftsToMove(0);
+    if (!moveOpen) return;
+    let current = true;
+    void fetchWithAuth(`/tickets/${ticketId}/ai-drafts`)
+      .then(async (res) => (res.ok ? ((await res.json()) as { data?: unknown } | null)?.data : null))
+      .catch(() => null)
+      .then((drafts) => {
+        if (!current) return;
+        setDraftsToMove(Array.isArray(drafts) ? drafts.length : null);
+      });
+    return () => { current = false; };
+  }, [moveOpen, ticketId]);
 
   // Opens the resolve form and, when an active `resolution_note` AI draft
   // exists, prefills the note field from it and remembers its id so
@@ -468,6 +518,25 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   useEffect(() => {
     if (resolveOpen) resolveNoteRef.current?.focus();
   }, [resolveOpen, resolveRequestToken, loadedId]);
+
+  // From the resolve form to a linked alert: its row is in the Details column,
+  // which below 1024px is the other tab. The form stays as it is.
+  const railRef = useRef<HTMLElement>(null);
+  const [alertToShow, setAlertToShow] = useState<string | null>(null);
+  const showAlert = useCallback((alertId: string) => {
+    setFocusTab('details');
+    setAlertToShow(alertId);
+  }, [setFocusTab]);
+  useEffect(() => {
+    if (!alertToShow || (!wide && focusTab !== 'details')) return;
+    setAlertToShow(null);
+    const row = railRef.current?.querySelector<HTMLElement>(`[data-testid="ticket-alert-${CSS.escape(alertToShow)}"]`);
+    if (!row) return;
+    const target = row.querySelector('a') ?? row;
+    if (target === row) row.tabIndex = -1; // a person who may not open alerts has no link in it
+    target.focus({ preventScroll: true });
+    scrollWithinNearest(row, { block: 'center' });
+  }, [alertToShow, wide, focusTab]);
 
   // Page-level `r` / `n`: the composer, in that mode, from either tab. As with
   // `e`, the token a workbench mounts with is an old press. While a resolve or
@@ -504,18 +573,27 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     return () => { cancelled = true; };
   }, [assigneesProvided]);
 
-  // Fetch org list for the move-org picker. Fails gracefully — if unavailable
-  // the picker just won't show any options (degrade to empty select).
+  // The organizations are read each time the move window opens, and for the
+  // currency of a ticket whose organization the switcher's list does not have.
+  // Fails gracefully: what is there already stays.
+  const ticketOrg = ticket && (switcherOrgs.find((o) => o.id === ticket.orgId) ?? readOrgs?.find((o) => o.id === ticket.orgId));
+  const readOrgsFor = moveOpen ? 'move' : ticket && switcherAnswered && !ticketOrg ? 'currency' : null;
   useEffect(() => {
-    let cancelled = false;
+    if (!readOrgsFor) return;
+    let current = true;
+    setReadingOrgs(true);
     void fetchAllOrganizationsFrom<OrgOption>('/orgs/organizations')
-      .then((rows) => {
-        if (cancelled) return;
-        setOrgs(rows.filter((o) => o.id && o.name));
-      })
-      .catch(() => { /* degrade gracefully */ });
-    return () => { cancelled = true; };
-  }, []);
+      .then((rows) => { if (current) setReadOrgs(rows.filter((o) => o.id && o.name)); })
+      .catch(() => { /* degrade gracefully */ })
+      .finally(() => { if (current) setReadingOrgs(false); });
+    return () => { current = false; };
+  }, [readOrgsFor]);
+  // While it is read nothing older is offered: a chosen organization could be gone from the new list.
+  // The line has no id, as the one above it, so nothing can be moved to it.
+  const orgsToMoveTo = useMemo<OrgOption[]>(
+    () => (readingOrgs ? [{ id: '', name: t('common:states.loading') }] : readOrgs ?? switcherOrgs),
+    [readOrgs, switcherOrgs, readingOrgs, t],
+  );
 
   // Fetch ticket config once (module-cached across islands). Failure leaves
   // config null, which keeps the six-core-status fallback select fully working.
@@ -582,7 +660,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // reconciles in the background.
   const patchTicket = useCallback((patch: Record<string, unknown>, errorFallback: string) => {
     const text = messageText();
-    void runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
+    return runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
       request: () => fetchWithAuth(`/tickets/${ticketId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
       errorFallback,
       onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
@@ -908,7 +986,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       : []),
     ...(ticket.pendingReason || (closed && ticket.resolutionNote)
       ? [
-        <div className="space-y-0.5 rounded-md bg-muted/40 px-3 py-1.5 text-xs">
+        <div className="space-y-0.5 rounded-md bg-muted/40 px-3 py-1.5 text-xs [overflow-wrap:anywhere]">
           {ticket.pendingReason && (
             <p data-testid="ticket-workbench-waiting-on"><span className="text-muted-foreground">{t('ticketWorkbench.waitingOn')}:</span> {ticket.pendingReason}</p>
           )}
@@ -1012,10 +1090,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           role={showTabs ? 'tabpanel' : undefined}
           aria-labelledby={showTabs ? overflowTabId('conversation', TAB_ID_PREFIX) : undefined}
           hidden={showTabs && focusTab !== 'conversation'}
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          className="group/conversation flex min-h-0 min-w-0 flex-1 flex-col"
           data-testid="ticket-workbench-conversation"
         >
-          <div className={cn('min-h-60 grow basis-0 overflow-y-auto', PAGE_SCROLLS)} data-testid="ticket-workbench-thread">
+          {/* With a form open below it (the zone is not pinned) it gives way, or showing the
+              form's buttons would scroll the title and the status out of view. */}
+          <div className={cn('min-h-60 grow basis-0 overflow-y-auto group-has-[[data-pinned=false]]/conversation:min-h-40', PAGE_SCROLLS)} data-testid="ticket-workbench-thread">
             <TicketConversation
               focusCommentId={wide || focusTab === 'conversation' ? anchor : null}
               ticket={ticket}
@@ -1032,6 +1112,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           </div>
           <TicketComposerZone
             zoneRef={composerZoneRef}
+            onPinnedChange={measurePinned}
             ticket={ticket}
             merged={merged}
             canWrite={canWrite}
@@ -1041,6 +1122,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
               noteRef: resolveNoteRef,
               onCancel: () => { setResolveOpen(false); setPendingStatusId(null); },
               onSubmit: () => void submitResolve(),
+              onShowAlert: showAlert,
             }}
             pending={{
               open: pendingOpen,
@@ -1055,6 +1137,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             onSend={sendComment}
             onUploadAttachment={uploadAttachment}
             templates={cannedTemplates}
+            // The API refuses them to a partner person limited to some organizations: nothing to try again.
+            onRetryTemplates={cannedFailed && !orgScope && canManagePartnerWide ? () => void retryCanned() : undefined}
             templateVars={templateVars}
             toolbarExtra={askAi}
             composerFocus={composerFocus}
@@ -1062,6 +1146,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
           />
         </div>
         <aside
+          ref={railRef}
           id={overflowPanelId('details', TAB_ID_PREFIX)}
           role={showTabs ? 'tabpanel' : undefined}
           aria-labelledby={showTabs ? overflowTabId('details', TAB_ID_PREFIX) : undefined}
@@ -1079,7 +1164,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             canWriteOrg={canWriteOrg}
             mergedInto={mergedInto}
             categories={categories}
-            currencyCode={orgs.find((o) => o.id === ticket.orgId)?.currencyCode}
+            currencyCode={ticketOrg?.currencyCode}
             callerRevision={callerRevision}
             // Deep-linkable on the standalone page only: in the queue host the
             // page owns the hash (focused ticket, sort, type).
@@ -1089,7 +1174,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             onTypeChange={onTypeChange}
             onCategoryChange={onCategoryChange}
             onChecklistCounts={onChecklistCounts}
-            canSavePartnerWideChecklist={canSavePartnerWideChecklist}
+            canSavePartnerWideChecklist={canManagePartnerWide}
             endpoint={endpoint}
             onConfirmDevice={onConfirmDevice}
             onContactConfirmed={() => void load({ background: true })}
@@ -1104,12 +1189,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       </div>
 
       <TicketMoveOrgDialog
-        open={moveOrgOpen && canMove}
+        open={moveOpen}
         onClose={() => setMoveOrgOpen(false)}
-        ticketId={ticket.id}
-        currentOrgId={ticket.orgId}
-        orgs={orgs}
-        onMoved={() => void load({ background: true })}
+        ticket={ticket}
+        orgs={orgsToMoveTo}
+        draftCount={draftsToMove}
+        onMoved={() => afterMutation()}
       />
       {canEdit && mergeOpen && (
         <MergeTicketDialog

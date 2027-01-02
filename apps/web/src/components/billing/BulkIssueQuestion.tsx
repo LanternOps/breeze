@@ -1,47 +1,59 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { formatNumber } from '../../lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { invoiceName } from './invoiceListFilter';
-import { formatMoney, type InvoiceSummary } from './invoiceTypes';
+import type { InvoiceSummary } from './invoiceTypes';
 import { formatDate } from './shared/format';
-import type { TimeChange } from './useTimeChangesQuestion';
+import { comesOffText, fromHours, shownChange, sourceValue, startsUnticked, type ShownSourceChange, type SourceChange, type TimeChange } from './sourceChanges';
 
-/** One draft of GET /invoices/bulk-time-changes: its time entries were corrected after it was created. */
-interface ChangedDraft { invoiceId: string; lines: TimeChange[] }
+/** One draft of GET /invoices/bulk-time-changes: its time or parts were changed after it was created. */
+interface ChangedDraft { invoiceId: string; lines: SourceChange[] }
+/** `checked`: the API names everything that differs and compares the answer with it; an older one knows hours only. */
+interface Read { drafts: ChangedDraft[]; checked: boolean }
 type ShownLine = Pick<TimeChange, 'lineId' | 'lineQuantity' | 'lineTotal' | 'entryQuantity' | 'entryTotal'>;
 /** The answer for one draft, as POST /invoices/bulk-issue takes it: the hours and amounts on both sides as they were shown. */
-export interface TimeChangesAnswer { invoiceId: string; take: ShownLine[]; keep: ShownLine[] }
+export interface TimeChangesAnswer {
+  invoiceId: string; take: ShownLine[]; keep: ShownLine[];
+  /** For an API that names everything that differs; empty for a draft in which nothing did. */
+  changes?: { take: ShownSourceChange[]; keep: ShownSourceChange[] };
+}
 
 type Choice = 'leaveOut' | 'keep' | 'take';
 interface Asked { ids: string[]; rows: InvoiceSummary[] }
 /** What was read and answered for ONE question; another question starts anew. */
-interface Held { of: Asked; drafts: ChangedDraft[] | 'reading' | 'failed'; choices: Record<string, Choice>; unticked: ReadonlySet<string> }
+interface Held { of: Asked; drafts: ChangedDraft[] | 'reading' | 'failed'; checked: boolean; choices: Record<string, Choice>; unticked: ReadonlySet<string> }
 
-const shown = ({ lineId, lineQuantity, lineTotal, entryQuantity, entryTotal }: TimeChange): ShownLine =>
-  ({ lineId, lineQuantity, lineTotal, entryQuantity, entryTotal });
+const shownHours = (line: SourceChange): ShownLine => ({
+  lineId: line.lineId, lineQuantity: line.lineQuantity, lineTotal: line.lineTotal, entryQuantity: line.sourceQuantity!, entryTotal: line.sourceTotal!,
+});
 
-function draftsOf(body: unknown): ChangedDraft[] | null {
-  const data = (body as { data?: unknown } | null)?.data;
-  return Array.isArray(data) && data.every((d: Partial<ChangedDraft> | null) => typeof d?.invoiceId === 'string' && Array.isArray(d.lines)) ? data as ChangedDraft[] : null;
+function readAnswer(body: unknown): Read | null {
+  const { data, changes } = (body ?? {}) as { data?: unknown; changes?: unknown };
+  const listOf = (value: unknown, of: 'lines' | 'changes') => Array.isArray(value)
+    && value.every((d: Record<string, unknown> | null) => typeof d?.invoiceId === 'string' && Array.isArray(d[of]));
+  if (listOf(changes, 'changes')) {
+    return { checked: true, drafts: (changes as Array<{ invoiceId: string; changes: SourceChange[] }>).map((d) => ({ invoiceId: d.invoiceId, lines: d.changes })) };
+  }
+  if (!listOf(data, 'lines')) return null;
+  return { checked: false, drafts: (data as Array<{ invoiceId: string; lines: TimeChange[] }>).map((d) => ({ invoiceId: d.invoiceId, lines: d.lines.map(fromHours) })) };
 }
 
 /**
  * The question before the ticked invoices are issued. It names the drafts whose
- * time entries were corrected since they were made and offers, for each, what
+ * time or parts were changed since they were made and offers, for each, what
  * the invoice's own Issue offers (`useTimeChangesQuestion`). A draft without an
- * answer is left out, and nothing can be issued while the hours could not be
- * read; so nothing is issued with hours the person did not see.
+ * answer is left out, and nothing can be issued while the changes could not
+ * be read; so nothing is issued at an amount the person did not see.
  */
 export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClose, onIssue }: {
   /** The question, or null while none is open. */
   asked: Asked | null;
   records: ReactNode;
   orgName: (id: string) => string;
-  /** Taking hours over changes the draft: invoices:write, beside the invoices:send of the issue. */
+  /** Updating lines changes the draft: invoices:write, beside the invoices:send of the issue. */
   canTakeOver: boolean;
   onClose: () => void;
   onIssue: (ids: string[], timeChanges: TimeChangesAnswer[]) => void;
@@ -53,13 +65,15 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
 
   const read = useCallback(async (of: Asked) => {
     const mine = ++seq.current;
-    setHeld({ of, drafts: 'reading', choices: {}, unticked: new Set() });
-    let drafts: ChangedDraft[] | null = null;
+    setHeld({ of, drafts: 'reading', checked: false, choices: {}, unticked: new Set() });
+    let answer: Read | null = null;
     try {
       const res = await fetchWithAuth(`/invoices/bulk-time-changes?ids=${of.ids.join(',')}`);
-      if (res.ok) drafts = draftsOf(await res.json());
+      if (res.ok) answer = readAnswer(await res.json());
     } catch { /* said in the question */ }
-    if (mine === seq.current) setHeld({ of, drafts: drafts ?? 'failed', choices: {}, unticked: new Set() });
+    if (mine !== seq.current) return;
+    const unticked = startsUnticked(answer?.drafts.flatMap((d) => d.lines) ?? []);
+    setHeld({ of, drafts: answer?.drafts ?? 'failed', checked: answer?.checked ?? false, choices: {}, unticked });
   }, []);
   useEffect(() => {
     if (asked) void read(asked);
@@ -68,8 +82,12 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
 
   const drafts = Array.isArray(current?.drafts) ? current.drafts : [];
   const choiceOf = (id: string): Choice => current?.choices[id] ?? 'leaveOut';
-  const choose = (ids: string[], choice: Choice) =>
-    setHeld((h) => h && { ...h, choices: { ...h.choices, ...Object.fromEntries(ids.map((id) => [id, choice])) } });
+  // A line with nothing behind it any more cannot be issued: that draft is updated or left out.
+  const canKeep = (id: string) => drafts.find((d) => d.invoiceId === id)?.lines.every((l) => l.keepable) ?? true;
+  const choose = (ids: string[], choice: Choice) => {
+    const chosen = ids.filter((id) => choice !== 'keep' || canKeep(id));
+    setHeld((h) => h && { ...h, choices: { ...h.choices, ...Object.fromEntries(chosen.map((id) => [id, choice])) } });
+  };
   const tick = (lineId: string, on: boolean) => setHeld((h) => {
     if (!h) return h;
     const unticked = new Set(h.unticked);
@@ -77,13 +95,23 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
     return { ...h, unticked };
   });
 
+  const ticked = (line: SourceChange) => !line.keepable || !current?.unticked.has(line.lineId);
+
   const leftOut = new Set(drafts.filter((d) => choiceOf(d.invoiceId) === 'leaveOut').map((d) => d.invoiceId));
   const toIssue = (asked?.ids ?? []).filter((id) => !leftOut.has(id));
   const confirm = () => {
     const answers = drafts.filter((d) => !leftOut.has(d.invoiceId)).map(({ invoiceId, lines }): TimeChangesAnswer => {
-      const takes = (line: TimeChange) => choiceOf(invoiceId) === 'take' && !current?.unticked.has(line.lineId);
-      return { invoiceId, take: lines.filter(takes).map(shown), keep: lines.filter((l) => !takes(l)).map(shown) };
+      const takes = (line: SourceChange) => choiceOf(invoiceId) === 'take' && ticked(line);
+      const [take, keep] = [lines.filter(takes), lines.filter((l) => !takes(l))];
+      return current?.checked
+        ? { invoiceId, take: [], keep: [], changes: { take: take.map(shownChange), keep: keep.map(shownChange) } }
+        : { invoiceId, take: take.map(shownHours), keep: keep.map(shownHours) };
     });
+    if (current?.checked) {
+      // Nothing differed in these when it was read: the server leaves one out in which something does by now.
+      const answered = new Set(answers.map((a) => a.invoiceId));
+      for (const invoiceId of toIssue) if (!answered.has(invoiceId)) answers.push({ invoiceId, take: [], keep: [], changes: { take: [], keep: [] } });
+    }
     onClose();
     onIssue(toIssue, answers);
   };
@@ -97,9 +125,10 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
   const draftQuestion = ({ invoiceId, lines }: ChangedDraft) => {
     const row = asked?.rows.find((r) => r.id === invoiceId);
     const choice = choiceOf(invoiceId);
-    const hours = (quantity: string, total: string) => t('invoiceActions.timeChanges.hours', {
-      hours: formatNumber(Number(quantity), { maximumFractionDigits: 2 }), amount: row ? formatMoney(total, row.currencyCode) : total,
-    });
+    const value = (line: SourceChange, side: 'line' | 'source') => {
+      const { amount, price } = sourceValue(t, line, side, row?.currencyCode);
+      return price ? `${amount} · ${price}` : amount;
+    };
     const name = row ? invoiceName(t, row) : invoiceId.slice(0, 8);
     return (
       <li key={invoiceId} className="rounded-md border p-3" data-testid={`invoices-bulk-issue-hours-${invoiceId}`}>
@@ -109,13 +138,15 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
         </div>
         <ul className="mt-2 space-y-2">
           {lines.map((line) => {
+            const comesOff = comesOffText(t, line);
             const text = (
               <span className="min-w-0">
                 {line.description}{line.workDate && <span className="text-muted-foreground"> · {formatDate(line.workDate)}</span>}
                 <span className="block text-xs tabular-nums text-muted-foreground">
-                  {t('invoiceActions.timeChanges.onInvoice')}: {hours(line.lineQuantity, line.lineTotal)}
+                  {t('invoiceActions.timeChanges.onInvoice')}: {value(line, 'line')}
                   <br />
-                  {t('invoiceActions.timeChanges.onTimesheet')}: {hours(line.entryQuantity, line.entryTotal)}
+                  {t('invoiceActions.timeChanges.onTimesheet')}: {value(line, 'source')}
+                  {comesOff && <span className="block">{comesOff}</span>}
                 </span>
               </span>
             );
@@ -124,7 +155,7 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
                 {choice === 'take' ? (
                   <label className="flex items-start gap-2">
                     <input
-                      type="checkbox" className="mt-0.5" checked={!current?.unticked.has(line.lineId)}
+                      type="checkbox" className="mt-0.5" checked={ticked(line)} disabled={!line.keepable}
                       onChange={(e) => tick(line.lineId, e.target.checked)}
                       data-testid={`invoices-bulk-issue-line-${line.lineId}`}
                     />
@@ -137,7 +168,7 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
         </ul>
         {choice === 'take' && <p className="mt-2 text-xs text-muted-foreground">{t('invoicesPage.bulkIssue.hours.tickHint')}</p>}
         <div role="radiogroup" aria-label={t('invoicesPage.bulkIssue.hours.choiceFor', { name })} className="mt-2 space-y-1">
-          {choices.map(([value, label]) => (
+          {choices.filter(([value]) => value !== 'keep' || canKeep(invoiceId)).map(([value, label]) => (
             <label key={value} className="flex items-center gap-2">
               <input
                 type="radio" name={`bulk-issue-hours-${invoiceId}`} checked={choice === value} onChange={() => choose([invoiceId], value)}
@@ -147,6 +178,7 @@ export function BulkIssueQuestion({ asked, records, orgName, canTakeOver, onClos
             </label>
           ))}
         </div>
+        {!canTakeOver && !canKeep(invoiceId) && <p className="mt-2 text-xs text-muted-foreground">{t('invoiceActions.timeChanges.needsEditor')}</p>}
       </li>
     );
   };

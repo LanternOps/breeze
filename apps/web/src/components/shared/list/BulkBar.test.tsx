@@ -231,7 +231,7 @@ describe('BulkBar', () => {
   it('from sm up, sticks to the top of the scrolling page above the rows', () => {
     renderBar();
     const bar = screen.getByRole('toolbar', { name: 'Bulk actions' });
-    expect(bar).toHaveClass('sm:sticky', 'sm:top-0', 'sm:z-20', 'bg-card');
+    expect(bar).toHaveClass('z-20', 'sm:sticky', 'sm:top-0', 'bg-card');
     expect(bar).not.toHaveClass('sm:static');
   });
 

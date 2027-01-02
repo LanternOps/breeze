@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -604,6 +604,42 @@ describe('DeviceReliabilityPanel', () => {
     expect(bar.children).toHaveLength(4);
     expect(bar.getAttribute('aria-label')).toContain('Service failures 0 of 21 points');
     expect(bar.getAttribute('aria-label')).toContain('Crashes 36 of 36 points');
+  });
+
+  it('names the factors in the language of the person, and in English to the AI chat', async () => {
+    await loadLocale('de-DE');
+    await act(() => i18n.changeLanguage('de-DE'));
+    try {
+      const unknown = { factor: 'constructor', label: 'Something new', score: 50, weight: 0, lostPoints: 0, evidence: {} };
+      fetchWithAuthMock.mockResolvedValue(
+        makeJsonResponse({
+          snapshot: baseSnapshot({ reliabilityScore: 63, serviceFailureCount30d: 24, drivers: [...workstationDrivers(), unknown] }),
+          history: [],
+        }),
+      );
+      render(<DeviceReliabilityPanel deviceId="dev-1" />);
+
+      const names: Record<string, string> = {
+        serviceFailures: 'Dienstausfälle', hardwareErrors: 'Hardwarefehler', crashes: 'Abstürze', hangs: 'Hängende Anwendungen', uptime: 'Betriebszeit',
+        // One that this build does not know keeps the words of the answer.
+        constructor: 'Something new',
+      };
+      const list = await screen.findByTestId('reliability-factors');
+      for (const [factor, name] of Object.entries(names)) {
+        const row = screen.getByTestId(`reliability-factor-${factor}`);
+        expect(row).toHaveTextContent(name);
+        expect(row.title).toContain(name);
+      }
+      expect(screen.getByTestId('reliability-score-bar-segmented').getAttribute('aria-label')).toContain('Dienstausfälle');
+      // The biggest drag, above the list.
+      expect(screen.getAllByText(/Dienstausfälle/).some((el) => !list.contains(el))).toBe(true);
+      expect(document.body.innerHTML).not.toMatch(/Service failures|Hardware errors|Application hangs/);
+
+      fireEvent.click(screen.getByTestId('reliability-ask-ai'));
+      expect(startDeviceTaskMock.mock.calls.at(-1)![2]).toContain('Service failures (score 0)');
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
   });
 
   it('falls back to the plain score bar when driver weights do not cover the score', async () => {
@@ -1308,4 +1344,13 @@ describe('DeviceReliabilityPanel baselines (#5876)', () => {
     render(<DeviceReliabilityPanel deviceId="dev-1" />);
     expect(await screen.findByTestId('reliability-baseline-banner')).toHaveTextContent('a technician');
   });
+});
+
+// The column of the device list that says whether the disks and the memory are well.
+describe('the word for the hardware of a device', () => {
+  const files = import.meta.glob<{ hardwareHealth: { hardware: string } }>('/src/locales/*/devices.json', { eager: true, import: 'default' });
+  it.each([['de-DE', 'Hardware'], ['es-419', 'Hardware'], ['fr-CA', 'Matériel'], ['fr-FR', 'Matériel'], ['it-IT', 'Hardware'], ['pt-BR', 'Hardware'], ['tr-TR', 'Donanım']])(
+    'is not the word for a device in %s', (locale, word) => {
+      expect(files[`/src/locales/${locale}/devices.json`]!.hardwareHealth.hardware).toBe(word);
+    });
 });

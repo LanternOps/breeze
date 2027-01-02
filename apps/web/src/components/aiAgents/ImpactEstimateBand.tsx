@@ -22,6 +22,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useChartWidth } from '@/hooks/usePrinting';
 import { formatCurrency, formatNumber, formatPercent } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { EmptyState } from '../shared/EmptyState';
@@ -136,6 +137,7 @@ export default function ImpactEstimateBand({
   spend,
 }: ImpactEstimateBandProps) {
   const { t } = useTranslation('settings');
+  const chartWidth = useChartWidth();
   // The list leaves out what a person limited to certain sites may not see; the figure does not.
   const mayLink = useSiteLimit() === 'none';
   const firstDay = dto.series[0]?.day;
@@ -284,7 +286,7 @@ export default function ImpactEstimateBand({
         <h2 className="mb-3 text-sm font-semibold">{t('aiAgentsPage.impact.chart.title')}</h2>
         <div className="ai-impact-chart-fills h-72" data-testid="ai-impact-chart">
           <style>{AI_IMPACT_CHART_FILL_CSS}</style>
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width={chartWidth} height="100%">
             <BarChart data={chartRows}>
               <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
               <XAxis
@@ -304,24 +306,28 @@ export default function ImpactEstimateBand({
                   in the product. */}
               <Bar
                 stackId="outcomes"
+                isAnimationActive={false}
                 dataKey="noiseFlagged"
                 name={t('aiAgentsPage.impact.chart.noiseFlagged')}
                 fill="hsl(var(--ai-impact-chart-noise))"
               />
               <Bar
                 stackId="outcomes"
+                isAnimationActive={false}
                 dataKey="alertsJudgedNet"
                 name={t('aiAgentsPage.impact.chart.alertsJudgedNet')}
                 fill="hsl(var(--ai-impact-chart-judged))"
               />
               <Bar
                 stackId="outcomes"
+                isAnimationActive={false}
                 dataKey="ticketsTriaged"
                 name={t('aiAgentsPage.impact.chart.ticketsTriaged')}
                 fill="hsl(var(--ai-impact-chart-tickets))"
               />
               <Bar
                 stackId="outcomes"
+                isAnimationActive={false}
                 dataKey="fixesExecuted"
                 name={t('aiAgentsPage.impact.chart.fixesExecuted')}
                 fill="hsl(var(--ai-impact-chart-fixes))"

@@ -1,5 +1,6 @@
 /** Shared shapes for the /pam admin UI (#1159), mirroring routes/pam.ts responses. */
 
+import type { TFunction } from 'i18next';
 import { Bot, MonitorCog, UserCog, type LucideIcon } from 'lucide-react';
 
 export type ElevationStatus =
@@ -218,6 +219,9 @@ export interface PamRule {
   matchRiskTierValidTiers?: number[] | null;
 }
 
+/** One entry of a signer group: a name alone, or an object with a name, a certificate thumbprint, or both. */
+export type PamSigner = string | { subjectCn?: string; thumbprint?: string };
+
 /**
  * A reusable, org-scoped catalog of signer (subject CN) patterns. A rule
  * references one via matchSignerGroupId; the engine matches when the candidate
@@ -228,7 +232,7 @@ export interface PamSignerGroup {
   orgId: string;
   name: string;
   description?: string | null;
-  signers: string[];
+  signers: PamSigner[];
   createdAt: string;
   updatedAt: string;
 }
@@ -308,6 +312,39 @@ export function requestToRuleDraft(r: ElevationRequest): PamRuleDraft {
   return { ...base, matchPathGlob: r.targetExecutablePath ?? null };
 }
 
+/** The word for each status, flow and verdict: `t(STATUS_KEYS[status])`. Filters, the address and exports keep the value. */
+export const STATUS_KEYS: Record<ElevationStatus, string> = {
+  pending: 'security:pamWords.status.pending',
+  approved: 'security:pamWords.status.approved',
+  auto_approved: 'security:pamWords.status.auto_approved',
+  denied: 'security:pamWords.status.denied',
+  expired: 'security:pamWords.status.expired',
+  revoked: 'security:pamWords.status.revoked',
+  actuating: 'security:pamWords.status.actuating',
+  withdrawn: 'security:pamWords.status.withdrawn',
+};
+
+export const FLOW_KEYS: Record<ElevationFlowType, string> = {
+  uac_intercept: 'security:pamWords.flow.uac_intercept',
+  tech_jit_admin: 'security:pamWords.flow.tech_jit_admin',
+  ai_tool_action: 'security:pamWords.flow.ai_tool_action',
+};
+
+/** Per-flow lucide glyph, paired with FLOW_KEYS in the Flow cells. */
+export const FLOW_ICONS: Record<ElevationFlowType, LucideIcon> = {
+  uac_intercept: MonitorCog,
+  tech_jit_admin: UserCog,
+  ai_tool_action: Bot,
+};
+
+export const VERDICT_KEYS: Record<PamVerdict, string> = {
+  auto_approve: 'security:pamWords.verdict.auto_approve',
+  auto_deny: 'security:pamWords.verdict.auto_deny',
+  require_approval: 'security:pamWords.verdict.require_approval',
+  ignore: 'security:pamWords.verdict.ignore',
+};
+
+// English only, for the window of a rule.
 export const STATUS_LABELS: Record<ElevationStatus, string> = {
   pending: 'Pending',
   approved: 'Approved',
@@ -317,19 +354,6 @@ export const STATUS_LABELS: Record<ElevationStatus, string> = {
   revoked: 'Revoked',
   actuating: 'Actuating',
   withdrawn: 'Withdrawn',
-};
-
-export const FLOW_LABELS: Record<ElevationFlowType, string> = {
-  uac_intercept: 'UAC intercept',
-  tech_jit_admin: 'Tech JIT admin',
-  ai_tool_action: 'AI tool action',
-};
-
-/** Per-flow lucide glyph, paired with FLOW_LABELS in the Flow cells. */
-export const FLOW_ICONS: Record<ElevationFlowType, LucideIcon> = {
-  uac_intercept: MonitorCog,
-  tech_jit_admin: UserCog,
-  ai_tool_action: Bot,
 };
 
 export const VERDICT_LABELS: Record<PamVerdict, string> = {
@@ -362,12 +386,6 @@ export function statusBadgeClass(status: ElevationStatus): string {
     case 'withdrawn':
       return 'bg-muted text-muted-foreground';
   }
-}
-
-/** Human summary of what a request is asking for. */
-export function requestTarget(r: ElevationRequest): string {
-  if (r.flowType === 'ai_tool_action') return r.toolName ?? 'AI tool action';
-  return r.targetExecutablePath ?? 'Elevation';
 }
 
 function shortUserId(id: string | null | undefined): string | null {
@@ -404,17 +422,17 @@ export function decidedByLabel(r: ElevationRequest): string | null {
  * auto-approved request later revoked by a person keeps decisionSource
  * 'pam_rule', but the revoker is the more actionable attribution.
  */
-export function decisionAttribution(r: ElevationRequest): string | null {
+export function decisionAttribution(t: TFunction, r: ElevationRequest): string | null {
   if (r.status === 'revoked') {
     const revoker = decidedByLabel(r);
-    if (revoker) return `by ${revoker}`;
+    if (revoker) return t('security:pamWords.decided.by', { name: revoker });
   }
   if (r.decisionSource === 'software_policy') {
-    return `Policy · ${r.matchedPolicyName ?? 'Software policy'}`;
+    return t('security:pamWords.decided.policy', { name: r.matchedPolicyName ?? t('security:pamWords.decided.somePolicy') });
   }
   if (r.decisionSource === 'pam_rule') {
-    return `Rule · ${r.pamRuleName ?? 'PAM rule'}`;
+    return t('security:pamWords.decided.rule', { name: r.pamRuleName ?? t('security:pamWords.decided.someRule') });
   }
   const human = decidedByLabel(r);
-  return human ? `by ${human}` : null;
+  return human ? t('security:pamWords.decided.by', { name: human }) : null;
 }

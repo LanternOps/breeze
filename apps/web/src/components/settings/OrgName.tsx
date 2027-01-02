@@ -19,7 +19,7 @@ export function OwnerOrgName({ orgId, testId }: { orgId: string | null | undefin
     return orgId && Array.isArray(organizations) ? organizations.find((org) => org.id === orgId)?.name : undefined;
   });
   if (!name) return null;
-  return <span className="text-xs font-normal" data-testid={testId}><OrgName id={orgId} name={name} tone="muted" /></span>;
+  return <span className="min-w-0 max-w-full text-xs font-normal" data-testid={testId}><OrgName id={orgId} name={name} tone="muted" /></span>;
 }
 
 /** Stands for the name while the sentence is translated. */

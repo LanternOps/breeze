@@ -1,4 +1,5 @@
-import { ID } from './names';
+import { IN_GERMAN } from './language';
+import type { WordFault } from './measureWords';
 
 /**
  * Pages that are too wide today. This list only ever gets shorter: correct the page, then take
@@ -20,47 +21,40 @@ export type Known = {
 const at = (width: number, pages: Record<string, number | Omit<Known, 'path' | 'width'>>): Known[] =>
   Object.entries(pages).map(([path, px]) => ({ path, width, ...(typeof px === 'number' ? { px } : px) }));
 
-export const KNOWN_TOO_WIDE: readonly Known[] = [
+const PAGES_IN_ENGLISH: readonly Known[] = [
   ...at(360, {
-    [`/alerts/${ID.alert}`]: 217,
-    '/alerts/delivery': 260,
-    '/alerts/monitors': 123,
-    '/backup': 186,
-    '/billing/invoices': 78,
-    [`/billing/invoices/${ID.invoice}`]: 139,
-    [`/billing/quotes/${ID.quote}`]: 311,
-    '/configuration-policies': 135,
-    [`/configuration-policies/${ID.policy}`]: 292,
-    [`/devices/${ID.device}#activities`]: 21,
-    [`/devices/${ID.device}#details`]: 160,
-    [`/devices/${ID.device}#hardware`]: 148,
-    [`/devices/${ID.device}#patches`]: 18,
-    [`/devices/${ID.device}#security`]: 108,
-    '/devices/groups': 77,
-    [`/devices/unassigned#${ID.device}`]: { dialog: 133 },
-    '/integrations': 98,
-    '/login': { px: 119, headCut: true },
-    '/organizations': 85,
-    [`/organizations/${ID.org}#billing`]: 95,
-    [`/organizations/${ID.org}#overview`]: 58,
-    [`/organizations/${ID.org}#tickets`]: 26,
-    [`/organizations/${ID.org}#trust`]: 135,
-    '/profile': 219,
-    [`/scripts/${ID.script}`]: { px: 105, headCut: true },
-    '/security': 214,
-    '/security/scans': 225,
-    '/settings/billing#documents': 25,
-    '/settings/partner': 110,
-    '/settings/ticketing': 186,
-    '/software-inventory': 146,
-    '/tickets': 67,
-    [`/tickets/${ID.ticket}`]: 391,
+    '/backup': 119,
   }),
   ...at(1280, {
     '/backup': 108,
-    [`/billing/invoices/${ID.invoice}`]: 142,
-    [`/organizations/${ID.org}#overview`]: 63,
-    '/security': 32,
-    [`/tickets/${ID.ticket}`]: 103,
   }),
 ];
+
+/** CI opens 360 and 1280 px. The two widths in between are only looked at in a run by hand. */
+const PAGES_IN_GERMAN: readonly Known[] = [
+  ...at(360, {
+    '/backup': 119,
+  }),
+  ...at(1024, {
+    '/backup': 194,
+  }),
+  ...at(1280, {
+    '/backup': 108,
+  }),
+];
+
+/** The pages of the language that is asked for. */
+export const KNOWN_TOO_WIDE: readonly Known[] = IN_GERMAN ? PAGES_IN_GERMAN : PAGES_IN_ENGLISH;
+
+export type KnownWord = {
+  path: string;
+  /** Widths of the window. */
+  widths: readonly number[];
+  kind: WordFault['kind'];
+  text: string;
+  /** A part of the element's name, so that the same long name in another place is still found. */
+  element: string;
+};
+
+/** German words that do not fit their button, tab, heading or badge today. This list only ever gets shorter as well. */
+export const KNOWN_WORDS_IN_GERMAN: readonly KnownWord[] = [];

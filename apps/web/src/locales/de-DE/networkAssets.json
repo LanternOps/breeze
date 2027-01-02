@@ -119,6 +119,7 @@
   "pages": {
     "chooseOrgForTab": "Wählen Sie eine Organisation aus, um diesen Tab zu sehen",
     "chooseOrgToAdd": "Wählen Sie eine Organisation aus, um ein Netzwerk-Asset hinzuzufügen",
+    "addNeedsPermission": "Zum Hinzufügen eines Netzwerk-Assets brauchen Sie die Berechtigung, Geräte zu bearbeiten.",
     "chooseOrgToScan": "Wählen Sie eine Organisation aus, um einen Scan zu starten",
     "chooseOrgForUse": "Wählen Sie eine Organisation aus, um dies zu sehen",
     "useUnknown": "Wählen Sie eine Organisation aus, um vor dem Löschen zu sehen, wer diese Vorlage verwendet",

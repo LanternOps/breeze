@@ -5,31 +5,6 @@
     "hoursAgo": "há {{count}} h",
     "daysAgo": "há {{count}} d"
   },
-  "alertCorrelationView": {
-    "tryAgain": "Tentar novamente",
-    "alertCorrelation": "Correlação de alertas",
-    "visualizeRelatedAlertsAndConfirmRootCause": "Visualize alertas relacionados e confirme cadeias de causa raiz.",
-    "bulkAcknowledge": "Reconhecer em lote",
-    "alertSelection": "Seleção de alerta",
-    "autoLoadFromContext": "Carregar automaticamente do contexto",
-    "correlationSummary": "Resumo da correlação",
-    "relatedAlerts": "Alertas relacionados",
-    "rootCauseConfidence": "Confiança da causa raiz",
-    "lastUpdate": "Última atualização",
-    "correlationDiagram": "Diagrama de correlação",
-    "rootCauseAlert": "Alerta de causa raiz",
-    "confidence": "% de confiança",
-    "noCorrelationsFoundForThisAlert": "Nenhuma correlação encontrada para este alerta.",
-    "correlationList": "Lista de correlações",
-    "relatedAlert": "Alerta relacionado",
-    "type": "Tipo",
-    "confidence2": "Confiança",
-    "noCorrelationsFound": "Nenhuma correlação encontrada.",
-    "timelineView": "Visualização da linha do tempo",
-    "noTimelineEventsAvailable": "Nenhum evento de linha do tempo disponível.",
-    "noAlertSelected": "Nenhum alerta selecionado",
-    "confidenceValue": "{{confidence}}% de confiança"
-  },
   "alertDetailPage": {
     "externalTickets": "Chamados externos",
     "externalTicketsFailedToLoad": "Não foi possível carregar os chamados externos.",
@@ -570,6 +545,7 @@
     "loading": "Carregando configurações de entrega…",
     "loadFailed": "Não foi possível carregar as configurações de entrega.",
     "refreshFailed": "Não foi possível reler as configurações de entrega. O que você vê pode estar desatualizado.",
+    "permissionMissing": "Você pode ler isto, mas não alterar. Para alterar a entrega de alertas, é necessária a permissão para gravar alertas (alerts:write).",
     "discardTitle": "Descartar suas alterações neste canal?",
     "discardMessage": "O que você digitou não foi salvo.",
     "discardConfirm": "Descartar alterações",
@@ -834,6 +810,7 @@
     "unknown": "Desconhecido"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Adicionar o alerta a um chamado existente",
     "createTicketFromAlert": "Criar chamado a partir do alerta",
     "close": "Fechar",
     "couldnTCheckForExistingTicketsOn": "Não foi possível verificar se há chamados neste alerta — talvez já exista um chamado duplicado aberto.",
@@ -844,7 +821,18 @@
     "ticketCreated": "Chamado criado",
     "openTicketWarning": "Este alerta já tem o chamado aberto {{ticket}}. Criar outro é permitido, mas pode duplicar trabalho.",
     "creating": "Criando…",
-    "createTicket": "Criar chamado"
+    "createTicket": "Criar chamado",
+    "target": "Para onde vai o trabalho",
+    "targetNew": "Criar um novo chamado",
+    "targetExisting": "Adicionar a um chamado existente",
+    "ticketsLoading": "Carregando a organização do alerta…",
+    "ticketsFailed": "Não foi possível carregar a organização do alerta, por isso não é possível pesquisar os chamados dela.",
+    "addToTicket": "Adicionar ao chamado",
+    "adding": "Adicionando…",
+    "added": "Alerta adicionado ao chamado {{ticket}}",
+    "addFailed": "Não foi possível adicionar o alerta ao chamado.",
+    "alreadyLinked": "O alerta já está neste chamado.",
+    "chooseTicket": "Chamado ao qual o alerta é adicionado"
   },
   "notificationChannelForm": {
     "channelName": "Nome do canal",

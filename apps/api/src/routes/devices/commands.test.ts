@@ -2925,6 +2925,50 @@ describe('device commands routes', () => {
     });
   });
 
+  describe('the names of the scripts in the list', () => {
+    const script = (id: string, scriptId: unknown) => ({ id, deviceId: 'device-a', type: 'script', status: 'pending', payload: { scriptId, executionId: `run-${id}` }, result: null });
+    const S1 = '33333333-3333-3333-3333-333333333331';
+    const S2 = '33333333-3333-3333-3333-333333333332';
+    /** The list with these rows; `named` is what the database gives for the scripts. */
+    const list = async (rows: unknown[], headers: Record<string, string>, named: unknown[] = []) => {
+      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({ id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'online' } as never);
+      const where = vi.fn(async (_condition: unknown) => named);
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: () => ({ where: async () => [{ count: rows.length }] }) } as never)
+        .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: () => ({ limit: () => ({ offset: async () => rows }) }) }) }) } as never)
+        .mockReturnValueOnce({ from: () => ({ where }) } as never);
+      const res = await app.request('/devices/device-a/commands?status=pending', { headers: { Authorization: 'Bearer token', ...headers } });
+      expect(res.status).toBe(200);
+      return { data: (await res.json()).data as Array<Record<string, unknown>>, where };
+    };
+    const reader = { 'x-script-reader': 'true' };
+
+    it('come from one read for all rows, in the order of the list', async () => {
+      const { data, where } = await list(
+        [script('1', S1), { ...script('2', null), type: 'reboot', payload: {} }, script('3', S2), script('4', S1)],
+        reader,
+        [{ id: S2, name: 'Collect logs' }, { id: S1, name: 'Clean temp files' }],
+      );
+      expect(data.map((row) => [row.id, row.scriptName])).toEqual([['1', 'Clean temp files'], ['2', undefined], ['3', 'Collect logs'], ['4', 'Clean temp files']]);
+      expect(where).toHaveBeenCalledTimes(1);
+      expect(db.select).toHaveBeenCalledTimes(3);
+    });
+
+    it('are neither read nor sent without scripts:read', async () => {
+      const { data, where } = await list([script('1', S1)], {}, [{ id: S1, name: 'Clean temp files' }]);
+      expect(data[0]).not.toHaveProperty('scriptName');
+      expect(where).not.toHaveBeenCalled();
+    });
+
+    it('are left out for a script that is not there for this person, and asked for only with an id the database takes', async () => {
+      const { data } = await list([script('1', S1)], reader, []);
+      expect(data[0]).not.toHaveProperty('scriptName');
+      const odd = await list([script('1', 'not-an-id'), script('2', undefined), { ...script('3', S1), payload: null }], reader);
+      expect(odd.data.every((row) => !('scriptName' in row))).toBe(true);
+      expect(odd.where).not.toHaveBeenCalled();
+    });
+  });
+
   describe('GET /devices/:id/commands', () => {
     it('keeps capture_pprof stdout redacted in the LIST endpoint (no raw pass-through)', async () => {
       // The raw stdout pass-through is deliberately scoped to the

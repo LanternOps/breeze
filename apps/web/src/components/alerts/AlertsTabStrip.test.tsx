@@ -78,4 +78,30 @@ describe('AlertsTabStrip', () => {
       expect(link.className).toContain('whitespace-nowrap');
     }
   });
+
+  // Four tabs of 120 px in a window of 328 px.
+  it('has a shade at the edge that has more behind it, and shows the open tab clear of it', () => {
+    let scrolled = 0;
+    const own = (value: (strip: boolean) => number) => function (this: Element) { return value(this.tagName === 'NAV'); };
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(own((strip) => (strip ? 328 : 1000)));
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(own((strip) => (strip ? 480 : 1000)));
+    vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(() => scrolled);
+    vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation((to) => { scrolled = Math.min(to, 480 - 328); });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const at = this.parentElement?.tagName === 'NAV' ? [...this.parentElement.children].indexOf(this) : -1;
+      const left = at < 0 ? 0 : at * 120 - scrolled;
+      return { left, right: left + 120 } as DOMRect;
+    });
+    try {
+      const first = render(<AlertsTabStrip currentPath="/alerts" />);
+      expect(screen.getByRole('navigation').className).toContain('to_left,hsl(var(--foreground)');
+      first.unmount();
+      render(<AlertsTabStrip currentPath="/alerts/monitors" />);
+      const open = screen.getByRole('link', { name: 'Monitors' }).getBoundingClientRect();
+      expect(open.left).toBeGreaterThanOrEqual(24);
+      expect(open.right).toBeLessThanOrEqual(328 - 24);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });

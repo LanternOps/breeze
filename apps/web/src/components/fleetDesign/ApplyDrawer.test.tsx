@@ -3,12 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FleetDesignApplyPreview, FleetDesignApplyResult, FleetDesignOutcome, FleetDesignRollbackResult } from '@breeze/shared';
 import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
+import { showToast } from '../shared/Toast';
 import ApplyDrawer from './ApplyDrawer';
 
 const previewApplyMock = vi.fn();
 const applyMock = vi.fn();
 const rollbackMock = vi.fn();
 
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/api/fleetDesign', () => ({
   previewApply: (...args: unknown[]) => previewApplyMock(...args),
   apply: (...args: unknown[]) => applyMock(...args),
@@ -21,6 +23,12 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
     status,
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+function deferred() {
+  let resolve!: (r: Response) => void;
+  const promise = new Promise<Response>((r) => { resolve = r; });
+  return { promise, resolve };
+}
 
 const EMPTY_PREVIEW: FleetDesignApplyPreview = {
   functions: [],
@@ -148,6 +156,60 @@ describe('ApplyDrawer', () => {
       legacy: [],
       roleCorrections: [],
       displacementsAccepted: ['policy-a'],
+    });
+  });
+
+  describe('an answer that comes after another design was opened', () => {
+    const named = (groupName: string): FleetDesignApplyPreview => ({
+      ...EMPTY_PREVIEW,
+      functions: [{ functionKey: 'workstation', label: 'Workstation', groupId: null, groupName, deviceCount: 3, devicesAdded: [], devicesRemoved: [], keptManual: 0, missingDevices: [] }],
+    });
+    const drawerOf = (reportRunId: string, open = true, onApplied = vi.fn()) => (
+      <ApplyDrawer open={open} reportRunId={reportRunId} approvalBase={{ ...EMPTY_BASE, functions: ['workstation'] }} onClose={vi.fn()} onApplied={onApplied} />
+    );
+
+    it.each([
+      ['a preview', (first: ReturnType<typeof deferred>) => first.resolve(jsonResponse(named('First design')))],
+      ['a refusal', (first: ReturnType<typeof deferred>) => first.resolve(jsonResponse({ error: 'scripts_write_required' }, false, 403))],
+    ])('%s of the earlier one is dropped', async (_name, answer) => {
+      const first = deferred();
+      previewApplyMock.mockImplementation((id: string) => (id === 'run-1' ? first.promise : Promise.resolve(jsonResponse(named('Second design')))));
+      const { rerender } = render(drawerOf('run-1'));
+      rerender(drawerOf('run-1', false));
+      rerender(drawerOf('run-2'));
+      expect(await screen.findByText(/Second design/)).toBeInTheDocument();
+      await act(async () => { answer(first); });
+      expect(screen.getByText(/Second design/)).toBeInTheDocument();
+      expect(screen.queryByText(/First design/)).toBeNull();
+      expect(screen.queryByTestId('fleet-design-apply-drawer-scripts-write-required')).toBeNull();
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
+    it('the earlier one does not end the waiting for the later one', async () => {
+      const first = deferred();
+      previewApplyMock.mockImplementation((id: string) => (id === 'run-1' ? first.promise : new Promise(() => {})));
+      const { rerender } = render(drawerOf('run-1'));
+      rerender(drawerOf('run-2'));
+      await act(async () => { first.resolve(jsonResponse(named('First design'))); });
+      expect(screen.getByText('Checking what this will do…')).toBeInTheDocument();
+      expect(screen.queryByText(/First design/)).toBeNull();
+    });
+
+    it('what was applied of the earlier one is not shown as the result of the later one', async () => {
+      const applied = deferred();
+      const onApplied = vi.fn();
+      applyMock.mockReturnValue(applied.promise);
+      previewApplyMock.mockImplementation(async (id: string) => jsonResponse(named(id === 'run-1' ? 'First design' : 'Second design')));
+      const { rerender } = render(drawerOf('run-1', true, onApplied));
+      await screen.findByText(/First design/);
+      fireEvent.click(screen.getByTestId('fleet-design-apply-drawer-confirm'));
+      // Back in the browser: the page shows another design under the open drawer.
+      rerender(drawerOf('run-2', true, onApplied));
+      await screen.findByText(/Second design/);
+      await act(async () => { applied.resolve(jsonResponse({ applied: [], skipped: [], rollbackAvailable: true, partial: null })); });
+      expect(screen.queryByTestId('fleet-design-apply-drawer-result')).toBeNull();
+      expect(onApplied).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.getByTestId('fleet-design-apply-drawer-confirm')).not.toHaveAttribute('aria-disabled', 'true'));
     });
   });
 
@@ -388,7 +450,7 @@ describe('ApplyDrawer', () => {
     it('a whole design: what was applied, without an alert, and the focus on Close', async () => {
       const { user, slow, status, alert, onClose } = await confirmByKey();
       await act(async () => slow.answer(jsonResponse({ applied: ['functions:workstation'], skipped: [], partial: null, rollbackAvailable: false })));
-      expect(status).toHaveTextContent('Applied 1 item(s).');
+      expect(status).toHaveTextContent('Applied 1 item.');
       expect(alert).toBeEmptyDOMElement();
       const close = within(screen.getByTestId('fleet-design-apply-drawer')).getAllByRole('button', { name: 'Close' }).at(-1)!;
       expect(close).toHaveFocus();
@@ -399,8 +461,8 @@ describe('ApplyDrawer', () => {
     it('a part of it: what was applied, and what was not as an alert', async () => {
       const { user, slow, status, alert } = await confirmByKey();
       await act(async () => slow.answer(jsonResponse(PARTIAL)));
-      expect(status).toHaveTextContent('Applied 2 item(s).');
-      expect(status).toHaveTextContent('Skipped 1 item(s) already applied.');
+      expect(status).toHaveTextContent('Applied 2 items.');
+      expect(status).toHaveTextContent('Skipped 1 item that was already applied.');
       expect(alert).toHaveTextContent('Only part of the design was applied. It stopped at the monitoring policies');
       expect(alert.querySelector('button')).toBeNull();
       await user.tab({ shift: true });

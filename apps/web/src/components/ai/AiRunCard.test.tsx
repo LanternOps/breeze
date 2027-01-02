@@ -1,5 +1,6 @@
 import { render, waitFor, act } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -1097,4 +1098,10 @@ describe('AiRunCard step approvals show what the step does', () => {
     expect(getByText('Create dynamic device group (see request for rule): "Web"')).toBeTruthy();
     expect(queryByTestId('ai-run-card-step-impact-i1')).toBeNull();
   });
+});
+
+it('writes the size of a file in the language of the person', async () => {
+  formatsIn('de-DE');
+  const view = render(<AiRunCard runId={RUN} initialStatus="completed" run={{ runId: RUN, status: 'completed', orgId: 'org-1', artifacts: [] } as never} />);
+  await waitFor(() => expect(view.container).toHaveTextContent('39,2 KB'));
 });

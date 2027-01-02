@@ -371,4 +371,28 @@ describe('DeviceVulnerabilitiesTab', () => {
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     expect(await desktop.findByTestId('accept-a')).toBeInTheDocument();
   });
+
+  describe('the day until which a risk is accepted', () => {
+    const accept = async (timezone: string | undefined, says: (field: HTMLElement) => void) => {
+      render(<DeviceVulnerabilitiesTab deviceId="d1" timezone={timezone} />);
+      fireEvent.click(await screen.findByTestId('vuln-group-toggle-sw:google chrome|'));
+      fireEvent.click(screen.getAllByTestId('accept-a')[0]!);
+      const until = screen.getByTestId('vuln-action-until');
+      says(until);
+      fireEvent.change(screen.getByTestId('vuln-action-text'), { target: { value: 'known' } });
+      fireEvent.change(until, { target: { value: '2099-03-10' } });
+      fireEvent.click(screen.getByTestId('vuln-action-submit'));
+      await waitFor(() => expect(api.acceptVulnRisk).toHaveBeenCalled());
+    };
+    const sent = () => JSON.stringify(vi.mocked(api.acceptVulnRisk).mock.calls[0]);
+
+    it('is a whole day of the site, and the field says so', async () => {
+      await accept('Asia/Kolkata', (until) => expect(until).toHaveAccessibleDescription(/Asia\/Kolkata/));
+      expect(sent()).toContain('2099-03-10T18:29:59.999Z');
+    });
+    it('stays as it was where the site has no zone', async () => {
+      await accept(undefined, (until) => expect(until).not.toHaveAttribute('aria-describedby'));
+      expect(sent()).toContain('2099-03-10T00:00:00.000Z');
+    });
+  });
 });

@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => {
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import WebhooksPage from './WebhooksPage';
+import { chooseInRow, rowMenuButton } from './rowMenu.testutil';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -53,10 +54,7 @@ async function open() {
   hold = true;
 }
 async function edit(name: string, newName: string) {
-  const row = screen.getAllByText(name)[0]!.closest('tr')!;
-  const button = within(row).getByTitle('Edit webhook');
-  button.focus();
-  fireEvent.click(button);
+  await chooseInRow('edit');
   const dialog = await screen.findByRole('dialog');
   fireEvent.change(within(dialog).getByDisplayValue(name), { target: { value: newName } });
   return within(dialog).getByRole('button', { name: 'Save Changes' });
@@ -73,10 +71,10 @@ describe('a webhook is saved and the list is still being read', () => {
     expect(heldReads).toHaveLength(1);
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(writes()).toHaveLength(1);
-    await waitFor(() => expect(screen.getAllByTitle('Edit webhook')[0]).toHaveFocus());
+    await waitFor(() => expect(rowMenuButton('wh-1')).toHaveFocus());
 
     // The same row opens with what was saved, without waiting for the read.
-    fireEvent.click(screen.getAllByTitle('Edit webhook')[0]!);
+    await chooseInRow('edit');
     expect(within(await screen.findByRole('dialog')).getByDisplayValue('Renamed relay')).toBeInTheDocument();
     // The read that ends now leaves that window alone.
     await act(async () => { heldReads[0]!([hook('wh-1', 'Renamed relay'), hook('wh-2', 'Other relay')]); });
@@ -112,9 +110,7 @@ describe('a webhook is saved and the list is still being read', () => {
 
 describe('a webhook is deleted and the list is still being read', () => {
   async function confirmDelete() {
-    const button = screen.getAllByTitle('Delete webhook')[0]!;
-    button.focus();
-    fireEvent.click(button);
+    await chooseInRow('delete');
     const dialog = await screen.findByRole('dialog');
     return within(dialog).getByRole('button', { name: 'Delete' });
   }
@@ -130,8 +126,8 @@ describe('a webhook is deleted and the list is still being read', () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(screen.queryByText('Alert relay')).toBeNull();
     expect(writes()).toHaveLength(1);
-    // The focus does not fall out of the list with the row.
-    await waitFor(() => expect(document.body).not.toHaveFocus());
+    // The focus does not fall out of the list with the row: the next one has it.
+    await waitFor(() => expect(document.activeElement?.closest('[data-focus-row]')).toHaveAttribute('data-focus-row', 'wh-2'));
   });
 
   it('one that was gone already closes as well', async () => {

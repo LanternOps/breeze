@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PolicyEditor, { testPattern } from './PolicyEditor';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({}), fetchWithAuth: vi.fn() }));
+const auth = vi.hoisted(() => ({ state: {} as { user?: { permissions?: { resource: string; action: string }[] } } }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select(auth.state), fetchWithAuth: vi.fn() }));
 
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -287,6 +288,34 @@ describe('PolicyEditor', () => {
 
     fireEvent.change(screen.getByTestId('ai-office-policy-dlp-rule-pattern-0'), { target: { value: '(' } });
     expect(screen.getByTestId('ai-office-policy-dlp-rule-result-0').textContent).toContain('Pattern error');
+  });
+
+  describe('with organizations:read only', () => {
+    const grant = (...actions: string[]) => { auth.state = { user: { permissions: actions.map((action) => ({ resource: 'organizations', action })) } }; };
+    afterEach(() => { auth.state = {}; });
+
+    it('shows the policy, says that it cannot be changed, and offers nothing that changes it', async () => {
+      grant('read');
+      mockApi({ ...DEFAULT_POLICY, userAccess: 'selected', dlpConfig: { customRules: [{ id: 'r1', name: 'Codes', pattern: 'X', action: 'block' }] } });
+      render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} />);
+      const editor = await screen.findByTestId('ai-office-policy-editor');
+      await screen.findByText('a@contoso.com');
+      expect(screen.getByTestId('settings-read-only')).toHaveTextContent('You can view these settings but not change them.');
+      for (const id of ['save', 'dlp-add-rule', 'dlp-rule-remove-0']) expect(screen.queryByTestId(`ai-office-policy-${id}`)).toBeNull();
+      // The locked fields look locked, as on the settings pages.
+      expect(editor).toHaveClass('locked-fields');
+      // The sample is no part of the policy: it only tries the rules.
+      const open = [...editor.querySelectorAll('input, select, textarea')].filter((el) => !(el as HTMLInputElement).disabled);
+      expect(open).toEqual([screen.getByTestId('ai-office-policy-dlp-sample')]);
+    });
+
+    it('with organizations:write it can be changed, without the note', async () => {
+      grant('read', 'write');
+      mockApi();
+      render(<PolicyEditor orgId={ORG_ID} onBack={vi.fn()} />);
+      expect(await screen.findByTestId('ai-office-policy-save')).toBeEnabled();
+      expect(screen.queryByTestId('settings-read-only')).toBeNull();
+    });
   });
 
   it('the action and the bin of each custom rule say which rule', async () => {

@@ -139,6 +139,14 @@ describe('BackupVerificationTab', () => {
     expect((await table()).getByText('Passed')).toBeTruthy();
   });
 
+  it('writes the times of the checks in the zone that it is given', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input).includes('/verifications')
+      ? { data: [{ ...mockVerifications[0], startedAt: '2026-03-30T01:00:00Z' }] } : mockReadiness));
+    render(<BackupVerificationTab deviceId={deviceId} timezone="America/New_York" />);
+    await table();
+    expect(screen.getByTestId('device-verifications')).toHaveTextContent(/Mar 29, 2026.*09:00 PM EDT/);
+  });
+
   it('renders readiness score and verification history', async () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
 
@@ -622,6 +630,12 @@ describe('BackupVerificationTab', () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
     expect(await screen.findByText('No verification history.')).toBeTruthy();
     expect(screen.queryByText(/Run a verification/)).toBeNull();
+  });
+
+  it('writes the start of a check as the other times of the device page, and names the zone (SB20)', async () => {
+    serveVerify(() => makeJsonResponse({}), () => [{ ...mockVerifications[0], startedAt: '2027-01-01T20:27:32.000Z' }]);
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect((await screen.findAllByText(/^(Dec 31|Jan [12]), 202[67], \d{2}:27 [AP]M \S+$/)).length).toBeGreaterThan(0);
   });
 
   it('says that it holds the newest 50 checks only, and offers no order over a part', async () => {

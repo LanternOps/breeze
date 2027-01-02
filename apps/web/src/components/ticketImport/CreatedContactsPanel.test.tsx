@@ -30,6 +30,15 @@ describe('CreatedContactsPanel (#8313 W6)', () => {
     expect(screen.queryByTestId('ticket-import-contacts-more')).toBeNull();
   });
 
+  it('a long address breaks before its @ first, and inside a word only where nothing else helps', async () => {
+    fetchMock.mockResolvedValue(json(200, { data: [contact('firstname.lastname')], next: null }));
+    render(<CreatedContactsPanel source={sourceDetail()} nameOfOrg={() => 'Acme'} runActive={false} />);
+    const cell = (await screen.findByText(/@example\.com/)).closest('td')!;
+    expect(cell).toHaveTextContent('firstname.lastname@example.com');
+    expect(cell.innerHTML).toBe('firstname.lastname<wbr>@example.com');
+    expect(cell).not.toHaveClass('break-all');
+  });
+
   it('removes the set after confirmation and reports what it kept and what remains', async () => {
     let removed = false;
     fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {

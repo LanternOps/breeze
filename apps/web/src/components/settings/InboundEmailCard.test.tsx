@@ -129,11 +129,12 @@ describe('InboundEmailCard', () => {
     expect((screen.getByTestId('inbound-unknown-triage') as HTMLInputElement).checked).toBe(true);
   });
 
-  it('selecting "Drop silently" PATCHes unknownSenderMode=drop in the complete inbound object', async () => {
+  it('saving "Drop silently" PATCHes unknownSenderMode=drop in the complete inbound object', async () => {
     routeFetch();
     render(<InboundEmailCard />);
     await screen.findByTestId('inbound-email-card');
     fireEvent.click(screen.getByTestId('inbound-unknown-drop'));
+    fireEvent.click(screen.getByTestId('inbound-unknown-save'));
     await waitFor(() =>
       expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/partners/me', expect.objectContaining({ method: 'PATCH' })),
     );
@@ -401,5 +402,135 @@ describe('InboundEmailCard: leaving the page', () => {
     expect(asksBeforeLeaving()).toBe(true);
     fireEvent.change(localPart, { target: { value: 'acme' } });
     expect(asksBeforeLeaving()).toBe(false);
+  });
+});
+
+describe('InboundEmailCard: unknown senders', () => {
+  const patches = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+  const radio = (mode: string) => screen.getByTestId(`inbound-unknown-${mode}`);
+  const save = () => screen.getByRole('button', { name: 'Save: Unknown senders' });
+  const open = async (cfg: CfgShape = { ...CFG, defaultTriageOrgId: 'o-1' }) => {
+    routeFetch(cfg);
+    render(<PageWithGuard><InboundEmailCard /></PageWithGuard>);
+    await screen.findByTestId('inbound-email-card');
+  };
+
+  it('looking through the choices sends nothing; Save sends the last one, once', async () => {
+    await open();
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    for (const mode of ['triage', 'drop']) fireEvent.click(radio(mode));
+    expect(radio('drop')).toBeChecked();
+    expect(patches()).toHaveLength(0);
+    expect(asksBeforeLeaving()).toBe(true);
+
+    save().focus();
+    fireEvent.click(save());
+    fireEvent.click(save());
+    await waitFor(() => expect(save()).toHaveAttribute('aria-disabled', 'true'));
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
+    expect(patches()).toHaveLength(1);
+    expect(lastInboundPatch().unknownSenderMode).toBe('drop');
+    expect(save()).toHaveFocus();
+  });
+
+  it('Discard brings the saved choice back', async () => {
+    await open();
+    fireEvent.click(radio('drop'));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard: Unknown senders' }));
+    expect(radio('quarantine')).toBeChecked();
+    expect(asksBeforeLeaving()).toBe(false);
+    expect(patches()).toHaveLength(0);
+  });
+
+  it('another setting that saves itself neither sends the choice nor drops it', async () => {
+    await open();
+    fireEvent.click(radio('drop'));
+    fireEvent.click(screen.getByTestId('inbound-drop-unverified-toggle'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    expect(lastInboundPatch().unknownSenderMode).toBe('quarantine');
+    await waitFor(() => expect(radio('drop')).not.toHaveAttribute('aria-disabled'));
+    expect(radio('drop')).toBeChecked();
+  });
+
+  it('a choice whose save failed stays, to send again', async () => {
+    await open();
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      (init?.method === 'PATCH' ? Promise.reject(new TypeError('Failed to fetch')) : answer(url, init)));
+    fireEvent.click(radio('drop'));
+    fireEvent.click(save());
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(radio('drop')).toBeChecked();
+  });
+
+  it('"Route to triage" that is not saved goes with the triage organization', async () => {
+    await open();
+    fireEvent.click(radio('triage'));
+    fireEvent.change(screen.getByTestId('inbound-triage-org'), { target: { value: '' } });
+    await waitFor(() => expect(radio('quarantine')).toBeChecked());
+    expect(save()).toHaveAttribute('aria-disabled', 'true');
+    // Nor does it come back with the next one.
+    await waitFor(() => expect(screen.getByTestId('inbound-triage-org')).not.toHaveAttribute('aria-disabled'));
+    fireEvent.change(screen.getByTestId('inbound-triage-org'), { target: { value: 'o-1' } });
+    await waitFor(() => expect(radio('triage')).toBeEnabled());
+    expect(radio('quarantine')).toBeChecked();
+  });
+});
+
+describe('while a setting saves itself', () => {
+  const settle = async (answer: Response) => {
+    let finish!: (value: Response) => void;
+    routeFetch({ ...CFG, defaultTriageOrgId: 'o-1' });
+    const read = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      (init?.method === 'PATCH' ? new Promise<Response>((resolve) => { finish = resolve; }) : read(url, init)));
+    render(<InboundEmailCard />);
+    await screen.findByTestId('inbound-email-card');
+    return () => finish(answer);
+  };
+  const patches = () => fetchWithAuth.mock.calls.filter((call) => (call[1] as { method?: string } | undefined)?.method === 'PATCH');
+  const change = (testId: string) => {
+    const control = screen.getByTestId(testId);
+    if (control instanceof HTMLSelectElement) fireEvent.change(control, { target: { value: '' } });
+    else fireEvent.click(control);
+  };
+
+  it.each(['inbound-enabled-toggle', 'inbound-triage-org', 'inbound-drop-unverified-toggle', 'inbound-staff-forward-toggle', 'inbound-autoresponder-toggle'])(
+    '%s keeps the focus, and a second change waits', async (testId) => {
+      const finish = await settle(jsonRes({}));
+      const control = screen.getByTestId(testId);
+      control.focus();
+      change(testId);
+      await waitFor(() => expect(control).toHaveAttribute('aria-disabled', 'true'));
+      expect(control).toBeEnabled();
+      expect(control).toHaveFocus();
+
+      for (const other of ['inbound-enabled-toggle', 'inbound-drop-unverified-toggle', 'inbound-unknown-drop']) fireEvent.click(screen.getByTestId(other));
+      expect(patches()).toHaveLength(1);
+      expect(screen.getByTestId('inbound-unknown-quarantine')).toBeChecked();
+
+      finish();
+      await waitFor(() => expect(control).not.toHaveAttribute('aria-disabled'));
+      expect(control).toHaveFocus();
+      expect(patches()).toHaveLength(1);
+    });
+
+  it('Save of the address keeps the focus, also once nothing is left to save', async () => {
+    const finish = await settle(jsonRes({}));
+    const save = screen.getByTestId('inbound-localpart-save');
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(save);
+    expect(screen.queryByTestId('inbound-address-dialog')).toBeNull();
+
+    fireEvent.change(screen.getByTestId('inbound-localpart'), { target: { value: 'help' } });
+    save.focus();
+    fireEvent.click(save);
+    fireEvent.click(await screen.findByTestId('inbound-address-confirm'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    await waitFor(() => expect(save).toHaveFocus());
+    finish();
+    await waitFor(() => expect(save).toHaveAttribute('aria-disabled', 'true'));
+    expect(save).toHaveFocus();
   });
 });

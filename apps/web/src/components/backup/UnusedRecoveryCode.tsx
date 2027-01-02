@@ -21,6 +21,10 @@ export interface RecoveryCodeFacts {
   startedBy: 'plan' | 'host' | null;
 }
 
+/** A moment of a recovery, its snapshot included: one way to write it in the whole panel. */
+export const formatRecoveryTime = (timestamp: string) =>
+  formatDateTime(timestamp, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
 /** Mirrors BARE_METAL_RECOVERY_TERMINAL on the API. */
 export const TERMINAL_STATUSES: ReadonlySet<string> = new Set(['checked_in', 'completed', 'failed', 'refused']);
 
@@ -65,14 +69,19 @@ export function UnusedRecoveryCode<R extends RecoveryCodeFacts>({ recovery, devi
       </p>
     );
   }
-  const time = formatDateTime(recovery.codeExpiresAt);
+  const time = formatRecoveryTime(recovery.codeExpiresAt);
+  // There before its text, or a screen reader may miss that the code ran out.
+  const region = (text: string) => <p role="status" className="sr-only" data-testid="bare-metal-recovery-code-status">{text}</p>;
 
   if (state === 'valid') {
     return (
-      <p className="text-sm text-muted-foreground" data-testid="bare-metal-recovery-code-open">
-        {t('bareMetalRecovery.unused.validUntil', { time })}
-        {mayEnd && <> {t('bareMetalRecovery.unused.cancelAfter')}</>}
-      </p>
+      <>
+        {region('')}
+        <p className="text-sm text-muted-foreground" data-testid="bare-metal-recovery-code-open">
+          {t('bareMetalRecovery.unused.validUntil', { time })}
+          {mayEnd && <> {t('bareMetalRecovery.unused.cancelAfter')}</>}
+        </p>
+      </>
     );
   }
 
@@ -126,47 +135,51 @@ export function UnusedRecoveryCode<R extends RecoveryCodeFacts>({ recovery, devi
   };
 
   return (
-    <div
-      className="flex items-start gap-2 rounded border border-warning/40 bg-warning/15 px-3 py-2 text-sm text-warning-ink"
-      data-testid="bare-metal-recovery-ran-out"
-    >
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 space-y-2">
-        <p>{t('bareMetalRecovery.unused.ranOut', { time })}</p>
-        {mayEnd ? (
-          <button
-            type="button"
-            className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
-            data-testid="bare-metal-recovery-cancel"
-            onClick={() => setAsking(true)}
-          >
-            {t('bareMetalRecovery.unused.cancel')}
-          </button>
-        ) : (
-          <p>{t('bareMetalRecovery.unused.cancelNotAllowed')}</p>
-        )}
-      </div>
-      <ConfirmDialog
-        open={asking}
-        onClose={() => setAsking(false)}
-        onConfirm={() => void end()}
-        isLoading={ending}
-        title={t('bareMetalRecovery.unused.cancelTitle')}
-        message={(
-          <div className="space-y-2">
-            <p>{t('bareMetalRecovery.unused.cancelEnds')}</p>
-            <div className="text-foreground">
-              <p>{t('bareMetalRecovery.subject.device')}: {device}</p>
-              <p>{t('bareMetalRecovery.subject.snapshot')}: {snapshotTaken}</p>
+    <>
+      {region(t('bareMetalRecovery.unused.ranOut', { time }))}
+      <div
+        className="flex items-start gap-2 rounded border border-warning/40 bg-warning/15 px-3 py-2 text-sm text-warning-ink"
+        data-testid="bare-metal-recovery-ran-out"
+      >
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <div className="min-w-0 space-y-2">
+          {/* The status region above has the same sentence for a screen reader. */}
+          <p aria-hidden="true">{t('bareMetalRecovery.unused.ranOut', { time })}</p>
+          {mayEnd ? (
+            <button
+              type="button"
+              className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+              data-testid="bare-metal-recovery-cancel"
+              onClick={() => setAsking(true)}
+            >
+              {t('bareMetalRecovery.unused.cancel')}
+            </button>
+          ) : (
+            <p>{t('bareMetalRecovery.unused.cancelNotAllowed')}</p>
+          )}
+        </div>
+        <ConfirmDialog
+          open={asking}
+          onClose={() => setAsking(false)}
+          onConfirm={() => void end()}
+          isLoading={ending}
+          title={t('bareMetalRecovery.unused.cancelTitle')}
+          message={(
+            <div className="space-y-2">
+              <p>{t('bareMetalRecovery.unused.cancelEnds')}</p>
+              <div className="text-foreground">
+                <p>{t('bareMetalRecovery.subject.device')}: {device}</p>
+                <p>{t('bareMetalRecovery.subject.snapshot')}: {snapshotTaken}</p>
+              </div>
+              <p>{t('bareMetalRecovery.unused.cancelKeeps')}</p>
             </div>
-            <p>{t('bareMetalRecovery.unused.cancelKeeps')}</p>
-          </div>
-        )}
-        confirmLabel={t('bareMetalRecovery.unused.cancel')}
-        cancelLabel={t('bareMetalRecovery.unused.keep')}
-        confirmTestId="bare-metal-recovery-cancel-confirm"
-        dialogTestId="bare-metal-recovery-cancel-dialog"
-      />
-    </div>
+          )}
+          confirmLabel={t('bareMetalRecovery.unused.cancel')}
+          cancelLabel={t('bareMetalRecovery.unused.keep')}
+          confirmTestId="bare-metal-recovery-cancel-confirm"
+          dialogTestId="bare-metal-recovery-cancel-dialog"
+        />
+      </div>
+    </>
   );
 }

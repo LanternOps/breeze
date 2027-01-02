@@ -8,6 +8,17 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
+type Grant = { resource: string; action: string };
+const ALL: Grant[] = [{ resource: '*', action: '*' }];
+const viewer = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({
+    permissions: viewer.permissions,
+    can: (resource: string, action: string) => (viewer.permissions ?? []).some((p) =>
+      (p.resource === resource || p.resource === '*') && (p.action === action || p.action === '*')),
+  }),
+}));
+
 const fetchMock = vi.mocked(fetchWithAuth);
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
 const DENIED_DEVICE_ID = '33333333-3333-4333-8333-333333333333';
@@ -41,6 +52,7 @@ async function advancePoll(times = 1) {
 describe('ActiveSessionsBanner', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    viewer.permissions = ALL;
   });
 
   afterEach(() => {
@@ -152,4 +164,31 @@ describe('ActiveSessionsBanner', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 
+  it.each([
+    ['remote:access', [{ resource: 'devices', action: 'read' }]],
+    ['devices:read', [{ resource: 'remote', action: 'access' }]],
+  ])('asks nothing for a person without %s, also when the tab comes back', async (_missing, permissions) => {
+    respond(200, { data: [session()] });
+    viewer.permissions = permissions;
+
+    render(<ActiveSessionsBanner deviceId={DEVICE_ID} />);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('asks while nobody knows yet what the person may do, and takes the warning away once the right is missing', async () => {
+    respond(200, { data: [session()] });
+    viewer.permissions = undefined;
+    const view = render(<ActiveSessionsBanner deviceId={DEVICE_ID} />);
+    expect(await screen.findByTestId('device-active-sessions-banner')).toBeTruthy();
+
+    viewer.permissions = [];
+    view.rerender(<ActiveSessionsBanner deviceId={DEVICE_ID} />);
+
+    await waitFor(() => expect(screen.queryByTestId('device-active-sessions-banner')).toBeNull());
+    // Not "no one else has a session": that is not known.
+    expect(screen.getByTestId('device-active-sessions-live')).toBeEmptyDOMElement();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

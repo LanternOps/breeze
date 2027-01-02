@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { setHashParams, useHashParam } from '@/lib/useHashParam';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
+import { parseHashGrammar } from '@/lib/hashParams';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import type { AgreementRequestBucket } from '../../lib/api/agreementRequests';
@@ -16,6 +18,13 @@ import { isSignedAgreementsAnchor } from './signedAgreementsAnchor';
 export type StatusView = AgreementRequestBucket;
 const STATUS_VIEWS: readonly StatusView[] = ['pending', 'signed', 'closed'];
 
+/** The view alone: the page, the order, the search and the filter are of the organization that is left. */
+function viewAcrossOrgSwitch(hash: string): string | null {
+  const named = parseHashGrammar(hash, []).params.status?.[0];
+  const view = STATUS_VIEWS.find((one) => one === named);
+  return view ? `status=${view}` : null;
+}
+
 interface Organization {
   id: string;
   name: string;
@@ -24,6 +33,8 @@ interface Organization {
 export interface SignedAgreementsPageProps {
   /** Org-record embed: pin the list to one organization and hide the Organization column. */
   lockedOrgId?: string;
+  /** Its name, where the host knows it: then the organizations are not read. */
+  lockedOrgName?: string;
   /** Contract-detail embed: pin the list to one contract, hide the Contract column and the link action. */
   lockedContractId?: string;
   /** The view to open on. Default: signed. */
@@ -39,6 +50,7 @@ export interface SignedAgreementsPageProps {
  */
 export default function SignedAgreementsPage({
   lockedOrgId,
+  lockedOrgName,
   lockedContractId,
   defaultStatus = 'signed',
 }: SignedAgreementsPageProps = {}) {
@@ -76,6 +88,9 @@ export default function SignedAgreementsPage({
     return () => window.removeEventListener('hashchange', onHash);
   }, [lockedContractId]);
 
+  // Inside another page the address is that page's.
+  useEffect(() => (locked ? undefined : keepHashAcrossOrgSwitch(() => viewAcrossOrgSwitch(window.location.hash))), [locked]);
+
   /** Shows a view; the one that is shown already is read again. `found`: a new row must be seen there, so no search or page hides it. */
   const show = (nextStatus: StatusView, nextUnlinked: boolean, found = false) => {
     if (nextStatus === status && nextUnlinked === unlinkedOnly) {
@@ -98,9 +113,12 @@ export default function SignedAgreementsPage({
   const toggleUnlinked = () => show(status, !unlinkedOnly);
   const selectStatus = (next: StatusView) => { if (next !== status) show(next, unlinkedOnly); };
 
-  const [orgNames, setOrgNames] = useState<Record<string, string>>({});
+  const [readNames, setOrgNames] = useState<Record<string, string>>({});
+  const orgNames = useMemo(() => (lockedOrgId && lockedOrgName ? { [lockedOrgId]: lockedOrgName } : readNames), [lockedOrgId, lockedOrgName, readNames]);
 
+  const orgNamed = Boolean(lockedOrgId && lockedOrgName);
   useEffect(() => {
+    if (orgNamed) return;
     void (async () => {
       try {
         const list = await fetchAllOrganizationsFrom<Organization>('/orgs/organizations');
@@ -110,7 +128,7 @@ export default function SignedAgreementsPage({
         // organization column showing its '—' fallback. No toast.
       }
     })();
-  }, []);
+  }, [orgNamed]);
 
   /** After recording: the new agreement is on the signed view, and the unlinked
    *  filter would hide one that was filed against a contract. Without an answer

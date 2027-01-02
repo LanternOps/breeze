@@ -12,7 +12,7 @@ import {
 import {
   createManualInvoice, getInvoice, listInvoices, addManualLine, addCatalogLine, addBundleLine,
   updateLine, removeLine, deleteDraftInvoice, updateInvoice, updateIssuedDueDate,
-  changeInvoiceCurrency, refreshDraftTimeLines, getInvoiceTimeChanges, takeOverTimeHours, getOwnedInvoiceOr404, requireInvoiceAccess
+  changeInvoiceCurrency, refreshDraftTimeLines, getInvoiceSourceChanges, takeOverSourceChanges, takeOverTimeHours, getOwnedInvoiceOr404, requireInvoiceAccess
 } from '../../services/invoiceService';
 import { readInvoiceSource, type InvoiceSourceReader } from '../../services/invoiceSource';
 import { contractAccessConditions } from '../../services/contractListQuery';
@@ -22,6 +22,7 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
 import { InvoiceServiceError, type InvoiceActor } from '../../services/invoiceTypes';
 import { resolveInvoiceBranding } from '../../services/quoteBranding';
+import { shownSourceChanges } from '../../services/invoiceSourceChangesSchema';
 
 export const invoiceCrudRoutes = new Hono();
 const scopes = requireScope('partner', 'system');
@@ -29,9 +30,23 @@ const readPerm = requirePermission(PERMISSIONS.INVOICES_READ.resource, PERMISSIO
 const writePerm = requirePermission(PERMISSIONS.INVOICES_WRITE.resource, PERMISSIONS.INVOICES_WRITE.action);
 const idParam = z.object({ id: z.string().guid() });
 const lineParam = z.object({ id: z.string().guid(), lineId: z.string().guid() });
+/** `changes` takes over everything that the question named (hours, price, work that comes off); `lines` only hours. */
+const takeOverSourceChangesSchema = z.object({ changes: shownSourceChanges.refine((lines) => lines.length > 0, 'name a line') }).strict();
 const takeOverTimeHoursSchema = z.object({
   lines: z.array(z.object({ lineId: z.string().guid(), entryQuantity: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/) })).min(1).max(1000)
     .refine((lines) => new Set(lines.map((l) => l.lineId)).size === lines.length, 'a line is named twice'),
+});
+/** The audit entry of a take-over, for one invoice and for the bulk issue. */
+export const sourceChangesAudit = (result: Awaited<ReturnType<typeof takeOverSourceChanges>>, more: Record<string, unknown> = {}) => ({
+  orgId: result.orgId,
+  action: 'invoice.source_lines.taken_over',
+  resourceType: 'invoice',
+  resourceId: result.invoiceId,
+  details: { ...more, lines: result.changes.map((c) => ({
+    lineId: c.lineId, kind: c.kind,
+    from: { quantity: c.lineQuantity, unitPrice: c.lineUnitPrice, total: c.lineTotal },
+    to: c.sourceTotal === null ? null : { quantity: c.sourceQuantity, unitPrice: c.sourceUnitPrice, total: c.sourceTotal },
+  })) },
 });
 const dueDateSchema = z.object({
   dueDate: z.string()
@@ -199,13 +214,21 @@ invoiceCrudRoutes.post('/:id/refresh-time-lines', scopes, writePerm, zValidator(
 });
 // #15335: before a draft is issued, the lines whose time entry was corrected
 // since. Taking the hours over is the caller's choice, line by line.
+// `changes` names every difference, `lines` only the hours, for a page that knows no other.
 invoiceCrudRoutes.get('/:id/time-changes', scopes, readPerm, zValidator('param', idParam), async (c) => {
-  try { return c.json({ data: { lines: await getInvoiceTimeChanges(c.req.valid('param').id, invoiceActorFrom(c)) } }); }
+  try { return c.json({ data: await getInvoiceSourceChanges(c.req.valid('param').id, invoiceActorFrom(c)) }); }
   catch (err) { return handleServiceError(c, err); }
 });
-invoiceCrudRoutes.post('/:id/time-changes', scopes, writePerm, zValidator('param', idParam), zValidator('json', takeOverTimeHoursSchema), async (c) => {
+invoiceCrudRoutes.post('/:id/time-changes', scopes, writePerm, zValidator('param', idParam), zValidator('json', z.union([takeOverSourceChangesSchema, takeOverTimeHoursSchema])), async (c) => {
   try {
-    const result = await takeOverTimeHours(c.req.valid('param').id, c.req.valid('json').lines, invoiceActorFrom(c));
+    const { id } = c.req.valid('param');
+    const body = c.req.valid('json');
+    if ('changes' in body) {
+      const result = await takeOverSourceChanges(id, body.changes, invoiceActorFrom(c));
+      writeRouteAudit(c, sourceChangesAudit(result));
+      return c.json({ data: result });
+    }
+    const result = await takeOverTimeHours(id, body.lines, invoiceActorFrom(c));
     writeRouteAudit(c, {
       orgId: result.orgId,
       action: 'invoice.time_lines.hours_taken_over',

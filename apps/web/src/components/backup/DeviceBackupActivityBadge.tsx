@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useJwtClaims } from '../../lib/authScope';
+import { usePermissions } from '../../lib/permissions';
 import HashLink from '../shared/HashLink';
 import '../../lib/i18n';
 
@@ -10,14 +12,24 @@ const POLL_MS = 30_000;
 /**
  * "Backup running" chip for the device header (#11027). Links to the Backup
  * tab, where the progress cards live. Renders nothing while no backup runs, and
- * nothing when the request fails (a read-only viewer gets 403): it is an
+ * nothing when the request fails or would be refused: it is an
  * at-a-glance hint, so a failure must not add noise to the header.
  */
 export default function DeviceBackupActivityBadge({ deviceId, orgId }: { deviceId: string; orgId?: string }) {
   const { t } = useTranslation('devices');
   const [running, setRunning] = useState(false);
 
+  const { permissions, can } = usePermissions();
+  const session = useJwtClaims();
+  const ownOrganization = session.status === 'resolved' && session.claims.scope === 'organization';
+  // What `GET /backup/jobs` asks for. While the rights are not known, the server decides.
+  const mayAsk = !permissions || can('organizations', 'read') || (ownOrganization && can('backup', 'read'));
+
   useEffect(() => {
+    if (!mayAsk) {
+      setRunning(false);
+      return;
+    }
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -50,7 +62,7 @@ export default function DeviceBackupActivityBadge({ deviceId, orgId }: { deviceI
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [deviceId, orgId]);
+  }, [deviceId, orgId, mayAsk]);
 
   if (!running) return null;
 

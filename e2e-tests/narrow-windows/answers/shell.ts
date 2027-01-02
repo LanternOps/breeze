@@ -1,3 +1,4 @@
+import { LANGUAGE } from '../language';
 import { COMPOUND, EARLIER, EMAIL, FOUR_WORDS, ID, URL_60, WORD } from '../names';
 import type { Answers } from './types';
 
@@ -5,11 +6,11 @@ import type { Answers } from './types';
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const accessToken = `${part({ alg: 'none' })}.${part({ sub: ID.user, scope: 'partner', partnerId: ID.partner, orgId: null, exp: 4102444800 })}.none`;
 
-/** A person of the partner with every permission. */
+/** A person of the partner with every permission. Their language is saved with them: without it the page forgets the one in the browser. */
 export const user = {
   id: ID.user, email: EMAIL, name: FOUR_WORDS, status: 'active', partnerId: ID.partner, orgId: null, scope: 'partner',
   mfaEnabled: true, mfaMethod: 'totp', totpEnrolled: true, hasPassword: true, requiresSetup: false, isPlatformAdmin: false,
-  canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }], preferences: {}, createdAt: EARLIER, lastLoginAt: EARLIER,
+  canManagePartnerWide: true, permissions: [{ resource: '*', action: '*' }], preferences: { locale: LANGUAGE }, createdAt: EARLIER, lastLoginAt: EARLIER,
 };
 
 const partner = {
@@ -35,7 +36,7 @@ export const shellAnswers: Answers = {
   'GET /config': {
     features: {
       billing: true, support: true, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: true,
-      flows: true, preAssignmentEnrollment: true, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false,
+      flows: true, preAssignmentEnrollment: true, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false, mcpOAuth: false,
     },
     cfAccessLogin: { enabled: false }, registration: { enabled: false }, softwarePackages: { uploadsEnabled: true }, previewFeatures: [],
   },

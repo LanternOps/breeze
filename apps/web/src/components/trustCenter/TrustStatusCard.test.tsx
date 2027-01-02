@@ -63,6 +63,27 @@ describe('TrustStatusCard export menu', () => {
   });
 });
 
+describe('TrustStatusCard public address', () => {
+  it('before publishing: the address as text, that it works later, and nothing to copy', () => {
+    renderCard(null);
+    expect(screen.getByTestId('trust-public-url')).toHaveTextContent('https://breeze.test/portal/trust/a/b');
+    expect(screen.getByTestId('trust-public-url').closest('a')).toBeNull();
+    expect(screen.getByTestId('trust-url-after-publish')).toHaveTextContent('Works after you publish');
+    expect(screen.queryByTestId('trust-copy-url')).toBeNull();
+  });
+
+  it('once published: the address with Copy, and no note', () => {
+    const published = stateWith(null);
+    (published.page as { publishedAt: string | null }).publishedAt = '2026-10-11T12:00:00.000Z';
+    render(
+      <TrustStatusCard orgId="o1" orgFetch={vi.fn() as never} state={published} canWrite onPageChange={vi.fn()} onReload={vi.fn()} />,
+    );
+    expect(screen.getByTestId('trust-public-url')).toHaveTextContent('https://breeze.test/portal/trust/a/b');
+    expect(screen.getByTestId('trust-copy-url')).toBeInTheDocument();
+    expect(screen.queryByTestId('trust-url-after-publish')).toBeNull();
+  });
+});
+
 describe('TrustStatusCard partner-home errors (Ruling 25)', () => {
   it.each([
     ['PARTNER_HOME_INTERNAL_ONLY', /internal|own organization/i],

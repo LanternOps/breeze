@@ -412,9 +412,6 @@ export default function TemplatesPage({ openCreate = false }: { openCreate?: boo
                   data-testid="contract-template-owner-partner"
                 />
                 {t('contracts.templatesTab.createDialog.allOrganizations')}
-                <span className="text-muted-foreground">
-                  {t('contracts.templatesTab.createDialog.partnerWide')}
-                </span>
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <input

@@ -35,6 +35,7 @@ import { ErrorState, LoadErrorState, StateRegion, loadErrorFromStatus, loadError
 import { TabIntro } from '../shared/TabIntro';
 import { parseListHash, writeListHash } from '../shared/list/useListHashState';
 import { JOBS_CHANGED_EVENT } from './AutomationsTabStrip';
+import { useEdgeStrip } from '../shared/scrollEdges';
 
 type ModalMode = 'closed' | 'delete' | 'run';
 
@@ -191,6 +192,32 @@ function orgAgnosticJobsHash(hash: string, tab: JobTab): string {
 /** Nothing came back, or a gateway answered in place of the API: the run may have started. */
 const gaveNoAnswer = (status: number, body: unknown): boolean =>
   status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
+
+// #7148: this row overflowed by 33px at 390px, clipping "Event rules" mid-word. It stayed a plain button row
+// (not OverflowTabs) because an existing test contract (AutomationsPage.tabs.test.tsx) — and the AutomationList
+// trigger-select reverse-mapping it drives — depends on `role="button"` + `aria-current="page"` semantics that
+// OverflowTabs' ARIA tabs pattern (`role="tab"` + `aria-selected`) doesn't provide. overflow-x-auto + shrink-0 +
+// whitespace-nowrap fixes the clipping without changing that contract.
+function JobTabs({ tab, onChange }: { tab: JobTab; onChange: (tab: JobTab) => void }) {
+  const { t, i18n } = useTranslation('scripts');
+  const strip = useEdgeStrip(i18n.language, tab);
+  return (
+    <nav ref={strip.ref} className={`flex gap-1 overflow-x-auto border-b ${strip.shade}`} aria-label={t('automationsPage.tabs.ariaLabel')}>
+      {JOB_TABS.map((key) => (
+        <button
+          key={key}
+          type="button"
+          onClick={() => onChange(key)}
+          aria-current={tab === key ? 'page' : undefined}
+          data-testid={`automations-tab-${key}`}
+          className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === key ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+        >
+          {t(/* i18n-dynamic */ `automationsPage.tabs.${key}`)}
+        </button>
+      ))}
+    </nav>
+  );
+}
 
 export default function AutomationsPage() {
   usePageHistory();
@@ -590,28 +617,7 @@ export default function AutomationsPage() {
         />
       )}
 
-      {/* #7148: this row overflowed by 33px at 390px, clipping "Event rules"
-          mid-word. It stayed a plain button row (not OverflowTabs) because an
-          existing test contract (AutomationsPage.tabs.test.tsx) — and the
-          AutomationList trigger-select reverse-mapping it drives — depends on
-          `role="button"` + `aria-current="page"` semantics that OverflowTabs'
-          ARIA tabs pattern (`role="tab"` + `aria-selected`) doesn't provide.
-          overflow-x-auto + shrink-0 + whitespace-nowrap fixes the clipping
-          without changing that contract. */}
-      <nav className="flex gap-1 overflow-x-auto border-b" aria-label={t('automationsPage.tabs.ariaLabel')}>
-        {JOB_TABS.map((key) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => switchTab(key)}
-            aria-current={tab === key ? 'page' : undefined}
-            data-testid={`automations-tab-${key}`}
-            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === key ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-          >
-            {t(/* i18n-dynamic */ `automationsPage.tabs.${key}`)}
-          </button>
-        ))}
-      </nav>
+      <JobTabs tab={tab} onChange={switchTab} />
 
       {linkProblem && (
         <ErrorState

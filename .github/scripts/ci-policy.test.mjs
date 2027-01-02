@@ -34,6 +34,7 @@ test('POLICY_FILES is W4\'s seven plus the gate, mobile closure, integration and
   const configs = playwrightConfigs();
   // A parse miss (or a new --config= job) must fail here, not silently shrink the list.
   assert.deepEqual(configs.sort(), ['e2e-tests/playwright.auth-browser-transition.config.ts',
+    'e2e-tests/playwright.narrow-windows.config.ts',
     'e2e-tests/playwright.topology-worker.config.ts']);
   for (const path of [...W4_FILES, '.github/scripts/ci-policy.mjs', '.github/scripts/ci-gate.mjs', '.github/scripts/ci-gate-thin.mjs',
     '.github/workflows/ci-gate.yml', '.github/scripts/mobile-lockfile-closure.mjs',

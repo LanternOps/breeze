@@ -15,7 +15,8 @@ export type HealthCardProps = {
   hasNetworkCheck?: boolean;
   timezone: string;
   /** Opens W04's settings modal at its Monitoring section. */
-  onSetUpMonitoring: () => void;
+  /** Left out for a person who may not change the monitoring: no button then. */
+  onSetUpMonitoring?: () => void;
   /** Switches the page to the Monitoring tab. */
   onViewMonitoring: () => void;
 };

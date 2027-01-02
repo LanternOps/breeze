@@ -22,6 +22,7 @@ type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[], characterKeyShortcuts: true }));
 const userState = () => ({ id: 'user-1', permissions: authState.permissions, preferences: { characterKeyShortcuts: authState.characterKeyShortcuts } });
 vi.mock('../../stores/auth', () => ({
+  fetchAndApplyPreferences: vi.fn(async () => {}),
   fetchWithAuth: vi.fn(),
   // The site-in-hash hook reads the org store, which registers with auth.
   registerOrgIdProvider: vi.fn(),
@@ -150,7 +151,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   workbenchProps.length = 0;
   workbenchMounts.count = 0;
-  authState.permissions = [{ resource: 'tickets', action: 'write' }];
+  authState.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }];
   // A new entry, so no forward entries a previous test left behind (Back /
   // Forward below) can be reached from this one.
   history.pushState(null, '', '/tickets');
@@ -292,7 +293,7 @@ describe('TicketsPage focus mode', () => {
     mockApi();
     render(<TicketsPage />);
     await waitFor(() => expect(screen.getByTestId('ticket-focus-position')).toHaveTextContent('1 of 3'));
-    expect(screen.getByTestId('ticket-focus-prev')).toBeDisabled();
+    expect(screen.getByTestId('ticket-focus-prev')).toHaveAttribute('aria-disabled', 'true');
 
     press('j');
     await waitFor(() => expect(window.location.hash).toBe('#T-1002'));
@@ -302,7 +303,7 @@ describe('TicketsPage focus mode', () => {
     fireEvent.click(screen.getByTestId('ticket-focus-next'));
     await waitFor(() => expect(window.location.hash).toBe('#T-1003'));
     expect(screen.getByTestId('ticket-focus-position')).toHaveTextContent('3 of 3');
-    expect(screen.getByTestId('ticket-focus-next')).toBeDisabled();
+    expect(screen.getByTestId('ticket-focus-next')).toHaveAttribute('aria-disabled', 'true');
 
     press('k');
     await waitFor(() => expect(window.location.hash).toBe('#T-1002'));
@@ -739,7 +740,7 @@ describe('TicketsPage keeps the open ticket when a refetch drops it from the vie
   };
 
   it('on Unassigned, `a` assigns the open ticket; the refetch without it does not unmount the focus view', async () => {
-    authState.permissions = [{ resource: 'tickets', action: 'write' }];
+    authState.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }];
     let assigned = false;
     mockApi(
       (url) => (url.includes('assignee=unassigned') && assigned ? [two, three] : LIST),

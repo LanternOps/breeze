@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { waitForAppReady } from './hydration';
 
 /**
@@ -29,8 +29,15 @@ export class OrganizationRecordPage {
   usersInviteButton = () => this.page.getByTestId('org-users-empty-invite').or(this.page.getByTestId('user-list-invite'));
   inviteForm = () => this.page.getByTestId('invite-user-modal');
   inviteError = () => this.page.getByTestId('invite-error');
-  userAction = (action: 'edit' | 'remove' | 'reset-mfa' | 'resend-invite', userId: string) =>
-    this.page.getByTestId(`user-${action}-${userId}`);
+  /** The list draws each person twice, as a table row and as a card for a small screen; this is the row. */
+  userRow = (userId: string) => this.page.getByTestId(`users-table-row-${userId}`);
+  userEdit = (userId: string) => this.userRow(userId).getByTestId(`user-edit-${userId}`);
+  /** The row's menu: everything but Edit is in it, and is in the page only while it is open. */
+  userMenu = (userId: string) => this.userRow(userId).getByTestId(`user-menu-${userId}`);
+  async pickFromUserMenu(action: 'remove' | 'reset-mfa' | 'resend-invite', userId: string) {
+    await this.userMenu(userId).click();
+    await this.page.getByTestId(`user-${action}-${userId}`).click();
+  }
 
   async inviteUser(user: { name: string; email: string; roleId: string }) {
     await this.usersInviteButton().click();
@@ -38,6 +45,13 @@ export class OrganizationRecordPage {
     await this.page.getByTestId('invite-email-input').fill(user.email);
     await this.page.getByTestId('invite-role-select').selectOption(user.roleId);
     await this.page.getByTestId('invite-submit').click();
+  }
+
+  /** Close the message about an invite. Without a mail service it holds the link, stays until closed, and lies over the row menu. */
+  async dismissInviteToast() {
+    const toast = this.page.getByTestId('toast');
+    await toast.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(toast).toHaveCount(0);
   }
 
   billingTab = () => this.page.getByTestId('org-billing-tab');

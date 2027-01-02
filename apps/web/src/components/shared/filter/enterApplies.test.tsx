@@ -35,6 +35,17 @@ const add = async (key: string) => {
 };
 
 describe('Enter in the box of a condition', () => {
+  it('applies a software version from the box of its version, not from the one of its name', async () => {
+    const seen = show();
+    await add('software.version');
+    const editor = within(get('chip-software.version-editor'));
+    await userEvent.type(editor.getByTestId('software-version-name-input'), 'Example Reader{Enter}');
+    expect(seen.sets).toEqual([]);
+    await userEvent.type(editor.getByTestId('software-version-value-input'), '1.2{Enter}');
+    expect(seen.sets).toHaveLength(1);
+    expect(query('chip-software.version-editor')).toBeNull();
+  });
+
   it.each([
     ['age', '14', { field: 'age', operator: 'equals', value: 14 }],
     ['age', '0', { field: 'age', operator: 'equals', value: 0 }],

@@ -386,3 +386,36 @@ describe('OrgEventLogSettings: Save and the keyboard', () => {
     expect(save).not.toHaveAttribute('aria-disabled');
   });
 });
+
+describe('OrgEventLogSettings: a lost connection', () => {
+  const lost = () => Promise.reject(new TypeError('Failed to fetch'));
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('says in its own words that the settings were not read', async () => {
+    fetchMock.mockImplementation(lost);
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    const error = await screen.findByTestId('org-log-forwarding-load-error');
+    expect(error).toHaveTextContent('Failed to load settings');
+    expect(error).not.toHaveTextContent('Failed to fetch');
+  });
+
+  it('says in its own words that they were not saved', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://es.test:9200', indexPrefix: 'breeze-logs' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    await screen.findByDisplayValue('https://es.test:9200');
+    fetchMock.mockImplementation(lost);
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Failed to save settings$/);
+  });
+
+  it('still says why the server refused', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://es.test:9200', indexPrefix: 'breeze-logs' });
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    await screen.findByDisplayValue('https://es.test:9200');
+    fetchMock.mockResolvedValue({ ok: false, status: 400, json: async () => ({ error: 'The address is not reachable' }) } as unknown as Response);
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The address is not reachable');
+  });
+});

@@ -54,6 +54,7 @@
   },
   "aiRiskAiRiskDashboard": {
     "tabRefused": "“{{tab}}” gösterilemiyor: rolünüz başkalarının yapay zekâ oturumlarını okumanıza izin vermiyor. Gerekiyorsa bir yöneticiden erişim isteyin.",
+    "tabRefusedPermission": "“{{tab}}” gösterilemiyor: rolünüzde {{permission}} izni eksik. Gerekiyorsa bir yöneticiden erişim isteyin.",
     "aiRiskEngine": "Yapay Zeka Yönetişimi",
     "analytics": "Analitik",
     "approvals": "Onaylar",
@@ -213,6 +214,7 @@
   "aiRiskToolExecutionAnalytics": {
     "avgDurationByToolMs": "Araca Göre Ortalama Süre (ms)",
     "avgMs": "Ort ms",
+    "executions": "Yürütmeler",
     "executionsOverTime": "Zaman içinde çalıştırmalar",
     "mostUsedToolsTop10": "En Çok Kullanılan Araçlar (İlk 10)",
     "noDurationDataAvailable": "Süre verisi mevcut değil",
@@ -338,7 +340,6 @@
     "iocScansLink": "Breeze IOC taramalarını mı arıyorsunuz? →"
   },
   "securityOtherEdr": {
-    "tabLabel": "Diğer EDR",
     "statusError": "Diğer EDR sağlayıcıları denetlenemedi.",
     "title": "Diğer EDR algılamaları",
     "loadFailed": "Algılamalar yüklenemedi",
@@ -580,6 +581,8 @@
     "impact": "Etki: {{value}}",
     "markComplete": "Tamamlandı Olarak İşaretle",
     "reopen": "Yeniden aç",
+    "actionNamed": "{{action}}: “{{title}}”",
+    "actionNamedOrg": "{{action}}: “{{title}}” ({{org}})",
     "reopenDone": "\"{{title}}\", {{org}} için yeniden açık.",
     "reopensOnReading": "Tamamlanan bir öneri, sonraki bir okuma sorunu hâlâ gösterdiğinde yeniden açılır. Kapatılan öneri, siz yeniden açana kadar kapalı kalır.",
     "loadFailed": "Öneriler yüklenemedi",
@@ -588,7 +591,7 @@
     "notMeasuredDescription": "Hiçbir cihaz güvenlik verisi göndermedi. Öneriler ilk okumadan sonra görünür.",
     "nothingToFixTitle": "Düzeltilecek bir şey yok",
     "nothingToFixDescription": "Ölçülen cihazlar için bir öneri yok.",
-    "open": "Aç",
+    "open": "Açık",
     "openPage": "{{page}} sayfasını aç",
     "recommendation": "Öneri",
     "mixedCauses": "Bu sayı; etkin tehdidi, riskli açık bağlantı noktaları veya eski işletim sistemi olan cihazları birlikte sayar.",
@@ -712,6 +715,7 @@
     "high": "Yüksek",
     "low": "Düşük",
     "medium": "Orta",
+    "viewAllFlagged": "İşaretlenen tüm cihazları görüntüle",
     "moreDevices": "+{{count}} daha fazla",
     "networkDefense": "Ağ savunması",
     "noDevicesReportingYet": "Henüz rapor veren cihaz yok",
@@ -761,60 +765,14 @@
   "securitySecurityPageHeader": {
     "refresh": "Yenile"
   },
-  "securitySecurityPolicyEditor": {
-    "actions": "Eylemler",
-    "add": "Ekle",
-    "addPathOrProcess": "Yol veya süreç ekleyin",
-    "allOrganizations": "Tüm kuruluşlar",
-    "autoQuarantine": "Otomatik karantina",
-    "behavioralMonitoring": "Davranış izleme",
-    "blockUntrustedUSBDevices": "Güvenilmeyen USB aygıtlarını engelle",
-    "cloudThreatLookup": "Bulut tehdidi araması",
-    "cron": "Cron:",
-    "dayOfMonth": "Ayın günü",
-    "dayOfWeek": "Haftanın günü",
-    "description": "Açıklama",
-    "detectSuspiciousProcessBehaviorAndScripts": "Şüpheli işlem davranışını ve komut dosyalarını tespit edin.",
-    "disabled": "Devre Dışı",
-    "enabled": "Etkin",
-    "exclusions": "Hariç Tutulanlar",
-    "failedToLoadPolicy": "Politika yüklenemedi",
-    "failedToSavePolicy": "Politika kaydedilemedi",
-    "fri": "Cuma",
-    "hour": "Saat",
-    "minute": "Dakika",
-    "mon": "Pazartesi",
-    "moveThreatsToQuarantineImmediately": "Tehditleri hemen karantinaya taşıyın.",
-    "notifyUserOnDetection": "Tespit durumunda kullanıcıyı bilgilendir",
-    "partnerWideTemplate": "(iş ortağı çapında şablon)",
-    "policyName": "Politika adı",
-    "preventUnknownRemovableMedia": "Bilinmeyen çıkarılabilir medyayı önleyin.",
-    "realTimeFileMonitoring": "Gerçek zamanlı dosya izleme",
-    "realTimeProtection": "Gerçek Zamanlı Koruma",
-    "sat": "Cumartesi",
-    "savePolicy": "Kaydetme politikası",
-    "saving": "Kaydediliyor...",
-    "scanNewAndModifiedFilesContinuously": "Yeni ve değiştirilmiş dosyaları sürekli olarak tarayın.",
-    "scheduledScans": "Zamanlanmış Taramalar",
-    "scope": "Kapsam",
-    "securityPolicyEditor": "Güvenlik Politikası Düzenleyicisi",
-    "sendDeviceNotificationsWhenThreatsAreFound": "Tehdit bulunduğunda cihaz bildirimleri gönderin.",
-    "skipTrustedLocationsDuringScans": "Taramalar sırasında güvenilir konumları atlayın.",
-    "sun": "Güneş",
-    "thisOrganizationOnly": "Yalnızca bu kuruluş",
-    "thu": "Per",
-    "tue": "Salı",
-    "tuneProtectionSettingsForDeviceGroups": "Cihaz grupları için koruma ayarlarını ayarlayın.",
-    "useCloudReputationForNewIndicators": "Yeni göstergeler için bulut itibarını kullanın.",
-    "wed": "Çar"
-  },
   "securitySecurityScanManager": {
     "scanStatus": {
       "cancelled": "İptal edildi",
       "expired": "Süresi doldu"
     },
     "activeScans": "Aktif taramalar",
-    "allScanRequestsFailed": "Tüm {{count}} tarama istekleri başarısız oldu",
+    "allScanRequestsFailed_one": "Tarama isteği başarısız oldu",
+    "allScanRequestsFailed_other": "{{count}} tarama isteğinin tümü başarısız oldu",
     "cData": "C:\\\\Data\\\\",
     "cancelTitle": "{{device}} üzerindeki tarama iptal edilsin mi?",
     "cancelMessage": "1 cihaz: tarama henüz başlamadı ve çalıştırılmayacak. Cihaz taramayı daha önce başlatırsa tamamlar ve Breeze bunu size bildirir.",
@@ -1107,6 +1065,7 @@
     "scoringQuality_other": "Puanlamanın isabeti, son {{count}} gün",
     "switchedOff": {
       "onServer": "Kullanıcı riski bu Breeze sunucusunda tüm kuruluşlar için kapalı. Sunucuyu işleten kişi açabilir.",
+      "title": "Kullanıcı risk puanlaması kapalı.",
       "inSettings": "Kullanıcı riski, bu kuruluş için geçerli olan ayarlarda kapalı. Hiçbir ayar sayfasında bu anahtar yok: Breeze sunucunuzu işleten kişiden açmasını isteyin."
     },
     "judgement": {
@@ -1563,7 +1522,7 @@
     "preview": {
       "title": "Son isteklerin önizlemesi",
       "previewing": "Önizleme yapılıyor…",
-      "action": "Maçları önizleyin",
+      "action": "Eşleşmeleri önizleyin",
       "matchedPrefix": "Eşleşirdi\nSon __BREEZE_TOKEN_1__ gün içindeki __BREEZE_TOKEN_0__ istekten ",
       "matchedSuffix": "son {{windowDays}} gündeki {{totalScanned}} isteğin",
       "truncated": "(en yeni 5000 tarandı)",
@@ -1593,7 +1552,7 @@
       "disabled": "devre dışı bırakıldı",
       "enabled": "etkin"
     },
-    "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk maç belirler.",
+    "description": "İlk önce yazılım politikaları değerlendirilir; izin verilenler listesi/engellenenler listesi eşleşmesi bu kurallardan önce karar verir. Daha sonra kurallar öncelik sırasına göre (önce en düşük) çalıştırılır; ilk eşleşme belirler.",
     "requiresManagePolicy": "Kuralları ve varsayılan kararı yalnızca pam.manage_policy iznine sahip kullanıcılar değiştirebilir.",
     "actions": {
       "addRule": "Kural ekle",
@@ -1741,7 +1700,8 @@
         "signers": "İmzalayanlar",
         "signersHelp": "Satır başına bir Authenticode imzalayan (konu CN); büyük/küçük harfe duyarlı olmadan eşleşir.",
         "signerPlaceholder": "ör. Microsoft Şirketi",
-        "signerNumber": "İmzalayan {{number}}"
+        "signerNumber": "İmzalayan {{number}}",
+        "fixedEntry": "API üzerinden oluşturulan bir kayıt, bir sertifika parmak izine bağlı olabilir; bu nedenle burada yalnızca kaldırılabilir. Kaydettiğinizde olduğu gibi kalır."
       },
       "actions": {
         "removeSigner": "İmzalayanı kaldır",
@@ -1952,13 +1912,23 @@
       "continue": "Devam et",
       "confirmSecureDelete": "Güvenli Silmeyi Onayla"
     },
+    "actionNames": {
+      "encrypt": "Şifrele",
+      "quarantine": "Karantinaya Al",
+      "secure_delete": "Güvenli Sil",
+      "accept_risk": "Riski Kabul Et",
+      "false_positive": "Yanlış Pozitif"
+    },
     "confirm": {
       "title": "Yıkıcı Eylem",
-      "beforeAction": "Şunu yapmak üzeresiniz:",
-      "findingCount": "{{count}} bulgular.",
-      "findingCount_one": "{{count}} bulma.",
-      "findingCount_other": "{{count}} bulgular.",
-      "afterCount": "Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir."
+      "sentence": {
+        "encrypt_one": "{{formatted}} bulguyu şifrelemek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "encrypt_other": "{{formatted}} bulguyu şifrelemek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "quarantine_one": "{{formatted}} bulguyu karantinaya almak üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "quarantine_other": "{{formatted}} bulguyu karantinaya almak üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "secure_delete_one": "{{formatted}} bulguyu güvenli şekilde silmek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir.",
+        "secure_delete_other": "{{formatted}} bulguyu güvenli şekilde silmek üzeresiniz. Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir."
+      }
     },
     "secondApproval": {
       "notice": "Güvenli silme ikinci bir onay jetonu gerektirebilir.",
@@ -2053,7 +2023,7 @@
       },
       "cloudflare": {
         "label": "Cloudflare Gateway",
-        "helpText": "API belirteci ile Sıfır Güven → Ağ Geçidi → Okuma kapsamı.",
+        "helpText": "İki izne sahip API belirteci: “Account Analytics: Read” (DNS olaylarını okumak için) ve “Zero Trust: Edit” (engelleme ve izin listelerini değiştirmek için).",
         "apiTokenPlaceholder": "cf-api-token",
         "accountIdPlaceholder": "Cloudflare kontrol panelinden 32 karakterlik hex"
       },
@@ -2066,7 +2036,7 @@
       },
       "pihole": {
         "label": "Pi-hole",
-        "helpText": "Pi-hole API bitiş noktası + API anahtarı. LAN tarafından yönlendirilebilen ana bilgisayar adını kullanın.\n/admin'den ",
+        "helpText": "Pi-hole API adresi ve anahtarı. Barındırılan Breeze, internetten erişilebilen bir adres ister; yerel ağdaki adları ve adresleri reddeder. Bunları yalnızca kendi sunucunuzda çalışan Breeze kullanabilir.",
         "apiKeyPlaceholder": "pihole API anahtarı",
         "apiEndpointPlaceholder": "http://pihole.local",
         "versionHelp": "Pi-hole’unuzun ana sürümünü seçin. v6, uygulama parolasıyla oturum açar.",
@@ -2226,6 +2196,7 @@
     },
     "coverage": {
       "with": "Etkin DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}",
+      "withFailed": "Etkin DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}, senkronizasyonu başarısız olan: {{failed}}",
       "sites": "Bir entegrasyon kuruluşun tamamı için kurulur. Tek bir siteyle sınırlandırılamaz.",
       "without": "Etkin DNS entegrasyonu olmayan kuruluşlar: {{total}}"
     },
@@ -2660,7 +2631,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Düzeltmeler",
-    "searchPlaceholder": "Kontrol, cihaz veya taban çizgisi arayın...",
+    "searchPlaceholder": "Kontrol, cihaz, taban çizgisi ara",
     "tooltip": "Başarısız CIS kontrolleri için otomatik düzeltmeler. Hedef cihazda yürütülmeden önce her birinin onaylanması gerekir.",
     "filters": {
       "allStatuses": "Tüm durumlar",
@@ -2691,7 +2662,7 @@
       "rollback": "geri alma"
     },
     "table": {
-      "checkId": "Kimliği Kontrol Et",
+      "checkId": "Kontrol kimliği",
       "device": "Cihaz",
       "baseline": "Temel",
       "action": "Eylem",
@@ -3602,5 +3573,36 @@
     "epss": "Önümüzdeki 30 gün içinde istismar edilme olasılığı (FIRST.org EPSS).",
     "kev": "CISA’nın Known Exploited Vulnerabilities kataloğunda yer alıyor: gerçek saldırılarda etkin olarak istismar ediliyor.",
     "patch": "Hazır: yönetilen bir yama cihazda bekliyor ve onaylandı; Düzelt bunu yükler. En son sürüme güncelle: üreticinin bir çözümü var ancak bekleyen onaylı bir yönetilen yama yok; yazılımı doğrudan güncelleyin. —: henüz bilinen bir çözüm yok."
+  },
+  "pamWords": {
+    "status": {
+      "pending": "Beklemede",
+      "approved": "Onaylandı",
+      "auto_approved": "Otomatik onaylandı",
+      "denied": "Reddedildi",
+      "expired": "Süresi doldu",
+      "revoked": "İptal edildi",
+      "actuating": "Uygulanıyor",
+      "withdrawn": "Geri çekildi"
+    },
+    "elevation": "Yükseltme",
+    "flow": {
+      "uac_intercept": "UAC yakalama",
+      "tech_jit_admin": "JIT yöneticisi",
+      "ai_tool_action": "Yapay zekâ aracı eylemi"
+    },
+    "verdict": {
+      "auto_approve": "Otomatik onayla",
+      "auto_deny": "Otomatik reddet",
+      "require_approval": "Onay gerektir",
+      "ignore": "Yok say"
+    },
+    "decided": {
+      "by": "Kararı veren: {{name}}",
+      "policy": "Politika · {{name}}",
+      "rule": "Kural · {{name}}",
+      "somePolicy": "Yazılım politikası",
+      "someRule": "PAM kuralı"
+    }
   }
 }

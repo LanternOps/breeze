@@ -1,4 +1,7 @@
+import { act, renderHook } from '@testing-library/react';
+import { useMemo } from 'react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { i18n } from '../lib/i18n';
 import {
   MAX_RECENT_DEVICES,
   MAX_RECENT_PAGES,
@@ -315,6 +318,32 @@ describe('selectRecentEntries', () => {
       '/',
     );
     expect(r.map((e) => e.href)).toEqual(['/tickets/t1']);
+  });
+
+  it('says of the history of a script that it is one', () => {
+    const r = selectRecentEntries(
+      { devices: [], pages: [page('/scripts/x1/executions?status=failed', 'Reboot', 2), page('/scripts/x1', 'Reboot', 1)] },
+      '/',
+    );
+    expect(r.map((e) => e.label)).toEqual(['History: Reboot', 'Reboot']);
+    expect(r.map((e) => e.kind)).toEqual(['page', 'page']);
+  });
+
+  it('says it in the language that arrives after the page did', async () => {
+    i18n.addResourceBundle('de-DE', 'common', { layout: { sidebar: { recentHistory: 'Verlauf: {{name}}' } } });
+    useRecentsStore.setState({ pages: [page('/scripts/x1/executions', 'Reboot', 1)] });
+    // As the side bar and the dashboard keep their entries.
+    const { result } = renderHook(() => {
+      const pages = useRecentsStore((state) => state.pages);
+      return useMemo(() => selectRecentEntries({ devices: [], pages }, '/').map((e) => e.label), [pages]);
+    });
+    expect(result.current).toEqual(['History: Reboot']);
+    try {
+      await act(async () => { await i18n.changeLanguage('de-DE'); });
+      expect(result.current).toEqual(['Verlauf: Reboot']);
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
   });
 
   it('treats a blank name as unnamed', () => {

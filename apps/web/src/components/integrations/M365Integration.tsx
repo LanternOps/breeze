@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, handleActionError, runAction } from "../../lib/runAction";
+import { CHIP_TONE } from "../shared/chipTones";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useOrgStore } from "../../stores/orgStore";
 import { useJwtClaims } from "../../lib/authScope";
@@ -26,6 +27,7 @@ import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import type { M365LegacyStatus } from "./m365ConsentSummary";
 import MaturityBadge from "../shared/MaturityBadge";
 import { OrgInText } from "../settings/OrgName";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 type Connection = {
   connected: boolean;
@@ -104,6 +106,25 @@ function M365ConnectionCard({
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({ tenantId: "", clientId: "" });
+  const typed = useRef({ tenantId, clientId, clientSecret });
+  typed.current = { tenantId, clientId, clientSecret };
+  // What the last save sent, until a read has filled the form after it.
+  const sent = useRef<typeof typed.current | null>(null);
+  /** With `since`, what is no longer as it was sent then was typed in the meantime, and stays. */
+  const fillForm = (from: Pick<Connection, "tenantId" | "clientId"> | null, since: typeof sent.current = null) => {
+    sent.current = null;
+    const filled = { tenantId: from?.tenantId ?? "", clientId: from?.clientId ?? "" };
+    setKept(filled);
+    if (!since || typed.current.tenantId === since.tenantId) setTenantId(filled.tenantId);
+    if (!since || typed.current.clientId === since.clientId) setClientId(filled.clientId);
+    // The save itself has emptied this one.
+    if (since) return;
+    setClientSecret("");
+    setShowSecret(false);
+  };
+  useUnsavedForm(tenantId !== kept.tenantId || clientId !== kept.clientId || clientSecret !== "");
 
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
 
@@ -112,10 +133,7 @@ function M365ConnectionCard({
   const isConnected = !!connection?.connected;
   // What was typed before the limit was known is gone, the secret first of all.
   useCloseWhenSiteLimited(siteLimited, !loading, () => {
-    setTenantId(connection?.tenantId ?? "");
-    setClientId(connection?.clientId ?? "");
-    setClientSecret("");
-    setShowSecret(false);
+    fillForm(connection);
     setConfirmingDisconnect(false);
     setSaveState({ status: "idle" });
   });
@@ -149,6 +167,7 @@ function M365ConnectionCard({
     (clientSecret.trim().length > 0 || keepsStoredSecret);
 
   const fetchConnection = useCallback(async () => {
+    const since = sent.current;
     try {
       const res = await fetchWithAuth("/m365/connection");
       if (!res.ok) {
@@ -172,11 +191,8 @@ function M365ConnectionCard({
       const data = (await res.json()) as Connection;
       setConnection(data);
       setLoadError(null);
-      if (data.connected) {
-        setTenantId(data.tenantId ?? "");
-        setClientId(data.clientId ?? "");
-        setClientSecret("");
-      }
+      // A save that began after this read has a read of its own.
+      if (data.connected && sent.current === since) fillForm(data, since);
     } catch (err) {
       setLoadError(
         t("m365Integration.loadConnectionFailed", {
@@ -198,6 +214,7 @@ function M365ConnectionCard({
 
   const handleSave = async () => {
     setSaveState({ status: "saving" });
+    sent.current = { tenantId, clientId, clientSecret };
     try {
       const res = await fetchWithAuth("/m365/connection", {
         method: "POST",
@@ -221,7 +238,11 @@ function M365ConnectionCard({
         status: "saved",
         message: t("m365Integration.connectionVerifiedAndSaved"),
       });
-      setClientSecret("");
+      setKept({ tenantId, clientId });
+      if (typed.current.clientSecret === clientSecret) {
+        setClientSecret("");
+        setShowSecret(false);
+      }
       await fetchConnection();
     } catch (err) {
       setSaveState({
@@ -245,9 +266,7 @@ function M365ConnectionCard({
       });
       setSaveState({ status: "idle" });
       setConnection({ connected: false });
-      setTenantId("");
-      setClientId("");
-      setClientSecret("");
+      fillForm(null);
     } catch (err) {
       setSaveState({
         status: "error",
@@ -324,11 +343,11 @@ function M365ConnectionCard({
           </p>
         </div>
         {loadError ? null : isConnected ? (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs text-emerald-700">
+          <span className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.success}`}>
             <CheckCircle2 className="h-3.5 w-3.5" /> {t("common:states.active")}
           </span>
         ) : (
-          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600">
+          <span className={`ml-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${CHIP_TONE.neutral}`}>
             <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
           </span>
         )}
@@ -486,7 +505,7 @@ function M365ConnectionCard({
                 id={`${fieldId}-tenant-hint`}
                 data-testid="m365-tenant-id-hint"
                 role="alert"
-                className="mt-1 text-xs text-red-600"
+                className="mt-1 text-xs text-destructive-ink"
               >
                 {t("m365Integration.tenantIdGuidHint")}
               </p>
@@ -525,6 +544,7 @@ function M365ConnectionCard({
               <input
                 id={`${fieldId}-secret`}
                 type={showSecret ? "text" : "password"}
+                autoComplete="new-password"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={
@@ -532,12 +552,12 @@ function M365ConnectionCard({
                     ? t("m365Integration.clientSecretStoredPlaceholder")
                     : t("m365Integration.clientSecretPlaceholder")
                 }
-                className="h-10 w-full rounded-md border bg-background px-3 pr-10 text-sm outline-hidden focus:ring-2 focus:ring-primary/30"
+                className="h-10 w-full rounded-md border bg-background px-3 pr-10! text-sm pointer-coarse:pr-11! outline-hidden focus:ring-2 focus:ring-primary/30"
               />
               <button
                 type="button"
                 onClick={() => setShowSecret(!showSecret)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-0.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11"
                 aria-label={
                   showSecret
                     ? t("m365Integration.hideSecret")
@@ -554,7 +574,7 @@ function M365ConnectionCard({
           </div>
         </div>
 
-        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+        <div className={`mt-3 rounded-md border p-3 text-xs ${CHIP_TONE.warning}`}>
           {t("m365Integration.readsLookupGroupsSignInsNeed")}
           <span className="font-medium">User.Read.All</span>,{" "}
           <span className="font-medium">Group.Read.All</span>,{" "}
@@ -598,12 +618,12 @@ function M365ConnectionCard({
             </button>
           )}
           {saveState.status === "saved" && (
-            <span className="text-sm text-emerald-600">
+            <span className="text-sm text-success-ink">
               {saveState.message}
             </span>
           )}
           {saveState.status === "error" && (
-            <span className="inline-flex items-center gap-1 text-sm text-red-600">
+            <span className="inline-flex items-center gap-1 text-sm text-destructive-ink">
               <AlertTriangle className="h-4 w-4" /> {saveState.message}
             </span>
           )}

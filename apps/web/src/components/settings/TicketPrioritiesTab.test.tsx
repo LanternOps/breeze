@@ -99,6 +99,19 @@ describe('TicketPrioritiesTab', () => {
       expect(lowResolution.value).toBe('');
     });
 
+    it('names the priorities in the language of the person', async () => {
+      mockGetPriorities(FETCHED_PRIORITIES);
+      await loadLocale('de-DE');
+      await i18n.changeLanguage('de-DE');
+      try {
+        render(<TicketPrioritiesTab />);
+        expect(await screen.findByRole('cell', { name: 'Hoch' })).toBeInTheDocument();
+        expect(screen.queryByRole('cell', { name: 'High' })).toBeNull();
+      } finally {
+        await i18n.changeLanguage('en');
+      }
+    });
+
     it('renders all four priority rows', async () => {
       mockGetPriorities(FETCHED_PRIORITIES);
       render(<TicketPrioritiesTab />);

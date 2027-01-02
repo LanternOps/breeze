@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({
@@ -266,6 +267,46 @@ describe('AiAgentsPage — patch agent next occurrence and Run now', () => {
     const button = await screen.findByTestId('ai-agent-run-now-p-agent');
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title');
+  });
+
+  // jsdom measures nothing: this holds what puts the buttons below the text on a phone.
+  it('keeps the three buttons of a row together, below a text that needs the width, and lets the organization be cut', async () => {
+    mockEndpoints([{ ...PATCH_AGENT, orgId: 'org-1', partnerId: null, ownerScope: 'organization', allOrgs: false }]);
+    render(<AiAgentsPage />);
+
+    const buttons = (await screen.findByTestId('ai-agent-run-now-p-agent')).parentElement!;
+    expect(buttons).toHaveClass('flex', 'flex-wrap');
+    expect(buttons).toContainElement(screen.getByTestId('ai-agent-runs-link-p-agent'));
+    expect(buttons).toContainElement(screen.getByTestId('ai-agent-edit-p-agent'));
+    expect(buttons.previousElementSibling).toHaveClass('min-w-0', 'flex-1', 'basis-64');
+    expect(screen.getByTestId('ai-agent-org-p-agent')).toHaveClass('min-w-0', 'max-w-full');
+  });
+
+  it('does the same in the row of a disabled agent', async () => {
+    mockEndpoints([{ ...PATCH_AGENT, enabled: false, disabledAt: '2026-10-13T00:00:00.000Z', orgId: 'org-1', partnerId: null, ownerScope: 'organization', allOrgs: false }]);
+    render(<AiAgentsPage />);
+
+    const buttons = (await screen.findByTestId('ai-agent-disabled-runs-link-p-agent')).parentElement!;
+    expect(buttons).toHaveClass('flex', 'flex-wrap');
+    expect(buttons).toContainElement(screen.getByTestId('ai-agent-reenable-p-agent'));
+    expect(buttons.previousElementSibling).toHaveClass('min-w-0', 'flex-1', 'basis-64');
+    expect(screen.getByTestId('ai-agent-org-p-agent')).toHaveClass('min-w-0', 'max-w-full');
+  });
+
+  it.each([null, 'org-1'])('runs an agent of one organization for that organization, with %s selected', async (selected) => {
+    mockEndpoints([{ ...PATCH_AGENT, orgId: 'org-2', partnerId: null, ownerScope: 'organization', allOrgs: false }]);
+    selectOrg(selected);
+    render(<AiAgentsPage />);
+
+    const button = await screen.findByTestId('ai-agent-run-now-p-agent');
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute('title');
+    fireEvent.click(button);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/ai/patch-plan/runs',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ orgId: 'org-2' }) }),
+    ));
   });
 });
 
@@ -2069,6 +2110,19 @@ describe('AiAgentsPage create/edit wiring (Task 13, #5051)', () => {
     expect(screen.getByTestId('ai-agents-list')).toBeInTheDocument();
   });
 
+  it.each(['at once', 'after the question about what was typed'])('Cancel %s puts the focus on the heading of the page', async (how) => {
+    mockEndpoints([PARTNER_AGENT]);
+    const user = userEvent.setup();
+    render(<AiAgentsPage />);
+    await user.click(await screen.findByTestId('ai-agent-create-button'));
+    if (how !== 'at once') await user.type(await screen.findByTestId('ai-agent-name'), 'Night watch');
+    await user.click(await screen.findByTestId('agent-create-flow-cancel'));
+    if (how !== 'at once') await user.click(await screen.findByTestId('agent-create-flow-discard-confirm'));
+
+    await waitFor(() => expect(screen.queryByTestId('agent-create-flow')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
   it('Edit still opens AiAgentForm in the Drawer, never the guided flow', async () => {
     mockEndpoints([PARTNER_AGENT]);
     render(<AiAgentsPage />);
@@ -2108,10 +2162,13 @@ describe('AiAgentsPage create/edit wiring (Task 13, #5051)', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-next')); // Purpose -> What it does
     fireEvent.click(screen.getByTestId('agent-create-flow-next')); // What it does -> Safety
     fireEvent.click(screen.getByTestId('agent-create-flow-next')); // Safety -> Review
-    fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
+    const create = await screen.findByTestId('agent-create-flow-create');
+    create.focus();
+    fireEvent.click(create);
 
     await waitFor(() => expect(screen.queryByTestId('agent-create-flow')).toBeNull());
     expect(await screen.findByTestId('ai-agent-row-new-agent')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 });
 

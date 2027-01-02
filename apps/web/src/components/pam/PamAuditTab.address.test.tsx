@@ -15,6 +15,7 @@ vi.mock('../../hooks/useEventStream', () => ({
 
 import PamPage from './PamPage';
 import { DEFAULT_AUDIT_FILTERS, parseAuditHash, writeAuditHash } from './requestsHash';
+import { useOrgStore } from '../../stores/orgStore';
 import { giveTabsRoom } from '../../testUtils/tabWidths';
 import { answer, serve } from '../security/readStatesTestKit';
 
@@ -102,6 +103,37 @@ describe('The audit', () => {
     expect(window.history.length).toBe(before);
     choose('from', '');
     expect(window.location.hash).toBe('#audit');
+  });
+
+  it('starts at the first page of another organization, with the filters kept', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizationsLoaded: false, organizations: [], error: null } as never);
+    window.location.hash = '#audit&auditStatus=denied&auditPage=3';
+    render(<PamPage />);
+    // The page in the address holds when the organization is only found out after the start.
+    act(() => useOrgStore.setState({ currentOrgId: 'org-1' } as never));
+    await waitFor(() => expect(lastRead().get('page')).toBe('3'));
+    await screen.findByTestId('pam-audit-row-r1');
+    fetchWithAuth.mockClear();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
+    await screen.findByTestId('pam-audit-row-r1');
+    const pages = fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith(LIST)).map((url) => new URL(url, 'http://x').searchParams.get('page'));
+    expect(new Set(pages)).toEqual(new Set(['1']));
+    expect(lastRead().get('status')).toBe('denied');
+    expect(window.location.hash).toBe('#audit&auditStatus=denied');
+    expect(field('status')).toHaveValue('denied');
+  });
+
+  it('the requests too start at the first page of another organization', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: false, organizations: [], error: null } as never);
+    window.location.hash = '#requests&status=denied&page=3';
+    render(<PamPage />);
+    await waitFor(() => expect(lastRead().get('page')).toBe('3'));
+    await screen.findByTestId('pam-request-row-r1');
+    fetchWithAuth.mockClear();
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' } as never));
+    await screen.findByTestId('pam-request-row-r1');
+    await waitFor(() => expect(lastRead().get('page')).toBe('1'));
+    expect(window.location.hash).toBe('#requests&status=denied');
   });
 
   it('does not take the filters of the Requests tab for its own', async () => {

@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Users } from 'lucide-react';
+import { Building2, Loader2, Users } from 'lucide-react';
 
 import { asList } from '@/lib/asList';
 import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
 import { GroupExecutionNotice } from '../filters/GroupExecutionNotice';
 import { useScriptRunGroupPreview } from '@/hooks/useScriptRunGroupPreview';
-import { MAX_SCRIPT_RUN_GROUPS, MAX_SCRIPT_RUN_TARGETS } from '@/lib/scriptExecute';
+import { goneGroupIds, MAX_SCRIPT_RUN_GROUPS, MAX_SCRIPT_RUN_TARGETS } from '@/lib/scriptExecute';
 import { useJwtClaims } from '@/lib/authScope';
 import { AllOrgsBadge } from '../devices/AllOrgsBadge';
+import { useOrgScope } from '../../hooks/useOrgScope';
 import { fetchWithAuth, getAmbientOrgId, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 type GroupRow = {
   id: string;
@@ -42,7 +44,14 @@ export type GroupSelectionSummary = {
   /** `uniqueDevices` is more than one run takes. */
   overLimit: boolean;
   /** The selected groups with their owners, in the order they were ticked. Known in every state. */
-  groups: ReadonlyArray<{ id: string; name: string; orgId: string | null; partnerWide: boolean }>;
+  groups: ReadonlyArray<{
+    id: string;
+    name: string;
+    orgId: string | null;
+    partnerWide: boolean;
+    /** Whose group it is, in words. Null where the list needs no owners: all its groups have the same one. */
+    ownerLabel: string | null;
+  }>;
   /**
    * Of the devices, how many run an OS this script supports. Counted from the
    * member lists, without removed devices. Null when it is not known: a list is
@@ -54,6 +63,14 @@ export type GroupSelectionSummary = {
   /** Names of the members read so far, in every state. */
   deviceLabels: ReadonlyMap<string, string>;
   groupNames: ReadonlyMap<string, string>;
+  /** The selected groups that are gone: the list, once it is read, does not hold them, or the server refuses them. */
+  goneIds: readonly string[];
+  /** The `reading` of which everything has answered: list, count and members. Null while one of them is read. */
+  settledReading: number | null;
+  /** As {@link settledReading}, for the names and the count alone: the lists of the members may still be on their way. */
+  countedReading: number | null;
+  /** The list or the count could not be read the last time: what is shown can be old. */
+  readFailed: boolean;
 };
 
 type GroupTargetPickerProps = {
@@ -67,6 +84,8 @@ type GroupTargetPickerProps = {
    * picker a new `key`, and clear `selectedIds`, when the organization changes.
    */
   orgId?: string;
+  /** Another number reads all of it again. The list stays on screen meanwhile, and when that read fails. */
+  reading?: number;
 };
 
 type ListState = 'loading' | 'ready' | 'error';
@@ -91,17 +110,25 @@ export default function GroupTargetPicker({
   onSelectedIdsChange,
   onSummaryChange,
   orgId,
+  reading = 0,
 }: GroupTargetPickerProps) {
   const { t } = useTranslation('scripts');
   const [groups, setGroups] = useState<GroupRow[]>([]);
   const [listState, setListState] = useState<ListState>('loading');
+  /** The last `reading` of which the list has answered. */
+  const [listAnswer, setListAnswer] = useState<{ reading: number; failed: boolean } | null>(null);
+  const listReading = useRef(reading);
+  // The list leaves out the partner's own groups only because the header shows one organization.
+  const [hiddenByHeader, setHiddenByHeader] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   // Bumped by Retry so the membership effect re-runs for groups that failed.
   const [membersReloadKey, setMembersReloadKey] = useState(0);
   const [search, setSearch] = useState('');
   // groupId -> members, or 'error' when that group's member list failed.
   const [members, setMembers] = useState<Record<string, MemberRow[] | 'error'>>({});
+  // The members of every selected group, asked for once in each `reading`.
   const requested = useRef(new Set<string>());
+  const membersReading = useRef(reading);
   // A partner user with access to every organization may run a script on the
   // partner's own groups across organizations; nobody else may (the server
   // refuses), so only they are offered them. Only in the all-organizations
@@ -113,8 +140,12 @@ export default function GroupTargetPicker({
 
   useEffect(() => {
     let cancelled = false;
-    setListState('loading');
-    const offerPartnerGroups = !orgId && partnerScope && canManagePartnerWide && getAmbientOrgId() === null;
+    const again = listReading.current !== reading;
+    listReading.current = reading;
+    if (!again) setListState('loading');
+    const mayRunOnPartnerGroups = !orgId && partnerScope && canManagePartnerWide;
+    const offerPartnerGroups = mayRunOnPartnerGroups && getAmbientOrgId() === null;
+    setHiddenByHeader(mayRunOnPartnerGroups && !offerPartnerGroups);
     // The partner-wide request carries no orgId, so each row's device count covers every organization.
     const request = orgId
       ? fetchWithAuth(`/device-groups?orgId=${encodeURIComponent(orgId)}`)
@@ -128,22 +159,37 @@ export default function GroupTargetPicker({
         if (cancelled) return;
         setGroups(asList(data, 'groups').map(toGroupRow).filter((row): row is GroupRow => row !== null));
         setListState('ready');
+        setListAnswer({ reading, failed: false });
       })
       .catch(() => {
-        if (!cancelled) setListState('error');
+        if (cancelled) return;
+        setListState((now) => (again && now === 'ready' ? now : 'error'));
+        setListAnswer({ reading, failed: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [orgId, partnerScope, canManagePartnerWide, reloadKey]);
+  }, [orgId, partnerScope, canManagePartnerWide, reloadKey, reading]);
+
+  // How many devices a run takes, which groups it skips and the limit: the
+  // server's answer, the same one the Device groups page shows.
+  const { status: previewStatus, preview, error: previewError, retry: retryPreview } = useScriptRunGroupPreview(selectedIds, { orgId });
 
   // Membership of every selected group, read once per group. This is what the
   // Groups page shows (dynamic groups: the last materialised evaluation). It
   // gives what the preview does not: names, systems and who is offline.
   useEffect(() => {
+    if (membersReading.current !== reading) {
+      membersReading.current = reading;
+      // A new set: an answer to the reading before is dropped.
+      requested.current = new Set();
+      setMembers({});
+      retryPreview();
+    }
+    const asked = requested.current;
     for (const id of selectedIds) {
-      if (requested.current.has(id)) continue;
-      requested.current.add(id);
+      if (asked.has(id)) continue;
+      asked.add(id);
       fetchWithAuth(`/device-groups/${encodeURIComponent(id)}/devices`)
         .then(async (response) => {
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -151,17 +197,13 @@ export default function GroupTargetPicker({
           const rows = asList(data, 'devices').filter(
             (row): row is MemberRow => !!row && typeof (row as MemberRow).deviceId === 'string',
           );
-          setMembers((prev) => ({ ...prev, [id]: rows }));
+          if (asked === requested.current) setMembers((prev) => ({ ...prev, [id]: rows }));
         })
         .catch(() => {
-          setMembers((prev) => ({ ...prev, [id]: 'error' }));
+          if (asked === requested.current) setMembers((prev) => ({ ...prev, [id]: 'error' }));
         });
     }
-  }, [selectedIds, membersReloadKey]);
-
-  // How many devices a run takes, which groups it skips and the limit: the
-  // server's answer, the same one the Device groups page shows.
-  const { status: previewStatus, preview, retry: retryPreview } = useScriptRunGroupPreview(selectedIds, { orgId });
+  }, [selectedIds, membersReloadKey, reading, retryPreview]);
 
   const retryCount = useCallback(() => {
     if (previewStatus === 'error') retryPreview();
@@ -173,13 +215,29 @@ export default function GroupTargetPicker({
     setMembersReloadKey((k) => k + 1);
   }, [members, previewStatus, retryPreview]);
 
+  // Whose groups these are. Two customers can use the same name for a group, so
+  // as soon as the list does not hold the groups of one owner only, or holds
+  // others than those of the organization in the header, every group says it.
+  const organizations = useOrgStore((s) => s.organizations);
+  const headerScope = useOrgScope();
+  const headerOrgId = orgId ? null : headerScope.orgId;
+  const organizationIds = new Set(groups.filter((g) => !g.partnerWide).map((g) => g.orgId));
+  const orgNameOf = useCallback(
+    (id: string | null) => organizations.find((org) => org.id === id)?.name ?? t('scriptFilters.unknownOrganization'),
+    [organizations, t],
+  );
+  const namesOwners = new Set(groups.map((g) => (g.partnerWide ? 'partner' : g.orgId))).size > 1
+    || (headerOrgId !== null && groups.some((g) => g.orgId !== headerOrgId));
+
   const groupNames = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
   const chosenGroups = useMemo(
     () => selectedIds.flatMap((id) => {
       const group = groups.find((g) => g.id === id);
-      return group ? [{ id, name: group.name, orgId: group.orgId, partnerWide: group.partnerWide }] : [];
+      if (!group) return [];
+      const owner = group.partnerWide ? t('devices:partnerGroups.allOrgs') : orgNameOf(group.orgId);
+      return [{ id, name: group.name, orgId: group.orgId, partnerWide: group.partnerWide, ownerLabel: namesOwners ? owner : null }];
     }),
-    [groups, selectedIds],
+    [groups, namesOwners, orgNameOf, selectedIds, t],
   );
 
   // What the server will do with each selected group, for the notice in its row
@@ -212,6 +270,13 @@ export default function GroupTargetPicker({
     return { state: 'known', compatible: compatible.length, offline: compatible.filter((row) => row.status !== 'online').length };
   }, [members, preview, scriptOsTypes]);
 
+  const goneIds = useMemo(() => {
+    const refused = goneGroupIds(previewError);
+    return selectedIds.filter((id) => (listState === 'ready' && !groupNames.has(id)) || refused.includes(id));
+  }, [groupNames, listState, previewError, selectedIds]);
+  const counted = listAnswer?.reading === reading && previewStatus !== 'loading';
+  const settled = counted && selectedIds.every((id) => members[id] !== undefined);
+
   const summary = useMemo<GroupSelectionSummary>(() => ({
     status: previewStatus,
     allSkipped: preview !== null && preview.groups.length > 0 && preview.groups.every((group) => group.refused),
@@ -223,7 +288,11 @@ export default function GroupTargetPicker({
     groups: chosenGroups,
     deviceLabels,
     groupNames,
-  }), [chosenGroups, details, deviceLabels, groupNames, preview, previewStatus]);
+    goneIds,
+    settledReading: settled ? reading : null,
+    countedReading: counted ? reading : null,
+    readFailed: listAnswer?.failed === true || previewStatus === 'error',
+  }), [chosenGroups, details, deviceLabels, counted, goneIds, groupNames, listAnswer, preview, previewStatus, reading, settled]);
 
   const onSummaryRef = useRef(onSummaryChange);
   onSummaryRef.current = onSummaryChange;
@@ -243,19 +312,88 @@ export default function GroupTargetPicker({
 
   // The preview decides whether the run can start, so its reasons are the ones shown.
   const previewed = new Map((preview?.groups ?? []).map((group) => [group.groupId, group]));
+  // One organization is named once, above its groups.
+  const rowsNameOrganization = namesOwners && organizationIds.size > 1;
   const needle = search.trim().toLowerCase();
-  const visible = needle ? groups.filter((g) => g.name.toLowerCase().includes(needle) || selectedIds.includes(g.id)) : groups;
+  const matches = (g: GroupRow) => g.name.toLowerCase().includes(needle)
+    || (namesOwners && !g.partnerWide && orgNameOf(g.orgId).toLowerCase().includes(needle))
+    || selectedIds.includes(g.id);
+  const visible = needle ? groups.filter(matches) : groups;
+  const ofOrganizations = visible.filter((g) => !g.partnerWide);
+  const [onlyOrganizationId = null] = organizationIds.size === 1 ? organizationIds : [];
+  const onlyOrganizationName = organizations.find((org) => org.id === onlyOrganizationId)?.name ?? (namesOwners ? orgNameOf(onlyOrganizationId) : null);
+  // The groups of the organization in the header first, those of all organizations last. Nothing is left out.
+  const sections = [
+    ...(organizationIds.size > 1 && headerOrgId !== null
+      ? [
+        { id: 'header', title: orgNameOf(headerOrgId), rows: ofOrganizations.filter((g) => g.orgId === headerOrgId) },
+        { id: 'others', title: t('scriptExecutionModal.groups.otherOrganizations'), rows: ofOrganizations.filter((g) => g.orgId !== headerOrgId) },
+      ]
+      : [{ id: 'organizations', title: organizationIds.size === 1 ? onlyOrganizationName : null, rows: ofOrganizations }]),
+    { id: 'partner', title: t('common:layout.org.allOrganizations'), rows: visible.filter((g) => g.partnerWide) },
+  ].filter((section) => section.rows.length > 0);
   const atGroupLimit = selectedIds.length >= MAX_SCRIPT_RUN_GROUPS;
+  const headingId = useId();
+
+  const renderRow = (group: GroupRow) => {
+    const checked = selectedIds.includes(group.id);
+    const disabled = !checked && atGroupLimit;
+    return (
+      <label
+        key={group.id}
+        className={`flex items-start gap-3 rounded-md border bg-background px-3 py-2 text-sm transition ${
+          disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/40'
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(e) => toggle(group.id, e.target.checked)}
+          data-testid={`group-checkbox-${group.id}`}
+          className="mt-0.5 h-4 w-4 rounded border-muted text-primary focus:ring-primary"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Users className="h-3.5 w-3.5 text-muted-foreground" />
+            <span className="min-w-0 font-medium wrap-break-word">{group.name}</span>
+            {rowsNameOrganization && !group.partnerWide && (
+              <span data-testid={`group-org-${group.id}`} className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs text-foreground">
+                <Building2 className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 wrap-break-word">{orgNameOf(group.orgId)}</span>
+              </span>
+            )}
+            {group.partnerWide && <AllOrgsBadge groupId={group.id} />}
+            {group.type === 'dynamic' && (
+              <span
+                data-testid={`group-dynamic-${group.id}`}
+                className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary"
+              >
+                {t('scriptExecutionModal.groups.dynamic')}
+              </span>
+            )}
+            {group.deviceCount !== null && (
+              <span className="text-xs text-muted-foreground">
+                {t('scriptExecutionModal.groups.deviceCount', { count: group.deviceCount })}
+              </span>
+            )}
+          </div>
+          {checked && <GroupExecutionNotice verdict={previewed.get(group.id) ?? verdicts.verdictFor(group.id)} partnerWide={group.partnerWide} className="mt-1" />}
+        </div>
+      </label>
+    );
+  };
 
   return (
     <div className="space-y-3" data-testid="group-target-picker">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('scriptExecutionModal.groups.searchPlaceholder')}
           data-testid="group-search"
+          aria-label={t('scriptExecutionModal.groups.searchPlaceholder')}
           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-72"
         />
         <span className="shrink-0 text-xs text-muted-foreground">
@@ -289,49 +427,17 @@ export default function GroupTargetPicker({
 
       {listState === 'ready' && groups.length > 0 && (
         <div className="max-h-64 space-y-1 overflow-y-auto">
-          {visible.map((group) => {
-            const checked = selectedIds.includes(group.id);
-            const disabled = !checked && atGroupLimit;
-            return (
-              <label
-                key={group.id}
-                className={`flex items-start gap-3 rounded-md border bg-background px-3 py-2 text-sm transition ${
-                  disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/40'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  disabled={disabled}
-                  onChange={(e) => toggle(group.id, e.target.checked)}
-                  data-testid={`group-checkbox-${group.id}`}
-                  className="mt-0.5 h-4 w-4 rounded border-muted text-primary focus:ring-primary"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Users className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="font-medium">{group.name}</span>
-                    {group.partnerWide && <AllOrgsBadge groupId={group.id} />}
-                    {group.type === 'dynamic' && (
-                      <span
-                        data-testid={`group-dynamic-${group.id}`}
-                        className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary"
-                      >
-                        {t('scriptExecutionModal.groups.dynamic')}
-                      </span>
-                    )}
-                    {group.deviceCount !== null && (
-                      <span className="text-xs text-muted-foreground">
-                        {t('scriptExecutionModal.groups.deviceCount', { count: group.deviceCount })}
-                      </span>
-                    )}
-                  </div>
-                  {checked && <GroupExecutionNotice verdict={previewed.get(group.id) ?? verdicts.verdictFor(group.id)} reviewable={!group.partnerWide} className="mt-1" />}
-                </div>
-              </label>
-            );
-          })}
+          {sections.map(({ id, title, rows }) => (title === null ? rows.map(renderRow) : (
+            <div key={id} role="group" aria-labelledby={`${headingId}-${id}`} data-testid={`group-section-${id}`} className="space-y-1 [&:not(:first-child)]:pt-2">
+              <h4 id={`${headingId}-${id}`} className="text-xs font-medium text-muted-foreground wrap-break-word">{title}</h4>
+              {rows.map(renderRow)}
+            </div>
+          )))}
         </div>
+      )}
+
+      {listState === 'ready' && hiddenByHeader && (
+        <p className="text-xs text-muted-foreground">{t('scriptExecutionModal.groups.allOrganizationsHint')}</p>
       )}
 
       {atGroupLimit && (

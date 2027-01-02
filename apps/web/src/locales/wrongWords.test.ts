@@ -13,8 +13,9 @@ import {
 /**
  * Words that a translation took in the wrong sense: the job history became a
  * career, an outstanding amount an excellent one, a balance an equilibrium,
- * the due date of a ticket the date of a birth,
- * resolving something determination or a screen resolution.
+ * the due date of a ticket the date of a birth, all caught up all trapped,
+ * resolving something determination or a screen resolution, what a rule or a
+ * search finds a game of sport or a match to light a fire, a ticket a fine for parking.
  */
 type Messages = { [key: string]: string | Messages };
 const files = import.meta.glob<Messages>('./*/*.json', { eager: true, import: 'default' });
@@ -29,11 +30,11 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 }
 
 const WRONG: Record<string, RegExp> = {
-  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht/,
-  'es-419': /Historial de Trabajo\b/,
-  'fr-CA': /Historique professionnel|\}\} exceptionnel/,
-  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel/,
-  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük/,
+  'de-DE': /Schauspieler|Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|erste Spiel|der Spiele\b/,
+  'es-419': /Historial de Trabajo\b|todos atrapados|\b[Pp]artidos?\b/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette|contravention/i,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|(?<!\{)\b[Mm]atchs?\b|allumette|contravention/i,
+  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|\b[Mm]aç(lar|(?!\p{L}))/u,
 };
 
 describe('words taken in the wrong sense', () => {
@@ -50,6 +51,21 @@ describe('words taken in the wrong sense', () => {
     expect(read('de-DE', 'alerts', 'alertList.resolveAlert')).toBe('Lösen: {{title}}');
     expect(read('de-DE', 'backup', 'deviceBackupTab.jobHistory')).toBe('Auftragsverlauf');
   });
+});
+
+describe('German words that are right elsewhere', () => {
+  it.each([
+    // The end of a period, beside "Von"; not the addressee.
+    ['billing', 'invoicesPage.dialog.to', 'Bis'],
+    ['policies', 'software.deploymentList.to', 'Bis'],
+    ['security', 'pamPamAuditTab.filters.to', 'Bis'],
+    ['settings', 'billablesExport.to', 'Bis'],
+    // Who did it in a log.
+    ['devices', 'deviceEventLogViewer.actor', 'Akteur'],
+    // How an address came to an interface: static, DHCP. Not a task.
+    ['devices', 'deviceIpHistoryTab.allAssignments', 'Alle Zuweisungen'],
+    ['devices', 'deviceIpHistoryTab.assignment', 'Zuweisung'],
+  ])('%s %s: %s', (ns, key, word) => expect(read('de-DE', ns, key)).toBe(word));
 });
 
 describe('the reported values of the time section', () => {

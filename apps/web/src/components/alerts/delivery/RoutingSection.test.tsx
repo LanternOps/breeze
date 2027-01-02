@@ -273,3 +273,27 @@ describe('RoutingSection: a channel that the list does not hold', () => {
     expect(screen.getByTestId('routing-row-wide')).toBeInTheDocument();
   });
 });
+
+describe('the form of a rule names the channels that the list does not hold', () => {
+  // The search of a test before stays in the address.
+  beforeEach(() => { window.location.hash = ''; });
+  const readsFar = async (url: string) => (url === '/alerts/channels/ch-far' ? json({ id: 'ch-far', name: 'Branch pager' })
+    : url.startsWith('/alerts/channels/') ? json({ error: 'not found' }, false, 404) : json({ data: [] }));
+  const names = () => screen.getAllByTestId('routing-rule-unlisted-channel').map((box) => box.closest('label')!.textContent);
+
+  it('of a rule: deleted, by its name, or not known', async () => {
+    fetchMock.mockImplementation(readsFar);
+    renderSection([rule({ id: 'r-9', channelIds: ['ch-org', 'ch-gone', 'ch-far', 'ch-dark'], missingChannelIds: ['ch-gone'] })]);
+    fireEvent.click(within(screen.getByTestId('routing-row-r-9')).getByTestId('routing-row-edit'));
+    await screen.findByTestId('routing-rule-drawer');
+    await waitFor(() => expect(names()).toEqual(['Deleted channel', 'Branch pager', expect.stringContaining('Unknown')]));
+  });
+
+  it('of the partner row that an organization starts its own from', async () => {
+    fetchMock.mockImplementation(readsFar);
+    renderSection([rule({ id: 'd-partner', orgId: null, partnerId: 'p-1', isDefault: true, channelIds: ['ch-partner', 'ch-gone', 'ch-far'], missingChannelIds: ['ch-gone'] })]);
+    fireEvent.click(screen.getByTestId('routing-default-customize'));
+    await screen.findByTestId('routing-rule-drawer');
+    await waitFor(() => expect(names()).toEqual(['Deleted channel', 'Branch pager']));
+  });
+});

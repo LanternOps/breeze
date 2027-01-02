@@ -22,6 +22,7 @@ import PoliciesTab from './PoliciesTab';
 import ScansTab from './ScansTab';
 import RemediationModal from './RemediationModal';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { REMEDIATION_ACTIONS } from './constants';
 import { humanizeRaw, sortByRisk } from './useSensitiveDataLabels';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -65,7 +66,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
             deviceName: 'host-1',
             filePath: '/tmp/a',
             dataType: 'credential',
-            patternId: 'aws_access_key',
+            patternId: 'pii_ssn',
             risk: 'critical',
             confidence: 0.9,
             status: 'false_positive',
@@ -98,6 +99,7 @@ describe('Sensitive Data labels and icon buttons (#9928)', () => {
     const row = screen.getAllByText('/tmp/a')[0]!.closest('tr') as HTMLElement;
     expect(within(row).getByText('Critical')).toBeInTheDocument();
     expect(within(row).getByText('False Positive')).toBeInTheDocument();
+    expect(within(row).getByText('US Social Security number')).toBeInTheDocument();
 
     // Choosing a translated option still sends the raw API value.
     fireEvent.change(statusSelect, { target: { value: 'false_positive' } });
@@ -184,4 +186,8 @@ describe('Sensitive Data label helpers (#9928)', () => {
   it('humanizes an unmapped enum value instead of rendering it raw', () => {
     expect(humanizeRaw('needs_review')).toBe('Needs review');
   });
+});
+
+it('the list of remediation actions holds no English name: the dialog takes its words from the language files', () => {
+  expect(REMEDIATION_ACTIONS.filter((action) => 'label' in action)).toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ToastContainer, { showToast, _resetToastQueueForTests } from './Toast';
@@ -384,6 +384,47 @@ describe('ToastContainer action button (#9840 W3)', () => {
     expect(buttons[0]).toBe(action);
   });
 
+  it('beside a long message the action would leave the text a third of the width, so it stands under it', () => {
+    render(<ToastContainer />);
+    const message = 'The script was sent to 12 devices. Three of them are offline and run it when they are back.';
+    act(() => { showToast({ type: 'warning', message, duration: 0, action: { label: 'Show', onClick: vi.fn() } }); });
+    const action = screen.getByTestId('toast-action');
+    expect(screen.getByText(message).parentElement).toContainElement(action);
+    expect(action.parentElement).toHaveClass('flex', 'justify-start');
+    // The order of the Tab key.
+    expect(within(screen.getByTestId('toast')).getAllByRole('button')).toEqual([action, screen.getByTestId('toast-dismiss')]);
+  });
+
+  const showUndo = (message: string) => {
+    render(<ToastContainer />);
+    const onUndo = vi.fn();
+    act(() => { showToast({ type: 'undo', message, onUndo }); });
+    return { onUndo, text: screen.getByText(message).parentElement!, button: screen.getByRole('button', { name: 'Undo' }) };
+  };
+
+  it('beside a long message Undo stands under the text too, and works as elsewhere', () => {
+    const { onUndo, text, button } = showUndo('The device "reception-desk-04" was taken out of the group "Kiosks of the harbour".');
+    expect(text).toContainElement(button);
+    expect(button.parentElement).toHaveClass('flex', 'justify-start');
+    // The order of the Tab key.
+    expect(within(screen.getByTestId('toast')).getAllByRole('button')).toEqual([button, screen.getByTestId('toast-dismiss')]);
+    act(() => { button.click(); });
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('toast')).not.toBeInTheDocument();
+  });
+
+  it('beside a short message Undo stays in the row', () => {
+    const { text, button } = showUndo('Alert dismissed');
+    expect(text).not.toContainElement(button);
+    expect(button.parentElement).toBe(screen.getByTestId('toast'));
+  });
+
+  it('a long message breaks inside a word that is wider than the toast, and keeps the close button in it', () => {
+    render(<ToastContainer />);
+    act(() => { showToast({ type: 'error', message: `Copy it by hand: https://example.com/sign/${'a'.repeat(400)}` }); });
+    expect(screen.getByText(/^Copy it by hand/).parentElement).toHaveClass('min-w-0', 'flex-1', '[overflow-wrap:anywhere]');
+  });
+
   it('the detail is shown whole: nothing clamps it', () => {
     showWithAction({ detail: 'the detail' });
     expect(screen.getByText('the detail').className).not.toMatch(/line-clamp|truncate/);
@@ -476,6 +517,31 @@ describe('ToastContainer over overlays (#11821)', () => {
     const overlays = document.querySelectorAll('.dialog-backdrop');
     expect(overlays).toHaveLength(2);
     overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
+  });
+
+  it('lies under an open menu, so a message that stays does not cover its entries (#14905)', async () => {
+    render(<ToastContainer />);
+    act(() => showToast({ type: 'warning', message: 'Share this link', duration: 0 }));
+    expect(z(screen.getByTestId('toast-container'))).toBe(70);
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    document.body.append(menu);
+    await waitFor(() => expect(z(screen.getByTestId('toast-container'))).toBe(10));
+    menu.remove();
+    await waitFor(() => expect(z(screen.getByTestId('toast-container'))).toBe(70));
+  });
+
+  it('lies above an open menu while the keyboard is in it, so its buttons are seen', () => {
+    render(<ToastContainer />);
+    expect(screen.getByTestId('toast-container')).toHaveClass('focus-within:z-70!');
+  });
+
+  it('closes by its Dismiss button', () => {
+    render(<ToastContainer />);
+    act(() => showToast({ type: 'warning', message: 'Share this link', duration: 0 }));
+    expect(screen.getByTestId('toast-dismiss')).toHaveAccessibleName('Dismiss');
+    fireEvent.click(screen.getByTestId('toast-dismiss'));
+    expect(screen.queryByTestId('toast')).toBeNull();
   });
 });
 

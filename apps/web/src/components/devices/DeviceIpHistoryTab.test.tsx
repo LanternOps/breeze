@@ -104,7 +104,7 @@ describe('the IP history of a device', () => {
     await row(3);
     await act(async () => late(page([entry(2)])));
     noRow(2);
-    expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Load more' })).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('no active address is not "no history": it says so and offers the way out', async () => {
@@ -154,7 +154,10 @@ describe('the IP history of a device', () => {
     // The old rows still stand there: they are being read again, and nothing goes on behind them.
     await row(1);
     expect(rowsAreBeingRead()).toBe(true);
-    expect(screen.getByRole('button', { name: 'Load more' })).toBeDisabled();
+    const more = screen.getByRole('button', { name: 'Load more' });
+    expect(more).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(more);
+    expect(asked().filter((query) => query.cursor)).toHaveLength(0);
     expect(await screen.findByText('No IP assignments match your filters.')).toBeVisible();
     expect(rowsAreBeingRead()).toBe(false);
 
@@ -214,6 +217,47 @@ describe('the IP history of a device', () => {
     await userEvent.click(screen.getByRole('button', { name: /Refresh/ }));
     await row(1);
     expect(screen.queryByTestId(state)).toBeNull();
+  });
+
+  describe('with the keyboard', () => {
+    const heading = () => screen.getByRole('heading', { name: 'IP Assignment History' });
+
+    it('"Load more" keeps the focus while it loads and while there is more, and takes no second press', async () => {
+      let answers: ((response: Response) => void)[] = [];
+      fetchMock.mockImplementation((url) => (String(url).includes('cursor=')
+        ? new Promise<Response>((resolve) => { answers.push(resolve); })
+        : Promise.resolve(page([entry(1)], 'place|1'))));
+      const user = userEvent.setup();
+      render(<DeviceIpHistoryTab deviceId="d1" />);
+      await row(1);
+      const more = screen.getByTestId('ip-history-load-more');
+      more.focus();
+      await user.keyboard('{Enter}{Enter}');
+      expect(more).toHaveFocus();
+      expect(more).not.toBeDisabled();
+      expect(answers).toHaveLength(1);
+      await act(async () => answers[0]!(page([entry(2)], 'place|2')));
+      await row(2);
+      expect(more).toHaveFocus();
+      // The last page: the button goes, and the focus is not left on the page's body.
+      await user.keyboard('{Enter}');
+      await act(async () => answers[1]!(page([entry(3)])));
+      await row(3);
+      expect(screen.queryByTestId('ip-history-load-more')).toBeNull();
+      await waitFor(() => expect(heading()).toHaveFocus());
+    });
+
+    it('"Clear filters" gives the focus to the heading', async () => {
+      fetchMock.mockImplementation(async () => page([entry(1)]));
+      const user = userEvent.setup();
+      render(<DeviceIpHistoryTab deviceId="d1" />);
+      await row(1);
+      await user.click(screen.getByRole('checkbox', { name: 'Active only' }));
+      screen.getByRole('button', { name: 'Clear filters' }).focus();
+      await user.keyboard('{Enter}');
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+      await waitFor(() => expect(heading()).toHaveFocus());
+    });
   });
 
   it('another device starts with its own history', async () => {

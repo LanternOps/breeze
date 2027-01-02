@@ -24,9 +24,12 @@ vi.mock('../../stores/ticketSessionStore', async () => {
 // Mutable grant set the mocked auth store reads from. usePermissions() reads
 // `user.permissions` via the selector form; assignMe reads `getState().user.id`.
 type Perm = { resource: string; action: string };
-const authState = vi.hoisted(() => ({ permissions: [] as Perm[], canManagePartnerWide: undefined as boolean | undefined }));
+const authState = vi.hoisted(() => ({ permissions: [] as Perm[] | undefined, canManagePartnerWide: undefined as boolean | undefined }));
+/** Reads the account again; a read that changes nothing is one that failed. */
+const readAccount = vi.fn(async () => {});
 const userState = () => ({ id: 'user-1', permissions: authState.permissions, canManagePartnerWide: authState.canManagePartnerWide });
 vi.mock('../../stores/auth', () => ({
+  fetchAndApplyPreferences: (...args: []) => readAccount(...args),
   fetchWithAuth: vi.fn(),
   // The site-in-hash hook reads the org store, which registers with auth.
   registerOrgIdProvider: vi.fn(),
@@ -207,7 +210,7 @@ describe('TicketsPage', () => {
     clearHash();
     capturedWorkbenchProps.length = 0;
     // Default: no manage grant → delete/archived controls hidden. Manage tests opt in.
-    authState.permissions = [{ resource: 'tickets', action: 'write' }];
+    authState.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }];
     // Default to partner scope so existing tests behave as before.
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
@@ -320,6 +323,102 @@ describe('TicketsPage', () => {
     act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
     expect(screen.getByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
     expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+  });
+
+  it('asks for the counts only for a person who may read tickets, once that is known', async () => {
+    mockListApi([healthy]);
+    const counts = () => fetchMock.mock.calls.filter(([url]) => url === '/tickets/stats').length;
+    authState.permissions = undefined;
+    const view = render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-healthy');
+    expect(counts()).toBe(0);
+    authState.permissions = [{ resource: 'devices', action: 'read' }];
+    view.rerender(<TicketsPage />);
+    await act(async () => {});
+    expect(counts()).toBe(0);
+    authState.permissions = [{ resource: 'tickets', action: 'read' }];
+    view.rerender(<TicketsPage />);
+    await waitFor(() => expect(counts()).toBe(1));
+  });
+
+  describe('without the right to read tickets', () => {
+    const DEVICES = { resource: 'devices', action: 'read' };
+    const ASKED = ['/tickets', '/ticket-categories', '/users'];
+    const asked = () => [
+      ...ASKED.filter((path) => fetchMock.mock.calls.some(([url]) => String(url).split('?')[0] === path)),
+      ...(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/ticket-config/email-inbound')) ? ['mail'] : []),
+      ...(fetchConfigMock.mock.calls.length > 0 ? ['config'] : []),
+    ];
+    const ALL = [...ASKED, 'mail', 'config'];
+    afterEach(() => { readAccount.mockReset(); readAccount.mockImplementation(async () => {}); });
+    /** What the account holds now. The stored list may be older. */
+    const accountHolds = (...permissions: Perm[]) => readAccount.mockImplementation(async () => { authState.permissions = permissions; });
+
+    it('asks for nothing that would be refused, and says that there is no access', async () => {
+      mockListApi([healthy]);
+      authState.permissions = [DEVICES];
+      accountHolds(DEVICES);
+      render(<TicketsPage />);
+      expect(await screen.findByTestId('tickets-error')).toHaveTextContent('Access denied');
+      expect(asked()).toEqual([]);
+      expect(readAccount).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    });
+
+    it('a link to the mail queue ends there too, not in a page that loads for ever', async () => {
+      window.location.hash = '#queue=review';
+      mockListApi([healthy]);
+      authState.permissions = [DEVICES];
+      accountHolds(DEVICES);
+      render(<TicketsPage />);
+      expect(await screen.findByTestId('tickets-error')).toHaveTextContent('Access denied');
+      expect(asked()).toEqual([]);
+    });
+
+    it('a link to one ticket by its number looks for nothing either', async () => {
+      window.location.hash = '#T-1001';
+      mockListApi([healthy]);
+      authState.permissions = [DEVICES];
+      accountHolds(DEVICES);
+      render(<TicketsPage />);
+      await waitFor(() => expect(readAccount).toHaveBeenCalled());
+      await act(async () => {});
+      expect(asked()).toEqual([]);
+      expect(document.body).toHaveTextContent('Access denied');
+    });
+
+    it('the mail queue has a right of its own: who holds it is still asked for', async () => {
+      mockListApi([healthy]);
+      authState.permissions = [{ resource: 'tickets', action: 'email_review' }];
+      accountHolds({ resource: 'tickets', action: 'email_review' });
+      render(<TicketsPage />);
+      await screen.findByTestId('tickets-error');
+      expect(asked()).toEqual(['mail']);
+    });
+
+    it('a right given since the sign-in counts: everything waits for the account, and is then asked for', async () => {
+      mockListApi([healthy]);
+      let arrive!: () => void;
+      readAccount.mockImplementation(() => new Promise<void>((resolve) => {
+        arrive = () => { authState.permissions = [{ resource: 'tickets', action: 'read' }]; resolve(); };
+      }));
+      authState.permissions = [DEVICES];
+      render(<TicketsPage />);
+      await act(async () => {});
+      expect(asked()).toEqual([]);
+      expect(screen.queryByTestId('tickets-error')).toBeNull();
+      await act(async () => arrive());
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(asked()).toEqual(ALL);
+    });
+
+    it.each([['not known yet', undefined], ['of an account that cannot be read', [DEVICES]]])('with permissions %s the server decides', async (_name, permissions) => {
+      mockListApi([healthy]);
+      authState.permissions = permissions;
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(asked()).toEqual(ALL);
+    });
   });
 
   it('shows "Import tickets" only to a partner-scope, partner-wide admin who may edit organizations (#8313)', async () => {
@@ -1597,7 +1696,7 @@ describe('TicketsPage', () => {
   });
 
   describe('soft-delete + archived (tickets:manage)', () => {
-    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }]; };
+    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }]; };
 
     it('hides the Archived tab and the bulk Delete button without tickets:manage', async () => {
       mockListApi([healthy, atRisk]);
@@ -1692,7 +1791,7 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     vi.clearAllMocks();
     clearHash();
     capturedWorkbenchProps.length = 0;
-    authState.permissions = [{ resource: 'tickets', action: 'write' }];
+    authState.permissions = [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }];
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });

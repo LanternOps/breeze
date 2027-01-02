@@ -144,7 +144,7 @@ export default function CannedResponsesCard() {
           {mayChange && <button
             type="button"
             onClick={openNew}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
             data-testid="canned-response-new"
           >
             {t('cannedResponsesCard.new')}</button>}
@@ -224,7 +224,7 @@ export default function CannedResponsesCard() {
                 onClick={() => void save()}
                 aria-disabled={saving || missing.length > 0}
                 aria-describedby={missing.length > 0 ? 'canned-response-missing' : undefined}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="canned-response-save"
               >
                 {saving ? t('cannedResponsesCard.saving') : t('cannedResponsesCard.save')}

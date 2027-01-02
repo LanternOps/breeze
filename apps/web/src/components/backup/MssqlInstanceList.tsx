@@ -47,7 +47,8 @@ export default function MssqlInstanceList({ instances, backingUp, discovering, o
               <Server className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="break-all" data-testid="mssql-instance-name">{instance.instanceName}</span>
             </div>
-            <div className="pl-6 text-xs font-normal">
+            {/* A long name is cut, so that the number of databases stays in view beside the action column. */}
+            <div className="pl-6 text-xs font-normal sm:max-w-56 2xl:max-w-none">
               <EntityLink kind="device" id={instance.deviceId} name={nameOfDevice(instance, t)} />
             </div>
           </>

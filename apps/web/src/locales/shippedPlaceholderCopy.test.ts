@@ -24,8 +24,6 @@ const PINNED: Array<[ns: string, key: string, tokens: string[], minLength: numbe
   ['remote', 'remoteFilesPage.deviceNotFoundTitle', [], 0],
   ['remote', 'remoteFilesPage.deviceNotFoundDescription', [], 30],
   ['remote', 'remoteFilesPage.deviceOfflineTitle', [], 0],
-  ['remote', 'remoteTerminalPage.deviceNotFoundTitle', [], 0],
-  ['remote', 'remoteTerminalPage.deviceNotFoundDescription', [], 30],
   ['remote', 'servicesManager.agentRestartConfirm', [], 40],
   ['remote', 'servicesManager.agentStopBlocked', [], 40],
   ['remote', 'deleteConfirmDialog.recycleBinNotice', [], 40],

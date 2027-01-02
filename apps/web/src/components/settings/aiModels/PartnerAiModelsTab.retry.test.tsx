@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiModelsSnapshotDto } from '@breeze/shared';
 import { GATEWAY_CONNECTION, GW, jsonRes } from './testFixtures';
 import { OFF, offeringRow, snapWith } from './offeringFixtures';
@@ -10,10 +10,12 @@ vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));
-vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../../shared/Toast', () => ({ showToast }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import PartnerAiModelsTab from './PartnerAiModelsTab';
+import { JOB_POLL_INTERVAL_MS } from './useJobPoll';
 
 const OTHER = '88888888-8888-4888-8888-888888888888';
 const snapshot = (name: string, updatedAt: string): AiModelsSnapshotDto => ({
@@ -28,10 +30,11 @@ const snapshot = (name: string, updatedAt: string): AiModelsSnapshotDto => ({
 let reads: Array<(res: Response) => Promise<void>>;
 beforeEach(() => {
   reads = [];
+  showToast.mockReset();
   fetchWithAuth.mockReset();
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (url === '/ai/models' && !init?.method
     ? new Promise((resolve) => { reads.push((res) => act(async () => { resolve(res); })); })
-    : Promise.resolve(jsonRes({ id: OFF }))));
+    : Promise.resolve(jsonRes({ id: OFF, unavailableSurfaces: [], affectedOrgOverrides: [] }))));
 });
 
 /** Read, renamed, and the read after the save failed. */
@@ -76,5 +79,54 @@ describe('Retry after the read that follows a save failed', () => {
     expect(screen.queryByTestId('ai-offering-drawer')).toBeNull();
     await reads[3]!(jsonRes(snapshot('New name', '2026-10-02T00:00:00.000Z')));
     expect(screen.getByTestId('ai-offering-display-name')).toHaveValue('New name');
+  });
+
+  it('a saved connection opens once Retry has read it, with what was saved', async () => {
+    await renamed(`ai-connection-edit-${GW}`, 'ai-connection-openai-name', 'ai-connection-save');
+    fireEvent.click(screen.getByTestId('ai-models-retry'));
+    fireEvent.click(screen.getByTestId(`ai-connection-edit-${GW}`));
+    await act(async () => {});
+    expect(screen.queryByTestId('ai-connection-openai-name')).toBeNull();
+    await reads[2]!(jsonRes(snapshot('New name', '2026-10-02T00:00:00.000Z')));
+    expect(screen.getByTestId('ai-connection-openai-name')).toHaveValue('New name');
+  });
+
+  it.each([
+    ['model', `ai-offering-edit-${OFF}`, 'ai-offering-display-name', 'ai-offering-save'],
+    ['connection', `ai-connection-edit-${GW}`, 'ai-connection-openai-name', 'ai-connection-save'],
+  ])('Edit of the saved %s before Retry says that it was not read again, and opens no old values', async (_name, edit, field, save) => {
+    await renamed(edit, field, save);
+    showToast.mockClear();
+    fireEvent.click(screen.getByTestId(edit));
+    expect(screen.queryByTestId(field)).toBeNull();
+    expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/could not be read again/) });
+  });
+});
+
+describe('another read that works after the one that failed', () => {
+  const edit = `ai-connection-edit-${GW}`;
+  const field = 'ai-connection-openai-name';
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('after a change of the residency switch: the saved row opens again', async () => {
+    await renamed(edit, field, 'ai-connection-save');
+    fireEvent.click(screen.getByTestId('ai-residency-switch'));
+    await waitFor(() => expect(reads).toHaveLength(3));
+    await reads[2]!(jsonRes(snapshot('New name', '2026-10-02T00:00:00.000Z')));
+    fireEvent.click(screen.getByTestId(edit));
+    expect(screen.getByTestId(field)).toHaveValue('New name');
+  });
+
+  it('in the background, which takes the message and its Retry away: the saved row opens again', async () => {
+    await renamed(edit, field, 'ai-connection-save');
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId(`ai-offering-edit-${OTHER}`));
+    await act(async () => { fireEvent.click(screen.getByTestId('ai-offering-verify')); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(JOB_POLL_INTERVAL_MS); });
+    expect(reads).toHaveLength(3);
+    await reads[2]!(jsonRes(snapshot('New name', '2026-10-02T00:00:00.000Z')));
+    expect(screen.queryByTestId('ai-models-retry')).toBeNull();
+    fireEvent.click(screen.getByTestId(edit));
+    expect(screen.getByTestId(field)).toHaveValue('New name');
   });
 });

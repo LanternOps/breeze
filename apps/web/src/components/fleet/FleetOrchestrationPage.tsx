@@ -80,10 +80,18 @@ type FleetRead =
   | 'policies' | 'activePolicies' | 'policyCompliance' | 'deployments' | 'patchCompliance'
   | 'alerts' | 'automations' | 'maintenance' | 'groups' | 'reports';
 
-async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: FleetRead[] }> {
+/** What the route of each read asks for: the right to read this. */
+const READ_AREAS: Record<FleetRead, 'devices' | 'alerts' | 'automations' | 'reports'> = {
+  policies: 'devices', activePolicies: 'devices', policyCompliance: 'devices', deployments: 'devices', patchCompliance: 'devices',
+  alerts: 'alerts', automations: 'automations', maintenance: 'devices', groups: 'devices', reports: 'reports',
+};
+
+/** `mayRead`: a read that the person may not do is left out, and is no failure. */
+async function fetchFleetStats(mayRead: (name: FleetRead) => boolean): Promise<{ stats: FleetStats; failedEndpoints: FleetRead[] }> {
   const failedEndpoints: FleetRead[] = [];
-  /** The body of one read; null when it failed. `namesOrg`: the path says which organization, so none is added. */
+  /** The body of one read; null when it failed or is not for this person. `namesOrg`: the path says which organization, so none is added. */
   const read = async (name: FleetRead, path: string, namesOrg = false): Promise<Record<string, unknown> | null> => {
+    if (!mayRead(name)) return null;
     try {
       const res = namesOrg ? await fetchWithAuth(path, { skipOrgIdInjection: true }) : await fetchWithAuth(path);
       if (res.ok) return await res.json();
@@ -253,6 +261,12 @@ export default function FleetOrchestrationPage() {
     if (switcherOrgId && activeRunOrgId && activeRunOrgId !== switcherOrgId) closeRun();
   }, [switcherOrgId, activeRunOrgId, closeRun]);
 
+  const { can, permissions } = usePermissions();
+  // Until the permissions are known everything is asked for, as for a person who may read all of it.
+  const closedReads = permissions
+    ? (Object.keys(READ_AREAS) as FleetRead[]).filter((name) => !can(READ_AREAS[name], 'read')).join()
+    : '';
+
   // A monotonic load id: an answer for an organization the switcher has since
   // left is dropped instead of overwriting the current one's stats.
   const statsSeq = useRef(0);
@@ -264,34 +278,12 @@ export default function FleetOrchestrationPage() {
       setIsLoading(true);
       setError(null);
       setWarnings([]);
-      const { stats: data, failedEndpoints } = await fetchFleetStats();
+      const { stats: data, failedEndpoints } = await fetchFleetStats((name) => !closedReads.split(',').includes(name));
       if (!isCurrent()) return;
       setStats(data);
       if (failedEndpoints.length > 0) {
         setWarnings(failedEndpoints);
       }
-
-      useAiStore.getState().setPageContext({
-        type: 'custom',
-        label: 'Findings',
-        data: {
-          page: 'fleet',
-          // A figure that was not read is left out, so the assistant is never
-          // told there are none.
-          ...known({
-            policyCount: data.policies.total,
-            activePolicies: data.policies.active,
-            activeDeployments: data.deployments.active,
-            pendingPatches: data.patches.pendingPatches,
-            failedPatches: data.patches.failedPatches,
-            automationCount: data.automationCount,
-            maintenanceActive: data.maintenanceActive,
-            groupCount: data.groupCount,
-          }),
-          ...(data.alerts ? { activeAlerts: data.alerts.total, criticalAlerts: data.alerts.critical } : {}),
-          hint: 'User is on the Fleet Orchestration page. You have fleet-level tools: manage_configuration_policy, get_configuration_policy, configuration_policy_compliance, list_configuration_policies, apply_configuration_policy, remove_configuration_policy_assignment, preview_configuration_change, get_effective_configuration, manage_deployments, manage_patches, manage_groups, manage_maintenance_windows, manage_automations, manage_alert_rules, generate_report. Use these to help with fleet operations.',
-        },
-      });
     } catch (err) {
       if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : t('longTail.fleet.FleetOrchestrationPage.errors.loadFailed'));
@@ -300,19 +292,56 @@ export default function FleetOrchestrationPage() {
     }
   };
 
-  // Loads once the switcher has resolved, and again on every switch. The
+  // What the assistant is told of the page, under the title that is on screen:
+  // the texts of a language can arrive after the figures.
+  const title = t('longTail.fleet.FleetOrchestrationPage.title');
+  useEffect(() => {
+    if (!stats) return;
+    useAiStore.getState().setPageContext({
+      type: 'custom',
+      label: title,
+      data: {
+        page: 'fleet',
+        // A figure that was not read is left out, so the assistant is never
+        // told there are none.
+        ...known({
+          policyCount: stats.policies.total,
+          activePolicies: stats.policies.active,
+          activeDeployments: stats.deployments.active,
+          pendingPatches: stats.patches.pendingPatches,
+          failedPatches: stats.patches.failedPatches,
+          automationCount: stats.automationCount,
+          maintenanceActive: stats.maintenanceActive,
+          groupCount: stats.groupCount,
+        }),
+        ...(stats.alerts ? { activeAlerts: stats.alerts.total, criticalAlerts: stats.alerts.critical } : {}),
+        hint: 'User is on the Fleet Orchestration page. You have fleet-level tools: manage_configuration_policy, get_configuration_policy, configuration_policy_compliance, list_configuration_policies, apply_configuration_policy, remove_configuration_policy_assignment, preview_configuration_change, get_effective_configuration, manage_deployments, manage_patches, manage_groups, manage_maintenance_windows, manage_automations, manage_alert_rules, generate_report. Use these to help with fleet operations.',
+      },
+    });
+  }, [stats, title]);
+
+  // One Refresh for the figures and the findings.
+  const [refreshes, setRefreshes] = useState(0);
+  const [readingFindings, setReadingFindings] = useState(false);
+  const refresh = () => {
+    setRefreshes((n) => n + 1);
+    void loadStats();
+  };
+
+  // Loads once the switcher has resolved, and again on every switch and when
+  // the permissions turn out to close or open a part of it. The
   // requests take the switcher's organization from fetchWithAuth.
   useEffect(() => {
     if (orgScope.status === 'loading') return;
     // The figures on screen are those of the organization just left.
     setStats(null);
     loadStats();
-  }, [scopeKey]);
+  }, [scopeKey, closedReads]);
 
   // #6396: the assistant sidebar is unmounted for roles without
   // ai_sessions:use, so every AI launcher on this page is gated on it too —
   // a chip click must not silently open nothing and 403 in the background.
-  const canUseAi = usePermissions().can('ai_sessions', 'use');
+  const canUseAi = can('ai_sessions', 'use');
   const handleQuickAction = (prompt: string) => {
     if (!canUseAi) return;
     // On the tab the user picked: a Wisp thread a Wisp page left bound must
@@ -331,15 +360,16 @@ export default function FleetOrchestrationPage() {
     <div className="space-y-6 p-6">
       {/* Header */}
       <PageHeader
-        title={t('longTail.fleet.FleetOrchestrationPage.title')}
+        title={title}
         description={t('longTail.fleet.FleetOrchestrationPage.description')}
         actions={
           <button
             type="button"
-            onClick={loadStats}
+            onClick={refresh}
+            data-testid="fleet-refresh"
             className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted transition-colors"
           >
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw className={cn('h-4 w-4', (isLoading || readingFindings) && 'animate-spin')} />
             {t('common:actions.refresh')}
           </button>
         }
@@ -448,7 +478,7 @@ export default function FleetOrchestrationPage() {
       )}
 
       {/* Findings feed — the primary content of this page. */}
-      <FindingsFeed onRemediate={setRemediationTarget} onOpenRun={openRun} runsRevision={runsRevision} />
+      <FindingsFeed onRemediate={setRemediationTarget} onOpenRun={openRun} runsRevision={runsRevision} refreshes={refreshes} onReading={setReadingFindings} />
 
       {remediationTarget && (
         <FixPickerModal
@@ -647,7 +677,7 @@ function StatChip({
   return (
     <div
       data-testid={`fleet-stat-${testId}`}
-      className="flex flex-1 min-w-[9rem] items-center gap-2 rounded-md border px-3 py-2"
+      className="flex flex-1 min-w-[13rem] flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2"
     >
       <Icon className={cn('h-4 w-4 shrink-0', accentColors[accent])} />
       {opens && href ? (

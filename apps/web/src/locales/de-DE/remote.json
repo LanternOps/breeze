@@ -460,7 +460,6 @@
     "deleteKeyConfirm": "Sind Sie sicher, dass Sie den Schlüssel „{{name}}“ und alle seine Unterschlüssel und Werte löschen möchten? Diese Aktion kann nicht rückgängig gemacht werden.",
     "deleteValue": "Wert löschen",
     "deleteValueConfirm": "Sind Sie sicher, dass Sie den Wert „{{name}}“ löschen möchten? Diese Aktion kann nicht rückgängig gemacht werden.",
-    "device": "Gerät: {{id}}",
     "editValue": "Wert bearbeiten",
     "enterDecimalValue": "Geben Sie den Dezimalwert ein",
     "enterHexBytes": "Geben Sie Hex-Bytes durch Leerzeichen getrennt ein (z. B. 00 01 02 03)",
@@ -612,16 +611,7 @@
     }
   },
   "remoteTerminalPage": {
-    "deviceNotFoundDescription": "Das gesuchte Gerät existiert nicht oder Sie haben keinen Zugriff darauf.",
-    "deviceNotFoundTitle": "Gerät nicht gefunden",
-    "errorTitle": "Das Terminal konnte nicht geöffnet werden",
-    "errors": {
-      "deviceNotFound": "Gerät nicht gefunden",
-      "fetchDevice": "Gerät konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten"
-    },
-    "offlineWarning": "Der Gerätestatus ist derzeit {{status}}. Die Verbindung wird trotzdem versucht.",
-    "title": "Titel"
+    "title": "Terminal"
   },
   "remoteToolsPage": {
     "agentRestartingDescription": "Der Breeze-Agent wird neu gestartet. Das Gerät verbindet sich automatisch wieder...",
@@ -694,7 +684,6 @@
     "adjustSearch": "Versuchen Sie, Ihre Suchanfrage anzupassen",
     "arguments": "Argumente",
     "author": "Autor",
-    "deviceId": "Geräte-ID: {{id}}",
     "inFolder": "in {{folder}}",
     "lastResult": "Letztes Ergebnis",
     "lastRun": "Letzter Lauf",

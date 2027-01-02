@@ -16,6 +16,7 @@ import {
   CartesianGrid,
   Tooltip
 } from 'recharts';
+import { useChartWidth, usePrinting } from '@/hooks/usePrinting';
 import { cn, formatNumber, minHeightPxClass } from '@/lib/utils';
 import { formatPercent } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
@@ -104,6 +105,10 @@ export default function ChartWidget({
   failure
 }: ChartWidgetProps) {
   const { t } = useTranslation('reports');
+  const sheetWidth = useChartWidth();
+  const printing = usePrinting();
+  // A round chart stands in a narrow card beside others: on paper it takes its own height and no more.
+  const chartWidth = printing && type === 'pie' ? height : sheetWidth;
   const derivedSeries = useMemo(() => {
     if (series && series.length > 0) return series;
     const first = data[0];
@@ -130,7 +135,7 @@ export default function ChartWidget({
         </h3>
         {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
       </div>
-      <div className={`flex flex-1 ${minHeightPxClass(height)}`}>
+      <div className={`flex flex-1 print:justify-center ${minHeightPxClass(height)}`}>
         {failure ? (
           <div className="w-full">{failure}</div>
         ) : data.length === 0 ? (
@@ -138,7 +143,7 @@ export default function ChartWidget({
             {t('analytics.chartWidget.noData')}
           </div>
         ) : (
-          <ResponsiveContainer width="100%" height="100%" minHeight={height}>
+          <ResponsiveContainer width={chartWidth} height="100%" minHeight={height}>
             {type === 'line' ? (
               <LineChart data={data}>
                 <CartesianGrid strokeDasharray="3 3" className="stroke-muted" vertical={false} />
@@ -152,6 +157,7 @@ export default function ChartWidget({
                   <Line
                     key={item.key}
                     type="monotone"
+                    isAnimationActive={false}
                     dataKey={item.key}
                     name={item.label}
                     stroke={color}
@@ -174,6 +180,7 @@ export default function ChartWidget({
                 {derivedSeries.map((item, index) => (
                   <Bar
                     key={item.key}
+                    isAnimationActive={false}
                     dataKey={item.key}
                     name={item.label}
                     fill={item.color || defaultColors[index % defaultColors.length]}
@@ -191,6 +198,7 @@ export default function ChartWidget({
                   <Area
                     key={item.key}
                     type="monotone"
+                    isAnimationActive={false}
                     dataKey={item.key}
                     name={item.label}
                     stroke={item.color || defaultColors[index % defaultColors.length]}
@@ -203,6 +211,7 @@ export default function ChartWidget({
               <PieChart>
                 <Tooltip wrapperClassName="chart-tooltip" />
                 <Pie
+                  isAnimationActive={false}
                   data={data}
                   dataKey={valueKey}
                   nameKey={nameKey}

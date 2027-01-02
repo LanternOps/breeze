@@ -664,6 +664,12 @@
         "failed": "Échoué",
         "skippedPaused": "Ignoré (réponses suspendues)",
         "skippedNoResponse": "Ignoré (aucune réponse configurée)"
+      },
+      "columns": {
+        "startedAt": "Début",
+        "endReason": "Fin",
+        "response": "Réponse",
+        "alert": "Alerte"
       }
     }
   },

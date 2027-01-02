@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Clock, Globe, Shield, User } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
+import { useAuditResourceTypeFormatter } from '@/lib/auditResourceType';
 import { usePermissions } from '@/lib/permissions';
 import { UserLink } from '../remote/UserLink';
 import { Drawer } from '../shared/Drawer';
@@ -66,17 +67,23 @@ export function AuditActorName({ user, linkableUsers }: { user: AuditLogEntry['u
   return <UserLink id={user.role === 'user' && user.id && linkableUsers.has(user.id) ? user.id : null} name={user.name} />;
 }
 
+/** The name of what the entry is about. A row without one carries its type in place of it. */
+const resourceWords = (entry: AuditLogEntry, formatResourceType: (type: string) => string): string =>
+  entry.resource === entry.resourceType ? formatResourceType(entry.resourceType) : entry.resource;
+
 /** What the entry is about, as a link where that has a page which the person may open. */
 export function AuditResourceName({ entry }: { entry: AuditLogEntry }) {
   const { can } = usePermissions();
+  const formatResourceType = useAuditResourceTypeFormatter();
   const link = auditResourceLink(entry, can);
+  const name = resourceWords(entry, formatResourceType);
   return link
-    ? <EntityLink {...link} name={entry.resource} className="font-medium" />
-    : <span className="font-medium text-foreground">{entry.resource}</span>;
+    ? <EntityLink {...link} name={name} className="font-medium" />
+    : <span className="font-medium text-foreground">{name}</span>;
 }
 
 /** A link cuts a long name after one line; the details have room for all of it. */
-const WHOLE_LINK = '[&_a>span]:whitespace-normal [&_a>span]:wrap-anywhere';
+const WHOLE_LINK = '[&_a>span]:line-clamp-none [&_a>span]:whitespace-normal [&_a>span]:wrap-anywhere [&_a>span]:[word-break:normal]';
 
 type AuditLogDetailProps = {
   entry: AuditLogEntry;
@@ -97,6 +104,7 @@ const hasFields = (value: Record<string, unknown> | null | undefined): value is 
 export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, onOpenEntry, timezone }: AuditLogDetailProps) {
   const { t } = useTranslation('admin');
   const formatAuditAction = useAuditActionFormatter();
+  const formatResourceType = useAuditResourceTypeFormatter();
   const correctionText = useAuditCorrectionText();
 
   // #9941: no before-state is stored and only updates carry an after-state, so
@@ -110,10 +118,10 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
   return (
     <Drawer open={isOpen} onClose={onClose} title={t('audit.auditLogDetail.title')} width="max-w-2xl" dataTestId="audit-detail">
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5">
-        <p className="wrap-break-word text-sm text-muted-foreground">
+        <p data-testid="audit-detail-subtitle" className="wrap-break-word text-sm text-muted-foreground">
           {t('audit.auditLogDetail.subtitle', {
             action: formatAuditAction(entry.action),
-            resource: entry.resource,
+            resource: resourceWords(entry, formatResourceType),
           })}
         </p>
         {linked && (
@@ -155,7 +163,7 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
                 <AuditOrganization orgId={entry.orgId} scope={entry.scope} />
               </p>
             )}
-            <p>
+            <p className="wrap-anywhere">
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.action')}</span>{' '}
               {formatAuditAction(entry.action)}{' '}
               <code className="font-mono text-xs text-muted-foreground">({entry.action})</code>
@@ -170,7 +178,7 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
               <AuditResourceName entry={entry} />{' '}
               <span className="text-xs text-muted-foreground">({entry.resourceType})</span>
             </p>
-            <p>
+            <p className="wrap-anywhere">
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.details')}</span> {entry.details}
             </p>
           </div>
@@ -184,7 +192,7 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
           {before || after ? (
             <div className={`mt-4 grid gap-4${before && after ? ' sm:grid-cols-2' : ''}`}>
               {before && (
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase text-muted-foreground">{t('audit.auditLogDetail.before')}</p>
                   <pre
                     data-testid="audit-detail-before"
@@ -195,7 +203,7 @@ export default function AuditLogDetail({ entry, linkableUsers, isOpen, onClose, 
                 </div>
               )}
               {after && (
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase text-muted-foreground">{t('audit.auditLogDetail.after')}</p>
                   <pre
                     data-testid="audit-detail-after"

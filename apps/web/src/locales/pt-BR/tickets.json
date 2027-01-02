@@ -69,7 +69,8 @@
     }
   },
   "cannedResponsePicker": {
-    "button": "Resposta pronta"
+    "button": "Resposta pronta",
+    "loadFailed": "Não foi possível carregar as respostas prontas."
   },
   "deviceTicketsTab": {
     "earlierChats": {
@@ -721,7 +722,14 @@
       "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi movido. Ele é carregado novamente.",
       "blockedCurrency": "Este chamado tem {{timeCount}} registros de tempo não faturados e {{partCount}} peças não faturadas precificados em {{sourceCurrency}}, mas {{targetOrg}} fatura em {{targetCurrency}}. Fature-os primeiro ou mova mesmo assim: os valores permanecem em {{sourceCurrency}} e só podem ser faturados em um rascunho em {{sourceCurrency}}.",
       "acceptCurrency": "Entendo que esses valores permanecem em {{sourceCurrency}} e não são convertidos.",
-      "moveAnyway": "Mover mesmo assim"
+      "moveAnyway": "Mover mesmo assim",
+      "loses": "Ao ser movido, este chamado perde:",
+      "losesDevice": "O dispositivo {{device}}",
+      "losesDeviceUnnamed": "O dispositivo vinculado",
+      "losesContact": "O contato do solicitante. O nome e o e-mail permanecem no chamado.",
+      "losesLinks": "Vínculos com chamados relacionados: {{count}}",
+      "losesLinksUnknown": "Vínculos com chamados relacionados, se houver",
+      "draftsUnknown": "Não foi possível verificar se há rascunhos da IA. Se houver, eles são excluídos ao mover o chamado."
     },
     "merge": {
       "open": "Mesclar com…",
@@ -883,7 +891,11 @@
     },
     "resolve": {
       "noteLabel": "Nota de resolução (visível para o solicitante)",
-      "submit": "Resolver chamado"
+      "submit": "Resolver chamado",
+      "timerRunning": "Seu cronômetro ainda está em andamento neste chamado. Resolver não o interrompe.",
+      "alertsOpen_one": "{{count}} alerta vinculado ainda está aberto. Resolver o chamado não o fecha.",
+      "alertsOpen_other": "{{count}} alertas vinculados ainda estão abertos. Resolver o chamado não os fecha.",
+      "showAlerts": "Mostrar alertas vinculados"
     },
     "pending": {
       "reasonLabel": "O que você está aguardando? (opcional)",
@@ -1100,6 +1112,9 @@
     },
     "held": {
       "chip": "Aguardando aprovação do cliente",
+      "declined": "Não aprovado",
+      "expired": "Aprovação expirada",
+      "withdrawn": "Solicitação cancelada",
       "writeOff": "Dar baixa",
       "writeOffTitle": "Dar baixa no tempo retido?",
       "writeOffMessage": "Este tempo está retido porque o cliente não o aprovou. Ao dar baixa, ele é marcado como sem cobrança e não será faturado.",

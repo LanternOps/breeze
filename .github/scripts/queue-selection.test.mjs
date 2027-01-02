@@ -85,15 +85,16 @@ test('never-thinned jobs keep the full value', () => {
 });
 test('e2e specs: named → that job; config-selected → that job; otherwise unrun, not a fallback', () => {
   assert.deepEqual(queue.configRoutes(context).map(r => r.config).sort(), [
-    'playwright.auth-browser-transition.config.ts', 'playwright.topology-worker.config.ts',
+    'playwright.auth-browser-transition.config.ts', 'playwright.narrow-windows.config.ts', 'playwright.topology-worker.config.ts',
   ]);
   for (const [path, name] of [
     ['browser-contracts/auth-browser-transition.spec.ts', 'auth-browser-transition-browser-contract'],
+    ['narrow-windows/narrow-windows.spec.ts', 'build-web'],
     ['tests/topology-worker.spec.ts', 'topology-browser-gate'],
     ['tests/topology-baseline.spec.ts', 'topology-browser-gate'],
   ]) assert.deepEqual(queue.routeOwnTest(`e2e-tests/${path}`, context).jobs, [name]);
   assert.deepEqual(queue.routeOwnTest('e2e-tests/tests/multi-currency.spec.ts', context).jobs, ['portal-dev-e2e']);
-  const path = 'e2e-tests/tests/document-renderer.spec.ts';
+  const path = 'e2e-tests/tests/document-renderer-matrix.spec.ts';
   const out = select([path], []);
   assert.deepEqual(out.unrun_own_tests, [path]);
   assert.equal(out.mode, 'shadow');

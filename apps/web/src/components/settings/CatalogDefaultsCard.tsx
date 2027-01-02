@@ -117,7 +117,7 @@ export default function CatalogDefaultsCard() {
       <p className="mt-1 text-sm text-muted-foreground">{t('catalogDefaultsCard.description')}</p>
       <PermissionFieldset allowed={mayChange} className="mt-4">
       <div>
-        <label className="text-sm font-medium" htmlFor="cd-markup">{t('billing:partnerBillingSettings.defaults.defaultMarkup')}</label>
+        <label className="block text-sm font-medium" htmlFor="cd-markup">{t('billing:partnerBillingSettings.defaults.defaultMarkup')}</label>
         <input
           id="cd-markup" type="number" min={0} max={9999.99} step="0.01" value={markupPercent}
           onChange={(e) => setMarkupPercent(e.target.value)} placeholder={t('common:labels.none')}

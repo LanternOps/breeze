@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { navigateTo } from '@/lib/navigation';
 import { clearTicketComposerDrafts, getTicketComposerDraft } from '@/lib/ticketComposerDrafts';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { resetTicketSessionStoreForTests, useTicketSessionStore } from '@/stores/ticketSessionStore';
 import TicketReplyTool from './TicketReplyTool';
 
@@ -10,7 +10,7 @@ vi.mock('@/stores/auth', async () => {
   const { create } = await import('zustand');
   return {
     fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
-    useAuthStore: create(() => ({ user: { id: 'u1' }, sessionGeneration: 1 })),
+    useAuthStore: create(() => ({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }] as Array<{ resource: string; action: string }> }, sessionGeneration: 1 })),
   };
 });
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -76,6 +76,16 @@ it('shows linked context, compact public thread and composer, and opens the tick
   }));
   fireEvent.click(screen.getByTestId('ticket-reply-open-ticket'));
   expect(navigateTo).toHaveBeenCalledWith('/tickets/t1');
+});
+
+it('names the device without a link for a person who may not view devices', () => {
+  const before = useAuthStore.getState().user;
+  useAuthStore.setState({ user: { ...before, permissions: [] } as never });
+  render(<TicketReplyTool />);
+  expect(screen.getByText('Laptop')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Laptop' })).toBeNull();
+  cleanup();
+  useAuthStore.setState({ user: before });
 });
 
 it('joins, disables while joining, leaves and puts away immediately when idle', async () => {

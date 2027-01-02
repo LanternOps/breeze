@@ -5,6 +5,7 @@ import {
   Loader2,
   HelpCircle,
 } from "lucide-react";
+import { useMayConnectIntegration } from "@/lib/connectIntegration";
 import { cn } from "@/lib/utils";
 import {
   getProviderBranding,
@@ -30,6 +31,7 @@ export default function BuiltinPackageDetail({
   onDeploy,
 }: BuiltinPackageDetailProps) {
   useTranslation("policies");
+  const mayConnect = useMayConnectIntegration();
   const branding = getProviderBranding(provider);
   const ready = readiness.status === "ready";
   const gap = firstGap(readiness);
@@ -110,7 +112,7 @@ export default function BuiltinPackageDetail({
             {gap.detail && (
               <p className="mt-0.5 text-muted-foreground">{gap.detail}</p>
             )}
-            {gap.fixHref && (
+            {gap.fixHref && (mayConnect || !gap.fixHref.startsWith("/integrations")) && (
               <a
                 href={gap.fixHref}
                 className="mt-1 inline-flex items-center gap-1 text-xs font-medium underline"

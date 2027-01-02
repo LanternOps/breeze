@@ -28,6 +28,9 @@
    `layer(...)`) for the same cascade-ordering reason. */
 @import '@breeze/document-ui/document.css';
 
+/* What becomes of a page on paper. */
+@import './print.css';
+
 @import 'tailwindcss';
 
 @plugin '@tailwindcss/forms';
@@ -41,7 +44,14 @@
    classes are missing with every test green. */
 @source '../../../../packages/remote-desktop-ui/src/**/*.{ts,tsx}';
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* The dark theme is for the screen: paper is white, so what is printed takes the light one. */
+@custom-variant dark {
+  @media not print {
+    &:where(.dark, .dark *) {
+      @slot;
+    }
+  }
+}
 
 /* CSS-first port of the deleted tailwind.config.mjs `theme.extend`.
    `@theme inline` so the generated utilities reference the runtime
@@ -137,10 +147,6 @@
 @source inline("u-grid-cols-{1..24}");
 @source inline("u-grid-auto-rows-px-{1..400}");
 @source inline("u-gap-px-{0..64}");
-@source inline("u-col-start-{1..24}");
-@source inline("u-col-span-{1..24}");
-@source inline("u-row-start-{1..200}");
-@source inline("u-row-span-{1..24}");
 
 /*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
@@ -184,16 +190,18 @@
   }
 }
 
-/* The plugin paints tick boxes and radio buttons white too. In the dark theme
-   an empty one has the background of a field, and an edge that is seen: many
-   boxes carry a border class meant for a card (about 1.2:1 here), which only
-   `!important` beats. Ticked and half ticked keep the plugin's fill, as its
-   state rules weigh more. */
+/* An empty tick box or radio button has an edge that is seen: many carry a
+   border class meant for a card (about 1.2:1 in both themes), which only
+   `!important` beats. The plugin paints them white too, and in the dark theme
+   they take the background of a field. Ticked and half ticked keep the plugin's
+   fill, as its state rules weigh more. */
 @layer base {
   html:where(.dark) input:where([type='checkbox'], [type='radio']) {
     background-color: hsl(var(--background));
   }
 
+  html input:where([type='checkbox']:not(:checked, :indeterminate, :focus, :disabled)),
+  html input:where([type='radio']:not(:checked, :focus, :disabled)),
   html:where(.dark) input:where([type='checkbox']:not(:checked, :indeterminate, :focus)),
   html:where(.dark) input:where([type='radio']:not(:checked, :focus)) {
     border-color: hsl(var(--muted-foreground) / var(--tick-edge, 1)) !important;
@@ -28060,6 +28068,10 @@
   min-height: 419px;
 }
 
+@utility u-min-h-px-420 {
+  min-height: 420px;
+}
+
 @utility u-min-h-px-421 {
   min-height: 421px;
 }
@@ -33137,1094 +33149,6 @@
   gap: 64px;
 }
 
-@utility u-col-start-1 {
-  grid-column-start: 1;
-}
-
-@utility u-col-start-2 {
-  grid-column-start: 2;
-}
-
-@utility u-col-start-3 {
-  grid-column-start: 3;
-}
-
-@utility u-col-start-4 {
-  grid-column-start: 4;
-}
-
-@utility u-col-start-5 {
-  grid-column-start: 5;
-}
-
-@utility u-col-start-6 {
-  grid-column-start: 6;
-}
-
-@utility u-col-start-7 {
-  grid-column-start: 7;
-}
-
-@utility u-col-start-8 {
-  grid-column-start: 8;
-}
-
-@utility u-col-start-9 {
-  grid-column-start: 9;
-}
-
-@utility u-col-start-10 {
-  grid-column-start: 10;
-}
-
-@utility u-col-start-11 {
-  grid-column-start: 11;
-}
-
-@utility u-col-start-12 {
-  grid-column-start: 12;
-}
-
-@utility u-col-start-13 {
-  grid-column-start: 13;
-}
-
-@utility u-col-start-14 {
-  grid-column-start: 14;
-}
-
-@utility u-col-start-15 {
-  grid-column-start: 15;
-}
-
-@utility u-col-start-16 {
-  grid-column-start: 16;
-}
-
-@utility u-col-start-17 {
-  grid-column-start: 17;
-}
-
-@utility u-col-start-18 {
-  grid-column-start: 18;
-}
-
-@utility u-col-start-19 {
-  grid-column-start: 19;
-}
-
-@utility u-col-start-20 {
-  grid-column-start: 20;
-}
-
-@utility u-col-start-21 {
-  grid-column-start: 21;
-}
-
-@utility u-col-start-22 {
-  grid-column-start: 22;
-}
-
-@utility u-col-start-23 {
-  grid-column-start: 23;
-}
-
-@utility u-col-start-24 {
-  grid-column-start: 24;
-}
-
-@utility u-col-span-1 {
-  grid-column-end: span 1 / span 1;
-}
-
-@utility u-col-span-2 {
-  grid-column-end: span 2 / span 2;
-}
-
-@utility u-col-span-3 {
-  grid-column-end: span 3 / span 3;
-}
-
-@utility u-col-span-4 {
-  grid-column-end: span 4 / span 4;
-}
-
-@utility u-col-span-5 {
-  grid-column-end: span 5 / span 5;
-}
-
-@utility u-col-span-6 {
-  grid-column-end: span 6 / span 6;
-}
-
-@utility u-col-span-7 {
-  grid-column-end: span 7 / span 7;
-}
-
-@utility u-col-span-8 {
-  grid-column-end: span 8 / span 8;
-}
-
-@utility u-col-span-9 {
-  grid-column-end: span 9 / span 9;
-}
-
-@utility u-col-span-10 {
-  grid-column-end: span 10 / span 10;
-}
-
-@utility u-col-span-11 {
-  grid-column-end: span 11 / span 11;
-}
-
-@utility u-col-span-12 {
-  grid-column-end: span 12 / span 12;
-}
-
-@utility u-col-span-13 {
-  grid-column-end: span 13 / span 13;
-}
-
-@utility u-col-span-14 {
-  grid-column-end: span 14 / span 14;
-}
-
-@utility u-col-span-15 {
-  grid-column-end: span 15 / span 15;
-}
-
-@utility u-col-span-16 {
-  grid-column-end: span 16 / span 16;
-}
-
-@utility u-col-span-17 {
-  grid-column-end: span 17 / span 17;
-}
-
-@utility u-col-span-18 {
-  grid-column-end: span 18 / span 18;
-}
-
-@utility u-col-span-19 {
-  grid-column-end: span 19 / span 19;
-}
-
-@utility u-col-span-20 {
-  grid-column-end: span 20 / span 20;
-}
-
-@utility u-col-span-21 {
-  grid-column-end: span 21 / span 21;
-}
-
-@utility u-col-span-22 {
-  grid-column-end: span 22 / span 22;
-}
-
-@utility u-col-span-23 {
-  grid-column-end: span 23 / span 23;
-}
-
-@utility u-col-span-24 {
-  grid-column-end: span 24 / span 24;
-}
-
-@utility u-row-start-1 {
-  grid-row-start: 1;
-}
-
-@utility u-row-start-2 {
-  grid-row-start: 2;
-}
-
-@utility u-row-start-3 {
-  grid-row-start: 3;
-}
-
-@utility u-row-start-4 {
-  grid-row-start: 4;
-}
-
-@utility u-row-start-5 {
-  grid-row-start: 5;
-}
-
-@utility u-row-start-6 {
-  grid-row-start: 6;
-}
-
-@utility u-row-start-7 {
-  grid-row-start: 7;
-}
-
-@utility u-row-start-8 {
-  grid-row-start: 8;
-}
-
-@utility u-row-start-9 {
-  grid-row-start: 9;
-}
-
-@utility u-row-start-10 {
-  grid-row-start: 10;
-}
-
-@utility u-row-start-11 {
-  grid-row-start: 11;
-}
-
-@utility u-row-start-12 {
-  grid-row-start: 12;
-}
-
-@utility u-row-start-13 {
-  grid-row-start: 13;
-}
-
-@utility u-row-start-14 {
-  grid-row-start: 14;
-}
-
-@utility u-row-start-15 {
-  grid-row-start: 15;
-}
-
-@utility u-row-start-16 {
-  grid-row-start: 16;
-}
-
-@utility u-row-start-17 {
-  grid-row-start: 17;
-}
-
-@utility u-row-start-18 {
-  grid-row-start: 18;
-}
-
-@utility u-row-start-19 {
-  grid-row-start: 19;
-}
-
-@utility u-row-start-20 {
-  grid-row-start: 20;
-}
-
-@utility u-row-start-21 {
-  grid-row-start: 21;
-}
-
-@utility u-row-start-22 {
-  grid-row-start: 22;
-}
-
-@utility u-row-start-23 {
-  grid-row-start: 23;
-}
-
-@utility u-row-start-24 {
-  grid-row-start: 24;
-}
-
-@utility u-row-start-25 {
-  grid-row-start: 25;
-}
-
-@utility u-row-start-26 {
-  grid-row-start: 26;
-}
-
-@utility u-row-start-27 {
-  grid-row-start: 27;
-}
-
-@utility u-row-start-28 {
-  grid-row-start: 28;
-}
-
-@utility u-row-start-29 {
-  grid-row-start: 29;
-}
-
-@utility u-row-start-30 {
-  grid-row-start: 30;
-}
-
-@utility u-row-start-31 {
-  grid-row-start: 31;
-}
-
-@utility u-row-start-32 {
-  grid-row-start: 32;
-}
-
-@utility u-row-start-33 {
-  grid-row-start: 33;
-}
-
-@utility u-row-start-34 {
-  grid-row-start: 34;
-}
-
-@utility u-row-start-35 {
-  grid-row-start: 35;
-}
-
-@utility u-row-start-36 {
-  grid-row-start: 36;
-}
-
-@utility u-row-start-37 {
-  grid-row-start: 37;
-}
-
-@utility u-row-start-38 {
-  grid-row-start: 38;
-}
-
-@utility u-row-start-39 {
-  grid-row-start: 39;
-}
-
-@utility u-row-start-40 {
-  grid-row-start: 40;
-}
-
-@utility u-row-start-41 {
-  grid-row-start: 41;
-}
-
-@utility u-row-start-42 {
-  grid-row-start: 42;
-}
-
-@utility u-row-start-43 {
-  grid-row-start: 43;
-}
-
-@utility u-row-start-44 {
-  grid-row-start: 44;
-}
-
-@utility u-row-start-45 {
-  grid-row-start: 45;
-}
-
-@utility u-row-start-46 {
-  grid-row-start: 46;
-}
-
-@utility u-row-start-47 {
-  grid-row-start: 47;
-}
-
-@utility u-row-start-48 {
-  grid-row-start: 48;
-}
-
-@utility u-row-start-49 {
-  grid-row-start: 49;
-}
-
-@utility u-row-start-50 {
-  grid-row-start: 50;
-}
-
-@utility u-row-start-51 {
-  grid-row-start: 51;
-}
-
-@utility u-row-start-52 {
-  grid-row-start: 52;
-}
-
-@utility u-row-start-53 {
-  grid-row-start: 53;
-}
-
-@utility u-row-start-54 {
-  grid-row-start: 54;
-}
-
-@utility u-row-start-55 {
-  grid-row-start: 55;
-}
-
-@utility u-row-start-56 {
-  grid-row-start: 56;
-}
-
-@utility u-row-start-57 {
-  grid-row-start: 57;
-}
-
-@utility u-row-start-58 {
-  grid-row-start: 58;
-}
-
-@utility u-row-start-59 {
-  grid-row-start: 59;
-}
-
-@utility u-row-start-60 {
-  grid-row-start: 60;
-}
-
-@utility u-row-start-61 {
-  grid-row-start: 61;
-}
-
-@utility u-row-start-62 {
-  grid-row-start: 62;
-}
-
-@utility u-row-start-63 {
-  grid-row-start: 63;
-}
-
-@utility u-row-start-64 {
-  grid-row-start: 64;
-}
-
-@utility u-row-start-65 {
-  grid-row-start: 65;
-}
-
-@utility u-row-start-66 {
-  grid-row-start: 66;
-}
-
-@utility u-row-start-67 {
-  grid-row-start: 67;
-}
-
-@utility u-row-start-68 {
-  grid-row-start: 68;
-}
-
-@utility u-row-start-69 {
-  grid-row-start: 69;
-}
-
-@utility u-row-start-70 {
-  grid-row-start: 70;
-}
-
-@utility u-row-start-71 {
-  grid-row-start: 71;
-}
-
-@utility u-row-start-72 {
-  grid-row-start: 72;
-}
-
-@utility u-row-start-73 {
-  grid-row-start: 73;
-}
-
-@utility u-row-start-74 {
-  grid-row-start: 74;
-}
-
-@utility u-row-start-75 {
-  grid-row-start: 75;
-}
-
-@utility u-row-start-76 {
-  grid-row-start: 76;
-}
-
-@utility u-row-start-77 {
-  grid-row-start: 77;
-}
-
-@utility u-row-start-78 {
-  grid-row-start: 78;
-}
-
-@utility u-row-start-79 {
-  grid-row-start: 79;
-}
-
-@utility u-row-start-80 {
-  grid-row-start: 80;
-}
-
-@utility u-row-start-81 {
-  grid-row-start: 81;
-}
-
-@utility u-row-start-82 {
-  grid-row-start: 82;
-}
-
-@utility u-row-start-83 {
-  grid-row-start: 83;
-}
-
-@utility u-row-start-84 {
-  grid-row-start: 84;
-}
-
-@utility u-row-start-85 {
-  grid-row-start: 85;
-}
-
-@utility u-row-start-86 {
-  grid-row-start: 86;
-}
-
-@utility u-row-start-87 {
-  grid-row-start: 87;
-}
-
-@utility u-row-start-88 {
-  grid-row-start: 88;
-}
-
-@utility u-row-start-89 {
-  grid-row-start: 89;
-}
-
-@utility u-row-start-90 {
-  grid-row-start: 90;
-}
-
-@utility u-row-start-91 {
-  grid-row-start: 91;
-}
-
-@utility u-row-start-92 {
-  grid-row-start: 92;
-}
-
-@utility u-row-start-93 {
-  grid-row-start: 93;
-}
-
-@utility u-row-start-94 {
-  grid-row-start: 94;
-}
-
-@utility u-row-start-95 {
-  grid-row-start: 95;
-}
-
-@utility u-row-start-96 {
-  grid-row-start: 96;
-}
-
-@utility u-row-start-97 {
-  grid-row-start: 97;
-}
-
-@utility u-row-start-98 {
-  grid-row-start: 98;
-}
-
-@utility u-row-start-99 {
-  grid-row-start: 99;
-}
-
-@utility u-row-start-100 {
-  grid-row-start: 100;
-}
-
-@utility u-row-start-101 {
-  grid-row-start: 101;
-}
-
-@utility u-row-start-102 {
-  grid-row-start: 102;
-}
-
-@utility u-row-start-103 {
-  grid-row-start: 103;
-}
-
-@utility u-row-start-104 {
-  grid-row-start: 104;
-}
-
-@utility u-row-start-105 {
-  grid-row-start: 105;
-}
-
-@utility u-row-start-106 {
-  grid-row-start: 106;
-}
-
-@utility u-row-start-107 {
-  grid-row-start: 107;
-}
-
-@utility u-row-start-108 {
-  grid-row-start: 108;
-}
-
-@utility u-row-start-109 {
-  grid-row-start: 109;
-}
-
-@utility u-row-start-110 {
-  grid-row-start: 110;
-}
-
-@utility u-row-start-111 {
-  grid-row-start: 111;
-}
-
-@utility u-row-start-112 {
-  grid-row-start: 112;
-}
-
-@utility u-row-start-113 {
-  grid-row-start: 113;
-}
-
-@utility u-row-start-114 {
-  grid-row-start: 114;
-}
-
-@utility u-row-start-115 {
-  grid-row-start: 115;
-}
-
-@utility u-row-start-116 {
-  grid-row-start: 116;
-}
-
-@utility u-row-start-117 {
-  grid-row-start: 117;
-}
-
-@utility u-row-start-118 {
-  grid-row-start: 118;
-}
-
-@utility u-row-start-119 {
-  grid-row-start: 119;
-}
-
-@utility u-row-start-120 {
-  grid-row-start: 120;
-}
-
-@utility u-row-start-121 {
-  grid-row-start: 121;
-}
-
-@utility u-row-start-122 {
-  grid-row-start: 122;
-}
-
-@utility u-row-start-123 {
-  grid-row-start: 123;
-}
-
-@utility u-row-start-124 {
-  grid-row-start: 124;
-}
-
-@utility u-row-start-125 {
-  grid-row-start: 125;
-}
-
-@utility u-row-start-126 {
-  grid-row-start: 126;
-}
-
-@utility u-row-start-127 {
-  grid-row-start: 127;
-}
-
-@utility u-row-start-128 {
-  grid-row-start: 128;
-}
-
-@utility u-row-start-129 {
-  grid-row-start: 129;
-}
-
-@utility u-row-start-130 {
-  grid-row-start: 130;
-}
-
-@utility u-row-start-131 {
-  grid-row-start: 131;
-}
-
-@utility u-row-start-132 {
-  grid-row-start: 132;
-}
-
-@utility u-row-start-133 {
-  grid-row-start: 133;
-}
-
-@utility u-row-start-134 {
-  grid-row-start: 134;
-}
-
-@utility u-row-start-135 {
-  grid-row-start: 135;
-}
-
-@utility u-row-start-136 {
-  grid-row-start: 136;
-}
-
-@utility u-row-start-137 {
-  grid-row-start: 137;
-}
-
-@utility u-row-start-138 {
-  grid-row-start: 138;
-}
-
-@utility u-row-start-139 {
-  grid-row-start: 139;
-}
-
-@utility u-row-start-140 {
-  grid-row-start: 140;
-}
-
-@utility u-row-start-141 {
-  grid-row-start: 141;
-}
-
-@utility u-row-start-142 {
-  grid-row-start: 142;
-}
-
-@utility u-row-start-143 {
-  grid-row-start: 143;
-}
-
-@utility u-row-start-144 {
-  grid-row-start: 144;
-}
-
-@utility u-row-start-145 {
-  grid-row-start: 145;
-}
-
-@utility u-row-start-146 {
-  grid-row-start: 146;
-}
-
-@utility u-row-start-147 {
-  grid-row-start: 147;
-}
-
-@utility u-row-start-148 {
-  grid-row-start: 148;
-}
-
-@utility u-row-start-149 {
-  grid-row-start: 149;
-}
-
-@utility u-row-start-150 {
-  grid-row-start: 150;
-}
-
-@utility u-row-start-151 {
-  grid-row-start: 151;
-}
-
-@utility u-row-start-152 {
-  grid-row-start: 152;
-}
-
-@utility u-row-start-153 {
-  grid-row-start: 153;
-}
-
-@utility u-row-start-154 {
-  grid-row-start: 154;
-}
-
-@utility u-row-start-155 {
-  grid-row-start: 155;
-}
-
-@utility u-row-start-156 {
-  grid-row-start: 156;
-}
-
-@utility u-row-start-157 {
-  grid-row-start: 157;
-}
-
-@utility u-row-start-158 {
-  grid-row-start: 158;
-}
-
-@utility u-row-start-159 {
-  grid-row-start: 159;
-}
-
-@utility u-row-start-160 {
-  grid-row-start: 160;
-}
-
-@utility u-row-start-161 {
-  grid-row-start: 161;
-}
-
-@utility u-row-start-162 {
-  grid-row-start: 162;
-}
-
-@utility u-row-start-163 {
-  grid-row-start: 163;
-}
-
-@utility u-row-start-164 {
-  grid-row-start: 164;
-}
-
-@utility u-row-start-165 {
-  grid-row-start: 165;
-}
-
-@utility u-row-start-166 {
-  grid-row-start: 166;
-}
-
-@utility u-row-start-167 {
-  grid-row-start: 167;
-}
-
-@utility u-row-start-168 {
-  grid-row-start: 168;
-}
-
-@utility u-row-start-169 {
-  grid-row-start: 169;
-}
-
-@utility u-row-start-170 {
-  grid-row-start: 170;
-}
-
-@utility u-row-start-171 {
-  grid-row-start: 171;
-}
-
-@utility u-row-start-172 {
-  grid-row-start: 172;
-}
-
-@utility u-row-start-173 {
-  grid-row-start: 173;
-}
-
-@utility u-row-start-174 {
-  grid-row-start: 174;
-}
-
-@utility u-row-start-175 {
-  grid-row-start: 175;
-}
-
-@utility u-row-start-176 {
-  grid-row-start: 176;
-}
-
-@utility u-row-start-177 {
-  grid-row-start: 177;
-}
-
-@utility u-row-start-178 {
-  grid-row-start: 178;
-}
-
-@utility u-row-start-179 {
-  grid-row-start: 179;
-}
-
-@utility u-row-start-180 {
-  grid-row-start: 180;
-}
-
-@utility u-row-start-181 {
-  grid-row-start: 181;
-}
-
-@utility u-row-start-182 {
-  grid-row-start: 182;
-}
-
-@utility u-row-start-183 {
-  grid-row-start: 183;
-}
-
-@utility u-row-start-184 {
-  grid-row-start: 184;
-}
-
-@utility u-row-start-185 {
-  grid-row-start: 185;
-}
-
-@utility u-row-start-186 {
-  grid-row-start: 186;
-}
-
-@utility u-row-start-187 {
-  grid-row-start: 187;
-}
-
-@utility u-row-start-188 {
-  grid-row-start: 188;
-}
-
-@utility u-row-start-189 {
-  grid-row-start: 189;
-}
-
-@utility u-row-start-190 {
-  grid-row-start: 190;
-}
-
-@utility u-row-start-191 {
-  grid-row-start: 191;
-}
-
-@utility u-row-start-192 {
-  grid-row-start: 192;
-}
-
-@utility u-row-start-193 {
-  grid-row-start: 193;
-}
-
-@utility u-row-start-194 {
-  grid-row-start: 194;
-}
-
-@utility u-row-start-195 {
-  grid-row-start: 195;
-}
-
-@utility u-row-start-196 {
-  grid-row-start: 196;
-}
-
-@utility u-row-start-197 {
-  grid-row-start: 197;
-}
-
-@utility u-row-start-198 {
-  grid-row-start: 198;
-}
-
-@utility u-row-start-199 {
-  grid-row-start: 199;
-}
-
-@utility u-row-start-200 {
-  grid-row-start: 200;
-}
-
-@utility u-row-span-1 {
-  grid-row-end: span 1 / span 1;
-}
-
-@utility u-row-span-2 {
-  grid-row-end: span 2 / span 2;
-}
-
-@utility u-row-span-3 {
-  grid-row-end: span 3 / span 3;
-}
-
-@utility u-row-span-4 {
-  grid-row-end: span 4 / span 4;
-}
-
-@utility u-row-span-5 {
-  grid-row-end: span 5 / span 5;
-}
-
-@utility u-row-span-6 {
-  grid-row-end: span 6 / span 6;
-}
-
-@utility u-row-span-7 {
-  grid-row-end: span 7 / span 7;
-}
-
-@utility u-row-span-8 {
-  grid-row-end: span 8 / span 8;
-}
-
-@utility u-row-span-9 {
-  grid-row-end: span 9 / span 9;
-}
-
-@utility u-row-span-10 {
-  grid-row-end: span 10 / span 10;
-}
-
-@utility u-row-span-11 {
-  grid-row-end: span 11 / span 11;
-}
-
-@utility u-row-span-12 {
-  grid-row-end: span 12 / span 12;
-}
-
-@utility u-row-span-13 {
-  grid-row-end: span 13 / span 13;
-}
-
-@utility u-row-span-14 {
-  grid-row-end: span 14 / span 14;
-}
-
-@utility u-row-span-15 {
-  grid-row-end: span 15 / span 15;
-}
-
-@utility u-row-span-16 {
-  grid-row-end: span 16 / span 16;
-}
-
-@utility u-row-span-17 {
-  grid-row-end: span 17 / span 17;
-}
-
-@utility u-row-span-18 {
-  grid-row-end: span 18 / span 18;
-}
-
-@utility u-row-span-19 {
-  grid-row-end: span 19 / span 19;
-}
-
-@utility u-row-span-20 {
-  grid-row-end: span 20 / span 20;
-}
-
-@utility u-row-span-21 {
-  grid-row-end: span 21 / span 21;
-}
-
-@utility u-row-span-22 {
-  grid-row-end: span 22 / span 22;
-}
-
-@utility u-row-span-23 {
-  grid-row-end: span 23 / span 23;
-}
-
-@utility u-row-span-24 {
-  grid-row-end: span 24 / span 24;
-}
-
 @utility chart-tooltip {
   & .recharts-default-tooltip {
     background-color: hsl(var(--card)) !important;
@@ -34426,62 +33350,64 @@
     --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
 
-  .dark {
-    /* The browser draws its own parts dark: calendar buttons, scroll bars, the
-       list of a select. The paper of a document says `light` for itself. */
-    color-scheme: dark;
+  @media not print {
+    .dark {
+      /* The browser draws its own parts dark: calendar buttons, scroll bars, the
+         list of a select. The paper of a document says `light` for itself. */
+      color-scheme: dark;
 
-    /* Warm dark surfaces — not pure black */
-    --background: 224 28% 7%;
-    --foreground: 220 15% 92%;
-    --card: 224 24% 10%;
-    --card-foreground: 220 15% 92%;
-    --popover: 224 24% 10%;
-    --popover-foreground: 220 15% 92%;
+      /* Warm dark surfaces — not pure black */
+      --background: 224 28% 7%;
+      --foreground: 220 15% 92%;
+      --card: 224 24% 10%;
+      --card-foreground: 220 15% 92%;
+      --popover: 224 24% 10%;
+      --popover-foreground: 220 15% 92%;
 
-    /* Brighter primary for dark backgrounds */
-    --primary: 225 70% 62%;
-    --primary-foreground: 224 28% 7%;
+      /* Brighter primary for dark backgrounds */
+      --primary: 225 70% 62%;
+      --primary-foreground: 224 28% 7%;
 
-    /* Warm dark neutrals */
-    --secondary: 224 18% 16%;
-    --secondary-foreground: 220 15% 92%;
-    --muted: 224 18% 16%;
-    --muted-foreground: 220 12% 58%;
-    --accent: 224 18% 18%;
-    --accent-foreground: 220 15% 92%;
+      /* Warm dark neutrals */
+      --secondary: 224 18% 16%;
+      --secondary-foreground: 220 15% 92%;
+      --muted: 224 18% 16%;
+      --muted-foreground: 220 12% 58%;
+      --accent: 224 18% 18%;
+      --accent-foreground: 220 15% 92%;
 
-    /* Semantic: adjusted for dark mode readability */
-    /* #7511: was 4 72% 50% (3.8:1 as text on a card). Lightened so red
-       outline/ghost text clears AA 4.5:1 (~5.6:1); the fill now carries a dark
-       label, the same pattern as --success/--info in dark mode (white on this
-       fill would be only ~3.2:1). */
-    --destructive: 4 80% 64%;
-    --destructive-foreground: 224 28% 7%;
-    --success: 152 52% 44%;
-    --success-foreground: 152 50% 8%;
-    --warning: 40 90% 52%;
-    --warning-foreground: 28 60% 10%;
-    /* Bright amber already clears 3:1 on dark cards — indicator == warning here. */
-    --warning-strong: 40 90% 52%;
-    /* Semantic ink (see :root): lifted above the dark fills, which sit at or
-       under 4.5:1 as text on their own tint. */
-    --primary-ink: 225 70% 70%;
-    --success-ink: 152 52% 48%;
-    --warning-ink: 40 92% 58%;
-    --destructive-ink: 4 80% 70%;
-    --info: 205 80% 62%;
-    --info-foreground: 210 60% 10%;
+      /* Semantic: adjusted for dark mode readability */
+      /* #7511: was 4 72% 50% (3.8:1 as text on a card). Lightened so red
+         outline/ghost text clears AA 4.5:1 (~5.6:1); the fill now carries a dark
+         label, the same pattern as --success/--info in dark mode (white on this
+         fill would be only ~3.2:1). */
+      --destructive: 4 80% 64%;
+      --destructive-foreground: 224 28% 7%;
+      --success: 152 52% 44%;
+      --success-foreground: 152 50% 8%;
+      --warning: 40 90% 52%;
+      --warning-foreground: 28 60% 10%;
+      /* Bright amber already clears 3:1 on dark cards — indicator == warning here. */
+      --warning-strong: 40 90% 52%;
+      /* Semantic ink (see :root): lifted above the dark fills, which sit at or
+         under 4.5:1 as text on their own tint. */
+      --primary-ink: 225 70% 70%;
+      --success-ink: 152 52% 48%;
+      --warning-ink: 40 92% 58%;
+      --destructive-ink: 4 80% 70%;
+      --info: 205 80% 62%;
+      --info-foreground: 210 60% 10%;
 
-    /* Chart neutral — darker than the bright dark-mode success so the
-       green↔gray pair separates by lightness under CVD (same rationale and
-       labeling requirement as the light-mode value above). */
-    --chart-neutral: 224 14% 34%;
+      /* Chart neutral — darker than the bright dark-mode success so the
+         green↔gray pair separates by lightness under CVD (same rationale and
+         labeling requirement as the light-mode value above). */
+      --chart-neutral: 224 14% 34%;
 
-    /* Warm dark borders */
-    --border: 224 18% 18%;
-    --input: 224 18% 18%;
-    --ring: 225 70% 62%;
+      /* Warm dark borders */
+      --border: 224 18% 18%;
+      --input: 224 18% 18%;
+      --ring: 225 70% 62%;
+    }
   }
 }
 
@@ -34682,6 +33608,8 @@
    ordering have made bare specificity unreliable before.
    --------------------------------------------------------------------------- */
 
+/* For the screen: print.css sets the distances on paper, and could not beat `!important`. */
+@media not print {
 /* Compact ------------------------------------------------------------------ */
 
 /* Main content wrapper: p-4 md:p-6 → p-3 md:p-4 */
@@ -34835,6 +33763,7 @@
 [data-density='dense'] [data-nav-brand]:not([data-document-root], [data-document-root] *) {
   height: 3rem !important;
 }
+}
 
 /* Toast bottom anchor (#2151). ToastContainer reads --breeze-toast-bottom; a
    page that renders a sticky bottom-anchored right rail opts into the lift by
@@ -34873,8 +33802,8 @@ html[data-toast-dock] {
 
 /* Toasts with a shared Drawer or Dialog open (#14316). Both stamp
    data-toast-drawer on <html> while any of them is open. Drawer widths differ per call site and its
-   footer actions sit bottom-right, so there is no fixed side offset: at every
-   width the stack goes to the top right, under the drawer header and the
+   footer actions sit bottom-right, so there is no fixed side offset: from 640px
+   up the stack goes to the top right, under the drawer header and the
    close-blocked reason bar below it (top 7rem), and clear of the footer.
    Declared after the dock and rail rules on purpose:
    the drawer's backdrop covers a dock and a rail, so when two apply the drawer

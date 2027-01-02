@@ -3,27 +3,10 @@ import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 import node from '@astrojs/node';
 import sentry from '@sentry/astro';
-import { createRequire } from 'node:module';
-import path from 'node:path';
 import { zodJitlessAlias } from '../../packages/shared/zodJitlessAlias.mjs';
 import { browserModuleLimit } from '../../packages/shared/browserModuleLimit.mjs';
 import { sharedTreeShaking } from '../../packages/shared/sharedTreeShaking.mjs';
 import { decimalJsLightAlias } from './src/lib/decimalJsLightAlias.mjs';
-
-// monaco-editor >=0.56's package.json `exports` map only publishes
-// `"./*.js"` / `"./*"` -> `esm/vs/*.js` — it no longer exposes the AMD
-// `min/vs/**` assets (including CSS) via any subpath specifier, so a plain
-// `import 'monaco-editor/min/vs/editor/editor.main.css'` fails module
-// resolution under Vite/rolldown. Resolve the package root via the bare
-// `"monaco-editor"` specifier (allowed by `exports["."]`) and alias the old
-// CSS specifier to its on-disk path directly, bypassing the exports map.
-// See src/lib/monacoLoader.ts for why this file is imported
-// at build time (hashed <link> in <head> instead of a runtime-injected
-// <style>, for CSP reasons) and scripts/copy-monaco-assets.ts, which copies
-// the same `min/vs` directory into `public/monaco/vs` for the AMD loader.
-const require = createRequire(import.meta.url);
-const monacoRoot = path.dirname(path.dirname(path.dirname(require.resolve('monaco-editor'))));
-const monacoEditorMainCss = path.join(monacoRoot, 'min/vs/editor/editor.main.css');
 
 const sentryDsn = process.env.PUBLIC_SENTRY_DSN_WEB ?? process.env.SENTRY_DSN_WEB;
 const sentryIntegration = sentryDsn
@@ -127,7 +110,6 @@ export default defineConfig({
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: [
-        { find: 'monaco-editor/min/vs/editor/editor.main.css', replacement: monacoEditorMainCss },
         // Bare `zod` -> jitless shim so no browser entry probes `new Function` (#9972).
         zodJitlessAlias,
         // recharts' decimal.js-light -> ESM build, so Monaco's global AMD

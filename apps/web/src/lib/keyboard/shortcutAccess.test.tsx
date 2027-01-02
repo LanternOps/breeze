@@ -9,6 +9,7 @@ import KeyboardShortcutsHelp from '../../components/layout/KeyboardShortcutsHelp
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useUiStore } from '../../stores/uiStore';
+import { QUEUE_SHORTCUTS } from '../../components/tickets/queueShortcuts';
 import { i18n } from '../i18n';
 import { PALETTE_VIEWS } from '../palettePages';
 import { resetTypingCadence } from './bareKeyGuard';
@@ -111,6 +112,18 @@ describe('the shortcuts follow the menu', () => {
     act(() => signIn(TECHNICIAN));
     rerender(<KeyboardShortcutsHelp />);
     expect(within(screen.getByRole('region', { name: 'Tickets queue' })).getAllByTestId('shortcut-queue').length).toBeGreaterThan(0);
+  });
+
+  it('names the keys that change a ticket only to those who may change tickets', () => {
+    useUiStore.setState({ isShortcutsHelpOpen: true });
+    const labels = () => screen.queryAllByTestId('shortcut-queue').map((row) => row.querySelector('dd')!.textContent);
+    signIn(['tickets:read']);
+    render(<KeyboardShortcutsHelp />);
+    const reading = labels();
+    expect(reading).toEqual(['Next ticket', 'Previous ticket', 'Open the ticket (after a resolve: the offered next one)', 'Back to the queue']);
+    act(() => signIn(['tickets:read', 'tickets:write']));
+    expect(labels()).toHaveLength(QUEUE_SHORTCUTS.length);
+    expect(labels().slice(0, 4)).toEqual(reading);
   });
 
   it('a key that is not offered does nothing and says nothing: no page, no intent, and the page below does not get it', () => {

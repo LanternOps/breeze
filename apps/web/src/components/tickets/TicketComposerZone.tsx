@@ -1,12 +1,13 @@
-import { useEffect, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { cn } from '@/lib/utils';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { useStore, type StoreApi } from 'zustand';
 import type { TicketTemplateVars } from '@breeze/shared';
 import type { CannedResponse } from '../../lib/ticketResponseTemplatesApi';
 import { carriedFromTicket, useTicketSessionStore } from '../../stores/ticketSessionStore';
+import { ActionMenu } from '../shared/ActionMenu';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { hashFor } from './ticketsPageHash';
 import TicketComposer from './TicketComposer';
@@ -14,7 +15,9 @@ import TicketQuickTimeEntry from './TicketQuickTimeEntry';
 import type { TicketDetail } from './ticketConfig';
 import type { AssistLive } from './useAssistLive';
 import { usePermissions } from '../../lib/permissions';
+import { askToStopTimer, useRunningTimer } from '../../lib/timerActions';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 
 export interface ResolveFormState {
   open: boolean;
@@ -22,6 +25,8 @@ export interface ResolveFormState {
   noteRef: RefObject<HTMLTextAreaElement | null>;
   onCancel: () => void;
   onSubmit: () => void;
+  /** Shows a linked alert where it can be worked on, beside or behind the form. */
+  onShowAlert: (alertId: string) => void;
 }
 
 export interface PendingFormState {
@@ -45,6 +50,8 @@ interface Props {
   onSend: (content: string, isPublic: boolean, attachmentIds: string[]) => Promise<void>;
   onUploadAttachment: (file: File) => Promise<void | { id: string }>;
   templates: CannedResponse[];
+  /** Given while the canned responses could not be read: reads them again. */
+  onRetryTemplates?: () => void;
   templateVars: TicketTemplateVars;
   toolbarExtra?: ReactNode;
   /** The page's r / n, routed through the workbench (see TicketComposer focusRequest). */
@@ -52,13 +59,23 @@ interface Props {
   /** Join live on an Assist ticket (#13240 W08); null when the user cannot
    *  write to the ticket, so the control is never offered. */
   live?: AssistLive | null;
-  /** The zone's root: pinned to the bottom of the workbench where that scrolls. */
+  /** The zone's root: pinned to the bottom of the workbench where that scrolls, unless a panel is open. */
   zoneRef?: Ref<HTMLDivElement>;
+  /** The zone was pinned or unpinned: what it covers is another height now. */
+  onPinnedChange?: () => void;
 }
 
-function ResolveForm({ note, noteRef, onCancel, onSubmit }: ResolveFormState) {
+const OPEN_WORK_ID = 'resolve-open-work';
+/** In these an alert still waits for somebody; a suppressed one was silenced on purpose. */
+const OPEN_ALERT = new Set(['active', 'acknowledged']);
+
+function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit, onShowAlert }: ResolveFormState & { ticket: TicketDetail }) {
   const { t } = useTranslation('tickets');
+  const { can } = usePermissions();
   const value = useStore(note);
+  const timerHere = useRunningTimer()?.ticketId === ticket.id;
+  const openAlerts = ticket.alertLinks.filter((link) => link.alertStatus && OPEN_ALERT.has(link.alertStatus));
+  const firstAlert = openAlerts[0];
   return (
     <div className="rounded-md border p-3" data-testid="ticket-workbench-resolve-form">
       <label className="text-xs font-medium" htmlFor="resolve-note">{t('ticketWorkbench.resolve.noteLabel')}</label>
@@ -68,16 +85,51 @@ function ResolveForm({ note, noteRef, onCancel, onSubmit }: ResolveFormState) {
         value={value}
         onChange={(e) => note.setState(e.target.value)}
         rows={3}
+        aria-describedby={timerHere || firstAlert ? OPEN_WORK_ID : undefined}
         className="mt-1 w-full rounded-md border bg-background px-2 py-1.5 text-sm"
         data-testid="ticket-workbench-resolve-note"
       />
+      {/* What resolving leaves as it is. */}
+      <div id={OPEN_WORK_ID} className="mt-1 space-y-1 text-xs empty:hidden">
+        {timerHere && (
+          <div className="flex flex-wrap items-center gap-x-2" data-testid="ticket-resolve-timer">
+            <p>{t('ticketWorkbench.resolve.timerRunning')}</p>
+            {can('time_entries', 'write') && (
+              <button
+                type="button"
+                // The button goes with the timer: the note gets the focus back.
+                onClick={(event) => askToStopTimer(noteRef.current ?? event.currentTarget)}
+                aria-haspopup="dialog"
+                className="rounded px-1 py-0.5 font-medium text-primary-ink hover:underline"
+                data-testid="ticket-resolve-stop-timer"
+              >
+                {t('ticketTimeBilling.stopTimer')}
+              </button>
+            )}
+          </div>
+        )}
+        {firstAlert && (
+          <div className="flex flex-wrap items-center gap-x-2" data-testid="ticket-resolve-alerts">
+            <p>{t('ticketWorkbench.resolve.alertsOpen', { count: openAlerts.length })}</p>
+            <button
+              type="button"
+              onClick={() => onShowAlert(firstAlert.alertId)}
+              className="rounded px-1 py-0.5 font-medium text-primary-ink hover:underline"
+              data-testid="ticket-resolve-show-alerts"
+            >
+              {t('ticketWorkbench.resolve.showAlerts')}
+            </button>
+          </div>
+        )}
+      </div>
       <div className="mt-1.5 flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="ticket-workbench-resolve-cancel">{t('common:actions.cancel')}</button>
         <button
           type="button"
           onClick={onSubmit}
           disabled={!value.trim()}
-          className="rounded-md bg-success px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          // The ink as the fill: on `bg-success` no label reaches 4.5:1 in the light mode.
+          className="rounded-md bg-success-ink px-3 py-1.5 text-sm font-medium text-success-foreground disabled:opacity-50"
           data-testid="ticket-workbench-resolve-submit"
         >
           {t('ticketWorkbench.resolve.submit')}
@@ -107,13 +159,46 @@ function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
         <button
           type="button"
           onClick={onSubmit}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
           data-testid="ticket-workbench-pending-submit"
         >
           {open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}
         </button>
       </div>
     </div>
+  );
+}
+
+/** In the place of the canned responses' menu while they could not be read. */
+function CannedResponsesFailed({ onRetry }: { onRetry?: () => void }) {
+  const { t } = useTranslation('tickets');
+  const menu = useRef<HTMLSpanElement>(null);
+  // Where the menu stood when Retry was pressed. It goes with the focus in it,
+  // which then belongs to what took its place.
+  const pressedIn = useRef<HTMLElement | null>(null);
+  const failed = onRetry !== undefined;
+  useLayoutEffect(() => {
+    if (failed || !pressedIn.current) return;
+    if (document.activeElement === document.body) pressedIn.current.querySelector('button')?.focus();
+    pressedIn.current = null;
+  }, [failed]);
+  if (!onRetry) return null;
+  const label = t('cannedResponsePicker.button');
+  return (
+    <span ref={menu}>
+      <ActionMenu
+        label={`${label}: ${t('cannedResponsePicker.loadFailed')}`}
+        trigger={<><AlertTriangle className="h-3.5 w-3.5 text-warning-ink" aria-hidden="true" />{label}</>}
+        triggerClassName="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+        testId="canned-picker-failed"
+        items={[{
+          id: 'retry',
+          label: t('common:actions.retry'),
+          hint: t('cannedResponsePicker.loadFailed'),
+          onSelect: () => { pressedIn.current = menu.current?.parentElement ?? null; onRetry(); },
+        }]}
+      />
+    </span>
   );
 }
 
@@ -124,7 +209,7 @@ function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
  */
 export default function TicketComposerZone({
   ticket, merged, canWrite, resolve, pending, checklistConfirm, checklistCounts,
-  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef,
+  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, onRetryTemplates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef, onPinnedChange,
 }: Props) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
@@ -163,6 +248,21 @@ export default function TicketComposerZone({
   // Whether the status line below has a sentence (its branches, in order).
   const liveSentence = !!live && (live.joined || !!live.error || !!elsewhere || !!holder);
 
+  const logTimeShown = logTimeOpen && canLogTime;
+  const panelOpen = !merged && canWrite && (logTimeShown || resolve.open || pending.open !== null);
+  // What opens is brought into view with its buttons, and its first field has the focus.
+  const panelsRef = useRef<HTMLDivElement>(null);
+  const openPanel = !panelOpen ? null : pending.open !== null ? 'pending' : resolve.open ? 'resolve' : 'time';
+  const pinnedChanged = useRef(onPinnedChange);
+  pinnedChanged.current = onPinnedChange;
+  useEffect(() => {
+    pinnedChanged.current?.();
+    const panel = panelsRef.current?.lastElementChild;
+    if (!openPanel || !(panel instanceof HTMLElement)) return;
+    panel.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
+    scrollWithinNearest(panel);
+  }, [openPanel]);
+
   const panels = !merged && canWrite && (
     <>
       <ConfirmDialog
@@ -184,7 +284,7 @@ export default function TicketComposerZone({
         onClose={onChecklistConfirmCancel}
         onConfirm={onChecklistConfirmAccept}
       />
-      {logTimeOpen && canLogTime && (
+      {logTimeShown && (
         <section className="rounded-md border p-3" data-testid="ticket-log-time-panel" aria-labelledby="ticket-log-time-heading">
           <div className="mb-2 flex items-center justify-between">
             <h3 id="ticket-log-time-heading" className="text-xs font-medium">{t('ticketTimeBilling.logTime')}</h3>
@@ -201,7 +301,7 @@ export default function TicketComposerZone({
           <TicketQuickTimeEntry key={ticket.id} ticketId={ticket.id} testIdPrefix="ticket-log-time" onLogged={(_logged, stillOpen) => { if (stillOpen) setLogTimeOpen(false); }} />
         </section>
       )}
-      {resolve.open && <ResolveForm {...resolve} />}
+      {resolve.open && <ResolveForm {...resolve} ticket={ticket} />}
       {pending.open && <PendingForm {...pending} />}
     </>
   );
@@ -209,10 +309,11 @@ export default function TicketComposerZone({
   return (
     // Rules and the internal wash span the column; only what is written keeps
     // the thread's measure (the feed's right edge). Where the workbench scrolls
-    // (a phone, a low window) the zone stays pinned at its bottom.
-    <div ref={zoneRef} className="sticky bottom-0 z-10 shrink-0 bg-background" data-testid="ticket-composer-zone">
-      <div className="max-h-[45vh] overflow-y-auto border-t pb-1 pt-3 [&:has(>div:empty)]:hidden">
-        <div className="max-w-[78ch] space-y-2 px-4" data-testid="ticket-composer-panels">{panels}</div>
+    // (a phone, a low window) the composer stays pinned at its bottom. With a panel
+    // open it would cover the conversation: then the zone scrolls with the rest.
+    <div ref={zoneRef} className={cn('shrink-0 bg-background', !panelOpen && 'sticky bottom-0 z-10')} data-pinned={!panelOpen} data-testid="ticket-composer-zone">
+      <div className="border-t pb-1 pt-3 [&:has(>div:empty)]:hidden">
+        <div ref={panelsRef} className="max-w-[78ch] space-y-2 px-4" data-testid="ticket-composer-panels">{panels}</div>
       </div>
       {showLive && live && (
         // Join live (#13240 W08): the person in Assist sees the technician is
@@ -322,7 +423,7 @@ export default function TicketComposerZone({
             onUploadAttachment={onUploadAttachment}
             templates={templates}
             templateVars={templateVars}
-            toolbarExtra={toolbarExtra}
+            toolbarExtra={<><CannedResponsesFailed onRetry={onRetryTemplates} />{toolbarExtra}</>}
             onLogTime={canLogTime ? () => setLogTimeOpen((open) => !open) : undefined}
             logTimeOpen={logTimeOpen}
             contentClassName="max-w-[78ch]"

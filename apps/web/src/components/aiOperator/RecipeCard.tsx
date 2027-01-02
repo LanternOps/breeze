@@ -17,12 +17,13 @@ import '@/lib/i18n';
 import { AI_AGENT_TOOL_ALLOWLIST_MAX, type AiOperatorMissingCapabilityDto, type AiOperatorWorkflowDto } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { usePermissions } from '@/lib/permissions';
+import { useSiteLimit } from '@/lib/siteLimit';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { addToolsToAgent, fetchAgentSummary } from '@/lib/api/aiOperatorWorkflows';
 import { useAuthStore } from '../../stores/auth';
 import { effectToolLabel } from './operatorTaskLabels';
-import { useMayStartIdentityRecipe } from './StartRecipeForm';
+import { RecipeStartNotAllowed, useMayStartIdentityRecipe } from './StartRecipeForm';
 
 export interface RecipeCardProps {
   workflow: AiOperatorWorkflowDto;
@@ -262,7 +263,8 @@ export default function RecipeCard({ workflow, onStart, onChanged }: RecipeCardP
   const start = startLabel(t, workflow);
   const unavailable = workflow.readiness === 'unavailable';
   // Without it the form would be filled in for nothing: the server refuses the start.
-  const mayStart = useMayStartIdentityRecipe();
+  const roleMayStart = useMayStartIdentityRecipe();
+  const mayStart = useSiteLimit() !== 'limited' && roleMayStart;
 
   return (
     <article data-testid={`recipe-card-${key}`} className="space-y-3 rounded-lg border bg-card p-4 shadow-xs">
@@ -345,6 +347,7 @@ export default function RecipeCard({ workflow, onStart, onChanged }: RecipeCardP
         ) : (
           <StartElsewhere />
         )}
+        {start && onStart && !mayStart && <div className="text-xs text-muted-foreground"><RecipeStartNotAllowed /></div>}
         {unavailable && start && mayStart && (
           <p data-testid={`recipe-unavailable-reason-${key}`} className="mt-1 text-xs text-muted-foreground">
             {unavailableReason(t, workflow)}

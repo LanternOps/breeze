@@ -11,6 +11,9 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: ({ testId }: { testId: string }) => <div data-testid={testId} /> }));
 
 import AiRiskDashboard from './AiRiskDashboard';
+
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
 const res = (status: number, body: unknown = {}) =>
@@ -131,11 +134,11 @@ describe('AiRiskDashboard says what was read', () => {
       expect(row).toHaveTextContent('Pending');
       // The title Approvals shows, and under it the tool.
       expect(within(row).getByTestId('ai-risk-request-title')).toHaveTextContent(/^Title of r1$/);
-      expect(row).toHaveTextContent('Restore Snapshot');
+      expect(row).toHaveTextContent('Restore a snapshot');
       expect(within(row).getByRole('link')).toHaveAttribute('href', '/approvals#intent-r1');
       const text = document.body.textContent!;
-      expect(text.indexOf('Run Script')).toBeLessThan(text.indexOf('Title of r1'));
-      expect(text.indexOf('Title of r1')).toBeLessThan(text.indexOf('Manage Services'));
+      expect(text.indexOf('Run a script')).toBeLessThan(text.indexOf('Title of r1'));
+      expect(text.indexOf('Title of r1')).toBeLessThan(text.indexOf('Manage services'));
     });
 
     it('Denials lists a denied request with its reason, and asks only for what the filter shows', async () => {
@@ -190,7 +193,7 @@ describe('AiRiskDashboard says what was read', () => {
     fetchWithAuthMock.mockResolvedValue(res(200, { ...executions([]), data: [] }));
     const { unmount } = render(<AiRiskDashboard />);
     expect(orgSwitchKeptHash()).toBe('approvals');
-    fireEvent.click(screen.getByRole('button', { name: 'Denials' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Denials' }));
     expect(orgSwitchKeptHash()).toBe('denials');
     unmount();
     expect(orgSwitchKeptHash()).toBeNull();
@@ -231,7 +234,7 @@ describe('AiRiskDashboard says what was read', () => {
       window.location.hash = '#approvals';
       answer([execution({ id: 'a', sessionId: 'own-0001-aaaa' })]);
       render(<AiRiskDashboard />);
-      fireEvent.click(await screen.findByText(/run script/i));
+      fireEvent.click(await screen.findByText(/run a script/i));
       expect(await screen.findByRole('button', { name: 'Session: Printer offline' })).toBeInTheDocument();
     });
 

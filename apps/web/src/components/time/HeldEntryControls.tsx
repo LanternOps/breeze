@@ -1,28 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { approvalFriendly, type ApprovalRequest } from '../../lib/ticketApproval';
-import { broadcastBillingChanged, onBillingChanged } from '../../lib/timerActions';
+import { approvalFriendly, readApprovalSummary, type ApprovalRequest, type ApprovalStatus } from '../../lib/ticketApproval';
+import { broadcastBillingChanged, onBillingChanged, onTimerChanged } from '../../lib/timerActions';
+import { useOnWindowReturn } from '../../hooks/useOnWindowReturn';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { CHIP_TONE } from '../shared/chipTones';
 
 /** True for time held until the customer approves it (#8196). */
 export const isAwaitingApproval = (e: { billingStatus?: string | null }) => e.billingStatus === 'awaiting_approval';
-
-export function AwaitingApprovalChip({ entryId, className = '' }: { entryId: string; className?: string }) {
-  const { t } = useTranslation('tickets');
-  return (
-    <span
-      className={`rounded-full border px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.warning} ${className}`}
-      data-testid={`time-entry-awaiting-approval-${entryId}`}
-    >
-      {t('ticketApproval.held.chip')}
-    </span>
-  );
-}
 
 export interface HeldEntry {
   id: string;
@@ -31,53 +20,76 @@ export interface HeldEntry {
   approvalRequestId?: string | null;
 }
 
-type RequestState = Pick<ApprovalRequest, 'id' | 'status'>;
-
-/** The reads of this tick: a ticket's held entries ask for the same answer together. */
-const readsOfTick = new Map<string, Promise<RequestState[] | null>>();
-
 /** The approval requests of a ticket, or null when they could not be read. */
-function readRequests(ticketId: string): Promise<RequestState[] | null> {
-  const shared = readsOfTick.get(ticketId);
-  if (shared) return shared;
-  const read = (async () => {
-    try {
-      const res = await fetchWithAuth(`/tickets/${encodeURIComponent(ticketId)}/approval-summary`);
-      const body = res.ok ? ((await res.json()) as { data?: { requests?: RequestState[] } }) : null;
-      return Array.isArray(body?.data?.requests) ? body.data.requests : null;
-    } catch {
-      return null;
-    }
-  })();
-  readsOfTick.set(ticketId, read);
-  setTimeout(() => { if (readsOfTick.get(ticketId) === read) readsOfTick.delete(ticketId); }, 0);
-  return read;
+async function readRequests(ticketId: string, onReturn: boolean): Promise<ApprovalRequest[] | null> {
+  try {
+    const { data } = await readApprovalSummary(ticketId, { onReturn });
+    return Array.isArray(data?.requests) ? data.requests : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The request that held time waits for. `named`: the entry says which one it
+ * is. `read`: a read has ended; its `status` is missing when the answer did
+ * not have the request, or there was no answer.
+ */
+function useRequestOf({ ticketId, approvalRequestId }: HeldEntry): { named: boolean; read: boolean; status?: ApprovalStatus } {
+  const key = ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
+  const [known, setKnown] = useState<{ key: string; status?: ApprovalStatus } | null>(null);
+  const readAgain = useRef<((onReturn: boolean) => void) | null>(null);
+  // The customer answers elsewhere.
+  useOnWindowReturn(() => readAgain.current?.(true));
+  useEffect(() => {
+    if (key === null) return undefined;
+    let newest = 0;
+    const read = (onReturn = false) => {
+      const mine = ++newest;
+      void readRequests(ticketId!, onReturn).then((requests) => {
+        if (mine !== newest) return;
+        const status = requests?.find((r) => r.id === approvalRequestId)?.status;
+        setKnown((prev) => (requests === null && prev?.key === key ? prev : { key, status }));
+      });
+    };
+    read();
+    readAgain.current = read;
+    // The approvals of the ticket are read again on the same two.
+    const offs = [onBillingChanged(() => read()), onTimerChanged(() => read())];
+    return () => { newest = -1; readAgain.current = null; offs.forEach((off) => off()); };
+  }, [key, ticketId, approvalRequestId]);
+  const read = key !== null && known?.key === key;
+  return { named: key !== null, read, status: read ? known.status : undefined };
+}
+
+/** The words for a request that ended without a yes; every other one is still waited for, as far as is known. */
+const ENDED_WORDS: Partial<Record<ApprovalStatus, string>> = { denied: 'declined', expired: 'expired', cancelled: 'withdrawn' };
+
+/** Held time: it waits for the customer, or how its request ended. */
+export function AwaitingApprovalChip({ entry, className = '' }: { entry: HeldEntry; className?: string }) {
+  const { t } = useTranslation('tickets');
+  const { status } = useRequestOf(entry);
+  const ended = status && ENDED_WORDS[status];
+  return (
+    <span
+      className={`rounded-full border px-1.5 py-0.5 text-xs font-medium ${ended ? CHIP_TONE.neutral : CHIP_TONE.warning} ${className}`}
+      data-testid={`time-entry-awaiting-approval-${entry.id}`}
+    >
+      {ended ? t(/* i18n-dynamic */ `ticketApproval.held.${ended}`) : t('ticketApproval.held.chip')}
+    </span>
+  );
 }
 
 /**
  * Whether held time can be written off: not while the customer may still
  * answer its request, nor before that is known. Where the request cannot be
  * read it stays offered, because the server decides and says why it refuses.
+ * It reads without the right, too: the chip beside it does, and permissions that
+ * come after the rows would make it a second request.
  */
-function useCanWriteOff({ ticketId, approvalRequestId }: HeldEntry, allowed: boolean): boolean {
-  const key = allowed && ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
-  const [known, setKnown] = useState<{ key: string; open: boolean } | null>(null);
-  useEffect(() => {
-    if (key === null) return undefined;
-    let newest = 0;
-    const read = () => {
-      const mine = ++newest;
-      void readRequests(ticketId!).then((requests) => {
-        if (mine !== newest) return;
-        const status = requests?.find((r) => r.id === approvalRequestId)?.status;
-        setKnown((prev) => (requests === null && prev?.key === key ? prev : { key, open: status === 'pending' }));
-      });
-    };
-    read();
-    const off = onBillingChanged(read);
-    return () => { newest = -1; off(); };
-  }, [key, ticketId, approvalRequestId]);
-  return allowed && (key === null || (known?.key === key && !known.open));
+function useCanWriteOff(entry: HeldEntry, allowed: boolean): boolean {
+  const { named, read, status } = useRequestOf(entry);
+  return allowed && (!named || (read && status !== 'pending'));
 }
 
 /**

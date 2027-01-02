@@ -12,6 +12,7 @@ import SsoCallbackAddressPanel from './SsoCallbackAddressPanel';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -33,6 +34,22 @@ type PendingEnforceAction =
   | { kind: 'save'; values: SsoProviderFormValues }
   | { kind: 'activate'; provider: SsoProvider };
 
+/** One of the two lists that the page shows as one, or why there is none. */
+type PartAnswer = SsoProvider[] | 'signedOut' | 'noOrganization' | 'refused' | 'failed';
+
+async function readPart(path: string): Promise<PartAnswer> {
+  try {
+    const response = await fetchWithAuth(path);
+    if (response.ok) return (await response.json()).data ?? [];
+    if (response.status === 401) return 'signedOut';
+    if (response.status === 400) return 'noOrganization';
+    return response.status === 403 || response.status === 404 ? 'refused' : 'failed';
+  } catch (err) {
+    console.error('[sso] providers could not be read', err);
+    return 'failed';
+  }
+}
+
 export default function SsoProvidersPage() {
   const { t } = useTranslation('settings');
   const [providers, setProviders] = useState<SsoProvider[]>([]);
@@ -40,6 +57,8 @@ export default function SsoProvidersPage() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // The last read failed, and every provider that was shown before is still here.
+  const [stale, setStale] = useState(false);
   // False when no organization was read: the list then says nothing about customers.
   const [customersRead, setCustomersRead] = useState(true);
   const [rolesRead, setRolesRead] = useState(false);
@@ -105,70 +124,56 @@ export default function SsoProvidersPage() {
   // former one can still be on its way. The list, and a form over it, stay on
   // screen meanwhile; only `reload` shows the loading state.
   const readSeq = useRef(0);
+  const readBefore = useRef({ customers: false, team: false });
   const fetchProviders = useCallback(async () => {
     const seq = ++readSeq.current;
     const isStale = () => seq !== readSeq.current;
-    try {
-      // Track fetch failures separately from rows: a partial failure must still
-      // render whatever loaded AND surface the error — never silently swallow it.
-      let hadError = false;
-
-      // In fleet view (All organizations) there is no org to resolve for the
-      // org-scoped list — the API is guaranteed to 400 — so don't fire the
-      // request at all; the partner-wide providers below are the whole list.
-      let orgProviders: SsoProvider[] = [];
-      let readsCustomers = getOrgScope().scope !== 'all';
-      if (readsCustomers) {
-        const response = await fetchWithAuth('/sso/providers');
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        if (response.ok) {
-          orgProviders = (await response.json()).data ?? [];
-        } else if (isPartnerScope && response.status === 400) {
-          // Expected: a partner viewer with no single-org context can't resolve an
-          // org for the org-scoped list (API returns 400 "Organization ID
-          // required"). Their partner-wide providers still load below — not a
-          // failure, but the page says that customers are not listed. Any OTHER
-          // non-ok status is a real failure.
-          readsCustomers = false;
-          // No customer could be chosen because their list was not read.
-          if (getOrgScope().status === 'error') hadError = true;
-        } else {
-          hadError = true;
-        }
-      }
-
-      // Also pull partner-wide providers for partner-scope viewers and merge
-      // them in (deduped by id). Additive: a failure here must not wipe the
-      // org list, and vice-versa — but it MUST surface, not vanish.
-      let partnerProviders: SsoProvider[] = [];
-      if (isPartnerScope) {
-        const partnerRes = await fetchWithAuth('/sso/providers?scope=partner');
-        if (partnerRes.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        if (partnerRes.ok) {
-          partnerProviders = (await partnerRes.json()).data ?? [];
-        } else {
-          hadError = true;
-        }
-      }
-
-      const byId = new Map<string, SsoProvider>();
-      for (const p of [...orgProviders, ...partnerProviders]) byId.set(p.id, p);
-      if (isStale()) return;
-      setProviders(Array.from(byId.values()));
-      setCustomersRead(readsCustomers);
-      setError(hadError ? t('ssoProvidersPage.failedToFetchSSOProviders') : undefined);
-    } catch (err) {
-      if (isStale()) return;
-      setError(err instanceof Error ? err.message : t('ssoProvidersPage.anErrorOccurred'));
-    } finally {
-      if (!isStale()) setLoading(false);
+    // In fleet view (All organizations) there is no org to resolve for the
+    // org-scoped list — the API is guaranteed to 400 — so don't fire the
+    // request at all; the partner-wide providers below are the whole list.
+    let readsCustomers = getOrgScope().scope !== 'all';
+    let customers: PartAnswer = readsCustomers ? await readPart('/sso/providers') : [];
+    // Also pull partner-wide providers for partner-scope viewers and merge
+    // them in (deduped by id). Additive: a failure here must not wipe the
+    // org list, and vice-versa — but it MUST surface, not vanish.
+    const team: PartAnswer = isPartnerScope && customers !== 'signedOut' ? await readPart('/sso/providers?scope=partner') : [];
+    if (isStale()) return;
+    setLoading(false);
+    if (customers === 'signedOut' || team === 'signedOut') {
+      void navigateTo('/login', { replace: true });
+      return;
     }
+    if (isPartnerScope && customers === 'noOrganization') {
+      // Expected: a partner viewer with no single-org context can't resolve an
+      // org for the org-scoped list (API returns 400 "Organization ID
+      // required"). Their partner-wide providers still load — not a failure,
+      // but the page says that customers are not listed. Any OTHER non-ok
+      // status is a real failure.
+      readsCustomers = false;
+      // A failure all the same when the customer could not be chosen because their list was not read.
+      if (getOrgScope().status !== 'error') customers = [];
+    }
+    // A part that was read before keeps its rows when reading it again fails, not after a refusal.
+    const keeps = {
+      customers: customers === 'failed' && readBefore.current.customers,
+      team: team === 'failed' && readBefore.current.team,
+    };
+    const ofTeam = (row: SsoProvider) => isPartnerScope && Boolean(row.partnerId);
+    setProviders((shown) => {
+      const rows = [
+        ...(Array.isArray(customers) ? customers : keeps.customers ? shown.filter((row) => !ofTeam(row)) : []),
+        ...(Array.isArray(team) ? team : keeps.team ? shown.filter(ofTeam) : []),
+      ];
+      return [...new Map(rows.map((row) => [row.id, row])).values()];
+    });
+    readBefore.current = {
+      customers: Array.isArray(customers) || keeps.customers,
+      team: Array.isArray(team) || keeps.team,
+    };
+    setCustomersRead(readsCustomers);
+    const failed = !Array.isArray(customers) || !Array.isArray(team);
+    setError(failed ? t('ssoProvidersPage.failedToFetchSSOProviders') : undefined);
+    setStale(failed && readBefore.current.customers && readBefore.current.team);
   }, [isPartnerScope]);
 
   const reload = useCallback(() => {
@@ -235,6 +240,8 @@ export default function SsoProvidersPage() {
   const shownOrg = useRef<string | null>(null);
   useEffect(() => {
     const scope = orgScope.ready ? `${orgScope.scope}:${orgScope.orgId}` : null;
+    // What was read while the organization was still being chosen is not its list.
+    if (scope !== shownScope.current) readBefore.current.customers = false;
     if (shownScope.current !== null && scope !== shownScope.current) {
       // A refresh of the list can choose another organization by itself, without the
       // question that a switch by the person asks.
@@ -242,6 +249,7 @@ export default function SsoProvidersPage() {
         && !useOrgStore.getState().organizations.some(({ id }) => id === shownOrg.current);
       leaveOrganization.current(gone);
       setProviders([]);
+      readBefore.current = { customers: false, team: false };
     }
     if (scope !== null) {
       shownScope.current = scope;
@@ -389,7 +397,16 @@ export default function SsoProvidersPage() {
     setPendingEnforceAction(null);
   };
 
-  const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean) => {
+  /** Of an answer only what the list shows. */
+  const listed = ({ name, type, status, issuer, autoProvision, enforceSSO, createdAt, partnerId, redirectUriMode }: Partial<SsoProvider>) =>
+    Object.fromEntries(Object.entries({ name, type, status, issuer, autoProvision, enforceSSO, createdAt, partnerId, redirectUriMode })
+      .filter(([, value]) => value !== undefined)) as Partial<SsoProvider>;
+  /** The row shows what the server saved, before the list is read again. */
+  const showSaved = (id: string, saved: Partial<SsoProvider>) =>
+    setProviders((shown) => shown.map((row) => (row.id === id ? { ...row, ...listed(saved) } : row)));
+
+  /** False when it was not changed; the reason was told. */
+  const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean): Promise<boolean> => {
     const seq = switchSeq.current;
     const done = startStatusChange();
     const failed = t('ssoProvidersPage.failedToUpdateProviderStatus', { name: provider.name });
@@ -412,20 +429,23 @@ export default function SsoProvidersPage() {
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
-      await fetchProviders();
+      showSaved(provider.id, { status: newStatus });
+      void fetchProviders();
+      return true;
     } catch (err) {
       // The server backstop refused an unconfirmed lockout (the preflight
       // read failed, or someone became unlinked between preflight and save):
       // converge on the same confirm dialog, fed by the 409's own payload.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
-        if (seq !== switchSeq.current) return;
+        if (seq !== switchSeq.current) return false;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'activate', provider });
-          return;
+          return false;
         }
       }
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
+      return false;
     } finally {
       done();
     }
@@ -485,7 +505,7 @@ export default function SsoProvidersPage() {
     handleCloseModal();
   };
 
-  const { requestClose, discardDialog, release } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: handleCloseModal });
 
   const handleTestFromForm = () => {
     if (selectedProvider) void testConnection(selectedProvider);
@@ -539,7 +559,8 @@ export default function SsoProvidersPage() {
     await submitProvider(values, false);
   };
 
-  const submitProvider = async (values: SsoProviderFormValues, acknowledgeLockout: boolean) => {
+  /** False when it was not saved; the reason was told. */
+  const submitProvider = async (values: SsoProviderFormValues, acknowledgeLockout: boolean): Promise<boolean> => {
     const seq = openSeq.current;
     const editing = modalMode === 'edit' && selectedProvider !== null;
     let payload: Record<string, unknown>;
@@ -548,7 +569,7 @@ export default function SsoProvidersPage() {
       if (Object.keys(payload).length === 0) {
         showToast({ type: 'info', message: t('ssoProvidersPage.nothingToSave') });
         handleCloseModal();
-        return;
+        return true;
       }
       // #4068: confirm-through for the API's lockout guard. Only PATCH (and
       // the status route) accept it — a create can't lock anyone out because
@@ -573,15 +594,12 @@ export default function SsoProvidersPage() {
       // untouched, so the admin can actually unset a previously-configured
       // default role. Mutation outcome (success or failure) must always
       // reach the user — runAction is the repo convention for that.
-      await runAction({
+      const saved = await runAction<{ data?: Partial<SsoProvider> }>({
         request: () => fetchWithAuth(
           editing ? `/sso/providers/${selectedProvider.id}` : '/sso/providers',
           { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(payload) }
         ),
         errorFallback: failed,
-        successMessage: editing
-          ? t('ssoProvidersPage.providerUpdated', { name: values.name })
-          : t('ssoProvidersPage.providerCreated', { name: values.name }),
         // The raw 409 message is written for API callers ("resend with
         // acknowledgeLockout: true") — the web user gets the confirm dialog
         // instead (below), so soften the toast to match.
@@ -599,11 +617,26 @@ export default function SsoProvidersPage() {
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
-      if (seq === openSeq.current) release();
+      // The window goes, the row shows what was saved, then the message; the list is read behind them.
+      const row = saved?.data;
+      // After a switch of the organization a new provider may belong to the former one.
+      const sameList = seq === openSeq.current && !formOrgGoneRef.current;
+      if (seq === openSeq.current) handleCloseModal();
+      if (editing) showSaved(selectedProvider.id, { ...(payload as Partial<SsoProvider>), ...row });
+      else if (row?.id && sameList) {
+        const created = { ...listed(row), id: row.id } as SsoProvider;
+        setProviders((shown) => [...shown.filter(({ id }) => id !== created.id), created]);
+      }
+      showToast({
+        type: 'success',
+        message: editing
+          ? t('ssoProvidersPage.providerUpdated', { name: values.name })
+          : t('ssoProvidersPage.providerCreated', { name: values.name }),
+      });
       // Reads the organization that is selected now. After a switch too: a
       // partner-wide provider stands in every organization's list.
-      await fetchProviders();
-      if (seq === openSeq.current) handleCloseModal();
+      void fetchProviders();
+      return true;
     } catch (err) {
       // Server backstop refused an unconfirmed lockout (preflight was
       // unavailable, or the population changed between preflight and save):
@@ -611,27 +644,33 @@ export default function SsoProvidersPage() {
       // can actually proceed — never leave them looping on a toast.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
-        if (seq !== openSeq.current || formOrgGoneRef.current) return;
+        if (seq !== openSeq.current || formOrgGoneRef.current) return false;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'save', values });
-          return;
+          return false;
         }
       }
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
+      return false;
     } finally {
       done();
     }
   };
 
+  // The question stays until the server has answered, and after a refusal.
+  const [sentQuestion, setSentQuestion] = useState<PendingEnforceAction | null>(null);
+  const shownQuestion = useRef(pendingEnforceAction);
+  shownQuestion.current = pendingEnforceAction;
   const handleConfirmEnforceLockout = async () => {
-    if (!pendingEnforceAction) return;
     const action = pendingEnforceAction;
-    closeLockoutConfirm();
-    if (action.kind === 'save') {
-      await submitProvider(action.values, true);
-    } else {
-      await performToggleStatus(action.provider, 'active', true);
-    }
+    if (!action) return;
+    setSentQuestion(action);
+    const saved = action.kind === 'save'
+      ? await submitProvider(action.values, true)
+      : await performToggleStatus(action.provider, 'active', true);
+    setSentQuestion((sent) => (sent === action ? null : sent));
+    // Unless another question took its place, or the organization changed.
+    if (saved && shownQuestion.current === action) closeLockoutConfirm();
   };
 
   const handleConfirmDelete = async () => {
@@ -644,15 +683,17 @@ export default function SsoProvidersPage() {
       await runAction({
         request: () => fetchWithAuth(`/sso/providers/${selectedProvider.id}`, { method: 'DELETE' }),
         errorFallback: failed,
-        successMessage: t('ssoProvidersPage.providerDeleted', { name }),
         friendly: outcomeOf(name, failed, () => seq !== openSeq.current),
         onUnauthorized: () => navigateTo('/login', { replace: true })
       });
 
+      // The question and the row go at once, then the message; the list is read behind them.
+      if (seq === openSeq.current) handleCloseModal();
+      setProviders((shown) => shown.filter((row) => row.id !== selectedProvider.id));
+      showToast({ type: 'success', message: t('ssoProvidersPage.providerDeleted', { name }) });
       // Reads the organization that is selected now. After a switch too: a
       // partner-wide provider stands in every organization's list.
-      await fetchProviders();
-      if (seq === openSeq.current) handleCloseModal();
+      void fetchProviders();
     } catch (err) {
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
     } finally {
@@ -724,7 +765,15 @@ export default function SsoProvidersPage() {
           <LoadingState layout="rows" columns={6} label={t('ssoProvidersPage.loadingSSOProviders')} testId="sso-providers-loading" />
         ) : (
           <>
-            {error && <ErrorState title={error} onRetry={retry} testId="sso-providers-error" />}
+            {error && (stale && providers.length > 0 ? (
+              <ReadFailed
+                variant="warning"
+                message={t('common:stateParts.error.refreshFailed')}
+                onRetry={fetchProviders}
+                testId="sso-providers-stale"
+                retryTestId="sso-providers-stale-retry"
+              />
+            ) : <ErrorState title={error} onRetry={retry} testId="sso-providers-error" />)}
             {!customersRead && orgScope.scope === 'all' && (
               <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="sso-customers-not-shown">
                 {t('ssoProvidersPage.customersNotShown')}
@@ -871,6 +920,7 @@ export default function SsoProvidersPage() {
         <SsoLockoutDialog
           key={lockoutQuestion}
           preflight={enforcePreflight}
+          isLoading={sentQuestion === pendingEnforceAction}
           onClose={closeLockoutConfirm}
           onConfirm={() => void handleConfirmEnforceLockout()}
         />

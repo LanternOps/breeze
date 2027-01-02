@@ -19,6 +19,9 @@ vi.mock('./ScriptProposalsPanel', () => ({ ScriptProposalsPanel: () => <div data
 
 import AiRiskDashboard from './AiRiskDashboard';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
 const res = (status: number, body: unknown = {}) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
 
@@ -33,7 +36,7 @@ describe('AiRiskDashboard - 403 access state (#6498)', () => {
     fetchWithAuthMock.mockResolvedValue(res(403, { error: 'Forbidden' }));
     render(<AiRiskDashboard />);
 
-    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /analytics/i }));
 
     await waitFor(() => expect(screen.getByTestId('ai-risk-analytics-denied')).toBeInTheDocument());
     expect(screen.queryByTestId('analytics-panel')).not.toBeInTheDocument();
@@ -53,7 +56,7 @@ describe('AiRiskDashboard - 403 access state (#6498)', () => {
     fetchWithAuthMock.mockResolvedValue(res(500, { error: 'boom' }));
     render(<AiRiskDashboard />);
 
-    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /analytics/i }));
 
     await waitFor(() => expect(screen.getByText(/failed to load tool executions/i)).toBeInTheDocument());
     expect(screen.queryByTestId('ai-risk-analytics-denied')).not.toBeInTheDocument();
@@ -79,7 +82,7 @@ describe('AiRiskDashboard - 403 access state (#6498)', () => {
     );
     render(<AiRiskDashboard />);
 
-    fireEvent.click(screen.getByRole('button', { name: /analytics/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /analytics/i }));
 
     await waitFor(() => expect(screen.getByTestId('analytics-panel')).toBeInTheDocument());
     expect(screen.queryByTestId('ai-risk-analytics-denied')).not.toBeInTheDocument();

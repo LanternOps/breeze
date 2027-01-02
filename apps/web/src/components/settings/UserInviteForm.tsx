@@ -134,6 +134,14 @@ export default function UserInviteForm({
     [orgIdsValue]
   );
 
+  /** Ties the reason to its field; `hint` is the text that is there without one. */
+  const refusal = (field: 'name' | 'email' | 'roleId', hint?: string) => ({
+    'aria-invalid': errors[field] ? true : undefined,
+    'aria-describedby': [errors[field] && `invite-${field}-error`, hint].filter(Boolean).join(' ') || undefined,
+  });
+  const reason = (field: 'name' | 'email' | 'roleId') =>
+    errors[field] && <p id={`invite-${field}-error`} role="alert" className="text-sm text-destructive">{errors[field].message}</p>;
+
   return (
     <>
     <Dialog
@@ -151,7 +159,9 @@ export default function UserInviteForm({
           <p className="text-sm text-muted-foreground">{resolvedDescription}</p>
         </div>
 
+        {/* noValidate: the browser would name its own reason first, and only for the address. */}
         <form
+          noValidate
           onSubmit={handleSubmit(async values => {
             await onSubmit?.(values);
           }, refused => {
@@ -175,11 +185,10 @@ export default function UserInviteForm({
                 autoComplete="name"
                 placeholder={t('userInviteForm.placeholders.name')}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...refusal('name')}
                 {...register('name')}
               />
-              {errors.name && (
-                <p className="text-sm text-destructive">{errors.name.message}</p>
-              )}
+              {reason('name')}
             </div>
 
             <div className="space-y-2">
@@ -193,11 +202,10 @@ export default function UserInviteForm({
                 autoComplete="email"
                 placeholder={t('userInviteForm.placeholders.email')}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                {...refusal('email')}
                 {...register('email')}
               />
-              {errors.email && (
-                <p className="text-sm text-destructive">{errors.email.message}</p>
-              )}
+              {reason('email')}
             </div>
           </div>
 
@@ -209,7 +217,7 @@ export default function UserInviteForm({
               <select
                 id="invite-role"
                 data-testid="invite-role-select"
-                aria-describedby={roleDescription ? 'invite-role-description' : undefined}
+                {...refusal('roleId', roleDescription ? 'invite-role-description' : undefined)}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('roleId')}
               >
@@ -235,7 +243,7 @@ export default function UserInviteForm({
                 )}
               </div>
             </div>
-            {errors.roleId && <p className="text-sm text-destructive">{errors.roleId.message}</p>}
+            {reason('roleId')}
           </div>
 
           {showOrgSettings && (

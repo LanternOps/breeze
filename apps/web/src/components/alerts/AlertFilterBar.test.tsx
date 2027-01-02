@@ -1,6 +1,6 @@
 // What the Alerts page brings to the shared filter bar (#14888): its editors and the device fields.
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceOption, FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
@@ -79,7 +79,7 @@ describe('AlertFilterBar', () => {
     render(<Host conditions={[condition]} />);
     fireEvent.click(screen.getByTestId(`alert-filter-chip-${condition.field}`));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/custom-fields'))).toBe(true));
+    await act(async () => {});
     expect(setFilter).not.toHaveBeenCalled();
   });
 

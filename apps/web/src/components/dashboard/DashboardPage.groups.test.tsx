@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<{ path: string; tick: number; options?: { enabled?: boolean; init?: { method: string; body: string; skipOrgIdInjection?: boolean } } }>,
 }));
 
-vi.mock('../../stores/auth', () => ({ useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test' } }), { getState: () => ({}), subscribe: () => () => {} }) }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: Object.assign((select = (s: any) => s) => select({ user: { name: 'Test' } }), { getState: () => ({}), subscribe: () => () => {} }), fetchAndApplyPreferences: async () => {} }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (fn: any) => fn({ currentOrgId: state.currentOrgId, organizations: [] }),
 }));

@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatsIn } from '@/testUtils/formatsIn';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 
 const fetchWithAuth = vi.fn();
 const rights = vi.hoisted(() => ({ may: (_r: string, _a: string): boolean => true }));
@@ -114,6 +117,50 @@ describe('the work is on a draft already', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'No invoice was created: this work is on a draft already.' }));
   });
 
+  it.each([
+    ['whole', {}, 'success', 'Draft invoice created'],
+    ['missing some work', { leftOut: { older: none, waiting: none, running: { count: 1, entries: [] } } }, 'warning', /left out of it and is still unbilled/],
+    ['missing a rate', { missingRate: [{ timeEntryId: 'te-1' }] }, 'warning', /left out of it and is still unbilled/],
+  ])('a draft (%s) that is made after the ticket left the screen takes nobody away; its message opens it', async (_what, extra, type, message) => {
+    let answer!: (r: Response) => void;
+    post = () => new Promise((resolve) => { answer = resolve; });
+    const { unmount } = show(); press();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    unmount();
+    await act(async () => { answer(ok({ ...made, ...extra })); });
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast).toMatchObject({ type, message: expect.stringMatching(message), action: { label: 'Open the draft' } });
+    toast.action.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-new');
+  });
+
+  it('Cancel brings back what an earlier answer left out, with the way to its draft', async () => {
+    post = () => ok({ ...made, blockedByCurrency: [{ currencyCode: 'EUR', count: 1, amount: '50.00' }] });
+    show(); press();
+    const assemble = await screen.findByTestId('ticket-assemble-in-EUR');
+    post = () => onDraft([D1], 0, 'a'.repeat(64));
+    fireEvent.click(assemble);
+    await screen.findByTestId('work-on-draft');
+    expect(screen.queryByTestId('ticket-invoice-blocked')).toBeNull(); // one question at a time
+    fireEvent.click(screen.getByText('Cancel'));
+    await waitFor(() => expect(screen.queryByTestId('work-on-draft')).toBeNull());
+    expect(screen.getByTestId('ticket-assemble-in-EUR')).toBeEnabled();
+    expect(screen.getByTestId('ticket-invoice-open-draft')).toHaveAttribute('href', '/billing/invoices/inv-new');
+  });
+
+  it('a press that fails for another reason leaves what an earlier answer left out', async () => {
+    post = () => ok({ ...made, blockedByCurrency: [{ currencyCode: 'EUR', count: 1, amount: '50.00' }] });
+    show(); press();
+    const assemble = await screen.findByTestId('ticket-assemble-in-EUR');
+    post = () => failed(500);
+    fireEvent.click(assemble);
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(await screen.findByTestId('ticket-assemble-in-EUR')).toBeEnabled();
+    expect(screen.getByTestId('ticket-invoice-open-draft')).toHaveAttribute('href', '/billing/invoices/inv-new');
+  });
+
   it('closes the question when the second press fails for another reason', async () => {
     post = () => onDraft([D1], 0, 'a'.repeat(64));
     show(); press();
@@ -122,6 +169,26 @@ describe('the work is on a draft already', () => {
     fireEvent.click(again);
     await waitFor(() => expect(screen.queryByTestId('work-on-draft')).toBeNull());
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+});
+
+describe('the focus of a person at the keyboard', () => {
+  const button = () => screen.getByTestId('ticket-workbench-create-invoice');
+
+  it('stays on "Create invoice" while it sends, a second press sends nothing, and Cancel brings it back', async () => {
+    const answer = held<Response>();
+    post = () => answer.promise;
+    show();
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    expectWaiting(button());
+    await userEvent.keyboard('{Enter}');
+    expect(posts()).toHaveLength(1);
+    await act(async () => answer.answer(onDraft([D1], 0, 'a'.repeat(64))));
+    await userEvent.click(screen.getByText('Cancel'));
+    await waitFor(() => expect(screen.queryByTestId('work-on-draft')).toBeNull());
+    expectReady(button());
+    expect(button()).toHaveFocus();
   });
 });
 
@@ -138,6 +205,15 @@ describe('the invoices of the ticket', () => {
     expect(screen.getByTestId('ticket-invoice-link-inv-7')).toHaveTextContent('INV-2026-0007');
     expect(screen.getByTestId('ticket-invoices')).toHaveTextContent(/Paid · .*2026/);
     expect(screen.getByTestId('ticket-invoice-link-inv-d1')).toHaveAttribute('href', '/billing/invoices/inv-d1');
+  });
+
+  it('have their day in the form of the time rows beside them', async () => {
+    list = () => ok(rows);
+    show();
+    await screen.findByTestId('ticket-invoice-link-inv-7');
+    const invoices = screen.getByTestId('ticket-invoices');
+    expect(invoices).toHaveTextContent('Paid · May 1, 2026');
+    expect(invoices).toHaveTextContent('Draft · Jun 3, 2026');
   });
 
   it('are not read for a person who may not read invoices', async () => {
@@ -198,10 +274,33 @@ describe('work that the invoice left out', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  it('Escape closes it, and the focus is on "Create invoice" again', async () => {
+    post = () => ok({ ...made, leftOut });
+    show();
+    const button = screen.getByTestId('ticket-workbench-create-invoice');
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('ticket-invoice-blocked')).toBeNull());
+    await waitFor(() => expect(button).toHaveFocus());
+  });
+
   it('is named when there was nothing to invoice', async () => {
     post = () => failed(409, { error: 'x', code: 'NOTHING_TO_INVOICE', details: { leftOut } });
     show(); press();
     expect(await screen.findByTestId('ticket-invoice-waiting')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toHaveTextContent('Nothing could be invoiced. The work below cannot be billed yet.');
   });
+});
+
+it.each([
+  ['beside an invoice', () => ok({ ...made, heldForHourBlock: { count: 2, hours: 1.5 } })],
+  ['when nothing else is there', () => failed(409, { error: 'nothing', code: 'NOTHING_TO_INVOICE', details: { heldForHourBlock: { count: 2, hours: 1.5 } } })],
+])('writes the hours that wait for a block in the language of the person: %s', async (_when, answer) => {
+  formatsIn('de-DE');
+  post = answer;
+  show(); press();
+  await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringContaining('(1,5 hours)') }));
 });

@@ -10,5 +10,5 @@ const isEnter = (event: KeyboardEvent) => event.key === 'Enter' && !event.native
 export function enterInValue(event: KeyboardEvent): boolean {
   if (!isEnter(event) || !(event.target instanceof HTMLInputElement)) return false;
   event.preventDefault();
-  return event.target.hasAttribute('data-single-value');
+  return event.target.hasAttribute('data-single-value') || event.target.hasAttribute('data-enter-applies');
 }

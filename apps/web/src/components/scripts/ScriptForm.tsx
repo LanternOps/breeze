@@ -8,6 +8,7 @@ import type { EditorProps } from '@monaco-editor/react';
 import { SCRIPT_BUILTIN_PARAMETER_KEYS, SCRIPT_PARAMETER_SOURCES, scriptSecretEnvName } from '@breeze/shared';
 import ScriptAiPanel from './ScriptAiPanel';
 import ScriptTestRunner from './ScriptTestRunner';
+import { usePermissionsUnread } from './useScriptLock';
 import CollapsibleSection from './CollapsibleSection';
 import ScriptSecurityReview from './ScriptSecurityReview';
 import ScriptVariablePicker from './ScriptVariablePicker';
@@ -22,6 +23,7 @@ import type { ScriptFormBridge } from '@/stores/scriptAiStore';
 import type { OSType } from './ScriptList';
 import { useOrgStore } from '@/stores/orgStore';
 import { useAuthStore } from '@/stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import { useJwtClaims } from '@/lib/authScope';
 import {
   scriptSchema, languageOptions, categoryOptions,
@@ -32,7 +34,10 @@ import {
 } from './ScriptFormSchema';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { useHydrated } from '@/hooks/useHydrated';
+import { useListFocus } from '../shared/list/useListFocus';
 import ReadFailed from '../shared/ReadFailed';
+import PermissionFieldset, { ReadOnlyNote } from '../settings/PermissionFieldset';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 export type { ScriptFormValues, ScriptParameter, ScriptSubmitValues } from './ScriptFormSchema';
@@ -67,18 +72,24 @@ function TenantVariableBindingField({
   registration,
   value,
   variables,
+  emptyText,
   onPick,
   error,
   mode = 'plain',
   parameterName = '',
+  locked = false,
 }: {
   registration: UseFormRegisterReturn;
   value: string;
   variables: TenantVariableEntry[];
+  /** Why the menu has no row; see `TenantVariableMenu`. */
+  emptyText?: string;
   onPick: (key: string) => void;
   error?: string;
   mode?: 'plain' | 'secret';
   parameterName?: string;
+  /** The key can be read but not changed. */
+  locked?: boolean;
 }) {
   const { t } = useTranslation('scripts');
   const warnId = useId();
@@ -111,8 +122,9 @@ function TenantVariableBindingField({
             mismatch && 'border-destructive/60 focus:ring-destructive/40'
           )}
         />
-        <TenantVariableMenu
+        {!locked && <TenantVariableMenu
           variables={variables}
+          emptyText={emptyText}
           onSelect={onPick}
           // The parameter stores the bare KEY, so the row's secondary line is
           // the key itself — showing `{{var.key}}` here would advertise a shape
@@ -127,7 +139,7 @@ function TenantVariableBindingField({
           trigger={<Braces className="h-3.5 w-3.5" />}
           triggerTitle={t('scriptForm.parameterBinding.chooseTitle')}
           triggerClassName="h-9 shrink-0 bg-background px-3"
-        />
+        />}
       </div>
       {mismatch && (
         <p
@@ -189,6 +201,8 @@ type ScriptFormProps = {
   submitLabel?: string;
   /** Why the last save was refused: shown beside Save. */
   saveError?: string;
+  /** What the server said about the owner; shown at the picker. */
+  ownerError?: string;
   /** Whether the form holds changes that are not saved. */
   onDirtyChange?: (dirty: boolean) => void;
   /** The person gave the changes up in the page's own question: leaving asks no second time. */
@@ -207,6 +221,12 @@ type ScriptFormProps = {
   // Saved script id — enables the test runner and lets the AI panel know which
   // script it is editing. Absent for never-saved scripts.
   scriptId?: string;
+  /** Why the script cannot be changed here. Set, the form shows its values locked, with this line above them. */
+  readOnly?: string;
+  /** False without the right to save, and while it is not known yet: nothing that needs it is offered. */
+  mayWrite?: boolean;
+  /** Whether the person may run scripts: the test run. */
+  mayRun?: boolean;
 };
 
 export default function ScriptForm({
@@ -218,6 +238,7 @@ export default function ScriptForm({
   defaultValues,
   submitLabel,
   saveError,
+  ownerError,
   onDirtyChange,
   discarded = false,
   categories,
@@ -227,7 +248,13 @@ export default function ScriptForm({
   isNew = false,
   isSystemScript = false,
   scriptId,
+  readOnly,
+  mayWrite = true,
+  mayRun = true,
 }: ScriptFormProps) {
+  const locked = readOnly !== undefined;
+  const writable = mayWrite && !locked;
+  const hydrated = useHydrated();
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   // Resolved after mount, never during render. Reading `navigator` inline made
@@ -391,6 +418,12 @@ export default function ScriptForm({
 
   const [severityOpen, setSeverityOpen] = useState(false);
 
+  // After a row is removed: the button that removes the next one, and without any the button that adds one.
+  const parameterRows = useRef<HTMLDivElement>(null);
+  const severityRows = useRef<HTMLDivElement>(null);
+  useListFocus(parameterRows, t('scriptForm.sections.parameters'));
+  useListFocus(severityRows, t('scriptForm.sections.exitCodeSeverity'));
+
   // Auto-expand sections when editing a script that has existing data
   useEffect(() => {
     if (defaultValues?.parameters && defaultValues.parameters.length > 0) setParamsOpen(true);
@@ -442,7 +475,9 @@ export default function ScriptForm({
   // Set once a save went through, not while it runs: it can still fail, and the edits are then all there is.
   const [saved, setSaved] = useState(false);
   const [savedWithMore, setSavedWithMore] = useState(false);
-  const hasUnsaved = isDirty && !discarded;
+  const hasUnsaved = isDirty && !discarded && !locked;
+  // The right can go while the form is open. What was typed cannot be saved then, and a run takes the stored script.
+  useEffect(() => { if (locked && isDirty) reset(); }, [locked, isDirty, reset]);
   useUnsavedGuard(hasUnsaved, t('scriptForm.unsavedConfirm'));
   useEffect(() => { onDirtyChange?.(hasUnsaved); }, [hasUnsaved, onDirtyChange]);
   const callbacks = useRef({ onSaved, onSavedWithMore, onEdit });
@@ -459,7 +494,6 @@ export default function ScriptForm({
     const subscription = watch((_values, { name }) => { if (name) callbacks.current.onEdit?.(); });
     return () => subscription.unsubscribe();
   }, [watch]);
-  const savedMoreShown = !saveError && savedWithMore && isDirty;
   const busy = held || (loading ?? isSubmitting);
   const busyRef = useRef(busy);
   busyRef.current = busy;
@@ -468,6 +502,7 @@ export default function ScriptForm({
 
   // Keyboard shortcuts: Ctrl or Cmd+S saves, with Shift+I it opens and closes the AI panel
   useEffect(() => {
+    if (!writable) return;
     const handler = (e: KeyboardEvent) => {
       // A dialog over the form (Run, Delete) is not the form: saving would leave the page and lose it.
       const inDialog = () => document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
@@ -485,7 +520,7 @@ export default function ScriptForm({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [togglePanel]);
+  }, [togglePanel, writable]);
 
   const storedCategory = defaultValues?.category ?? '';
   // The standard categories first; then those of the scripts, which the list's bulk action can type.
@@ -505,7 +540,20 @@ export default function ScriptForm({
   // part of `scriptSchema`/zodResolver, which would block the save: a key may
   // legitimately be created after the script that references it, and dispatch
   // already fails those devices loudly.
-  const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead();
+  const { permissions, can } = usePermissions();
+  const rightsUnread = usePermissionsUnread(permissions === undefined);
+  // Without the right the request is always refused. When the rights could not be read, the API decides.
+  const mayReadVariables = permissions ? can('variables', 'read') : rightsUnread || undefined;
+  const { entries: tenantVariables, error: variablesError, loading: variablesLoading, retry: retryVariables } = useTenantVariablesRead(mayReadVariables);
+  // The failure stays until the next answer, but while the list is read again the menu says so.
+  const [variablesRetrying, setVariablesRetrying] = useState(false);
+  const readVariablesAgain = async () => {
+    setVariablesRetrying(true);
+    try { await retryVariables(); } finally { setVariablesRetrying(false); }
+  };
+  const noVariablesText = variablesError && !variablesRetrying
+    ? variablesError.kind === 'forbidden' ? t('scriptForm.variables.forbidden') : t('scriptForm.variables.unread')
+    : variablesRetrying || variablesLoading ? t('common:states.loading') : undefined;
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
     [tenantVariables]
@@ -534,6 +582,22 @@ export default function ScriptForm({
   const jwt = useJwtClaims();
   const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
   const showAvailabilityPicker = isPartnerScope && organizations.length > 1 && !isSystemScript;
+
+  // Another owner was chosen since the form was sent: that was the answer, also to a refusal that comes later.
+  const [ownerSettled, setOwnerSettled] = useState(false);
+  const settleOwner = () => setOwnerSettled(true);
+  const ownerSaid = ownerSettled ? undefined : ownerError;
+  /** Where the focus was when the form was sent. */
+  const sentFrom = useRef<Element | null>(null);
+  useEffect(() => {
+    if (!ownerError || ownerSettled) return;
+    // Not away from a field that the person went on to while the answer was on its way.
+    const at = document.activeElement;
+    if (!at || at === document.body || at === sentFrom.current) formRef.current?.querySelector<HTMLElement>('#script-org')?.focus();
+  }, [ownerError, ownerSettled]);
+  const ownerAtPicker = showAvailabilityPicker && watchAvailability === 'org' ? ownerSaid : undefined;
+  const saidAtSave = saveError ?? (ownerAtPicker ? undefined : ownerSaid);
+  const savedMoreShown = !saidAtSave && !ownerAtPicker && savedWithMore && isDirty;
 
   const monacoLanguage = useMemo(() => {
     return languageOptions.find(l => l.value === watchLanguage)?.monacoLang || 'plaintext';
@@ -599,10 +663,12 @@ export default function ScriptForm({
   // Resolves false on validation or save failure. Marks the form pristine on
   // success so the unsaved-changes guard doesn't warn about saved work.
   const saveForTestRun = useCallback(() => new Promise<boolean>((resolve) => {
+    sentFrom.current = document.activeElement;
     void handleSubmit(
       async values => {
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
+          setOwnerSettled(false);
           await onSubmit?.({ ...rest, exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping) });
           // Baseline on the SAVED snapshot, keeping the live buffer: edits
           // typed while the PUT was in flight stay dirty (so the next run
@@ -706,14 +772,15 @@ export default function ScriptForm({
       // now-`inert` CollapsibleSection and unfocusable, which is exactly
       // the class of bug noValidate + the zod resolver avoids entirely.
       noValidate
-      // An Enter that is held down would save again after each answer.
+      // An Enter that is held down would save again after each answer, and remove row after row, as the focus goes to the next one.
       onKeyDown={event => {
-        if (event.repeat && event.key === 'Enter' && (event.target as Element).matches('input, button[type="submit"]')) event.preventDefault();
+        if (event.repeat && event.key === 'Enter' && (event.target as Element).matches('input, button[type="submit"], [data-focus-row] button')) event.preventDefault();
       }}
       onSubmit={event => {
         event.preventDefault();
-        if (busyRef.current || sending.current) return;
+        if (!writable || busyRef.current || sending.current) return;
         sending.current = true;
+        sentFrom.current = document.activeElement;
         void handleSubmit(async values => {
           // The fields as they are saved: a comparison with the parsed `values` would find changes that nobody made.
           const asSaved = structuredClone(getValues()) as ScriptFormValues;
@@ -723,6 +790,7 @@ export default function ScriptForm({
               ...rest,
               exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping),
             };
+            setOwnerSettled(false);
             await onSubmit?.(submitValues);
             reset(asSaved, { keepValues: true });
             setSaved(true);
@@ -733,6 +801,8 @@ export default function ScriptForm({
       }}
       className="space-y-8 rounded-lg border bg-card p-6 shadow-xs"
     >
+      <ReadOnlyNote allowed={!locked} text={readOnly} className="" />
+      <PermissionFieldset allowed={!locked} note={false} className="space-y-8">
       {/* Availability picker — partner-scope users with >1 org. On create it
           sets the initial scope; on edit it re-scopes the script (move org→org
           or promote to All Orgs, issue #1734). The checked radio is driven by
@@ -741,17 +811,9 @@ export default function ScriptForm({
       {showAvailabilityPicker && (
         <fieldset className="space-y-2 rounded-md border p-4">
           <legend className="px-1 text-sm font-medium">{t('scriptForm.availability.title')}</legend>
-          {!isNew && (
+          {!isNew && !locked && (
             <p className="text-xs text-muted-foreground">
               {t('scriptForm.availability.description')}
-            </p>
-          )}
-          {/* #3262: an edit of a partner-wide script (any field, not just
-              re-scope) is server-rejected without the capability — say so up
-              front instead of letting the save 403 and discard the edits. */}
-          {!canManagePartnerWide && !isNew && defaultValues?.availability === 'partner' && (
-            <p className="text-xs text-amber-600 dark:text-amber-500">
-              {t('scriptForm.availability.partnerWideReadOnly')}
             </p>
           )}
           <label className={cn(
@@ -762,11 +824,11 @@ export default function ScriptForm({
               type="radio"
               value="partner"
               disabled={!canManagePartnerWide}
-              {...register('availability')}
+              {...register('availability', { onChange: settleOwner })}
             />
             {t('scriptForm.availability.partner')}
           </label>
-          {!canManagePartnerWide && (
+          {!canManagePartnerWide && !locked && (
             <p className="pl-6 text-xs text-muted-foreground">
               {t('scriptForm.availability.requiresFullPartnerAccess')}
             </p>
@@ -775,7 +837,7 @@ export default function ScriptForm({
             <input
               type="radio"
               value="org"
-              {...register('availability')}
+              {...register('availability', { onChange: settleOwner })}
             />
             {t('scriptForm.availability.organization')}
           </label>
@@ -786,14 +848,19 @@ export default function ScriptForm({
               </label>
               <select
                 id="script-org"
+                aria-invalid={ownerAtPicker ? true : undefined}
+                aria-describedby={ownerAtPicker ? 'script-org-error' : undefined}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                {...register('orgId')}
+                {...register('orgId', { onChange: settleOwner })}
               >
                 <option value="">{t('scriptForm.availability.selectOrganization')}</option>
                 {organizations.map(org => (
                   <option key={org.id} value={org.id}>{org.name}</option>
                 ))}
               </select>
+              {ownerAtPicker && (
+                <p id="script-org-error" role="alert" className="text-xs text-destructive">{ownerAtPicker}</p>
+              )}
             </div>
           )}
         </fieldset>
@@ -832,7 +899,7 @@ export default function ScriptForm({
             ))}
           </select>
           {errors.category && <p id="script-category-error" className="text-sm text-destructive">{errors.category.message}</p>}
-          {categoriesUnread && (
+          {categoriesUnread && writable && (
             <ReadFailed message={t('scriptForm.categoriesUnread')} onRetry={categoriesUnread} testId="script-categories-unread" />
           )}
         </div>
@@ -881,7 +948,7 @@ export default function ScriptForm({
                 aria-describedby={errors.osTypes ? 'script-os-error' : undefined}
                 onClick={() => handleOsToggle(os)}
                 className={cn(
-                  'rounded-md border px-3 py-2 text-sm font-medium transition',
+                  'rounded-md border px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50',
                   watchOsTypes?.includes(os)
                     ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-input bg-background hover:bg-muted'
@@ -894,14 +961,16 @@ export default function ScriptForm({
           {errors.osTypes && <p id="script-os-error" className="text-sm text-destructive">{errors.osTypes.message}</p>}
         </div>
       </div>
+      </PermissionFieldset>
 
       {/* Script Content + AI Panel */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 id="script-content-label" className="text-base font-bold tracking-tight">{t('scriptForm.sections.content')}</h3>
-          <div className="flex items-center gap-2">
+          {writable && <div className="flex items-center gap-2">
             <ScriptVariablePicker
               variables={tenantVariables}
+              emptyText={noVariablesText}
               editorRef={editorInstanceRef}
               content={watchContent ?? ''}
               // Content lives in react-hook-form, not component state — write it
@@ -925,7 +994,7 @@ export default function ScriptForm({
               <Sparkles className="h-3.5 w-3.5" />
               {t('scriptForm.ai.button')}
             </button>
-          </div>
+          </div>}
         </div>
         {/* Above the editor: its first line, where the focus goes, and this text fit on a small screen together. */}
         <div>
@@ -935,7 +1004,8 @@ export default function ScriptForm({
           </div>
           {/* The focus is on an earlier field, whose own error is read: this one is only shown. */}
           {!contentStopped && errors.content && <p className="mb-1 text-sm text-destructive">{errors.content.message}</p>}
-          <p className="text-xs text-muted-foreground">{leaveEditorHint}</p>
+          {/* In an editor that cannot be written in, Tab moves on by itself. */}
+          {writable && <p className="text-xs text-muted-foreground">{leaveEditorHint}</p>}
         </div>
         <div className="flex rounded-md border">
           <div
@@ -954,8 +1024,9 @@ export default function ScriptForm({
                   <MonacoEditor
                     height="600px"
                     language={monacoLanguage}
+                    loading={t('scriptForm.editor.loading')}
                     value={field.value}
-                    onChange={(value) => field.onChange(value || '')}
+                    onChange={(value) => { if (!locked) field.onChange(value || ''); }}
                     onMount={(editor) => {
                       editorInstanceRef.current = editor;
                       setEditorMounted(true);
@@ -963,7 +1034,11 @@ export default function ScriptForm({
                     }}
                     theme="vs-dark"
                     options={{
-                      ariaLabel: `${t('scriptForm.sections.content')}. ${leaveEditorHint}`,
+                      ariaLabel: writable ? `${t('scriptForm.sections.content')}. ${leaveEditorHint}` : t('scriptForm.sections.content'),
+                      // A fieldset does not lock the editor. Its text can still be selected and copied.
+                      readOnly: locked,
+                      domReadOnly: locked,
+                      readOnlyMessage: readOnly ? { value: readOnly } : undefined,
                       minimap: { enabled: false },
                       fontSize: 14,
                       lineNumbers: 'on',
@@ -996,18 +1071,18 @@ export default function ScriptForm({
               }
             />
           </div>
-          {panelOpen && <ScriptAiPanel bridge={bridge} />}
+          {panelOpen && writable && <ScriptAiPanel bridge={bridge} />}
         </div>
-        <CustomFieldHelp
+        {writable && <CustomFieldHelp
           language={watchLanguage}
           editorRef={editorInstanceRef}
           content={watchContent ?? ''}
           onInsert={next => setValue('content', next, { shouldDirty: true })}
-        />
+        />}
         {variablesError && (variablesError.kind === 'forbidden' ? (
           <p className="text-xs text-muted-foreground" data-testid="script-variables-unread">{t('scriptForm.variables.forbidden')}</p>
         ) : (
-          <ReadFailed message={t('scriptForm.variables.unread')} onRetry={retryVariables} testId="script-variables-unread" />
+          <ReadFailed message={t('scriptForm.variables.unread')} onRetry={readVariablesAgain} testId="script-variables-unread" />
         ))}
         {unknownVariableKeys.length > 0 && (
           <p
@@ -1020,17 +1095,18 @@ export default function ScriptForm({
             </span>
           </p>
         )}
-        <ScriptTestRunner
+        {/* A script that was never saved, and cannot be, has nothing to run. */}
+        {mayRun && (scriptId || writable) && <ScriptTestRunner
           scriptId={scriptId}
           osTypes={watchOsTypes ?? []}
           parameters={watchParameters}
           timeoutSeconds={watch('timeoutSeconds')}
-          isDirty={isDirty}
+          isDirty={isDirty && !locked}
           onSaveChanges={saveForTestRun}
           onTestDeviceChange={(deviceId) => { testDeviceIdRef.current = deviceId; }}
           onExecutionChange={(executionId) => { lastTestExecutionIdRef.current = executionId; }}
           scriptRunAs={watch('runAs')}
-        />
+        />}
       </div>
 
       {/* #5129 — Strict security patterns matched by the content above. Renders
@@ -1043,6 +1119,7 @@ export default function ScriptForm({
         onChange={next =>
           setValue('acknowledgedSecurityPatterns', next, { shouldDirty: true })
         }
+        disabled={locked}
       />
 
       {/* Parameters */}
@@ -1054,7 +1131,8 @@ export default function ScriptForm({
           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{fields.length}</span>
         ) : undefined}
       >
-        <div className="space-y-3">
+        <div ref={parameterRows}>
+        <PermissionFieldset allowed={!locked} note={false} className="space-y-3">
           {fields.length === 0 && (
             <p className="text-sm text-muted-foreground">
               {t('scriptForm.parameters.emptyPrefix')}{' '}
@@ -1082,10 +1160,10 @@ export default function ScriptForm({
               return message && <p id={`${fieldId(name)}-error`} className="text-xs text-destructive">{message}</p>;
             };
             return (
-            <div key={field.id} role="group" aria-label={t('scriptForm.parameters.rowLabel', { index: index + 1 })} className="rounded-md border bg-muted/20 p-4">
+            <div key={field.id} data-focus-row={field.id} role="group" aria-label={t('scriptForm.parameters.rowLabel', { index: index + 1 })} className="rounded-md border bg-muted/20 p-4">
               <div className="flex items-start gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground mt-2">{index + 1}</span>
-                <div className="flex-1 grid gap-4 sm:grid-cols-2 md:grid-cols-4">
+                <div className="flex-1 min-w-0 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
                   <div className="space-y-1">
                     <label htmlFor={fieldId('name')} className="text-xs font-medium text-muted-foreground">{t('common:labels.name')}</label>
                     <input id={fieldId('name')} {...errorOf('name')} placeholder={t('scriptForm.placeholders.parameterName')} className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" {...register(`parameters.${index}.name`)} />
@@ -1116,9 +1194,11 @@ export default function ScriptForm({
                       registration={register(`parameters.${index}.variableKey` as unknown as keyof ScriptFormValues)}
                       value={(row && parameterBindingKey(row)) || ''}
                       variables={tenantVariables}
+                      emptyText={noVariablesText}
                       error={parameterFieldError(index, 'variableKey')}
                       mode={isSecretParam ? 'secret' : 'plain'}
                       parameterName={row?.name ?? ''}
+                      locked={locked}
                       onPick={key => setValue(
                         `parameters.${index}.variableKey` as unknown as keyof ScriptFormValues,
                         key as never,
@@ -1130,12 +1210,12 @@ export default function ScriptForm({
                     <div className="space-y-1 sm:col-span-2">
                       <div className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
                         <label htmlFor={fieldId('fieldKey')}>{t('scriptForm.parameterBinding.fieldLabel')}</label>
-                        <HelpTooltip
+                        {!locked && <HelpTooltip
                           // Literal `{{paramName}}` in the copy; passed as a value so i18next
                           // does not treat it as an interpolation slot.
                           text={t('scriptForm.parameterBinding.fieldHelp', { paramName: '{{paramName}}' })}
                           ariaLabel={t('scriptForm.parameterBinding.fieldHelpAriaLabel')}
-                        />
+                        />}
                       </div>
                       <input
                         id={fieldId('fieldKey')}
@@ -1240,18 +1320,21 @@ export default function ScriptForm({
                     </p>
                   )}
                 </div>
-                <button type="button" onClick={() => remove(index)} className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive" title={t('scriptForm.actions.removeParameter')} aria-label={t('scriptForm.actions.removeParameterNamed', { name: row?.name || index + 1 })}>
+                {!locked && <button type="button" data-focus-first="" onClick={() => remove(index)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive" title={t('scriptForm.actions.removeParameter')} aria-label={t('scriptForm.actions.removeParameterNamed', { name: row?.name || index + 1 })}>
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </button>}
               </div>
             </div>
             );
           })}
-          <button type="button" onClick={addParameter} data-field="parameters" aria-describedby={parametersError ? 'script-parameters-error' : undefined} className="inline-flex items-center gap-1.5 rounded-md border border-dashed px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition">
+          <div data-focus-row={fields.length === 0 ? 'add' : undefined}>
+          {!locked && <button type="button" onClick={addParameter} data-field="parameters" aria-describedby={parametersError ? 'script-parameters-error' : undefined} className="inline-flex items-center gap-1.5 rounded-md border border-dashed px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition">
             <Plus className="h-4 w-4" />
             {t('scriptForm.actions.addParameter')}
-          </button>
+          </button>}
+          </div>
           {parametersError && <p id="script-parameters-error" className="text-sm text-destructive">{parametersError}</p>}
+        </PermissionFieldset>
         </div>
       </CollapsibleSection>
 
@@ -1260,9 +1343,10 @@ export default function ScriptForm({
         title={t('scriptForm.sections.executionSettings')}
         open={settingsOpen}
         onToggle={() => setSettingsOpen(prev => !prev)}
-        summary={<span className="text-xs text-muted-foreground">{formatNumber(Number(watch('timeoutSeconds')) || 0, { style: 'unit', unit: 'second', unitDisplay: 'narrow' })} &middot; {runAsLabel(watch('runAs'))}</span>}
+        // The server does not know how the language of the browser writes the time.
+        summary={hydrated && <span className="text-xs text-muted-foreground">{formatNumber(Number(watch('timeoutSeconds')) || 0, { style: 'unit', unit: 'second', unitDisplay: 'narrow' })} &middot; {runAsLabel(watch('runAs'))}</span>}
       >
-        <div className="grid gap-6 md:grid-cols-2">
+        <PermissionFieldset allowed={!locked} note={false} className="grid gap-6 md:grid-cols-2">
           <div className="space-y-2">
             <label htmlFor="timeout-seconds" className="text-sm font-medium">{t('scriptForm.fields.timeoutSeconds')}</label>
             <input id="timeout-seconds" type="number" min={1} max={3600} className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" {...errorProps('timeout-seconds-error', errors.timeoutSeconds)} {...register('timeoutSeconds')} />
@@ -1280,7 +1364,7 @@ export default function ScriptForm({
               {watch('runAs') === 'elevated' && ` ${t('scriptForm.execution.elevatedHint')}`}
             </p>
           </div>
-        </div>
+        </PermissionFieldset>
       </CollapsibleSection>
 
       {/* Exit-code severity mapping */}
@@ -1292,7 +1376,8 @@ export default function ScriptForm({
           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{severityFields.length}</span>
         ) : undefined}
       >
-        <div className="space-y-3">
+        <div ref={severityRows}>
+        <PermissionFieldset allowed={!locked} note={false} className="space-y-3">
           {severityFields.length === 0 && (
             <p className="text-sm text-muted-foreground">
               {t('scriptForm.exitCodeSeverity.emptyPrefix')}{' '}
@@ -1301,8 +1386,8 @@ export default function ScriptForm({
             </p>
           )}
           {severityFields.map((field, index) => (
-            <div key={field.id} className="flex items-start gap-3 rounded-md border bg-muted/20 p-3">
-              <div className="grid flex-1 gap-3 sm:grid-cols-2">
+            <div key={field.id} data-focus-row={field.id} className="flex items-start gap-3 rounded-md border bg-muted/20 p-3">
+              <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label htmlFor={`script-exit-${index}-code`} className="text-xs font-medium text-muted-foreground">{t('scriptForm.fields.exitCode')}</label>
                   <input
@@ -1337,25 +1422,29 @@ export default function ScriptForm({
                   </p>
                 </div>
               </div>
-              <button
+              {!locked && <button
                 type="button"
+                data-focus-first=""
                 onClick={() => removeSeverity(index)}
-                className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-muted text-destructive"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive"
                 title={t('scriptForm.actions.removeMapping')}
                 aria-label={t('scriptForm.actions.removeMappingNamed', { code: watchSeverity?.[index]?.exitCode || index + 1 })}
               >
                 <Trash2 className="h-4 w-4" />
-              </button>
+              </button>}
             </div>
           ))}
-          <button
+          <div data-focus-row={severityFields.length === 0 ? 'add' : undefined}>
+          {!locked && <button
             type="button"
             onClick={() => appendSeverity({ exitCode: '', severity: 'medium' })}
             className="inline-flex items-center gap-1.5 rounded-md border border-dashed px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition"
           >
             <Plus className="h-4 w-4" />
             {t('scriptForm.actions.addExitCode')}
-          </button>
+          </button>}
+          </div>
+        </PermissionFieldset>
         </div>
       </CollapsibleSection>
 
@@ -1367,34 +1456,35 @@ export default function ScriptForm({
             {stoppedAt?.hadFocus && !contentStopped && stoppedError && <p key={submitCount}>{stoppedError.message ?? stoppedError.root?.message}</p>}
           </div>
           <div role="alert">
-            {saveError && <p data-testid="script-save-error" className="text-sm text-destructive">{saveError}</p>}
+            {saidAtSave && <p data-testid="script-save-error" className="text-sm text-destructive">{saidAtSave}</p>}
           </div>
           <div role="status">
             {savedMoreShown && <p data-testid="script-saved-with-more" className="text-sm text-muted-foreground">{t('scriptForm.savedWithMore')}</p>}
           </div>
-          {!saveError && !savedMoreShown && (
+          {writable && !saidAtSave && !savedMoreShown && (
             <p className="hidden text-xs text-muted-foreground sm:block">
               {t('scriptForm.keyboardSave', { shortcut: saveShortcut })}
             </p>
           )}
         </div>
         <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
-          <button
+          {/* Neither word while it is not known which of them holds. */}
+          {(writable || locked) && <button
             type="button"
             onClick={busy ? undefined : onCancel}
             aria-disabled={busy || undefined}
             className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
           >
-            {t('common:actions.cancel')}
-          </button>
-          <button
+            {locked ? t('common:actions.close') : t('common:actions.cancel')}
+          </button>}
+          {writable && <button
             type="submit"
             aria-disabled={busy || undefined}
             aria-busy={isLoading || undefined}
             className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 sm:w-auto sm:px-6"
           >
             {isLoading ? t('common:states.saving') : resolvedSubmitLabel}
-          </button>
+          </button>}
         </div>
       </div>
     </form>

@@ -58,7 +58,7 @@ interface NetworkChangeListProps {
   empty: ReactNode;
 }
 
-const DEFAULT_COLUMNS = ['event', 'profile', 'detected', 'status', 'linkedDevice'];
+const DEFAULT_COLUMNS = ['event', 'status', 'profile', 'detected', 'linkedDevice'];
 const LIST = 'network-changes';
 const CHIP = 'inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium';
 const STARTS_WITH = [UNACKNOWLEDGED];
@@ -92,6 +92,16 @@ function columnsOf(t: TFunction, profileName: (id: string) => string, devices: N
         </>
       ),
     },
+    // Beside the event: the actions cover the end of the row on a narrow window.
+    {
+      id: 'status', label: t('common:labels.status'),
+      exportValue: (change) => changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged'],
+      cell: (change) => (
+        <span className={`${CHIP} ${change.acknowledged ? CHIP_TONE.success : CHIP_TONE.warning}`}>
+          {changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged']}
+        </span>
+      ),
+    },
     {
       id: 'profile', label: t('discovery:networkChangesPanel.fields.profile'),
       exportValue: (change) => (change.profileId ? profileName(change.profileId) : null),
@@ -101,15 +111,6 @@ function columnsOf(t: TFunction, profileName: (id: string) => string, devices: N
       id: 'detected', label: t('discovery:networkChangesPanel.columns.detected'),
       exportValue: (change) => change.detectedAt,
       cell: (change) => formatDateTime(change.detectedAt, timezone),
-    },
-    {
-      id: 'status', label: t('common:labels.status'),
-      exportValue: (change) => changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged'],
-      cell: (change) => (
-        <span className={`${CHIP} ${change.acknowledged ? CHIP_TONE.success : CHIP_TONE.warning}`}>
-          {changeStateLabels(t)[change.acknowledged ? 'acknowledged' : 'unacknowledged']}
-        </span>
-      ),
     },
     {
       id: 'linkedDevice', label: t('discovery:networkChangesPanel.columns.linkedDevice'),

@@ -50,11 +50,22 @@ BEGIN
   WHERE ou.user_id = v_user_id
   LIMIT 1;
   IF v_org_id IS NULL THEN
-    SELECT id, partner_id INTO v_org_id, v_partner FROM organizations LIMIT 1;
+    -- Only this admin's partner: other specs seed organizations of a second partner.
+    SELECT id, partner_id INTO v_org_id, v_partner FROM organizations
+     WHERE partner_id = (SELECT partner_id FROM users WHERE id = v_user_id)
+     ORDER BY created_at, id LIMIT 1;
   END IF;
   IF v_org_id IS NULL THEN
     RAISE EXCEPTION 'seed: no organization found';
   END IF;
+
+  -- Partner-wide script (org_id NULL, partner_id set). First of all writes: it
+  -- locks every organization of the partner for the partner export, and a
+  -- transaction that already wrote one organization's rows may not widen its lock.
+  INSERT INTO scripts (org_id, partner_id, name, description, os_types, language, content, timeout_seconds, run_as)
+  VALUES (NULL, v_partner, 'E2E Restart Spooler ' || v_tag, 'Restarts the print spooler', ARRAY['windows'],
+          'powershell', 'Restart-Service -Name Spooler', 60, 'system')
+  RETURNING id INTO v_script_id;
 
   -- Org flag that enables the suggestions surface.
   UPDATE organizations
@@ -76,12 +87,6 @@ BEGIN
           'Synthetic alert for the suggested-fixes e2e.',
           '{"kind":"script_exit_code","scriptId":"e2e","exitCode":1}'::jsonb, now())
   RETURNING id INTO v_alert_id;
-
-  -- Partner-wide script (org_id NULL, partner_id set).
-  INSERT INTO scripts (org_id, partner_id, name, description, os_types, language, content, timeout_seconds, run_as)
-  VALUES (NULL, v_partner, 'E2E Restart Spooler ' || v_tag, 'Restarts the print spooler', ARRAY['windows'],
-          'powershell', 'Restart-Service -Name Spooler', 60, 'system')
-  RETURNING id INTO v_script_id;
 
   -- 1. memory / script target
   INSERT INTO remediation_suggestions (

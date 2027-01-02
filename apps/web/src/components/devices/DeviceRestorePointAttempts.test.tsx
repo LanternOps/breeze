@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DeviceRestorePointAttempts from './DeviceRestorePointAttempts';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -37,9 +38,23 @@ function respond(body: unknown, ok = true, status = ok ? 200 : 500) {
   return { ok, status, json: async () => body } as unknown as Response;
 }
 
+const signIn = (...resources: string[]) =>
+  useAuthStore.setState({ user: { permissions: resources.map((resource) => ({ resource, action: 'read' })) } as never });
+
 describe('DeviceRestorePointAttempts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    signIn('devices', 'scripts');
+  });
+
+  it.each([['scripts', true], ['alerts', false]])('leads to the script run with %s:read: %s', async (resource, opens) => {
+    signIn('devices', resource as string);
+    fetchMock.mockResolvedValue(respond({ attempts: [attempt({ scriptExecutionId: '33333333-3333-4333-8333-333333333333' })] }));
+    render(<DeviceRestorePointAttempts deviceId="dev-1" />);
+    // What asked for the restore point is said to everyone.
+    expect(await screen.findByText('Script run')).toBeInTheDocument();
+    expect(screen.queryByRole('link') !== null).toBe(opens);
+    expect(screen.queryByText('View script run') !== null).toBe(opens);
   });
 
   it('lists attempts newest first with their trigger and badge', async () => {

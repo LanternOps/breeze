@@ -14,7 +14,9 @@ import { useHashState } from '@/lib/useHashState';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
+import AccessDenied from '../shared/AccessDenied';
 import { ErrorState } from '../shared/states/ErrorState';
+import { loadErrorFromStatus, loadErrorFromThrown } from '../shared/states/loadError';
 import BackupHealthDeviceTable from './BackupHealthDeviceTable';
 import { HEALTH_HASH_PREFIX, HEALTH_STATES, healthFiltersOfHash, healthListHash, healthOrderOfHash, healthRowsNeeded, narrowToPart, statusPartOf, NO_HEALTH_FILTERS, useHealthAddress, writeHealthFilters, type HealthFilters } from './backupHealthAddress';
 import { partOfStatusBucket, recencyBuckets, statusBuckets, type BarPart } from './backupHealthBuckets';
@@ -146,7 +148,8 @@ export default function BackupHealthOverview({ orgId, readAgain, filtersRef: giv
   useIsomorphicLayoutEffect(() => setReady(true), []);
   const [loading, setLoading] = useState(true);
   // The page whose read failed (null: the first), for Retry to ask for again.
-  const [failed, setFailed] = useState<{ cursor: string | null } | null>(null);
+  // `refused`: the server said 403, which another try would only hear again.
+  const [failed, setFailed] = useState<{ cursor: string | null; refused?: boolean } | null>(null);
   // Which list is asked for: the person, the organization and its filters. A blank typed after the search asks for the same one.
   const { health, source, withBackup } = filters;
   const lastStatus = filters.lastStatus.join(',');
@@ -251,6 +254,7 @@ export default function BackupHealthOverview({ orgId, readAgain, filtersRef: giv
             restarted = true;
             continue;
           }
+          if (response.status === 403) throw loadErrorFromStatus(403);
           if (!response.ok) throw new Error(`${response.status}`);
           const payload = await response.json();
           if (mine !== latest.current || !here.current) return false;
@@ -271,17 +275,18 @@ export default function BackupHealthOverview({ orgId, readAgain, filtersRef: giv
       } catch (err) {
         console.error('[BackupHealthOverview] load:', err);
         if (mine !== latest.current || !here.current) return false;
+        const refused = loadErrorFromThrown(err)?.kind === 'forbidden';
         // Nobody asked for a quiet read: the rows stay as they were, when they are of this list.
-        if (quiet && same) return true;
+        if (quiet && same && !refused) return true;
         // What was found before the failure stays, and Retry goes on behind it.
-        if (reads > 0) {
+        if (reads > 0 && !refused) {
           if (!show()) return load(null, { quiet });
           setFailed({ cursor: data.nextCursor ?? null });
           return true;
         }
         if (cursor) shown.current.pages -= 1;
-        // What is on screen is of another organization or of other filters.
-        if (!same) {
+        // What is on screen is of another organization or of other filters, or no longer for this person.
+        if (!same || refused) {
           shown.current = { of: '', pages: 0 };
           setRows([]);
           setSummary(null);
@@ -292,7 +297,7 @@ export default function BackupHealthOverview({ orgId, readAgain, filtersRef: giv
         // An empty table under a failed fetch reads as "nothing needs
         // attention". Say what actually happened instead.
         setAnswerOf(list);
-        setFailed({ cursor });
+        setFailed(refused ? { cursor: null, refused } : { cursor });
       } finally {
         if (mine === latest.current) {
           setLoading(false);
@@ -383,12 +388,24 @@ export default function BackupHealthOverview({ orgId, readAgain, filtersRef: giv
     firstFilterRef.current?.focus();
   };
 
+  const heading = (
+    <div>
+      <h2 className="text-lg font-semibold text-foreground">{t('backupHealth.title')}</h2>
+      <p className="text-sm text-muted-foreground">{t('backupHealth.subtitle')}</p>
+    </div>
+  );
+  if (shownFailed?.refused) {
+    return (
+      <div className="space-y-6">
+        {heading}
+        <AccessDenied testId="backup-health-denied" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-foreground">{t('backupHealth.title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('backupHealth.subtitle')}</p>
-      </div>
+      {heading}
 
       {current && stale && (
         <div data-testid="backup-health-stale" className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/15 p-3 text-sm text-warning-ink">

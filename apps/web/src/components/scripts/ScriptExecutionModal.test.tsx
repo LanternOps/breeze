@@ -254,8 +254,13 @@ describe('ScriptExecutionModal admission truth', () => {
     expect(screen.queryByText(/completed/i)).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBeGreaterThan(0);
+    // The dialog says it while it is open. Its region goes with it, so then a message says it, once.
+    const said = () => showToastMock.mock.calls.filter(([toast]) => toast.message === 'All selected devices were admitted and queued.');
+    expect(said()).toEqual([]);
+    onClose.mockImplementation(() => expect(said()).toEqual([]));
     await act(async () => { await vi.runOnlyPendingTimersAsync(); });
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(said()).toEqual([[{ type: 'success', message: 'All selected devices were admitted and queued.' }]]);
   });
 
   // #5270 — the 1.5s auto-close timer used to outlive the component. A test
@@ -271,11 +276,15 @@ describe('ScriptExecutionModal admission truth', () => {
     await act(async () => { await Promise.resolve(); });
     expect(vi.getTimerCount()).toBeGreaterThan(0);
 
+    expect(showToastMock).not.toHaveBeenCalled();
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+    // A run that leads to another page takes the dialog along before its time is up: the message says it then.
+    expect(showToastMock.mock.calls).toEqual([[{ type: 'success', message: 'All selected devices were admitted and queued.' }]]);
 
     await act(async () => { await vi.runAllTimersAsync(); });
     expect(onClose).not.toHaveBeenCalled();
+    expect(showToastMock).toHaveBeenCalledTimes(1);
   });
 
   // #5270 — the modal's own close path must cancel it too, so a re-open can't
@@ -294,6 +303,8 @@ describe('ScriptExecutionModal admission truth', () => {
 
     await act(async () => { await vi.runAllTimersAsync(); });
     expect(onClose).toHaveBeenCalledTimes(1);
+    // Who closes it was done with it.
+    expect(showToastMock).not.toHaveBeenCalled();
   });
 
   it('keeps a partial admission open and renders every target with its reason', async () => {
@@ -699,7 +710,7 @@ describe('ScriptExecutionModal initial values (#4885 Run again)', () => {
 
     // Seeded before any click — proves the selection came from the prop, not
     // from the operator checking a box.
-    expect(screen.getByText('1 device(s) selected')).toBeInTheDocument();
+    expect(screen.getByText('1 device selected')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Execute'));
     fireEvent.click(await screen.findByText('Confirm Execute'));

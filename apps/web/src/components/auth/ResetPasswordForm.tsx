@@ -43,9 +43,12 @@ export default function ResetPasswordForm({
     register,
     handleSubmit,
     watch,
-    formState: { errors, isSubmitting }
+    trigger,
+    formState: { errors, isSubmitting, touchedFields }
   } = useForm<ResetPasswordFormValues>({
     resolver: zodResolver(resetPasswordSchema),
+    // From leaving a field on, at each key: a message goes as soon as its rule is met.
+    mode: 'onTouched',
     defaultValues: {
       password: '',
       confirmPassword: ''
@@ -84,10 +87,14 @@ export default function ResetPasswordForm({
           placeholder={t('placeholders.newPassword', { defaultValue: 'Enter a new password' })}
           aria-invalid={errors.password ? true : undefined}
           aria-describedby={errors.password ? passwordErrId : undefined}
-          {...register('password')}
+          {...register('password', {
+            onChange: () => {
+              if (touchedFields.confirmPassword) void trigger('confirmPassword');
+            }
+          })}
         />
         {errors.password && (
-          <p id={passwordErrId} className="text-sm text-destructive">{errors.password.message}</p>
+          <p id={passwordErrId} role="alert" className="text-sm text-destructive">{errors.password.message}</p>
         )}
         <PasswordStrength password={password ?? ''} />
       </div>
@@ -105,7 +112,7 @@ export default function ResetPasswordForm({
           {...register('confirmPassword')}
         />
         {errors.confirmPassword && (
-          <p id={confirmErrId} className="text-sm text-destructive">
+          <p id={confirmErrId} role="alert" className="text-sm text-destructive">
             {errors.confirmPassword.message}
           </p>
         )}
@@ -133,9 +140,9 @@ export default function ResetPasswordForm({
       </button>
 
       <p className="text-center text-sm text-muted-foreground">
-        {t('resetPassword.form.backTo', { defaultValue: 'Back to' })}{' '}
-        <a href="/login" className="font-medium text-primary hover:underline">
-          {t('common.signInLower', { defaultValue: 'sign in' })}
+        {/* The field keeps the focus: its message would push the link from under the pointer, and the click would be lost. */}
+        <a href="/login" onMouseDown={(event) => event.preventDefault()} className="font-medium text-primary hover:underline">
+          {t('common.backToSignIn', { defaultValue: 'Back to sign in' })}
         </a>
       </p>
     </form>

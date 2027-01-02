@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -90,7 +90,16 @@ export default function TicketBudgetCard({ ticketId, summary, onChanged, readOnl
   const [sending, setSending] = useState(false);
 
   // Follow the server: after a save or a reload the inputs show what is stored.
-  useEffect(() => { setHours(initialHours); setAmount(initialAmount); setBudgetError(null); }, [initialHours, initialAmount, ticketId]);
+  // A budget that somebody else saved does not replace what is typed here.
+  const stored = useRef({ ticketId, hours: initialHours, amount: initialAmount });
+  useEffect(() => {
+    const was = stored.current;
+    stored.current = { ticketId, hours: initialHours, amount: initialAmount };
+    const otherTicket = was.ticketId !== ticketId;
+    setHours((typed) => (otherTicket || typed === was.hours ? initialHours : typed));
+    setAmount((typed) => (otherTicket || typed === was.amount ? initialAmount : typed));
+    setBudgetError(null);
+  }, [initialHours, initialAmount, ticketId]);
   useEffect(() => { setRequestOpen(false); }, [ticketId]);
 
   if (!summary) return null;
@@ -127,6 +136,9 @@ export default function TicketBudgetCard({ ticketId, summary, onChanged, readOnl
         successMessage: t('ticketApproval.budget.saved'),
         friendly: approvalFriendly(t),
       });
+      // What was saved is no longer typed text: the field takes the server's form of it.
+      if ('budgetMinutes' in body) stored.current.hours = hours;
+      if ('budgetAmount' in body) stored.current.amount = amount;
       onChanged();
     } catch (err) {
       handleActionError(err, t('ticketApproval.budget.saveFailed'));
@@ -316,7 +328,7 @@ export default function TicketBudgetCard({ ticketId, summary, onChanged, readOnl
             <textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} className={`${inputClass} mt-0.5`} data-testid="ticket-budget-request-message" />
           </label>
           {requestError && <p className="text-[11px] text-destructive" data-testid="ticket-budget-request-error">{requestError}</p>}
-          <button type="button" onClick={() => void sendRequest()} disabled={sending} className="w-full rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50" data-testid="ticket-budget-request-submit">
+          <button type="button" onClick={() => void sendRequest()} disabled={sending} className="w-full rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50" data-testid="ticket-budget-request-submit">
             {sending ? t('common:states.saving') : t('ticketApproval.request.submit')}
           </button>
         </div>

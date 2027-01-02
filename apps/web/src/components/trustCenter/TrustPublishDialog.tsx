@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { Dialog } from '@/components/shared/Dialog';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
@@ -35,6 +36,7 @@ export default function TrustPublishDialog({ open, onClose, orgId, orgFetch, pag
     (key: string, vars?: Record<string, unknown>) => t(/* i18n-dynamic */ `orgRecord.trust.${key}`, vars ?? {}),
     [t],
   );
+  const titleId = useId();
   const recorded = !page.isPartnerHome && !!page.publicationAuthorizedBy;
   const [changing, setChanging] = useState(false);
   const [authorized, setAuthorized] = useState(false);
@@ -47,6 +49,7 @@ export default function TrustPublishDialog({ open, onClose, orgId, orgFetch, pag
 
   const needsAttestation = !page.isPartnerHome && (!recorded || changing);
   const name = authorizedBy.trim();
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && needsAttestation && name !== '', busy, onClose });
   const canConfirm = !busy && (!needsAttestation || (authorized && name.length > 0));
 
   const submit = async () => {
@@ -91,8 +94,10 @@ export default function TrustPublishDialog({ open, onClose, orgId, orgFetch, pag
   };
 
   return (
-    <Dialog open={open} onClose={busy ? () => undefined : onClose} title={tr('publish.title')} maxWidth="md">
+    <>
+    <Dialog open={open} onClose={requestClose} title={tr('publish.title')} labelledBy={titleId} maxWidth="md">
       <div className="space-y-4 p-6" data-testid="trust-publish-dialog">
+        <h2 id={titleId} className="text-base font-semibold">{tr('publish.title')}</h2>
         <p className="text-sm text-muted-foreground">
           {tr('publish.intro', { indexable: searchIndexable ? tr('publish.indexableSuffix') : '' })}
         </p>
@@ -144,7 +149,7 @@ export default function TrustPublishDialog({ open, onClose, orgId, orgFetch, pag
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={busy}
             className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
             data-testid="trust-publish-cancel"
@@ -163,5 +168,7 @@ export default function TrustPublishDialog({ open, onClose, orgId, orgFetch, pag
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

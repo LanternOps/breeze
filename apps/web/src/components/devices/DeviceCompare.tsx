@@ -56,6 +56,7 @@ import {
   type TimeRange,
 } from './deviceCompareData';
 import { buildCsv, buildPdfHtml, type ReportSection } from './deviceCompareExport';
+import { useChartWidth } from '@/hooks/usePrinting';
 import { useDeviceReads } from './useDeviceReads';
 import { DeviceMenuOnDemand } from './DeviceMenu';
 
@@ -184,6 +185,7 @@ export default function DeviceCompare(props: DeviceCompareProps = {}) {
 
 function DeviceCompareContent({ timezone }: DeviceCompareProps) {
   const { t } = useTranslation("devices");
+  const chartWidth = useChartWidth();
   const osLabels: Record<OSType, string> = {
     windows: t("deviceCompare.operatingSystems.windows"),
     macos: t("deviceCompare.operatingSystems.macos"),
@@ -1052,7 +1054,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                   {t("deviceCompare.noPerformanceDataAvailable")}{" "}
                 </div>
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer width={chartWidth} height="100%">
                   <LineChart data={performance.rows}>
                     <CartesianGrid
                       strokeDasharray="3 3"
@@ -1095,6 +1097,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                     <Legend />
                     {chartLines.map((line) => (
                       <Line
+                        isAnimationActive={false}
                         key={line.key}
                         type="monotone"
                         dataKey={line.value}

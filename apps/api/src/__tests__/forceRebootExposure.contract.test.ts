@@ -39,6 +39,7 @@ const ALLOWED: Record<string, string> = {
   'services/forceReboot.ts': 'version gate, argv, step-up digest',
   'routes/devices/forceReboot.ts': 'the one route that queues it',
   'openapi.ts': 'documents the route and the type',
+  'services/deviceEventFeed.ts': 'the name shown for the command in the activities of a device',
 };
 
 // The literal, or the `CommandTypes.FORCE_REBOOT` constant (so wiring the

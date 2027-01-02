@@ -18,7 +18,7 @@ const DAY = '2026-02-08T10:00:00Z';
 /** Headings that show the name of their own text ("Details Title"). */
 const HEADINGS = [
   'eventViewer.detailsTitle', 'sessionHistoryPage.detailsTitle', 'remoteFilesPage.errorTitle',
-  'remoteTerminalPage.errorTitle', 'vncViewerPage.sessionTitle',
+  'vncViewerPage.sessionTitle',
 ];
 const SELF_NAMED = /title|titel|título|titre|titolo|başlığı/i;
 const files = import.meta.glob<Record<string, never>>('/src/locales/*/remote.json', { eager: true, import: 'default' });

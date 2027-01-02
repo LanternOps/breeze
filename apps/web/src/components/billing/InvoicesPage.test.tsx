@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoicesPage from './InvoicesPage';
@@ -184,6 +184,18 @@ describe('InvoicesPage', () => {
     fireEvent.click(drafts);
     expect(chosenStatus()).toBe('draft');
     await waitFor(() => expect(lastQuery()).toMatchObject({ status: 'draft' }));
+  });
+
+  it('a figure reads the list once, and the totals with it', async () => {
+    wireDefault();
+    render(<InvoicesPage />);
+    await screen.findByTestId('invoices-table-row-inv-1');
+    fetchMock.mockClear();
+    fireEvent.click(screen.getByTestId('invoices-drafts-card'));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ status: 'draft' }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(listQueries()).toEqual([expect.objectContaining({ status: 'draft' })]);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/invoices/totals'))).toHaveLength(1);
   });
 
   it('teaches on a genuinely empty list, and offers the first invoice', async () => {
@@ -462,6 +474,17 @@ describe('InvoicesPage', () => {
       await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
       expect(screen.queryByRole('heading', { level: 1, name: 'Invoices' })).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 2, name: 'Invoices' })).toBeInTheDocument();
+    });
+
+    it('takes the name from the record: it reads no organizations, and the create dialog names the one', async () => {
+      wireDefault();
+      render(<InvoicesPage lockedOrgId="org-1" lockedOrgName="Name of the record" />);
+      await waitFor(() => expect(screen.getByTestId('invoices-table')).toBeInTheDocument());
+      fireEvent.click(screen.getByTestId('invoices-assemble-open'));
+      const orgSelect = screen.getByTestId('invoices-assemble-org') as HTMLSelectElement;
+      expect(orgSelect.value).toBe('org-1');
+      expect(within(orgSelect).getByText('Name of the record')).toBeInTheDocument();
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/orgs/organizations'))).toEqual([]);
     });
 
     // The org list is a single, server-default-sized page — a partner with

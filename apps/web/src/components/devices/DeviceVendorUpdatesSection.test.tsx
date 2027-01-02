@@ -370,14 +370,20 @@ describe('DeviceVendorUpdatesSection', () => {
     await within(root).findByTestId('vendor-updates-run-run-1');
     const previous = within(root).getByTestId('vendor-updates-history-previous');
     const next = within(root).getByTestId('vendor-updates-history-next');
-    expect(previous).toBeDisabled();
-    expect(next).toBeEnabled();
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
+    expect(next).not.toHaveAttribute('aria-disabled');
 
     await userEvent.click(next);
     await within(root).findByTestId('vendor-updates-run-run-6');
     expect(within(root).queryByTestId('vendor-updates-run-run-1')).toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(`/devices/${DEVICE_ID}/oem-updates/history?limit=5&offset=5`);
-    expect(within(root).getByTestId('vendor-updates-history-next')).toBeDisabled();
+    // The pressed button keeps the focus and does nothing any more.
+    expect(next).toHaveFocus();
+    expect(next).toBeEnabled();
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    const reads = fetchMock.mock.calls.length;
+    await userEvent.click(next);
+    expect(fetchMock).toHaveBeenCalledTimes(reads);
 
     await userEvent.click(within(root).getByTestId('vendor-updates-history-previous'));
     await within(root).findByTestId('vendor-updates-run-run-1');
