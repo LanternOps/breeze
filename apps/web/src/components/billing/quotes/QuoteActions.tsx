@@ -7,6 +7,7 @@ import { runAction, handleActionError, mayHaveHappened, ActionError } from '../.
 import { reportActionError } from '../../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../../lib/unknownOutcome';
 import ReadFailed from '../../shared/ReadFailed';
+import { SECOND_LOOK_MS } from '../shared/secondLook';
 import { gotNoAnswer } from '../shared/lostDraft';
 import { useReadAgain } from '../shared/useReadAgain';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
@@ -741,6 +742,11 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       // Read first whether it was sent after all, before the same button is
       // offered again.
       if (gotNoAnswer(err) || mayHaveHappened(err)) await refresh();
+      // The server may still be at it. A copy is on no read, so there is nothing to wait for.
+      if (gotNoAnswer(err) && !resendMode) {
+        await new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); });
+        if (!sentAlreadyRef.current) await refresh();
+      }
     } finally {
       setSending(false);
     }

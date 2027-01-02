@@ -23,6 +23,9 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigat
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
+// A short wait, so that the tests need not sit through the real one.
+vi.mock('./secondLook', () => ({ SECOND_LOOK_MS: 60 }));
+
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   ({ ok: status < 400, status, statusText: '', headers: new Headers(headers), json: async () => payload, blob: vi.fn() }) as unknown as Response;
@@ -33,7 +36,7 @@ const row = (over: Record<string, unknown>) => ({
   createdBy: 'user-1', createdAt: new Date(Date.now() - 3_600_000).toISOString(), ...over,
 });
 
-type Answer = 'ok' | 'lost before' | 'lost after' | 'refused' | 'gateway' | 'slow';
+type Answer = 'ok' | 'late' | 'lost before' | 'lost after' | 'refused' | 'gateway' | 'slow';
 let answers: Answer[];
 let rows: ReturnType<typeof row>[];
 let made: number;
@@ -61,6 +64,8 @@ beforeEach(() => {
       };
       if (answer === 'refused') return json({ error: 'Not for this organization', code: 'NO' }, 409);
       if (answer === 'lost before') throw new TypeError('Failed to fetch');
+      // The gateway gives up, and the server makes the draft after the first look.
+      if (answer === 'late') { setTimeout(make, 30); return json(null, 504); }
       if (answer === 'slow') return new Promise<Response>((resolve) => { finish = () => resolve(make()); });
       const response = make();
       if (answer === 'lost after') throw new TypeError('Failed to fetch');
@@ -122,6 +127,19 @@ describe.each(surfaces)('$name without an answer', ({ name, submit, notice, url,
     expect(made).toBe(1);
     expect(posts).toBe(1);
     expect(screen.queryByTestId(notice)).toBeNull();
+    expect(messages()).toEqual(says ? [{ type: 'success', message: success }] : []);
+  });
+
+  it('the server is still at it when the list is read first: the second look finds the draft', async () => {
+    answers = ['late'];
+    await open();
+    press();
+    await settle();
+    expect(screen.queryByText(/there is no new draft in it/)).toBeNull();
+    press();
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(`${url}new-1`));
+    expect(posts).toBe(1);
+    expect(made).toBe(1);
     expect(messages()).toEqual(says ? [{ type: 'success', message: success }] : []);
   });
 
@@ -300,4 +318,9 @@ describe('a draft that is found when its window or its page is gone', () => {
     expect(messages()).toHaveLength(2);
     expect(navigateTo).not.toHaveBeenCalled();
   });
+});
+
+it('waits three seconds before it looks again', async () => {
+  const { SECOND_LOOK_MS } = await vi.importActual<typeof import('./secondLook')>('./secondLook');
+  expect(SECOND_LOOK_MS).toBe(3_000);
 });

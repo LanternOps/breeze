@@ -113,6 +113,18 @@ describe('a quote whose send has no answer', () => {
     expect(posts()).toBe(2);
   });
 
+  it('a gateway gives up while the server is still at it: nothing is denied, and the second look finds the send', async () => {
+    server.write = () => { setTimeout(() => { server.doc = scheduled(); }, 1_000); return json(null, 504); };
+    await compose();
+    expect(screen.queryByTestId('quote-send-lost')).toBeNull();
+    expect(screen.getByTestId('quote-send-stale')).toHaveTextContent('it is not known whether this was sent');
+    fireEvent.click(confirm());
+    expect(await screen.findByTestId('quote-send-undo')).toBeInTheDocument();
+    expect(screen.queryByTestId('quote-send-confirm')).toBeNull();
+    expect(messages()).toEqual([expect.stringContaining('nothing was sent again')]);
+    expect(posts()).toBe(1);
+  });
+
   it('reads again when the window comes back, and on Retry', async () => {
     server.write = () => { unreadable(); return lost(); };
     await compose();

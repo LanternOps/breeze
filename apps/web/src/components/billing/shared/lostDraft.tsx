@@ -5,6 +5,7 @@ import { ActionError } from '../../../lib/runAction';
 import { isUnknownOutcome } from '../../../lib/unknownOutcome';
 import ReadFailed from '../../shared/ReadFailed';
 import { showToast } from '../../shared/Toast';
+import { SECOND_LOOK_MS } from './secondLook';
 import { serverAhead } from './serverAhead';
 import { useReadAgain } from './useReadAgain';
 
@@ -22,6 +23,8 @@ interface Search<Row> {
   onMissing: () => void;
   /** "Not known" was said: not twice. */
   told?: boolean;
+  /** No draft is denied by a read before this moment. */
+  lookAgainAt?: number;
 }
 
 /** What a clock that is a little fast may be off by, where the answer does not say the server's time. */
@@ -49,7 +52,7 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     return () => { onPage.current = false; };
   }, []);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (): Promise<void> => {
     const current = search.current;
     if (!current) return;
     setPhase('reading');
@@ -75,6 +78,12 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     const found = rows.find((row) => Date.parse(row.createdAt) >= since
       && (!userId || !row.createdBy || row.createdBy === userId)
       && current.matches(row));
+    const wait = (current.lookAgainAt ?? 0) - Date.now();
+    if (!found && wait > 0) {
+      current.lookAgainAt = 0;
+      await new Promise((resolve) => { setTimeout(resolve, Math.min(wait, SECOND_LOOK_MS)); });
+      return search.current === current ? run() : undefined;
+    }
     search.current = null;
     setPhase(found ? null : 'missing');
     if (found) { current.onFound(found); return; }
@@ -82,7 +91,7 @@ export function useLostDraft<Row extends DraftRow>(userId: string | undefined, s
     current.onMissing();
   }, [userId]);
 
-  const look = useCallback((next: Search<Row>) => { search.current = next; return run(); }, [run]);
+  const look = useCallback((next: Search<Row>) => { search.current = { ...next, lookAgainAt: Date.now() + SECOND_LOOK_MS }; return run(); }, [run]);
   const clear = useCallback(() => { search.current = null; setPhase(null); }, []);
   useReadAgain(phase === 'failed', run);
   return useMemo(() => ({ phase, waiting: phase === 'reading' || phase === 'failed', look, retry: run, clear }), [phase, look, run, clear]);
