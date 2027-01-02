@@ -21,6 +21,8 @@ import { devicePatches, patches, patchPolicies } from '../../db/schema';
 import { createDevice, createIntegrationTestClient } from './db-utils';
 import { buildUserApp } from './patchPerTenantFixtures';
 
+// What a request starts with: jit is off for its database role (ensureAppRole).
+const DEFAULTS = 'on/off';
 const SETTINGS = sql<string>`current_setting('enable_nestloop') || '/' || current_setting('jit')`;
 const probe = vi.hoisted(() => ({ fail: false, afterView: [] as string[] }));
 
@@ -74,7 +76,7 @@ it.each<[string, Record<string, string>]>([
   const text = await res.text();
   expect(res.status, text).toBe(200);
   expect(JSON.parse(text).data.map((row: { inferredOs: string }) => row.inferredOs)).toEqual(['off/off']);
-  expect(probe.afterView).toEqual(['on/on']);
+  expect(probe.afterView).toEqual([DEFAULTS]);
 });
 
 it('leaves no connection with the settings when the page query fails', async () => {
@@ -82,5 +84,5 @@ it('leaves no connection with the settings when the page query fails', async () 
   expect((await Promise.all(Array.from({ length: 5 }, () => read()))).map((res) => res.status)).toEqual(Array(5).fill(500));
   probe.fail = false;
   expect((await Promise.all(Array.from({ length: 20 }, () => read()))).map((res) => res.status)).toEqual(Array(20).fill(200));
-  expect(probe.afterView).toEqual(Array(20).fill('on/on'));
+  expect(probe.afterView).toEqual(Array(20).fill(DEFAULTS));
 });

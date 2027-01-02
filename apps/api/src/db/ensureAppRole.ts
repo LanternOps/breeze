@@ -67,6 +67,12 @@ export async function ensureAppRole(): Promise<boolean> {
     const escapedPassword = password.replace(/'/g, "''");
     await client.unsafe(`ALTER ROLE breeze_app WITH PASSWORD '${escapedPassword}'`);
 
+    // RLS predicates inflate plan costs past jit_above_cost, so short reads
+    // pay more to compile than to run. Only a speed setting: never fail boot.
+    await client
+      .unsafe('ALTER ROLE breeze_app SET jit = off')
+      .catch((err) => console.warn('[ensure-app-role] could not turn jit off for breeze_app:', err));
+
     // 3. Grant CONNECT on whichever database we are currently attached to
     //    (don't hardcode "breeze" — the compose file allows POSTGRES_DB to be
     //    overridden). TEMPORARY too, explicitly: the AI chargeback monthly
