@@ -8,4 +8,5 @@ import { textsForEachFile } from '../textsForEachFile.mjs';
 export default mergeConfig(config, {
   root: fileURLToPath(new URL('../../../../', import.meta.url)),
   plugins: [textsForEachFile({ everywhere: true })],
+  test: { setupFiles: ['src/lib/i18n/trial/setup.ts'] },
 });

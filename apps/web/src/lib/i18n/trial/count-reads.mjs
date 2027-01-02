@@ -18,7 +18,7 @@ const rows = {};
 const todo = PAGES.filter(({ path }) => only === '' || only.split(',').includes(path));
 await Promise.all(Array.from({ length: 4 }, async () => {
   for (let target = todo.shift(); target; target = todo.shift()) {
-    const context = await browser.newContext({ baseURL: `http://127.0.0.1:${PORT}`, locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: `https://127.0.0.1:${PORT}`, locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
     const page = await context.newPage();
     const stage = await setStage(page, { signedIn: !target.signedOut });
     const scripts = [];

@@ -12,6 +12,7 @@ import {
   setLocale,
   syncDocumentLocaleMetadata,
 } from './index';
+import { addTexts, englishTexts } from './loadedTexts';
 import { LOCALE_STORAGE_KEY, type LocalePreference } from '../appearance';
 import { setPageItemPrefix } from '../pageItemName';
 
@@ -393,5 +394,30 @@ describe('i18n runtime (namespaced, lazy locales)', () => {
         containerB.remove();
       }
     });
+  });
+});
+
+describe('texts that arrive while the page speaks another language', () => {
+  const whole = englishTexts.quick;
+
+  afterEach(async () => {
+    await applyLocale('en');
+    addTexts({ quick: whole });
+  });
+
+  it('follow in that language, and the page is drawn again', async () => {
+    delete (englishTexts as Record<string, unknown>).quick;
+    await applyLocale('it-IT');
+    const [key] = Object.entries(whole).find(([, value]) => typeof value === 'string')!;
+    expect(i18n.hasResourceBundle('it-IT', 'quick')).toBe(false);
+
+    const drawn = vi.fn();
+    i18n.on('languageChanged', drawn);
+    addTexts({ quick: whole });
+    expect(i18n.t(`quick:${key}`)).toBe(whole[key]);
+    await vi.waitFor(() => expect(drawn).toHaveBeenCalledWith('it-IT'));
+    i18n.off('languageChanged', drawn);
+    expect(i18n.hasResourceBundle('it-IT', 'quick')).toBe(true);
+    expect(i18n.t(`quick:${key}`)).toBe(i18n.getResource('it-IT', 'quick', key));
   });
 });
