@@ -5,13 +5,14 @@ import { Dialog } from '@/components/shared/Dialog';
 import MissingFieldsHint from '@/components/shared/MissingFieldsHint';
 import { StepUpSmsSend, useStepUpSms } from '@/components/shared/StepUpSmsSend';
 import { readBody, useRead } from '@/components/shared/states';
-import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
+import { withRequestLimit } from '@/hooks/requestLimit';
+import { fetchAllOrganizations } from '@/lib/fetchAllOrganizations';
 import { fetchAllPages } from '@/lib/fetchAllPages';
-import { fetchAllSites } from '@/lib/fetchAllSites';
 import { mintStepUpGrant, StepUpMintError } from '@/lib/mfaStepUp';
 import { discoverMoveStepUpTier, type MoveStepUpTier } from '@/lib/moveStepUpTier';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, mayHaveHappened, runAction } from '@/lib/runAction';
+import { sortByDisplayName } from '@/lib/sortByDisplayName';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { moveToOrgFriendly, moveToOrgRequestBody, type MoveToOrgResource } from './moveToOrg';
 import SiteAccessFields, { type SiteAccessLevel } from './SiteAccessFields';
@@ -106,9 +107,13 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
   const movable = user.status === 'active';
 
   // Not the switcher's organization: the person and their keys belong to the whole partner.
-  const orgs = useRead(movable ? '/orgs/organizations' : null, (url) =>
-    fetchAllOrganizationsFrom<OrgRow>(url, { skipOrgIdInjection: true }, { strictShape: true }),
-  );
+  const orgs = useRead(movable ? '/orgs/organizations' : null, (url, signal) =>
+    fetchAllOrganizations<OrgRow>(
+      (page, limit) => withRequestLimit(signal, async (limited) =>
+        readBody(await fetchWithAuth(`${url}?page=${page}&limit=${limit}`, { signal: limited, skipOrgIdInjection: true }))),
+      { strictShape: true },
+    ),
+  { eachRequest: true });
   const targets = (orgs.data ?? []).filter((o) => TARGET_STATUSES.has(o.status));
   const target = org ?? targets.find((o) => o.id === chosenOrgId);
   const orgName = target?.name ?? '';
@@ -119,9 +124,13 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
     return (body.data ?? []).filter((role) => role.scope === 'organization');
   });
   const canReadSites = can('sites', 'read');
-  const sites = useRead(canReadSites ? readFor('/orgs/sites?organizationId=') : null, (url) =>
-    fetchAllSites<{ id: string; name: string }>(url, { orgIdOverride: target?.id }, { strictShape: true }),
-  );
+  const sites = useRead(canReadSites ? readFor('/orgs/sites?organizationId=') : null, async (url, signal) =>
+    sortByDisplayName(await fetchAllPages<{ id: string; name: string }>(
+      (page, limit) => withRequestLimit(signal, async (limited) =>
+        readBody(await fetchWithAuth(`${url}&page=${page}&limit=${limit}`, { signal: limited, orgIdOverride: target?.id }))),
+      { aliasKeys: ['sites'], strictShape: true },
+    ) ?? []),
+  { eachRequest: true });
   const sso = useRead(readFor('/sso/providers?orgId='), async (url, signal) => {
     const body = await readBody<{ data?: { status: string; enforceSSO: boolean }[] }>(
       await fetchWithAuth(url, { signal, orgIdOverride: target?.id }),
@@ -130,12 +139,12 @@ export default function MoveUserToOrgDialog({ user, org, onClose, onMoved, onLis
   });
   const keys = useRead(target && can('organizations', 'read') ? '/api-keys?status=active' : null, async (url, signal) => {
     const all = await fetchAllPages<ApiKeyRow>(
-      async (page, limit) =>
-        readBody(await fetchWithAuth(`${url}&page=${page}&limit=${limit}`, { signal, skipOrgIdInjection: true })),
+      (page, limit) => withRequestLimit(signal, async (limited) =>
+        readBody(await fetchWithAuth(`${url}&page=${page}&limit=${limit}`, { signal: limited, skipOrgIdInjection: true }))),
       { strictShape: true, onTruncated: () => { throw new Error('the list of API keys is not complete'); } },
     );
     return (all ?? []).filter((key) => key.createdBy === user.id);
-  });
+  }, { eachRequest: true });
 
   const kept = (keys.data ?? []).filter((key) => key.principalType === 'service');
   const revoked = (keys.data ?? []).filter((key) => key.principalType !== 'service');

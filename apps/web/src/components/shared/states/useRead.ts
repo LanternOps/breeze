@@ -38,6 +38,11 @@ export interface UseReadOptions<T> {
    * is given a signal. Longer only where the server is known to need it.
    */
   timeoutMs?: number;
+  /**
+   * For a loader that sends one request after another and gives each of them the limit
+   * (`withRequestLimit`, around the request and its body): the whole read then has none.
+   */
+  eachRequest?: boolean;
 }
 
 /** The parsed body of a response, or its `LoadError` thrown for `useRead` to draw. */
@@ -50,7 +55,7 @@ export async function readBody<T>(res: Response): Promise<T> {
  * One read of one page part. `key` names what is read (its URL will do): what
  * was read for another key is never shown, and an answer that comes after the
  * key changed is dropped. A null key reads nothing. A read without an answer
- * fails as a timeout (`timeoutMs`).
+ * fails as a timeout (`timeoutMs`, `eachRequest`).
  */
 export function useRead<T>(key: string | null, load: (key: string, signal: AbortSignal) => Promise<T>, options: UseReadOptions<T> = {}): Read<T> {
   const [attempt, setAttempt] = useState(0);
@@ -69,6 +74,7 @@ export function useRead<T>(key: string | null, load: (key: string, signal: Abort
       return undefined;
     }
     const request = createCancellableRequest(optionsRef.current.timeoutMs);
+    if (optionsRef.current.eachRequest) request.settle();
     const scope = orgScopeStamp();
     setLoading(true);
     // Once: what the loader says after the time was up is no answer any more.
