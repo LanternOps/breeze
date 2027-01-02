@@ -127,7 +127,11 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const [emailRefused, setEmailRefused] = useState(false);
   const closeInvite = () => { setInviteOpen(false); setEmail(''); setName(''); setMessage(''); setEmailRefused(false); };
   const inviteTyped = inviteOpen && [email, name, message].some((text) => text.trim() !== '');
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: inviteTyped, busy: inviting, onClose: closeInvite });
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: inviteTyped, busy: inviting, onClose: closeInvite,
+    // The settings page knows the same text and asks for another tab itself.
+    closesOnHash: onDirty ? false : undefined,
+  });
   useReportDirty(inviteTyped, onDirty);
 
   const pendingCount = users.filter((u) => u.effectiveStatus === 'pending_setup').length;

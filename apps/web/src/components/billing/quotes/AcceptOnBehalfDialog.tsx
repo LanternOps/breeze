@@ -141,6 +141,7 @@ export default function AcceptOnBehalfDialog({ open, onClose, quote, lines, reci
     dirty: open && !overlapNotice && (method !== 'verbal' || reference !== '' || signerName !== ''
       || signerEmail !== openedEmail || evidenceFile !== null),
     busy: submitting,
+    closesOnHash: false,
     onClose,
   });
 

@@ -29,6 +29,7 @@ export default function SupportModal({ open, onClose }: Props) {
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: subject.trim() !== '' || message.trim() !== '',
     busy: submitting,
+    closesOnHash: false,
     onClose: closeEmpty,
   });
 

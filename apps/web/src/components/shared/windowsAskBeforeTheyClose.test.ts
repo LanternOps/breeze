@@ -25,14 +25,14 @@ const SEARCH = 'the only text field is a search field';
 const NO_HOOK: Record<string, string> = {
   // In work, in a change of their own.
   'devices/DeviceVulnerabilitiesTab.tsx': IN_WORK,
-  'devices/MoveDeviceOrgDialog.tsx': IN_WORK,
   'pam/PamRuleModal.tsx': IN_WORK,
-  'remote/EventViewer.tsx': IN_WORK,
   'vulnerabilities/VulnBulkActionModal.tsx': IN_WORK,
 
   // Nothing that a person would have to write again.
   'configurationPolicies/featureTabs/RemediationScriptPicker.tsx': SEARCH,
   'devices/LinkGroupAddMemberDialog.tsx': SEARCH,
+  'devices/MoveDeviceOrgDialog.tsx': 'choices and a code of six digits',
+  'remote/EventViewer.tsx': 'the text fields stand on the page: a search and the number of an event to filter by',
   'devices/DeviceCompare.tsx': 'the only text field shows a link to copy',
   'devices/AddDeviceModal.tsx': 'the only text field shows a link to copy; the rest are choices and a number of devices',
   'layout/CommandPalette.tsx': SEARCH,

@@ -243,6 +243,9 @@ that belongs to this object missing from its record?
   - A window that goes to another page after a save calls `release()` first.
   - A window inside a page that already holds the same text passes
     `holdsPage: false`.
+  - Back to another hash of the same page asks in the window's own dialog. A
+    window that stays open over such a step, or shows its text again, passes
+    `closesOnHash: false`, or a function that says which change closes it.
   - `apps/web/src/components/shared/windowsAskBeforeTheyClose.test.ts` holds
     this rule. A window that needs no question stands there with the reason.
     It reads a `ConfirmDialog` with a text field too. Where the first question

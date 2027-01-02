@@ -242,7 +242,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
    * says more of it. The new read also overtakes one that began before the answer.
    */
   const revoked = (request: ElevationRequest, answer?: RevokeAnswer) => {
-    // The question can be left while it is sent; the next one stays.
+    // Only this question: the next one stays.
     setRevoking((asked) => (asked?.id === request.id ? null : asked));
     if (scopeNow.current !== scope) return;
     if (answer) {

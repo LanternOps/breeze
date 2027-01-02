@@ -129,7 +129,8 @@ export default function NetworkChangesPanel({
       throw failure;
     }
     setOpened((now) => (now?.change.id === id ? { ...now, change: { ...now.change, linkedDeviceId: deviceId } } : now));
-    await readAgain();
+    // Not awaited: the window hears at once that the link is made.
+    void readAgain();
   };
 
   const rowsOf = useCallback(

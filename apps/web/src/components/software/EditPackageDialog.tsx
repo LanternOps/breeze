@@ -101,7 +101,7 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
 
   const changes = changesOf(before, form);
   const changed = Object.keys(changes).length > 0;
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty: changed, busy: saving, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: changed, busy: saving, closesOnHash: false, onClose });
   const missing = form.name.trim() ? [] : [t("common:labels.name")];
   const addressProblem = (field: (typeof ADDRESSES)[number]): string | null => {
     const next = changes[field];

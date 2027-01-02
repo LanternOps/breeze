@@ -258,6 +258,7 @@ export default function InvoiceSendComposer({
     dirty: open && (to !== prefilledTo || cc !== '' || subject !== '' || message !== '' || !includePdf
       || (appendixChoice !== null && appendixChoice !== (defaultDeviceAppendix ?? false))),
     busy: sending,
+    closesOnHash: false,
     onClose,
   });
 

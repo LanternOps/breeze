@@ -361,6 +361,7 @@ export default function SoftwareCatalog() {
     dirty: wizardUnfinished,
     busy: wizardCreating,
     onClose: closeDeployWizard,
+    closesOnHash: false,
     question: {
       title: i18n.t("policies:software.deploymentWizard.discardTitle"),
       message: discardQuestion,

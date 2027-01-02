@@ -284,6 +284,7 @@ export default function ImpactWeightsDrawer({
       (key) => minutesToSeconds(parseDraftMinutes(values[key])) !== minutesToSeconds(parseDraftMinutes(opened[key])),
     ),
     busy: busy !== null,
+    closesOnHash: false,
     onClose,
   });
 

@@ -37,6 +37,7 @@ export default function TemplateDetailsDialog({ open, name, description, saving,
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: open && (nextName !== initial.name || nextDescription !== initial.description),
     busy: saving,
+    closesOnHash: false,
     onClose,
   });
 
