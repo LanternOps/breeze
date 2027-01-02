@@ -1319,7 +1319,8 @@ const namespaceDuplicateBaselines = {
     'ticketImport.json': 3,
     // +1 (#13496): assistConversation.relatedTicket is "Ticket {{number}}", the same
     // word as English in this locale.
-    'tickets.json': 15, // W07: Breeze Assist and Email (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
+    // +1 (#14905): ticketsPage.bulk.fieldOutcome "{{field}}: {{outcome}}" only joins two translated parts.
+    'tickets.json': 16, // W07: Breeze Assist and Email (pinned below); +2 #14903 ticketRecord object and heading: "ticket" is this catalog's own word
     'toolSources.json': 1,
     // +1: topology `counts` "{{nodes}} · {{edges}}" only joins two translated plurals; locale-invariant.
     // +2 (grouped overview): grouped.mac 'MAC' and grouped.gateway 'Gateway' are identical it-IT cognates/acronyms.

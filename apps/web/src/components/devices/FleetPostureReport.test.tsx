@@ -218,6 +218,28 @@ describe('FleetPostureReport', () => {
       expect(screen.getByText(/retry/i)).toBeTruthy();
     });
   });
+
+  it('says in the language of the page that the report could not be loaded', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      fetchWithAuthMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<FleetPostureReport />);
+      const error = await screen.findByTestId('posture-error');
+      expect(error).toHaveTextContent('Der Statusbericht konnte nicht geladen werden');
+      expect(error).toHaveTextContent('Erneut versuchen');
+      expect(error).not.toHaveTextContent(/fetch|connect|server/i);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('offers no retry to a person who may not read it', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({}, false, 403));
+    render(<FleetPostureReport />);
+    expect(await screen.findByTestId('posture-error')).toHaveTextContent('Access denied');
+    expect(within(screen.getByTestId('posture-error')).queryByRole('button')).toBeNull();
+  });
 });
 
 describe('words per category (F1)', () => {

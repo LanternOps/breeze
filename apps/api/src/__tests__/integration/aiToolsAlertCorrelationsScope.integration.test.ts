@@ -29,18 +29,21 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 
 import { withDbAccessContext, type DbAccessContext } from '../../db';
 import { alertCorrelationGroups, alertCorrelationMembers, alertCorrelations, alerts, devices, mlFeedbackEvents } from '../../db/schema';
 import { registerAlertCorrelationTools } from '../../services/aiToolsAlertCorrelations';
+import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
 import { clearPermissionCache } from '../../services/permissions';
 import type { AuthContext } from '../../middleware/auth';
 import type { AiTool } from '../../services/aiTools';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
+
+vi.mock('../../services/mlFeedbackEmitters', { spy: true });
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -291,4 +294,26 @@ describe('groups derived from alert links when none is persisted', () => {
     expect(await run(f, 'orgAll', 'manage_alert_correlations', { action: 'acknowledge_group', groupId: randomUUID() }))
       .toMatchObject({ code: 'NOT_FOUND' });
   });
+
+  runDb('a group with more alerts than the driver can bind is acknowledged, then resolved', async () => {
+    // One savepoint and insert per alert: minutes at this size, and not what is tested here.
+    const label = vi.mocked(emitAlertStateFeedback).mockResolvedValue();
+    onTestFinished(() => { label.mockReset(); });
+    await db().execute(sql`
+      WITH linked AS (
+        INSERT INTO alerts (org_id, device_id, severity, title, status)
+        SELECT org_id, device_id, 'low', 'linked', 'active' FROM alerts, generate_series(1, 65600) WHERE id = ${f.aIn}
+        RETURNING id)
+      INSERT INTO alert_correlations (parent_alert_id, child_alert_id, correlation_type, confidence)
+      SELECT id, ${f.aOut}, 'temporal', '0.90' FROM linked`);
+    const statuses = async () => db().select({ status: alerts.status, count: sql<number>`count(*)::int` })
+      .from(alerts).where(eq(alerts.orgId, f.o1)).groupBy(alerts.status);
+
+    for (const [action, status] of [['acknowledge_group', 'acknowledged'], ['resolve_group', 'resolved']]) {
+      expect(await run(f, 'orgAll', 'manage_alert_correlations', { action, groupId: f.aOut }))
+        .toMatchObject({ action, updated: 65603, skipped: 0 });
+      expect(await statuses()).toEqual([{ status, count: 65603 }]);
+    }
+    expect(await alertStatus(f.aO2)).toBe('active');
+  }, 300_000);
 });

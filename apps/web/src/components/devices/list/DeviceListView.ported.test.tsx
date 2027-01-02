@@ -222,6 +222,7 @@ beforeEach(() => {
   window.localStorage.clear();
   useAuthStore.setState({
     user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
+    tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` },
   } as never);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
 });

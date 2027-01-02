@@ -1,13 +1,12 @@
 // The review-list bar above the Devices list while a reviewed group is chosen
 // (#13824 A3b): each count opens its set (ui-coherence rule 5), and a note says
 // which of the group's fields the device reports itself.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { GROUP_ADMISSION_STATES, type GroupAdmissionState } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
-import { applyOrgSwitch, keepHashAcrossOrgSwitch } from '../../../lib/orgSwitch';
+import { applyOrgSwitch } from '../../../lib/orgSwitch';
 import { FILTER_FIELDS } from '../../filters/filterFields';
 import { EntityLink } from '../../shared/EntityLink';
-import { reviewHashAcrossOrgSwitch } from './admissionHash';
 import { admissionStateLabel } from './AdmissionCell';
 import type { ReviewList } from './useReviewList';
 
@@ -22,8 +21,7 @@ const chip = 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 t
 export function AllOrgsReviewNote() {
   const { t } = useTranslation('devices');
   const [switching, setSwitching] = useState(false);
-  // The switch keeps the hash, which names the group and the admission filter.
-  useEffect(() => keepHashAcrossOrgSwitch(() => reviewHashAcrossOrgSwitch(window.location.hash)), []);
+  // The switch keeps the hash, which names the group and the admission filter (useDeviceListReview).
   const selectAll = async () => {
     setSwitching(true);
     try {
@@ -64,9 +62,6 @@ export function AdmissionReviewBar({ review, filter, orgFilter, onFilter }: {
   onFilter: (next: GroupAdmissionState | null, orgId?: string) => void;
 }) {
   const { t } = useTranslation('devices');
-  useEffect(() => (review.partnerWide
-    ? keepHashAcrossOrgSwitch(() => reviewHashAcrossOrgSwitch(window.location.hash))
-    : undefined), [review.partnerWide]);
   const labels = review.fields.map((key) => FILTER_FIELDS.find((f) => f.key === key)?.label ?? key);
   const chipClass = (on: boolean) => `${chip} ${on ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-muted'}`;
   return (
