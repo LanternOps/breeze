@@ -103,10 +103,10 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
   const mayChange = useMayChange('invoices', 'write');
   // The payment settings have a route of their own, and Save sends each part only with its right.
   const canManageAutopay = can('billing', 'manage');
-  // Reading them asks for both rights too: without one of them no second attempt helps.
+  // Either right opens the read. Without both it is refused, and no second attempt helps.
   const mayReadInvoices = useMayChange('invoices', 'read');
   const mayManageBilling = useMayChange('billing', 'manage');
-  const mayReadPayments = mayReadInvoices && mayManageBilling;
+  const mayReadPayments = mayReadInvoices || mayManageBilling;
   const { t, i18n } = useTranslation('billing');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
