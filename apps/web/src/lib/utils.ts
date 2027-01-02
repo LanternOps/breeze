@@ -247,23 +247,3 @@ export function gapPxClass(gap: number): string {
   const clamped = clamp(Math.round(toFiniteNumber(gap)), 0, 64);
   return `u-gap-px-${clamped}`;
 }
-
-export function gridColStartClass(start: number): string {
-  const clamped = clamp(Math.round(toFiniteNumber(start)), 1, 24);
-  return `u-col-start-${clamped}`;
-}
-
-export function gridColSpanClass(span: number): string {
-  const clamped = clamp(Math.round(toFiniteNumber(span)), 1, 24);
-  return `u-col-span-${clamped}`;
-}
-
-export function gridRowStartClass(start: number): string {
-  const clamped = clamp(Math.round(toFiniteNumber(start)), 1, 200);
-  return `u-row-start-${clamped}`;
-}
-
-export function gridRowSpanClass(span: number): string {
-  const clamped = clamp(Math.round(toFiniteNumber(span)), 1, 24);
-  return `u-row-span-${clamped}`;
-}
