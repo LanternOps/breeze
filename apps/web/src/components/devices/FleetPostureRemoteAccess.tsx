@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { ChevronDown, ChevronRight, ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -16,18 +16,24 @@ export type RemoteAccessFinding = {
   deviceCount: number;
 };
 
+type Props = {
+  found: RemoteAccessFinding[];
+  linkOrgs: boolean;
+  /** The products that are open, held by the page: this box goes while the report is read again. */
+  opened: ReadonlySet<string>;
+  onOpenedChange: (opened: ReadonlySet<string>) => void;
+};
+
 /** The separately installed remote-access products: a line for each, which opens the organizations it was found at. */
-export function FleetPostureRemoteAccess({ found, linkOrgs }: { found: RemoteAccessFinding[]; linkOrgs: boolean }) {
+export function FleetPostureRemoteAccess({ found, linkOrgs, opened, onOpenedChange }: Props) {
   const { t } = useTranslation("devices");
   const printing = usePrinting();
   const id = useId();
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (product: string) =>
-    setOpened((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(product)) next.add(product);
-      return next;
-    });
+  const toggle = (product: string) => {
+    const next = new Set(opened);
+    if (!next.delete(product)) next.add(product);
+    onOpenedChange(next);
+  };
 
   const byProduct = new Map<string, RemoteAccessFinding[]>();
   for (const f of found) byProduct.set(f.product, [...(byProduct.get(f.product) ?? []), f]);

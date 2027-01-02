@@ -194,6 +194,7 @@ export default function FleetPostureReport() {
   // What the person opened or closed; the others follow their place in the list.
   const [sectionChoice, setSectionChoice] = useState<Record<string, boolean>>({});
   const chooseSection = (orgId: string, open: boolean) => setSectionChoice((prev) => ({ ...prev, [orgId]: open }));
+  const [openedProducts, setOpenedProducts] = useState<ReadonlySet<string>>(new Set());
   // Out-of-order guard: rapid category/window switches fire overlapping
   // fetches; only the latest request may commit state, otherwise a slower
   // older response would render under the newer selection.
@@ -487,7 +488,7 @@ export default function FleetPostureReport() {
           )}
 
           {foundRemoteAccess.length > 0 && category !== "remoteAccess" && (
-            <FleetPostureRemoteAccess found={foundRemoteAccess} linkOrgs={opens.org} />
+            <FleetPostureRemoteAccess found={foundRemoteAccess} linkOrgs={opens.org} opened={openedProducts} onOpenedChange={setOpenedProducts} />
           )}
 
           {manyOrgs && (

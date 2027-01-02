@@ -181,6 +181,24 @@ describe('FleetPostureReport', () => {
     expect(callout.textContent).not.toMatch(/orphan/i);
   });
 
+  it('keeps the opened products of the remote-access box over a Refresh', async () => {
+    const org = (product: string) => ({
+      orgId: 'org-1', totalDevices: 1, neverScanned: 0, stale: 0, scannedNoneDetected: 0, detectedDevices: 1, freshDetectedDevices: 1,
+      products: [{ product, status: 'active', deviceCount: 1, freshDeviceCount: 1 }],
+    });
+    mockSummaries(summaryPayload({ orgs: [org('ScreenConnect')] }), { data: { ...raEmpty.data, orgs: [org('Splashtop')] } });
+    render(<FleetPostureReport />);
+    const open = () => screen.getAllByTestId('posture-orphan-product').map((button) => button.getAttribute('aria-expanded'));
+    fireEvent.click((await screen.findAllByTestId('posture-orphan-product'))[1]!);
+    expect(open()).toEqual(['false', 'true']);
+
+    const reads = fetchWithAuthMock.mock.calls.length;
+    fireEvent.click(screen.getByTestId('posture-refresh'));
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.length).toBeGreaterThan(reads));
+    await screen.findByTestId('posture-orphan-callout');
+    expect(open()).toEqual(['false', 'true']);
+  });
+
   // The agent files ScreenConnect under RMM (agent/internal/mgmtdetect/signatures.go),
   // Splashtop under remote access: the box reads both.
   const found = (category: string, product: string) => ({
