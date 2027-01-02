@@ -210,7 +210,7 @@ export default function DnsSecurityIntegrationsTab() {
     return () => controller.abort();
   }, [fetchIntegrations, scopeKey]);
 
-  const pointedIsHere = integrations.some(({ id }) => id === pointedAt);
+  const pointedIsHere = filter.found.some(({ id }) => id === pointedAt);
   useEffect(() => {
     if (pointedIsHere && pointedRow.current) scrollWithinNearest(pointedRow.current);
   }, [pointedIsHere, pointedAt]);

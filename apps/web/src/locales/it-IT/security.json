@@ -2309,7 +2309,7 @@
     "byName": "Cerca per nome",
     "byNameOrOrganization": "Cerca per nome o organizzazione",
     "failedOnly": "Solo con sincronizzazione non riuscita",
-    "shown": "{{shown}} di {{total}} mostrati",
+    "shown": "Visualizzazione di {{shown}} su {{total}}",
     "objects": {
       "integrations": "integrazioni",
       "policies": "criteri"

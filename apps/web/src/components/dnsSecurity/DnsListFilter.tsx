@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatNumber } from '@/lib/i18n/format';
@@ -24,6 +25,9 @@ export function useDnsListFilter<Row extends { name: string; orgId: string }>(
   const found = rows.filter((row) => (!failedOnly || syncFailed(row))
     && (row.name.toLowerCase().includes(needle) || (names.get(row.orgId)?.includes(needle) ?? false)));
   const active = needle !== '' || failedOnly;
+  // A list of one needs no narrowing. Once there, the search stays: it is not taken from under the person who clears it.
+  const offered = useRef(false);
+  if (rows.length > 1 || active) offered.current = true;
   return {
     found,
     total: rows.length,
@@ -31,8 +35,7 @@ export function useDnsListFilter<Row extends { name: string; orgId: string }>(
     failedOnly,
     withOrganization,
     active,
-    /** A list of one needs no narrowing, but a filter that is set can always be taken away. */
-    offered: rows.length > 1 || active,
+    offered: offered.current,
     setSearch: (next: string) => setParams({ search: next || null }),
     setFailedOnly: (next: boolean) => setParams({ failed: next ? '1' : null }),
     clear: () => setParams({ search: null, failed: null }),

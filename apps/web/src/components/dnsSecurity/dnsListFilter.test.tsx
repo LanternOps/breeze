@@ -8,6 +8,9 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
 
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest: vi.fn() }));
+
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import DnsSecurityIntegrationsTab from './DnsSecurityIntegrationsTab';
@@ -87,6 +90,25 @@ describe.each(TABS)('the list of DNS %s', (tab, Tab, shown) => {
     expect(shown()).toEqual([]);
   });
 
+  it('keeps the search box while it is used on a list of one', async () => {
+    window.history.replaceState(null, '', `/security/dns#${tab}&search=gate`);
+    serve({ integrations: integrations.slice(0, 1), policies: policies.slice(0, 1) });
+    render(<Tab />);
+    fireEvent.keyDown(await screen.findByTestId('dns-list-search'), { key: 'Escape' });
+    expect(window.location.hash).toBe(`#${tab}`);
+    expect(screen.getByTestId('dns-list-search')).toBeInTheDocument();
+  });
+
+  it('leaves the focus in the list after "Clear filters"', async () => {
+    window.history.replaceState(null, '', `/security/dns#${tab}&search=nothing`);
+    render(<Tab />);
+    const clear = await screen.findByTestId('dns-list-no-match-clear-filters');
+    clear.focus();
+    fireEvent.click(clear);
+    await waitFor(() => expect(shown()).toHaveLength(3));
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  });
+
   it('offers nothing to narrow a list of one', async () => {
     serve({ integrations: integrations.slice(0, 1), policies: policies.slice(0, 1) });
     render(<Tab />);
@@ -101,4 +123,32 @@ it('an integration that is being deleted is none with a failed sync', async () =
   serve({ integrations: [...integrations, { ...integrations[1], id: 'd', isActive: false, lastSyncStatus: 'deleting' }] });
   render(<DnsSecurityIntegrationsTab />);
   await waitFor(() => expect(TABS[0][2]()).toEqual(['b']));
+});
+
+it('a policy that is being repaired stays in the list of the failed ones until it is closed', async () => {
+  window.history.replaceState(null, '', '/security/dns#policies&failed=1&policy=b');
+  view(true);
+  let status = 'error';
+  vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) => {
+    if (init?.method === 'PATCH') status = 'pending';
+    return { ok: true, status: 200, statusText: '', json: async () => ({ data: policies.map((policy) => (policy.id === 'b' ? { ...policy, syncStatus: status } : policy)) }) } as unknown as Response;
+  });
+  render(<DnsSecurityPoliciesTab />);
+  fireEvent.change(await screen.findByLabelText(/Add domains/), { target: { value: 'new.example.com' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(screen.getByTestId('dns-policy-sync-b')).toHaveAttribute('data-sync-state', 'pending'));
+  expect(TABS[1][2]()).toEqual(['b']);
+  fireEvent.click(screen.getByRole('button', { expanded: true }));
+  expect(TABS[1][2]()).toEqual([]);
+});
+
+it('an integration that the address points at is scrolled to once the search no longer hides it', async () => {
+  window.history.replaceState(null, '', '/security/dns#integrations&integration=b&search=branch');
+  view(true);
+  serve();
+  render(<DnsSecurityIntegrationsTab />);
+  await waitFor(() => expect(TABS[0][2]()).toEqual(['c']));
+  expect(scrollWithinNearest).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByTestId('dns-list-search'), { key: 'Escape' });
+  await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledWith(document.querySelector('[data-focus-row="b"]')));
 });

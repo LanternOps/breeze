@@ -1732,7 +1732,7 @@
       "devices": "Dispositivos",
       "devicesHelp": "Escolha os dispositivos a serem verificados.",
       "devicesChosen": "Dispositivos escolhidos: {{chosen}} de no máximo {{max}}",
-      "devicesTooMany": "Dispositivos escolhidos: {{chosen}}. Uma verificação aceita no máximo {{max}}. Remova {{over}}; outra verificação pode incluir o restante."
+      "devicesTooMany": "Dispositivos escolhidos: {{chosen}}. Uma varredura aceita no máximo {{max}}. Remova {{over}}; outra varredura pode incluir o restante."
     },
     "actions": {
       "creating": "Criando...",

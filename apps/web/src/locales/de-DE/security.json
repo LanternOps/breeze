@@ -1732,7 +1732,7 @@
       "devices": "Geräte",
       "devicesHelp": "Wählen Sie die zu scannenden Geräte aus.",
       "devicesChosen": "Gewählte Geräte: {{chosen}} von höchstens {{max}}",
-      "devicesTooMany": "Gewählte Geräte: {{chosen}}. Ein Scan nimmt höchstens {{max}}. Entfernen Sie {{over}}; ein weiterer Scan kann den Rest übernehmen."
+      "devicesTooMany": "Gewählte Geräte: {{chosen}}. Ein Scan umfasst höchstens {{max}} Geräte. Entfernen Sie {{over}}; ein weiterer Scan kann den Rest übernehmen."
     },
     "actions": {
       "creating": "Erstellen...",
