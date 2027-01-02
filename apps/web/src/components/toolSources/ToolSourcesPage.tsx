@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { navigateTo } from '@/lib/navigation';
 import { Plus } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useMayChange } from '../settings/PermissionFieldset';
@@ -180,7 +181,7 @@ export default function ToolSourcesPage() {
               setCreating(false);
               // Straight to the detail page: a freshly created source has a
               // discovery job queued and nothing to show in the list yet.
-              window.location.href = `/settings/tool-sources/${saved.id}`;
+              void navigateTo(`/settings/tool-sources/${saved.id}`);
             }}
           />}
         </ToolSourceDialog>
