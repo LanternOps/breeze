@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../stores/auth';
 import { BackupTabStrip, useBackupTab } from '../components/backup/BackupTabStrip';
 
 // The tab strip shows as many tabs as fit; jsdom has no widths of its own.
@@ -20,6 +21,7 @@ function Strip() {
 
 describe('usePageHistory on a page with a tab strip', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { id: 'u1', email: 'user@example.com', name: 'User', permissions: [{ resource: '*', action: '*' }] } } as never);
     window.history.replaceState({ index: 3, scrollX: 0, scrollY: 0 }, '', '/backup');
   });
 

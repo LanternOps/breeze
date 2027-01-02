@@ -140,7 +140,7 @@ describe('PartnerSettingsPage drill-down layout (#9790 W4, spec §5.5, §6)', ()
   });
 
   it('with the right to change organizations the same edit can be saved', async () => {
-    authState.user.permissions = [{ resource: 'organizations', action: 'write' }];
+    authState.user.permissions = [{ resource: 'organizations', action: 'read' }, { resource: 'organizations', action: 'write' }];
     const user = await renderPage('#company');
     await user.type(await screen.findByDisplayValue('Acme MSP'), ' Ltd');
     expect(screen.getByTestId('partner-settings-save')).toBeEnabled();

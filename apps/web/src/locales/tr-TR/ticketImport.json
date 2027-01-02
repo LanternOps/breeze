@@ -3,7 +3,7 @@
     "title": "Biletleri içe aktar",
     "subtitle": "Başka bir yardım masasındaki biletleri Breeze'e, her seferinde bir kaynaktan aktarın.",
     "loading": "Yükleniyor…",
-    "denied": "Bilet içe aktarma, tüm kuruluşlara erişimi olan iş ortağı yöneticilerine açıktır.",
+    "denied": "Biletleri içe aktarmak için kuruluşları görüntüleme ve düzenleme izni ve tüm kuruluşlara erişim gerekir.",
     "back": "Biletlere dön",
     "allSources": "Tüm kaynaklar",
     "currentSource": "Kaynak: {{label}}",

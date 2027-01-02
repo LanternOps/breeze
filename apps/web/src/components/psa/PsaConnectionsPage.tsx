@@ -20,6 +20,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { isCount } from '../shared/list/usePagedRead';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { PageHeader } from '../shared/PageHeader';
+import AccessDenied from '../shared/AccessDenied';
 import { useTranslation } from 'react-i18next';
 import { Plug, Plus } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
@@ -196,7 +197,14 @@ function ConnectionTestResult({ result }: { result: TestResult }) {
   );
 }
 
-export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsPageProps = {}) {
+/** The connections and their tickets are read with organizations:read. */
+export default function PsaConnectionsPage(props: PsaConnectionsPageProps = {}) {
+  const { permissions, can } = usePermissions();
+  if (permissions && !can('organizations', 'read')) return <AccessDenied testId="psa-access-denied" />;
+  return <PsaConnections {...props} />;
+}
+
+function PsaConnections({ embedded = false }: PsaConnectionsPageProps) {
   usePageHistory();
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -207,6 +215,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // The server refused the list: reading it again would be refused again.
+  const [denied, setDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedConnection, setSelectedConnection] = useState<PsaConnection | null>(null);
   const [selectedConnectionDetails, setSelectedConnectionDetails] = useState<PsaConnectionDetails | null>(null);
@@ -261,6 +271,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       if (!quiet) setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth('/psa/connections');
+      if (response.status === 403) {
+        if (request === listRequestRef.current) setDenied(true);
+        return;
+      }
       if (!response.ok) {
         throw new Error(stableT('longTail.psa.PsaConnectionsPage.errors.fetchConnections'));
       }
@@ -516,6 +530,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       </div>
     );
   }
+
+  if (denied) return <AccessDenied testId="psa-access-denied" />;
 
   if (error && connections.length === 0) {
     return (

@@ -3,7 +3,7 @@
     "title": "Import tickets",
     "subtitle": "Bring tickets from another help desk into Breeze, one source at a time.",
     "loading": "Loading…",
-    "denied": "Ticket import is available to partner administrators with access to all organizations.",
+    "denied": "To import tickets, you need permission to view and edit organizations and access to all organizations.",
     "back": "Back to tickets",
     "allSources": "All sources",
     "currentSource": "Source: {{label}}",

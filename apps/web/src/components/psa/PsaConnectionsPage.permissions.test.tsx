@@ -88,3 +88,45 @@ it('Test connection is reached through Edit, with organizations:write', async ()
   fireEvent.click(await psaEdit());
   expect(await screen.findByTestId('psa-test-connection')).toBeInTheDocument();
 });
+
+describe.each([['standalone', false], ['embedded', true]] as const)('a person who may not read the connections, %s', (_where, embedded) => {
+  const refused = () => {
+    expect(screen.getByTestId('psa-access-denied')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add connection' })).toBeNull();
+  };
+
+  it('gets "no access" at once, and nothing is asked', async () => {
+    signIn(['devices:read']);
+    render(<PsaConnectionsPage embedded={embedded} />);
+    refused();
+    await Promise.resolve();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('gets "no access" from a refusal of the server, whether the permissions are known or not', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: 'Permission denied' }), { status: 403 }));
+    signIn(['organizations:read']);
+    const { unmount } = render(<PsaConnectionsPage embedded={embedded} />);
+    await screen.findByTestId('psa-access-denied');
+    refused();
+    unmount();
+
+    signIn(undefined);
+    render(<PsaConnectionsPage embedded={embedded} />);
+    expect(screen.queryByTestId('psa-access-denied')).toBeNull();
+    await screen.findByTestId('psa-access-denied');
+    refused();
+  });
+
+  it('a failed read is still one to try again', async () => {
+    let answer = () => new Response('{}', { status: 500 });
+    fetchMock.mockImplementation(async (url: string) => (url === '/psa/connections' ? answer() : json({ data: [] })));
+    signIn(['organizations:read']);
+    render(<PsaConnectionsPage embedded={embedded} />);
+    const again = await screen.findByRole('button', { name: /try again/i });
+    answer = () => json({ data: [CONNECTION] });
+    fireEvent.click(again);
+    expect(await psaRow('Service desk')).toBeInTheDocument();
+  });
+});

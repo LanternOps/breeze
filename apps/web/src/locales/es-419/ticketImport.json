@@ -3,7 +3,7 @@
     "title": "Importar tickets",
     "subtitle": "Traiga los tickets de otra mesa de ayuda a Breeze, un origen a la vez.",
     "loading": "Cargando…",
-    "denied": "La importación de tickets está disponible para los administradores del socio con acceso a todas las organizaciones.",
+    "denied": "Para importar tickets, necesita permiso para ver y editar organizaciones y acceso a todas las organizaciones.",
     "back": "Volver a los tickets",
     "allSources": "Todos los orígenes",
     "currentSource": "Origen: {{label}}",

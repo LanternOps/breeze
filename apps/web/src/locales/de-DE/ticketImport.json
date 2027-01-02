@@ -3,7 +3,7 @@
     "title": "Tickets importieren",
     "subtitle": "Übernehmen Sie Tickets aus einem anderen Helpdesk in Breeze, jeweils eine Quelle.",
     "loading": "Wird geladen…",
-    "denied": "Der Ticketimport steht Partneradministratoren mit Zugriff auf alle Organisationen zur Verfügung.",
+    "denied": "Zum Importieren von Tickets benötigen Sie die Berechtigung, Organisationen anzuzeigen und zu bearbeiten, und Zugriff auf alle Organisationen.",
     "back": "Zurück zu den Tickets",
     "allSources": "Alle Quellen",
     "currentSource": "Quelle: {{label}}",

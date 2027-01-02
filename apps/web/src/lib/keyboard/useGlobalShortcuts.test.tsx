@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const navigateToMock = vi.hoisted(() => vi.fn(async () => 'soft' as const));
 vi.mock('@/lib/navigation', () => ({ navigateTo: navigateToMock }));
 
+import { useAuthStore } from '../../stores/auth';
 import { useUiStore } from '../../stores/uiStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useRegisterDirtyForm } from './useRegisterDirtyForm';
@@ -24,6 +25,8 @@ function press(key: string, init: Partial<KeyboardEventInit> & { target?: EventT
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // May do everything: who is offered what is in shortcutAccess.test.tsx.
+  useAuthStore.setState({ user: { id: 'u1', email: 'user@example.com', name: 'User', permissions: [{ resource: '*', action: '*' }] } } as never);
   navigateToMock.mockClear();
   resetTypingCadence();
   window.sessionStorage.clear();

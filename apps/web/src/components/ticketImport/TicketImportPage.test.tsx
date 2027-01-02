@@ -6,15 +6,14 @@ const { fetchMock, toastMock, authState, claimsState, orgStore } = vi.hoisted(()
   orgStore: { organizations: [] as unknown[], organizationsFailure: null as string | null, fetchOrganizations: vi.fn() },
   fetchMock: vi.fn(),
   toastMock: vi.fn(),
-  authState: { canManagePartnerWide: true as boolean | undefined },
+  authState: { canManagePartnerWide: true as boolean | undefined, permissions: undefined as { resource: string; action: string }[] | undefined },
   claimsState: {
     value: { status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: '1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9' } } as unknown,
   },
 }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchMock,
-  useAuthStore: (selector: (s: { user: { id: string; canManagePartnerWide?: boolean } }) => unknown) =>
-    selector({ user: { id: 'user-me', canManagePartnerWide: authState.canManagePartnerWide } }),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { id: 'user-me', ...authState } }),
 }));
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => claimsState.value }));
 vi.mock('../../stores/orgStore', () => ({
@@ -54,6 +53,7 @@ beforeEach(() => {
     organizations: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Acme', status: 'active' }], organizationsFailure: null,
   });
   authState.canManagePartnerWide = true;
+  authState.permissions = [{ resource: '*', action: '*' }];
   claimsState.value = { status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: '1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9' } };
   setHash('');
 });
@@ -73,6 +73,38 @@ describe('TicketImportPage — access (#8313 W6)', () => {
     expect(screen.getByTestId('ticket-import-denied')).toBeInTheDocument();
     await Promise.resolve();
     expect(importReads()).toHaveLength(0);
+  });
+
+  // The reads ask for organizations:read, every step that changes something for organizations:write.
+  it.each([
+    ['only reads organizations', [{ resource: 'organizations', action: 'read' }]],
+    ['has neither permission', [{ resource: 'tickets', action: 'write' }]],
+    ['may edit organizations but not read them', [{ resource: 'organizations', action: 'write' }]],
+  ])('refuses a partner administrator who %s, reads nothing and names what is missing', async (_name, permissions) => {
+    authState.permissions = permissions;
+    route();
+    render(<TicketImportPage />);
+    expect(screen.getByTestId('ticket-import-denied')).toHaveTextContent('permission to view and edit organizations');
+    expect(screen.getByTestId('ticket-import-denied')).toHaveTextContent('access to all organizations');
+    await Promise.resolve();
+    expect(importReads()).toHaveLength(0);
+  });
+
+  it('opens with both permissions', async () => {
+    authState.permissions = [{ resource: 'organizations', action: 'read' }, { resource: 'organizations', action: 'write' }];
+    route();
+    render(<TicketImportPage />);
+    expect(screen.queryByTestId('ticket-import-denied')).toBeNull();
+    await waitFor(() => expect(importReads()).not.toHaveLength(0));
+  });
+
+  it('waits while the permissions are not known yet', () => {
+    authState.permissions = undefined;
+    authState.canManagePartnerWide = undefined;
+    route();
+    render(<TicketImportPage />);
+    expect(screen.getByTestId('ticket-import-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-import-denied')).toBeNull();
   });
 
   it('refuses an organization or system session', () => {
