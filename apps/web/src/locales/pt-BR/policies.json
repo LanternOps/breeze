@@ -17,7 +17,14 @@
       "loadSaved": "Carregar as configurações salvas",
       "saveMine": "Salvar as minhas mesmo assim",
       "unreadTitle": "Não foi possível ler as configurações salvas",
-      "unreadMessage": "Nada foi enviado. Não se sabe se outra pessoa alterou estas configurações enquanto você as editava. Salvar agora pode substituir essas alterações."
+      "unreadMessage": "Nada foi enviado. Não se sabe se outra pessoa alterou estas configurações enquanto você as editava. Salvar agora pode substituir essas alterações.",
+      "policyUnknown": "Nenhuma resposta chegou, por isso não se sabe se a política foi criada.",
+      "policyChecking": "Procurando a política.",
+      "policyCheckFailed": "A verificação não foi concluída. Ela será repetida quando a conexão voltar ou quando você retornar a esta janela.",
+      "buttonsWait": "Até lá, os botões aqui aguardam.",
+      "removeNotSaved": "Nenhuma resposta chegou e as configurações não foram removidas. Remova-as novamente.",
+      "removeNotKnown": "Nenhuma resposta chegou, por isso não se sabe se as configurações foram removidas.",
+      "removeDiffers": "As configurações não foram removidas e outra pessoa as alterou. O que está salvo agora é mostrado aqui."
     },
     "assignmentsTab": {
       "windows": "Windows",

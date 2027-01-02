@@ -17,7 +17,14 @@
       "loadSaved": "Kayıtlı ayarları yükle",
       "saveMine": "Yine de benimkileri kaydet",
       "unreadTitle": "Kayıtlı ayarlar okunamadı",
-      "unreadMessage": "Hiçbir şey gönderilmedi. Siz düzenlerken başka birinin bu ayarları değiştirip değiştirmediği bilinmiyor. Şimdi kaydederseniz onun değişiklikleri kaybolabilir."
+      "unreadMessage": "Hiçbir şey gönderilmedi. Siz düzenlerken başka birinin bu ayarları değiştirip değiştirmediği bilinmiyor. Şimdi kaydederseniz onun değişiklikleri kaybolabilir.",
+      "policyUnknown": "Yanıt gelmediği için politikanın oluşturulup oluşturulmadığı bilinmiyor.",
+      "policyChecking": "Politika aranıyor.",
+      "policyCheckFailed": "Denetim tamamlanamadı. Bağlantı geri geldiğinde veya bu pencereye döndüğünüzde yinelenir.",
+      "buttonsWait": "Buradaki düğmeler o zamana kadar bekler.",
+      "removeNotSaved": "Yanıt gelmedi ve ayarlar kaldırılmadı. Yeniden kaldırın.",
+      "removeNotKnown": "Yanıt gelmediği için ayarların kaldırılıp kaldırılmadığı bilinmiyor.",
+      "removeDiffers": "Ayarlar kaldırılmadı ve başka biri onları değiştirdi. Şu anda kayıtlı olanlar burada gösteriliyor."
     },
     "assignmentsTab": {
       "windows": "Windows",

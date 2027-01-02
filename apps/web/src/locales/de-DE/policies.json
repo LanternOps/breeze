@@ -17,7 +17,14 @@
       "loadSaved": "Gespeicherte Einstellungen laden",
       "saveMine": "Meine trotzdem speichern",
       "unreadTitle": "Die gespeicherten Einstellungen konnten nicht gelesen werden",
-      "unreadMessage": "Es wurde nichts gesendet. Es ist nicht bekannt, ob jemand anderes diese Einstellungen geändert hat, während Sie sie bearbeitet haben. Beim Speichern könnten diese Änderungen ersetzt werden."
+      "unreadMessage": "Es wurde nichts gesendet. Es ist nicht bekannt, ob jemand anderes diese Einstellungen geändert hat, während Sie sie bearbeitet haben. Beim Speichern könnten diese Änderungen ersetzt werden.",
+      "policyUnknown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Richtlinie erstellt wurde.",
+      "policyChecking": "Die Richtlinie wird gesucht.",
+      "policyCheckFailed": "Die Prüfung ist nicht gelungen. Sie wird wiederholt, sobald die Verbindung wieder da ist oder Sie zu diesem Fenster zurückkehren.",
+      "buttonsWait": "Bis dahin warten die Schaltflächen hier.",
+      "removeNotSaved": "Es kam keine Antwort, und die Einstellungen wurden nicht entfernt. Entfernen Sie sie erneut.",
+      "removeNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Einstellungen entfernt wurden.",
+      "removeDiffers": "Die Einstellungen wurden nicht entfernt, und jemand anderes hat sie geändert. Hier steht, was jetzt gespeichert ist."
     },
     "assignmentsTab": {
       "windows": "Windows",

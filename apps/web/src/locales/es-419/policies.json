@@ -17,7 +17,14 @@
       "loadSaved": "Cargar la configuración guardada",
       "saveMine": "Guardar los míos de todos modos",
       "unreadTitle": "No se pudo leer la configuración guardada",
-      "unreadMessage": "No se envió nada. No se sabe si otra persona cambió esta configuración mientras usted la editaba. Si guarda ahora, podría reemplazar esos cambios."
+      "unreadMessage": "No se envió nada. No se sabe si otra persona cambió esta configuración mientras usted la editaba. Si guarda ahora, podría reemplazar esos cambios.",
+      "policyUnknown": "No llegó respuesta, por lo que no se sabe si la política se creó.",
+      "policyChecking": "Se está buscando la política.",
+      "policyCheckFailed": "La comprobación no se pudo completar. Se repetirá cuando vuelva la conexión o cuando regrese a esta ventana.",
+      "buttonsWait": "Hasta entonces, los botones de aquí esperan.",
+      "removeNotSaved": "No llegó respuesta y la configuración no se quitó. Quítela de nuevo.",
+      "removeNotKnown": "No llegó respuesta, por lo que no se sabe si la configuración se quitó.",
+      "removeDiffers": "La configuración no se quitó y otra persona la cambió. Aquí se muestra lo que está guardado ahora."
     },
     "assignmentsTab": {
       "windows": "Windows",

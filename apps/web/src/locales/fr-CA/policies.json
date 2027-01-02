@@ -17,7 +17,14 @@
       "loadSaved": "Charger les paramètres enregistrés",
       "saveMine": "Enregistrer les miens quand même",
       "unreadTitle": "Les paramètres enregistrés n’ont pas pu être lus",
-      "unreadMessage": "Rien n’a été envoyé. On ne sait pas si quelqu’un d’autre a modifié ces paramètres pendant que vous les modifiiez. Enregistrer maintenant pourrait remplacer ces modifications."
+      "unreadMessage": "Rien n’a été envoyé. On ne sait pas si quelqu’un d’autre a modifié ces paramètres pendant que vous les modifiiez. Enregistrer maintenant pourrait remplacer ces modifications.",
+      "policyUnknown": "Aucune réponse n’est revenue : on ne sait donc pas si la politique a été créée.",
+      "policyChecking": "Recherche de la politique en cours.",
+      "policyCheckFailed": "La vérification n’a pas abouti. Elle est répétée au retour de la connexion ou quand vous revenez dans cette fenêtre.",
+      "buttonsWait": "Les boutons ici attendent jusque-là.",
+      "removeNotSaved": "Aucune réponse n’est revenue et les paramètres n’ont pas été retirés. Retirez-les à nouveau.",
+      "removeNotKnown": "Aucune réponse n’est revenue : on ne sait donc pas si les paramètres ont été retirés.",
+      "removeDiffers": "Les paramètres n’ont pas été retirés et quelqu’un d’autre les a modifiés. Ce qui est enregistré maintenant est affiché ici."
     },
     "assignmentsTab": {
       "windows": "Windows",

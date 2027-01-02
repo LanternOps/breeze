@@ -17,7 +17,14 @@
       "loadSaved": "Load the saved settings",
       "saveMine": "Save mine anyway",
       "unreadTitle": "The saved settings could not be read",
-      "unreadMessage": "Nothing was sent. It is not known whether somebody else changed these settings while you were editing. Saving now could replace their changes."
+      "unreadMessage": "Nothing was sent. It is not known whether somebody else changed these settings while you were editing. Saving now could replace their changes.",
+      "policyUnknown": "No answer came back, so it is not known whether the policy was created.",
+      "policyChecking": "Looking for the policy.",
+      "policyCheckFailed": "The check did not succeed. It is repeated when the connection is back or you return to this window.",
+      "buttonsWait": "The buttons here wait until then.",
+      "removeNotSaved": "No answer came back, and the settings were not removed. Remove them again.",
+      "removeNotKnown": "No answer came back, so it is not known whether the settings were removed.",
+      "removeDiffers": "The settings were not removed, and somebody else changed them. What is stored now is shown here."
     },
     "assignmentsTab": {
       "windows": "Windows",

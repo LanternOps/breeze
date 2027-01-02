@@ -402,6 +402,17 @@ describe('somebody else changed the settings before a later save', () => {
 });
 
 describe('leaving, and the keyboard', () => {
+  it('the region that says it stands there before its text', async () => {
+    await openPolicy();
+    const panel = within(screen.getByTestId('config-policy-feature-panel'));
+    const empty = panel.getAllByRole('status').filter((region) => region.textContent === '');
+    server.writeFaults = ['lostAfter'];
+    server.readsDown = true;
+    fireEvent.click(saveButton());
+    const notice = await screen.findByTestId('config-policy-not-known');
+    expect(empty).toContain(within(notice).getByRole('status'));
+  });
+
   it('nothing is sent any more when the person left while the page was reading', async () => {
     serve(createPolicyServer({ policies: [{ ...policyRow }], links: { [POLICY]: [eventLogLink()] } }));
     window.history.replaceState(null, '', `/configuration-policies/${POLICY}#event_log`);
