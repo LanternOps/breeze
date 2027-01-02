@@ -701,6 +701,7 @@ describe('migration filename conventions', () => {
     ['2027-02-19-150000-policy-predicate-canary-tables-3.sql', '2027-03-05-100000-policy-predicate-canary-tables-4.sql'],
     ['2027-03-05-100000-policy-predicate-canary-tables-4.sql', '2027-03-05-150500-policy-predicate-canary-tables-5.sql'],
     ['2027-03-05-150500-policy-predicate-canary-tables-5.sql', '2027-03-05-160500-policy-predicate-canary-tables-6.sql'],
+    ['2027-03-05-160500-policy-predicate-canary-tables-6.sql', '2027-03-06-123000-policy-predicate-canary-tables-7.sql'],
   ])('the migration that adds tables to the start-up pass list is transactional and follows the one before it: %s, %s', (previous, listed) => {
     const dir = path.join(__dirname, '../../migrations');
     const text = readFileSync(path.join(dir, listed), 'utf8');

@@ -47,6 +47,11 @@
  * must restore that state itself AFTER `replayMigration` returns (see
  * `partnerApiReconstructionWatermark`, #6701).
  *
+ * Policies: a replayed file that creates row security policies writes them in
+ * their per-row form, while start-up converts the listed tables
+ * (`breeze_policy_predicate_canary_tables()`). The replay ends with that same
+ * conversion, so the policies are left as start-up leaves them.
+ *
  * `-- @no-transaction` files (`CREATE INDEX CONCURRENTLY` and friends) are
  * refused outright: this helper's single `db.execute(sql.raw(...))` call
  * cannot run one (Postgres rejects `CONCURRENTLY` inside a transaction), and
@@ -112,4 +117,8 @@ export async function replayMigration(fileName: string): Promise<void> {
     assertReplayable(laterFile, laterContent);
     await db.execute(sql.raw(laterContent));
   }
+  await db.execute(sql`CALL public.breeze_policy_predicates_converge(public.breeze_policy_predicate_canary_tables())`);
+  // The procedure skips a table it cannot lock, with only a notice.
+  const [left] = await db.execute<{ n: number }>(sql`SELECT public.breeze_policy_predicates_remaining(public.breeze_policy_predicate_canary_tables())::int AS n`);
+  if (left?.n !== 0) throw new Error(`replayMigration(${fileName}): ${left?.n} listed policies are still in the per-row form.`);
 }

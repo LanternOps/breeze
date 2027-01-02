@@ -121,7 +121,8 @@ describe('start-up policy pass', () => {
       'public.discovery_jobs', 'public.discovery_profiles', 'public.sites', 'public.alerts', 'public.tickets',
       'public.device_vulnerabilities', 'public.device_hardware', 'public.device_network', 'public.device_group_memberships',
       'public.remote_sessions', 'public.security_status', 'public.script_executions', 'public.device_reliability',
-      'public.user_notifications',
+      'public.user_notifications', 'public.partner_export_device_material_state', 'public.partner_export_site_material_state',
+      'public.partner_export_configuration_org_state', 'public.network_topology',
     ]));
     expect(await remainingIn(scratch.owner, listed)).toBeGreaterThan(0);
   });
@@ -210,6 +211,8 @@ describe('start-up policy pass', () => {
     // An open transaction that stored a script's result or an inventory report.
     ['script_executions', 'writer', 'ROW EXCLUSIVE'],
     ['device_hardware', 'writer', 'ROW EXCLUSIVE'],
+    ['partner_export_device_material_state', 'reader', 'ACCESS SHARE'],
+    ['network_topology', 'writer', 'ROW EXCLUSIVE'],
     ['remote_sessions', 'reader', 'ACCESS SHARE'],
   ] as const)('%s held by a %s: it is skipped and logged, a later run converts it', async (name, _who, mode) => {
     const table = `public.${name}`;
@@ -259,6 +262,8 @@ describe('start-up policy pass', () => {
     ['device_vulnerabilities', 'ROW EXCLUSIVE', 'UPDATE public.device_vulnerabilities SET status = status WHERE false'],
     ['script_executions', 'ROW EXCLUSIVE', 'UPDATE public.script_executions SET status = status WHERE false'],
     ['device_hardware', 'ROW EXCLUSIVE', 'UPDATE public.device_hardware SET model = model WHERE false'],
+    ['partner_export_device_material_state', 'ACCESS SHARE', 'SELECT 1 FROM public.partner_export_device_material_state WHERE false'],
+    ['network_topology', 'ROW EXCLUSIVE', 'UPDATE public.network_topology SET vlan = vlan WHERE false'],
     ['remote_sessions', 'ACCESS SHARE', 'UPDATE public.remote_sessions SET status = status WHERE false'],
   ] as const)('a write that queues behind the pass on %s completes while the table is still held', async (name, mode, write) => {
     // Every limit the procedure sets; the last one puts the caller's back.
