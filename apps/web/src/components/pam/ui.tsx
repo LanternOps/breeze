@@ -37,9 +37,12 @@ export const thClass = 'px-4 py-3 font-semibold';
 export const tbodyClass = 'divide-y';
 export const rowClass = 'transition-colors hover:bg-muted/40';
 export const tdClass = 'px-4 py-3';
-/** The cells of the device and of the user: a long name is cut, so that the status stays in view. */
+/**
+ * The cells of the device and of the user have a limit, so that the status stays in view. The name of a
+ * user wraps: after a long domain its end is what tells two people apart.
+ */
 export const tdDeviceClass = `${tdClass} max-w-[200px] font-medium 2xl:max-w-72`;
-export const tdUserClass = `${tdClass} max-w-[160px] truncate 2xl:max-w-60`;
+export const tdUserClass = `${tdClass} min-w-36 max-w-[160px] wrap-anywhere 2xl:max-w-60`;
 /** The column with the row's actions stays in view while a narrow table scrolls sideways. */
 export const thActionsClass = `${thClass} sticky right-0 ${STICKY_HEAD_SHADE}`;
 export const tdActionsClass = `${tdClass} sticky right-0 bg-card whitespace-nowrap text-right`;

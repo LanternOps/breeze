@@ -79,6 +79,15 @@ it.each([
   expect(card.querySelector('.border-t')).toBeNull();
 });
 
+it('who may not change the rules has only the locked switch on the card of a rule', async () => {
+  person.permissions = [{ resource: 'pam', action: 'read' }];
+  render(<PamRulesTab />);
+  const buttons = [...(await screen.findByTestId('pam-rule-card-r1')).querySelectorAll('button')];
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]).toHaveRole('switch');
+  expect(buttons[0]).toBeDisabled();
+});
+
 it('the buttons of a card open the window for its own request', async () => {
   render(<PamRequestsTab liveTick={0} />);
   fireEvent.click(within(await screen.findByTestId('pam-request-card-p')).getByRole('button', { name: /^Respond/ }));

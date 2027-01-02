@@ -411,7 +411,7 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                           <td className={tdDeviceClass}>
                             <RequestDevice request={r} showOrg={showOrg} />
                           </td>
-                          <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
+                          <td className={tdUserClass}>{r.subjectUsername}</td>
                           <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(t, r)}>
                             {requestTarget(t, r)}
                           </td>

@@ -412,7 +412,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                   <td className={tdDeviceClass}>
                     <RequestDevice request={r} showOrg={showOrg} />
                   </td>
-                  <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
+                  <td className={tdUserClass}>{r.subjectUsername}</td>
                   <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
                     {target(r, 'pam-audit')}
                   </td>

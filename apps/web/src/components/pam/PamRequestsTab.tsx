@@ -467,7 +467,7 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
                       <td className={`${tdClass} max-w-44 font-medium 2xl:max-w-72`}>
                         {device(r)}
                       </td>
-                      <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
+                      <td className={tdUserClass}>{r.subjectUsername}</td>
                       <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
                         {target(r, 'pam')}
                       </td>
