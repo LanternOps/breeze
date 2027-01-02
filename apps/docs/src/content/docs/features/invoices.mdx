@@ -66,7 +66,7 @@ Nothing of this is billed or changed by the message. Entries that you may not op
 
 Work can be on more than one draft until one of them is issued. When you assemble work that is on a draft already, Breeze asks first: **Open the draft** takes you to it, and **Make another one** creates a second draft. Of the drafts with the same work only one can be issued. When only part of the work is on a draft, the question says how many items that are; the others are not billed by issuing that draft. If somebody else creates a draft while the question is open, Breeze asks again.
 
-A ticket names the drafts and invoices that hold its work, above **Create invoice**, for everybody who may read invoices and create one.
+A ticket names the drafts and invoices that hold its work, for everybody on the partner's side who may read invoices, also when they may not create one.
 
 Once an invoice is issued, the time entries and parts it billed are locked: their hours, rates, quantities, and prices can no longer be edited (descriptions and notes still can). Void and reissue the invoice if an amount needs to change.
 
@@ -223,7 +223,7 @@ Select invoices using the checkboxes in the invoice list to reveal a bulk action
 | **Issue** | Invoice send; also Invoice write to update lines | Issues the selected draft invoices, and asks first about [time or parts changed after a draft was created](#time-or-parts-changed-after-the-draft-was-created) |
 | **Void** | Invoice send | Prompts for a void reason; applies to all selected issued invoices |
 | **Push to QuickBooks** or **Push to Xero** | Invoice write and accounting manage | Queues the selected invoices for your connected accounting system; shown only with a connection that accepts invoices |
-| **Delete drafts** | Invoice write | Deletes all selected draft invoices. If one of them bills a contract, the question says so: the contract's billing period stays billed and no new invoice is made for it, so correct such a draft instead of deleting it |
+| **Delete drafts** | Invoice write | Deletes all selected draft invoices. If one of them involves a contract, the question names it: if that draft billed the contract's period, the period stays billed and no new invoice is made for it, so correct such a draft instead of deleting it |
 
 Actions run per-item in isolation, so partial success is possible -- a message reports how many succeeded, were skipped, and failed.
 

@@ -10,8 +10,8 @@ interface Asked { ids: string[]; rows: InvoiceSummary[] }
 
 /**
  * The question before the ticked drafts are deleted. Deleting the draft of a
- * contract does not release its billing period, so the question says that, with
- * the drafts it is true for; where that cannot be read, it says that too.
+ * contract does not release a billing period it billed, so the question says that,
+ * with the drafts that involve a contract; where that cannot be read, it says that too.
  */
 export function BulkDeleteQuestion({ asked, records, onClose, onDelete }: {
   /** The question, or null while none is open. */
