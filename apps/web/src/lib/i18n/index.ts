@@ -1,9 +1,9 @@
 // Shared i18next instance for all React islands.
 //
 // Namespaces are auto-registered from apps/web/src/locales/<locale>/<ns>.json:
-// English is bundled eagerly (synchronous first render + fallback language);
-// every other locale is code-split and loaded on demand, so adding thousands
-// of keys does not grow the common island bundle for English users.
+// English is there before the first render (and is the fallback language): all of it
+// (./everyText.ts), or, when the build uses ./textsForEachFile.mjs, the texts that the
+// files of the page name. Every other locale is code-split and loaded on demand.
 //
 // React islands render English on the server (eager resources); the resolved
 // client locale applies after hydration. The `.astro` shells (titles, static
@@ -19,8 +19,12 @@ import {
   type LocalePreference,
 } from '../appearance';
 import { getPageItemPrefix } from '../pageItemName';
+import './everyText';
+import { englishTexts, nameTexts, onTextsAdded } from './loadedTexts';
 
-const eagerEnglish = import.meta.glob('../../locales/en/*.json', { eager: true });
+// The key of the title comes from the page (`titleKey`).
+nameTexts('pages:titles');
+
 const lazyLocales = import.meta.glob([
   '../../locales/*/*.json',
   '!../../locales/en/*.json',
@@ -31,14 +35,8 @@ function parseLocalePath(path: string): { locale: string; ns: string } | null {
   return match ? { locale: match[1], ns: match[2] } : null;
 }
 
-const resources: Resource = { en: {} };
-for (const [path, mod] of Object.entries(eagerEnglish)) {
-  const parsed = parseLocalePath(path);
-  if (!parsed) continue;
-  (resources.en as Record<string, unknown>)[parsed.ns] = (mod as { default: unknown }).default;
-}
-
-const loadedLocales = new Set<string>(['en']);
+/** `de-DE/settings`: the catalogues of other languages that are here. */
+const loadedCatalogues = new Set<string>();
 const localeLoadPromises = new Map<LocalePreference, Promise<void>>();
 // `${ns}:${key}` pairs already reported this session, so a repeatedly
 // re-rendered component with a missing key doesn't spam console/Sentry.
@@ -192,35 +190,53 @@ function startNewFrameInEnglish(event: Event): void {
   }, { once: true });
 }
 
-/** Idempotently load a locale's namespace chunks into i18next. */
-export function loadLocale(locale: LocalePreference): Promise<void> {
-  if (loadedLocales.has(locale)) return Promise.resolve();
+/** The catalogues that the page reads in English and that are not here in `locale`. */
+function missingCatalogues(locale: LocalePreference) {
+  return Object.entries(lazyLocales).flatMap(([path, load]) => {
+    const parsed = parseLocalePath(path);
+    if (parsed?.locale !== locale || !(parsed.ns in englishTexts) || loadedCatalogues.has(`${locale}/${parsed.ns}`)) return [];
+    return [{ ns: parsed.ns, load }];
+  });
+}
 
+/** Idempotently load into i18next, in `locale`, the catalogues that the page reads. */
+export function loadLocale(locale: LocalePreference): Promise<void> {
   const inFlight = localeLoadPromises.get(locale);
   if (inFlight) return inFlight;
+  if (missingCatalogues(locale).length === 0) return Promise.resolve();
 
-  const entries = Object.entries(lazyLocales).filter(
-    ([path]) => parseLocalePath(path)?.locale === locale
-  );
-  const loadPromise = Promise.all(
-    entries.map(async ([path, loader]) => {
-      const parsed = parseLocalePath(path);
-      if (!parsed) return;
-      const mod = (await loader()) as { default: Record<string, unknown> };
-      i18next.addResourceBundle(locale, parsed.ns, mod.default, true, true);
-    })
-  )
-    .then(() => {
-      loadedLocales.add(locale);
-    })
-    .finally(() => {
-      if (localeLoadPromises.get(locale) === loadPromise) {
-        localeLoadPromises.delete(locale);
-      }
-    });
+  const load = async () => {
+    // Again and again: a part that arrives meanwhile can bring a catalogue more.
+    for (let missing = missingCatalogues(locale); missing.length > 0; missing = missingCatalogues(locale)) {
+      await Promise.all(missing.map(async ({ ns, load: loader }) => {
+        const mod = (await loader()) as { default: Record<string, unknown> };
+        i18next.addResourceBundle(locale, ns, mod.default, true, true);
+        loadedCatalogues.add(`${locale}/${ns}`);
+      }));
+    }
+  };
+  const loadPromise = load().finally(() => {
+    if (localeLoadPromises.get(locale) === loadPromise) {
+      localeLoadPromises.delete(locale);
+    }
+  });
 
   localeLoadPromises.set(locale, loadPromise);
   return loadPromise;
+}
+
+/**
+ * A part that loads later brings its English texts itself. In another language it is English until its
+ * catalogue is here, and is then drawn again. A catalogue that does not come leaves it English.
+ */
+function followInLanguage(): void {
+  const locale = i18next.language as LocalePreference;
+  if (missingCatalogues(locale).length === 0) return;
+  loadLocale(locale).then(() => {
+    if (i18next.language === locale) void i18next.changeLanguage(locale);
+  }, (error: unknown) => {
+    defaultLocaleRuntimeDependencies.reportError?.(new Error(`i18n: failed to load more of "${locale}"`, { cause: error }), locale);
+  });
 }
 
 type LocaleRuntimeDependencies = {
@@ -343,7 +359,8 @@ export async function applyLocale(
 
 if (!i18next.isInitialized) {
   void i18next.use(initReactI18next).init({
-    resources,
+    // The same object, not a copy: what a file adds later is there at once.
+    resources: { en: englishTexts } as Resource,
     lng: 'en',
     fallbackLng: 'en',
     defaultNS: 'common',
@@ -385,6 +402,8 @@ if (!i18next.isInitialized) {
     scheduleStoredLocaleAfterHydration();
     document.addEventListener('astro:before-swap', startNewFrameInEnglish);
   }
+  onTextsAdded(followInLanguage);
+  i18next.on('languageChanged', followInLanguage);
   subscribeLocale(locale => {
     if (newFrame) newFrame.locale = locale;
     else void applyLocale(locale);
