@@ -200,8 +200,10 @@ export default function SecurityIntegration() {
   );
   /** By what was to be mapped; two can be saved at the same time. */
   const [mappingErrors, setMappingErrors] = useState<ReadonlyMap<string, { message: string; orgId: string | null }>>(new Map());
-  /** The question stands over the list and would hide what is said there. */
-  const questionOpen = useRef(false);
+  /** The newest failure, read out once; the visible lines are drawn again with each order, search and page. */
+  const [mappingSaid, setMappingSaid] = useState<{ id: string; text: string } | null>(null);
+  /** Whether a failure would be seen in the row: not under the question about it, nor without its choice. */
+  const seenInRow = useRef<(id: string, orgId: string | null) => boolean>(() => false);
 
   // SentinelOne is configured once at the partner level and shared across
   // every organization. Whether the caller can manage that partner connection
@@ -566,6 +568,10 @@ export default function SecurityIntegration() {
       if (!integrationId) return false;
       setMappingSaving((prev) => ({ ...prev, [s1SiteId]: true }));
       setMappingErrors((errors) => new Map([...errors].filter(([id]) => id !== s1SiteId)));
+      setMappingSaid(null);
+      const thing = sites.find((row) => row.s1SiteId === s1SiteId);
+      const name = thing ? asThing(thing).name : s1SiteId;
+      let failed = false;
       let inRow = false;
       try {
         await runAction({
@@ -576,7 +582,11 @@ export default function SecurityIntegration() {
             }),
           errorFallback: t("securityIntegration.failedToMapTheSentinelOneSite"),
           // Said in its row, unless nobody would see it there.
-          suppressErrorToast: () => (inRow = shown.current && !questionOpen.current),
+          suppressErrorToast: () => {
+            failed = true;
+            return (inRow = shown.current && seenInRow.current(s1SiteId, orgId));
+          },
+          toastText: (message) => (failed ? `${name}: ${message}` : message),
           successMessage: orgId
             ? t("securityIntegration.siteMapped")
             : t("securityIntegration.siteUnmapped"),
@@ -586,7 +596,10 @@ export default function SecurityIntegration() {
         await fetchStatus();
         return true;
       } catch (err) {
-        if (inRow && err instanceof ActionError) setMappingErrors((errors) => new Map([...errors, [s1SiteId, { message: err.message, orgId }]]));
+        if (inRow && err instanceof ActionError) {
+          setMappingErrors((errors) => new Map([...errors, [s1SiteId, { message: err.message, orgId }]]));
+          setMappingSaid({ id: s1SiteId, text: `${name}: ${err.message}` });
+        }
         handleActionError(
           err,
           t("securityIntegration.failedToMapTheSentinelOneSite"),
@@ -598,7 +611,7 @@ export default function SecurityIntegration() {
         setMappingSaving((prev) => ({ ...prev, [s1SiteId]: false }));
       }
     },
-    [integrationId, fetchSites, fetchStatus],
+    [integrationId, sites, fetchSites, fetchStatus],
   );
 
   const mappingDrafts = useMappingDrafts(sites, asThing, orgOptions);
@@ -619,7 +632,11 @@ export default function SecurityIntegration() {
     unmapText: (names) => t("mappingMove.sentineloneUnmap", { ...names }),
     testId: "s1-site",
   });
-  questionOpen.current = Boolean(mappingMove.question);
+  const isChosen = (id: string, orgId: string | null) => {
+    const row = sites.find((at) => at.s1SiteId === id);
+    return row !== undefined && mappingDrafts.of(asThing(row)) === (orgId ?? "");
+  };
+  seenInRow.current = (id, orgId) => mappingMove.questionId !== id && isChosen(id, orgId);
   const mappingRef = useRef<HTMLDivElement>(null);
   useListFocus(mappingRef, t("securityIntegration.siteMapping"));
 
@@ -688,10 +705,10 @@ export default function SecurityIntegration() {
       </div>
     </>
   );
-  /** Nothing once the list says that it was done after all. */
+  /** Only while the refused organization is the choice: not after Discard, another choice, or a list that says it was done. */
   const errorOf = (row: SiteRow) => {
     const failed = mappingErrors.get(row.s1SiteId);
-    return failed && failed.orgId !== row.mappedOrgId ? failed.message : undefined;
+    return failed && isChosen(row.s1SiteId, failed.orgId) ? failed.message : undefined;
   };
   const siteOrg = (site: SiteRow, testId: string) => (
     <>
@@ -699,14 +716,14 @@ export default function SecurityIntegration() {
       thing={asThing(site)}
       organizations={orgOptions}
       placeholder={t("securityIntegration.selectOrganization")}
-      drafts={mappingDrafts}
+      drafts={{ of: mappingDrafts.of, choose: (thing, orgId) => { setMappingSaid(null); mappingDrafts.choose(thing, orgId); } }}
       mayChange={mayChange}
       busy={mappingMove.busy(site.s1SiteId)}
       onSave={(orgId) => mappingMove.ask(asThing(site), orgId)}
       testId={testId}
     />
     {errorOf(site) && (
-      <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{errorOf(site)}</p>
+      <p className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{errorOf(site)}</p>
     )}
     </>
   );
@@ -1032,9 +1049,12 @@ export default function SecurityIntegration() {
             )}
           </div>
 
+          {/* There before its text, or a screen reader may miss it. */}
+          <p role="status" className="sr-only" data-testid="s1-mapping-said">
+            {sites.some((row) => row.s1SiteId === mappingSaid?.id && errorOf(row)) ? mappingSaid?.text : null}
+          </p>
           {errorsWithoutRow.length > 0 && (
             <div
-              role="alert"
               className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}
               data-testid="s1-mapping-error"
             >

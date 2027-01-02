@@ -172,7 +172,7 @@ describe('what was typed and never added', () => {
     ['quote', 'a new line', [], 'quote-ghost-name-b-items', 'Cable', ''],
     ['quote', 'the description of a new line', ['quote-block-add-line-toggle-b-items'], 'quote-manual-desc-b-items', 'Cable', ''],
     ['quote', 'the quantity of a new line', ['quote-block-add-line-toggle-b-items'], 'quote-manual-qty-b-items', '4', '1'],
-    ['quote', 'the price of a new line', ['quote-block-add-line-toggle-b-items'], 'quote-manual-price-b-items', '9.50', '0.00'],
+    ['quote', 'the price of a new line', ['quote-block-add-line-toggle-b-items'], 'quote-manual-price-b-items', '9.50', ''],
     ['quote', 'a new heading', [], 'quote-block-heading-text', 'Next steps', ''],
     ['invoice', 'the name of a new line', ['invoice-add-mode-manual'], 'invoice-manual-name', 'Cable', ''],
     ['invoice', 'the description of a new line', ['invoice-add-mode-manual'], 'invoice-manual-desc', 'Cable', ''],

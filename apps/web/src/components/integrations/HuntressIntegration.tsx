@@ -268,8 +268,10 @@ export default function HuntressIntegration() {
   );
   /** By what was to be mapped; two can be saved at the same time. */
   const [mappingErrors, setMappingErrors] = useState<ReadonlyMap<string, { message: string; orgId: string | null }>>(new Map());
-  /** The question stands over the list and would hide what is said there. */
-  const questionOpen = useRef(false);
+  /** The newest failure, read out once; the visible lines are drawn again with each order, search and page. */
+  const [mappingSaid, setMappingSaid] = useState<{ id: string; text: string } | null>(null);
+  /** Whether a failure would be seen in the row: not under the question about it, nor without its choice. */
+  const seenInRow = useRef<(id: string, orgId: string | null) => boolean>(() => false);
   const [mappingSearch, setMappingSearch] = useState("");
   const [showUnmappedOnly, setShowUnmappedOnly] = useState(false);
 
@@ -751,6 +753,10 @@ export default function HuntressIntegration() {
     if (!integration) return false;
     setMappingSaving((prev) => ({ ...prev, [huntressOrgId]: true }));
     setMappingErrors((errors) => new Map([...errors].filter(([id]) => id !== huntressOrgId)));
+    setMappingSaid(null);
+    const thing = huntressOrgs.find((row) => row.huntressOrgId === huntressOrgId);
+    const name = thing ? asThing(thing).name : huntressOrgId;
+    let failed = false;
     let inRow = false;
     try {
       await runAction({
@@ -765,7 +771,11 @@ export default function HuntressIntegration() {
           }),
         errorFallback: t("huntressIntegration.failedToMap"),
         // Said in its row, unless nobody would see it there.
-        suppressErrorToast: () => (inRow = shown.current && !questionOpen.current),
+        suppressErrorToast: () => {
+          failed = true;
+          return (inRow = shown.current && seenInRow.current(huntressOrgId, orgId));
+        },
+        toastText: (message) => (failed ? `${name}: ${message}` : message),
         successMessage: orgId
           ? t("huntressIntegration.organizationMapped")
           : t("huntressIntegration.organizationUnmapped"),
@@ -773,7 +783,10 @@ export default function HuntressIntegration() {
       await Promise.all([fetchMappings(), fetchNumbers()]);
       return true;
     } catch (err) {
-      if (inRow && err instanceof ActionError) setMappingErrors((errors) => new Map([...errors, [huntressOrgId, { message: err.message, orgId }]]));
+      if (inRow && err instanceof ActionError) {
+        setMappingErrors((errors) => new Map([...errors, [huntressOrgId, { message: err.message, orgId }]]));
+        setMappingSaid({ id: huntressOrgId, text: `${name}: ${err.message}` });
+      }
       handleActionError(err, t("huntressIntegration.failedToMap"));
       // No clear answer: the list says whether it was changed.
       if (mayHaveHappened(err)) await fetchHuntressOrgs();
@@ -801,7 +814,11 @@ export default function HuntressIntegration() {
     unmapText: (names) => t("mappingMove.huntressUnmap", { ...names }),
     testId: "huntress-org",
   });
-  questionOpen.current = Boolean(mappingMove.question);
+  const isChosen = (id: string, orgId: string | null) => {
+    const row = huntressOrgs.find((at) => at.huntressOrgId === id);
+    return row !== undefined && mappingDrafts.of(asThing(row)) === (orgId ?? "");
+  };
+  seenInRow.current = (id, orgId) => mappingMove.questionId !== id && isChosen(id, orgId);
   const mappingRef = useRef<HTMLDivElement>(null);
   useListFocus(mappingRef, t("huntressIntegration.organizationMapping"));
 
@@ -863,10 +880,10 @@ export default function HuntressIntegration() {
       </div>
     </>
   );
-  /** Nothing once the list says that it was done after all. */
+  /** Only while the refused organization is the choice: not after Discard, another choice, or a list that says it was done. */
   const errorOf = (row: HuntressOrgMapping) => {
     const failed = mappingErrors.get(row.huntressOrgId);
-    return failed && failed.orgId !== row.mappedOrgId ? failed.message : undefined;
+    return failed && isChosen(row.huntressOrgId, failed.orgId) ? failed.message : undefined;
   };
   const mappingOrg = (row: HuntressOrgMapping, testId: string) => (
     <>
@@ -874,7 +891,7 @@ export default function HuntressIntegration() {
       thing={asThing(row)}
       organizations={orgOptions}
       placeholder={t("huntressIntegration.selectOrganization")}
-      drafts={mappingDrafts}
+      drafts={{ of: mappingDrafts.of, choose: (thing, orgId) => { setMappingSaid(null); mappingDrafts.choose(thing, orgId); } }}
       mayChange={mayChange}
       busy={mappingMove.busy(row.huntressOrgId)}
       onSave={(orgId) => mappingMove.ask(asThing(row), orgId)}
@@ -894,7 +911,7 @@ export default function HuntressIntegration() {
       )}
     </MappingOrgField>
     {errorOf(row) && (
-      <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{errorOf(row)}</p>
+      <p className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{errorOf(row)}</p>
     )}
     </>
   );
@@ -1365,8 +1382,12 @@ export default function HuntressIntegration() {
               </span>
             )}
           </div>
+          {/* There before its text, or a screen reader may miss it. */}
+          <p role="status" className="sr-only" data-testid="huntress-mapping-said">
+            {huntressOrgs.some((row) => row.huntressOrgId === mappingSaid?.id && errorOf(row)) ? mappingSaid?.text : null}
+          </p>
           {errorsWithoutRow.length > 0 && (
-            <div role="alert" className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`} data-testid="huntress-mapping-error">
+            <div className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`} data-testid="huntress-mapping-error">
               {errorsWithoutRow.map((row) => <p key={row.huntressOrgId}>{asThing(row).name}: {errorOf(row)}</p>)}
             </div>
           )}

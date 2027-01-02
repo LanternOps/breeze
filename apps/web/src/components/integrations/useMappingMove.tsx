@@ -135,5 +135,5 @@ export function useMappingMove({ current, orgName, isSaving, read, send, moveTex
     </ConfirmDialog>
   );
 
-  return { ask, busy, question };
+  return { ask, busy, question, questionId: move?.id ?? null };
 }

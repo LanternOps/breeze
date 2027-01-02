@@ -122,6 +122,7 @@ async function submitManualLine() {
   fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-blk-1'));
   fireEvent.click(screen.getByTestId('quote-line-mode-blk-1-manual'));
   fireEvent.change(screen.getByTestId('quote-manual-name-blk-1'), { target: { value: 'On-site setup' } });
+  fireEvent.change(screen.getByTestId('quote-manual-price-blk-1'), { target: { value: '5' } });
   fireEvent.click(screen.getByTestId('quote-manual-add-blk-1'));
 }
 
@@ -255,6 +256,7 @@ describe('QuoteEditor — a catalog/manual line created server-side is never sil
     fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-blk-1'));
     fireEvent.click(screen.getByTestId('quote-line-mode-blk-1-manual'));
     fireEvent.change(screen.getByTestId('quote-manual-name-blk-1'), { target: { value: 'On-site setup' } });
+    fireEvent.change(screen.getByTestId('quote-manual-price-blk-1'), { target: { value: '5' } });
     fireEvent.click(screen.getByTestId('quote-manual-save-catalog-blk-1'));
     fireEvent.click(screen.getByTestId('quote-manual-add-blk-1'));
 
@@ -283,6 +285,7 @@ describe('QuoteEditor — a catalog/manual line created server-side is never sil
     else fireEvent.click(screen.getByTestId('quote-block-add-line-toggle-blk-1'));
     fireEvent.click(screen.getByTestId('quote-line-mode-blk-1-manual'));
     fireEvent.change(screen.getByTestId('quote-manual-name-blk-1'), { target: { value: 'On-site setup' } });
+    fireEvent.change(screen.getByTestId('quote-manual-price-blk-1'), { target: { value: '5' } });
     fireEvent.click(screen.getByTestId('quote-manual-save-catalog-blk-1'));
     fireEvent.click(screen.getByTestId('quote-manual-add-blk-1'));
     await waitFor(() => expect(createCatalogItemMock).toHaveBeenCalledTimes(1));

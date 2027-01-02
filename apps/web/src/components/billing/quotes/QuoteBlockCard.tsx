@@ -132,7 +132,7 @@ export function BlockCard({
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [qty, setQty] = useState('1');
-  const [price, setPrice] = useState('0.00');
+  const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [markup, setMarkup] = useState('');
   const [sku, setSku] = useState('');
@@ -344,7 +344,7 @@ export function BlockCard({
   // A new line counts from its first typed character, also while its form is folded.
   // Choices alone (cadence, taxable, device sets) do not: they are one click again.
   useUnsavedForm(!addLineBusy && (
-    hasText(name, desc, cost, markup, sku, partNumber) || isTyped(qty, 1) || isTyped(price, 0)
+    hasText(name, desc, price, cost, markup, sku, partNumber) || isTyped(qty, 1)
     || (deviceSetOn && allowanceOn && hasText(includedQuantity, overageUnitPrice))
   ));
   const saveContent = async (field: 'heading' | 'rich' | 'label', content: Record<string, unknown>) => {
@@ -406,7 +406,9 @@ export function BlockCard({
     const qtyNum = Number(qty);
     if (!deviceSetOn && (!Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isInteger(qtyNum))) errs.qty = t('quotes.editor.errors.quantityWholeGreaterThanZero');
     const tooManyDecimals = t('quotes.editor.errors.atMostTwoDecimals');
-    const priceProblem = moneyError(price, t('quotes.editor.errors.unitPriceZeroOrMore'), tooManyDecimals);
+    const noPrice = t('quotes.editor.errors.unitPriceZeroOrMore');
+    // Empty is missing, not zero: Number('') would add the line for nothing.
+    const priceProblem = price.trim() === '' ? noPrice : moneyError(price, noPrice, tooManyDecimals);
     if (priceProblem) errs.price = priceProblem;
     const costProblem = moneyError(cost, t('quotes.editor.errors.costZeroOrMore'), tooManyDecimals);
     if (costProblem) errs.cost = costProblem;
@@ -434,7 +436,7 @@ export function BlockCard({
     // user's input to correct rather than wiping it.
     if (ok) {
       linesAdded.current += 1;
-      setName(''); setDesc(''); setQty('1'); setPrice('0.00'); setCost(''); setMarkup(''); setSku(''); setPartNumber('');
+      setName(''); setDesc(''); setQty('1'); setPrice(''); setCost(''); setMarkup(''); setSku(''); setPartNumber('');
       setTaxable(false); setRecurrence('one_time'); setSaveToCatalog(false); setAutoFilled(null);
       clearDeviceSet();
       priceAuthority.current = 'price';
