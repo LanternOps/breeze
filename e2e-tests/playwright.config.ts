@@ -18,6 +18,8 @@ export default defineConfig({
   testIgnore: [
     // Manual reference-host gate with its own config (playwright.topology-performance.config.ts).
     /topology-performance\.spec\.ts$/,
+    // These two open the built web server: playwright.topology-worker.config.ts.
+    /topology-(worker|baseline)\.spec\.ts$/,
     // Reconfigures the stack (host mode on, app on app.localhost); own config:
     // playwright.tunnel-origin.config.ts.
     /network-proxy-tunnel-origin\.spec\.ts$/,

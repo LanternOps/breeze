@@ -18,6 +18,8 @@ export class TopologyAiPage extends TopologyPage {
   historical = () => this.page.getByTestId('topology-explain-historical');
   citation = (n: number) => this.page.getByTestId(`topology-evidence-citation-${n}`);
   fallback = () => this.page.getByTestId('topology-explain-fallback');
+  /** Says that statements of the model are missing from the answer, up to all of them. */
+  partial = () => this.page.getByTestId('topology-explain-partial');
   proposedCheck = () => this.page.getByTestId('topology-proposed-check');
   proposalApprove = () => this.page.getByTestId('topology-proposal-approve');
   proposalDeny = () => this.page.getByTestId('topology-proposal-deny');

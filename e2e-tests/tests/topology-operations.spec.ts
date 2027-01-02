@@ -1,4 +1,4 @@
-import type { Page, Request } from '@playwright/test';
+import type { Page, Request, Response } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { TopologyOperationsPage } from '../pages/TopologyOperationsPage';
 import {
@@ -14,9 +14,9 @@ import {
  * real link-health, history, impact, change, monitoring and arming routes. No
  * API route is mocked; DOM access is by data-testid only.
  *
- * The stack runs with ENABLE_2FA=false (no enrolled factor for the seeded
- * admin), so the `topology_arm` step-up is not exercised here; its
- * server-driven prompt is covered by MonitoringPolicyPanel.test.tsx.
+ * The two arming tests need a stack with ENABLE_2FA=false (the seeded admin
+ * has no second factor) and skip elsewhere; the `topology_arm` step-up itself
+ * is covered by MonitoringPolicyPanel.test.tsx.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -33,6 +33,13 @@ function recordMutations(page: Page): string[] {
     seen.push(`${request.method()} ${url.pathname}`);
   });
   return seen;
+}
+
+/** With ENABLE_2FA on, the server asks the admin for a second factor they do not have; any other answer is the test's. */
+async function skipWhenSecondFactorIsAsked(response: Response): Promise<void> {
+  if (response.status() !== 403) return;
+  const { code } = (await response.json()) as { code?: string };
+  test.skip(code === 'step_up_required', 'arming needs a stack with ENABLE_2FA=false');
 }
 
 async function openLink(topology: TopologyOperationsPage) {
@@ -105,6 +112,7 @@ test('monitoring: preview is passive, enable arms through the human route and re
   await policy.getByTestId('topology-monitor-enable').click();
   const response = await arm;
   expect(mutations).toEqual([`POST /api/v1/topology/sites/${fixture.siteId}/policies/${fixture.policyId}/arm`]);
+  await skipWhenSecondFactorIsAsked(response);
   // The fixture's only agent observes no routing context the gateway recipe can
   // use, so the server refuses the arm. The refusal is shown as an error with the
   // server's reason, never as a revision conflict, and nothing reads as active.
@@ -133,6 +141,7 @@ test('port measurement: explicit port selection, volume preview, arm and revoke'
   const armed = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/telemetry-arms') && response.request().method() === 'POST');
   await topology.telemetryEnable().click();
   const response = await armed;
+  await skipWhenSecondFactorIsAsked(response);
   expect(response.status()).toBe(201);
   const body = await response.json() as { id: string; interfaceCount: number; state: string };
   expect(body).toMatchObject({ interfaceCount: 1, state: 'armed' });
