@@ -3838,7 +3838,8 @@
     "forbidden": "Non hai il permesso per visualizzare questi dati.",
     "tooManyRequests": "Troppe richieste: attendi un momento e riprova.",
     "server": "Errore del server: riprova più tardi.",
-    "invalidResponse": "Ricevuta una risposta non valida dal server."
+    "invalidResponse": "Ricevuta una risposta non valida dal server.",
+    "name": "Impossibile caricare il nome"
   },
   "aiToolNames": {
     "operator_plan": "Piano di attività IA",

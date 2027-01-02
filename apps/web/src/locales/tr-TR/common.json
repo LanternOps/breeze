@@ -3838,7 +3838,8 @@
     "forbidden": "Bu verileri görüntüleme izniniz yok.",
     "tooManyRequests": "Çok fazla istek — lütfen biraz bekleyip tekrar deneyin.",
     "server": "Sunucu hatası — lütfen daha sonra tekrar deneyin.",
-    "invalidResponse": "Sunucudan geçersiz bir yanıt alındı."
+    "invalidResponse": "Sunucudan geçersiz bir yanıt alındı.",
+    "name": "Ad yüklenemedi"
   },
   "aiToolNames": {
     "operator_plan": "Yapay Zekâ Görev Planı",
