@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info } from 'lucide-react';
+import { useClickOutside } from '@/hooks/useClickOutside';
 
 /**
  * A status-row toggle and the panel it opens, floating over the map below it (TopologySiteNotes, TopologySiteRoster).
@@ -14,20 +15,17 @@ export const STATUS_PANEL = 'absolute left-0 top-full z-30 mt-1 max-w-[calc(100v
 
 /**
  * Open state for a status-row disclosure (2026-10-25). Escape closes it and returns focus to its toggle; a press
- * outside it closes it too. Escape is marked handled (preventDefault) so an expanded map (TopologyEntry) stays expanded.
+ * outside it closes it too. Escape is marked handled (preventDefault) so an expanded map (TopologyEntry) stays expanded,
+ * and goes no further, so a window around it stays open.
  */
 export function useStatusPopover<T extends HTMLElement = HTMLDivElement>() {
   const [open, setOpen] = useState(false);
   const root = useRef<T>(null), toggle = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [open]);
+  // The map beside it handles touches itself.
+  useClickOutside(open, root, () => setOpen(false), { press: 'pointerdown' });
   const onKeyDown = (event: KeyboardEvent) => {
     if (!open || event.key !== 'Escape') return;
-    event.preventDefault(); setOpen(false); toggle.current?.focus();
+    event.preventDefault(); event.stopPropagation(); setOpen(false); toggle.current?.focus();
   };
   return { open, setOpen, root, toggle, onKeyDown };
 }

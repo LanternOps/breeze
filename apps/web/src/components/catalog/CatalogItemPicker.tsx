@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { formatMoney } from '../billing/shared/format';
 import { navigateTo } from '@/lib/navigation';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { useClickOutside } from '@/hooks/useClickOutside';
 import ReadFailed from '../shared/ReadFailed';
 import {
   CATALOG_TYPE_CHIP,
@@ -134,18 +135,8 @@ export default function CatalogItemPicker({
   // The list can get shorter under the mark; keep it on a product.
   useEffect(() => { setActive((a) => Math.min(a, Math.max(results.length - 1, 0))); }, [results.length]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      // The popup is portalled out of `wrapRef`, so it has to be checked too —
-      // otherwise a mousedown on an option closes the list before its click lands.
-      if (wrapRef.current?.contains(target) || popupRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
+  // The popup is portalled out of `wrapRef`: without it a press on an option closes the list before its click lands.
+  useClickOutside(open, [wrapRef, popupRef], () => setOpen(false));
 
   const showList = open && !disabled && results.length > 0;
   // "No match" is said only once the server has answered.

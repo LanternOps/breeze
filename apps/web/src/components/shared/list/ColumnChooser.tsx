@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronUp, Columns3, RotateCcw, Search } from 'lucide-react';
+import { useClickOutside } from '@/hooks/useClickOutside';
 
 export interface ColumnChooserItem {
   id: string;
@@ -82,15 +83,9 @@ export function ColumnChooser({
   }, []);
 
   useEffect(() => {
-    if (!open) return;
-    searchRef.current?.focus();
-    const onMouseDown = (event: MouseEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      close('ifLost');
-    };
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
-  }, [open, close]);
+    if (open) searchRef.current?.focus();
+  }, [open]);
+  useClickOutside(open, rootRef, () => close('ifLost'));
 
   const onPanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {

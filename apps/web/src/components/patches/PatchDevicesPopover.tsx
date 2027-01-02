@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useClickOutside } from '@/hooks/useClickOutside';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceDisplayLabel, deviceSecondaryHostname } from '../../lib/deviceDisplayLabel';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
@@ -112,25 +113,23 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
     if (open) popoverRef.current?.focus({ preventScroll: true });
   }, [open]);
 
+  useClickOutside(open, [triggerRef, popoverRef], () => {
+    requestRef.current++;
+    setOpen(false);
+  });
   useEffect(() => {
     if (!open) return;
-    const onMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
-      requestRef.current++;
-      setOpen(false);
-    };
     // On the document, not the popover: Escape should close it also after the
-    // focus went elsewhere, such as from a "load more" that is gone.
+    // focus went elsewhere, such as from a "load more" that is gone. In the capture
+    // phase, so that it closes the popover and not the layer around it.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
     };
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [open, close]);
 
   useLayoutEffect(() => {

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { cn } from '@/lib/utils';
+import { useClickOutside } from '@/hooks/useClickOutside';
 import type { AuditCorrection } from './AuditLogDetail';
 
 /** On a correcting entry: the entry it corrects, and how that entry's request ended. */
@@ -83,13 +84,9 @@ function MarkWithSentence({ outcome, sentence, className }: MarkProps & { senten
   const sentenceId = useId();
   const label = text.label(outcome);
 
+  useClickOutside(open, [markRef, popoverRef], () => setOpen(false), { press: 'pointerdown' });
   useEffect(() => {
     if (!open) return;
-    // `pointerdown`, not `mousedown`: iOS sends no mouse events for a tap on plain text.
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!markRef.current?.contains(target) && !popoverRef.current?.contains(target)) setOpen(false);
-    };
     // In the capture phase, so that Escape closes the popover and not the layer around it.
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -98,12 +95,8 @@ function MarkWithSentence({ outcome, sentence, className }: MarkProps & { senten
       // A press on the popover's text took the focus off the mark.
       markRef.current?.focus({ preventScroll: true });
     };
-    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKeyDown, true);
-    };
+    return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [open]);
 
   useLayoutEffect(() => {

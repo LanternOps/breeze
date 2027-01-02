@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FeatureKey } from '@breeze/shared';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useClickOutside } from '@/hooks/useClickOutside';
 import MaturityBadge from './MaturityBadge';
 import { edgeShade, showInStrip, useScrollEdges } from './scrollEdges';
 
@@ -284,16 +285,7 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
     setMoreOpen(true);
   }, []);
 
-  useEffect(() => {
-    if (!moreOpen) return;
-    const handleClick = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
-        closeMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [moreOpen, closeMenu]);
+  useClickOutside(moreOpen, moreRef, () => closeMenu(false));
 
   // Secondary tabs are pinned into "More"; primaries spill in after them
   // when the row is too narrow. Before the FIRST measurement every primary is

@@ -5,6 +5,7 @@
 // Edits never happen in the panel — it links to the place the record is edited.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { useClickOutside } from '@/hooks/useClickOutside';
 
 export type FactTone = 'neutral' | 'success' | 'warning' | 'danger';
 
@@ -56,24 +57,23 @@ export function FactPopover({
     setAlignRight(rect.left + PANEL_WIDTH_PX + 16 > window.innerWidth);
   }, [open]);
 
+  useClickOutside(open, rootRef, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
     if (closeOpenPanel && closeOpenPanel !== close) closeOpenPanel();
     closeOpenPanel = close;
-    const onMouseDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
+    // In the capture phase, so that Escape closes the panel and not the layer around it.
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
       buttonRef.current?.focus();
     };
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
       if (closeOpenPanel === close) closeOpenPanel = null;
     };
   }, [open]);

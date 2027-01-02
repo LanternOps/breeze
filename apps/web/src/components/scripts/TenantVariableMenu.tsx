@@ -5,6 +5,7 @@ import { variableToken } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { cn } from '@/lib/utils';
+import { useClickOutside } from '@/hooks/useClickOutside';
 import type { TenantVariableEntry } from '@/lib/tenantVariableTokens';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
 import { armGestureTailGuard, armTouchTailGuard } from '../shared/Dialog';
@@ -114,11 +115,9 @@ export function VariableMenu({
     };
   }, [open, listRef]);
 
+  useClickOutside(open, [listRef, triggerRef], close, { press: 'pointerdown' });
   useEffect(() => {
     if (!open) return;
-    const onPointer = (e: PointerEvent) => {
-      if (!listRef.current?.contains(e.target as Node) && !triggerRef.current?.contains(e.target as Node)) setOpen(false);
-    };
     // Ahead of the dialog around it, which would close too.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -127,13 +126,9 @@ export function VariableMenu({
       setOpen(false);
       triggerRef.current?.focus();
     };
-    document.addEventListener('pointerdown', onPointer, true);
     document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('pointerdown', onPointer, true);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [open, listRef]);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [open]);
 
   /** The Enter that opened the menu, still held, must not pick, and the one that picked must not open. */
   const isHeldEnter = (event: ReactKeyboardEvent) => {

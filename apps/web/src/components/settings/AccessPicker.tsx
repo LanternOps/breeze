@@ -1,4 +1,5 @@
-import { useMemo, useState, useRef, useEffect, type KeyboardEvent } from 'react';
+import { useMemo, useState, useRef, type KeyboardEvent } from 'react';
+import { useClickOutside } from '@/hooks/useClickOutside';
 
 export type AccessOption = {
   id: string;
@@ -85,16 +86,7 @@ export default function AccessPicker({
     onChange(selectedIds.filter(selected => selected !== id));
   };
 
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
+  useClickOutside(dropdownOpen, dropdownRef, () => setDropdownOpen(false));
 
   return (
     <>

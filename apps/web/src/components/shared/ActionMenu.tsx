@@ -4,6 +4,7 @@ import { Check, MoreHorizontal } from 'lucide-react';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
 import { armGestureTailGuard, armTouchTailGuard } from './Dialog';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { useClickOutside } from '@/hooks/useClickOutside';
 
 export interface ActionMenuItem {
   id: string;
@@ -116,18 +117,8 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
     return () => { if (closeOpenMenu === close) closeOpenMenu = null; };
   }, [open, close]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDocumentMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      // The popup is portalled out of `rootRef`, so it has to be checked too —
-      // otherwise a mousedown on an item closes the menu before its click lands.
-      if (rootRef.current?.contains(target) || listRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('mousedown', onDocumentMouseDown);
-    return () => document.removeEventListener('mousedown', onDocumentMouseDown);
-  }, [open]);
+  // The popup is portalled out of `rootRef`: without it a press on an item closes the menu before its click lands.
+  useClickOutside(open, [rootRef, listRef], close);
 
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({ position: 'fixed', top: 0, right: 0 });
 

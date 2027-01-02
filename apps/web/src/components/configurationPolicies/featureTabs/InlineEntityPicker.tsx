@@ -1,6 +1,7 @@
 import { useState, useEffect, useId, useMemo, useRef } from "react";
 import { Search, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useClickOutside } from "@/hooks/useClickOutside";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
@@ -135,14 +136,7 @@ export default function InlineEntityPicker({
   const failed =
     list.error && !loading ? list : askServer && answered && (baseUnread || (searchesPages && base.error)) ? base : null;
 
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node))
-        setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
+  useClickOutside(open, ref, () => setOpen(false));
   const selected =
     baseOptions.find((o) => o.id === value) ?? (picked?.id === value ? picked : undefined);
   const unlisted = !base.loading && !!value && !selected;

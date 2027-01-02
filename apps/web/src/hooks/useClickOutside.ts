@@ -11,11 +11,17 @@ type OutsidePress = (pressed: Node) => void;
  *
  * A press into another page in a frame (Help) never reaches this document. The window
  * loses the focus to the frame, which is the one sign of it here.
+ *
+ * `press: 'pointerdown'` is for a panel that has to hear of a press of which no
+ * `mousedown` arrives here: iOS sends none for a tap on plain text, and a part of the
+ * page that takes its presses itself, such as a map, can keep it. It listens in the
+ * capture phase, so a touch that begins a scroll beside the panel closes it, too.
  */
 export function useClickOutside<T extends HTMLElement>(
   isActive: boolean,
   inside: RefObject<T | null> | readonly RefObject<HTMLElement | null>[],
   onOutside: OutsidePress,
+  { press = 'mousedown' }: { press?: 'mousedown' | 'pointerdown' } = {},
 ) {
   // Held in refs: a list written in the call, or a new function, is no reason to listen anew.
   const now = useRef({ inside, onOutside });
@@ -30,7 +36,7 @@ export function useClickOutside<T extends HTMLElement>(
       if (refs.every((ref) => !ref.current) || refs.some((ref) => ref.current?.contains(target))) return;
       now.current.onOutside(target);
     };
-    const handleMouseDown = (event: MouseEvent) => pressed(event.target as Node);
+    const handlePress = (event: MouseEvent) => pressed(event.target as Node);
     let soon: ReturnType<typeof setTimeout> | undefined;
     // A moment later: not every browser names the frame as the active element yet.
     const handleBlur = () => {
@@ -41,12 +47,13 @@ export function useClickOutside<T extends HTMLElement>(
       }, 0);
     };
 
-    document.addEventListener('mousedown', handleMouseDown);
+    const capture = press === 'pointerdown';
+    document.addEventListener(press, handlePress, capture);
     window.addEventListener('blur', handleBlur);
     return () => {
       clearTimeout(soon);
-      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener(press, handlePress, capture);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [isActive]);
+  }, [isActive, press]);
 }

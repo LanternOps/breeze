@@ -1,7 +1,8 @@
 import { HelpCircle } from 'lucide-react';
-import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
+import { useState, useRef, useLayoutEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { useClickOutside } from '@/hooks/useClickOutside';
 
 interface HelpTooltipProps {
   text: string;
@@ -60,17 +61,7 @@ export default function HelpTooltip({ text, className = '', ariaLabel, side = 't
     };
   }, [show, side, text]);
 
-  useEffect(() => {
-    if (!show) return;
-    const handleClick = (e: MouseEvent) => {
-      if (tooltipRef.current && !tooltipRef.current.contains(e.target as Node) &&
-          triggerRef.current && !triggerRef.current.contains(e.target as Node)) {
-        setShow(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [show]);
+  useClickOutside(show, [tooltipRef, triggerRef], () => setShow(false));
 
   const bubbleBase =
     'fixed w-56 max-w-[calc(100vw-1rem)] rounded-md border bg-card px-3 py-2 text-left text-xs font-normal normal-case tracking-normal text-muted-foreground shadow-lg z-50';
@@ -87,8 +78,11 @@ export default function HelpTooltip({ text, className = '', ariaLabel, side = 't
         onBlur={() => setShow(false)}
         onKeyDown={(e) => {
           // Escape dismisses without moving focus — the tooltip never traps
-          // or blocks keyboard flow.
-          if (e.key === 'Escape') setShow(false);
+          // or blocks keyboard flow. A window around it stays open.
+          if (e.key !== 'Escape' || !show) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setShow(false);
         }}
         className="rounded-full p-0.5 text-muted-foreground/50 hover:text-muted-foreground transition-colors"
         aria-label={ariaLabel ?? t('shared.help')}
