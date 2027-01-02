@@ -38,6 +38,16 @@ func (m *PatchManager) SetFeatureUpdatePolicy(policy FeatureUpdatePolicy) {
 	}
 }
 
+// SetAutoAcceptLicenseTerms hands the patch policy's license terms decision to
+// every provider that takes it (LicenseTermsSetter).
+func (m *PatchManager) SetAutoAcceptLicenseTerms(accept bool) {
+	for _, provider := range m.providers {
+		if setter, ok := provider.(LicenseTermsSetter); ok {
+			setter.SetAutoAcceptLicenseTerms(accept)
+		}
+	}
+}
+
 // Scan aggregates available patches from all providers.
 func (m *PatchManager) Scan() ([]AvailablePatch, error) {
 	patches, _, err := m.ScanWithCoverage()
