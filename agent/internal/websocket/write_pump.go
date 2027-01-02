@@ -74,6 +74,10 @@ func (c *Client) pingPump(conn *websocket.Conn, done, writerExited <-chan struct
 			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)); err != nil {
 				return // no pong comes, so the read deadline ends the connection
 			}
+		case <-c.confirmChan:
+			if err := c.sendConfirmPing(conn); err != nil {
+				return
+			}
 		}
 	}
 }
@@ -215,6 +219,9 @@ func (c *Client) writeBinary(conn *websocket.Conn, frame []byte) bool {
 		log.Warn("binary write error", "error", err.Error())
 		return false
 	}
+	if tunnelID != "" && conn != nil {
+		c.tunnelPieceWritten(tunnelID)
+	}
 	return true
 }
 
@@ -299,6 +306,7 @@ func (c *Client) holdTunnelClose(res outboundResult) bool {
 	s := &c.streams
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.unconfirmed.last, id)
 	output := s.output[id]
 	if output == nil {
 		return false
