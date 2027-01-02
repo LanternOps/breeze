@@ -31,6 +31,9 @@ it('names the resource of an entry without a name by its kind, in words', () => 
   render(<AuditLogDetail linkableUsers={new Set()} entry={{ ...entry({}), resource: 'audit_log', resourceType: 'audit_log' }} isOpen onClose={() => {}} />);
   expect(screen.getByText('Audit log')).toBeInTheDocument();
   expect(screen.getByText('(audit_log)')).toBeInTheDocument();
+  // Also under the title.
+  expect(screen.getByTestId('audit-detail-subtitle')).toHaveTextContent('Audit log');
+  expect(screen.getByTestId('audit-detail-subtitle')).not.toHaveTextContent('audit_log');
 });
 
 // #9941: no before-state is stored and non-update actions carry no after-state,
