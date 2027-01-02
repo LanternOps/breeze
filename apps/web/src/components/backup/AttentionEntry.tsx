@@ -2,6 +2,7 @@ import { AlertTriangle } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { usePermissions } from '@/lib/permissions';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { type AttentionItem, attentionIconMap, formatTime, localizeIsoTimestamps } from './backupDashboardHelpers';
 import { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
@@ -42,6 +43,8 @@ function AttentionTitle({ item, children }: { item: AttentionItem; children: str
 /** One entry that needs attention, in the overview box and in the list of all. */
 export function AttentionEntry({ item }: { item: AttentionItem }) {
   const { t } = useTranslation('backup');
+  // The tab that the link opens reads the profiles.
+  const mayReadProfiles = usePermissions().can('backup', 'read');
   const severity = item.severity ?? 'warning';
   const Icon = attentionIconMap[severity] ?? AlertTriangle;
   return (
@@ -56,7 +59,7 @@ export function AttentionEntry({ item }: { item: AttentionItem }) {
       <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <Icon
           className={cn(
-            'h-4 w-4',
+            'h-4 w-4 shrink-0',
             severity === 'critical' && 'text-destructive',
             severity === 'warning' && 'text-warning-ink',
             severity === 'info' && 'text-muted-foreground',
@@ -81,14 +84,14 @@ export function AttentionEntry({ item }: { item: AttentionItem }) {
             hint={item.destinationRefusing ? t('failureCause.destination.refusing') : undefined}
             className="mt-1"
           />
-          <a
+          {mayReadProfiles && <a
             href="/backup#profiles"
             onClick={(event) => claimSamePageHashClick(event)}
             data-testid="backup-destination-attention-link"
             className="mt-1 inline-block text-xs underline"
           >
             {t('failureCause.destination.link')}
-          </a>
+          </a>}
         </>
       ) : item.kind === 'large_backup_in_parts' ? (
         <p data-testid="backup-parts-attention" className="mt-1 text-xs text-muted-foreground">

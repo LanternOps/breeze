@@ -56,7 +56,7 @@ describe('CommandPalette — recents', () => {
     const pages = screen.getByTestId('palette-section-recent-pages');
     const pageButtons = within(pages).getAllByRole('button');
     expect(pageButtons[0]).toHaveTextContent('Alerts');
-    expect(pageButtons[0]).toHaveTextContent('/alerts?severity=critical');
+    expect(pageButtons[0]).not.toHaveTextContent('/alerts');
   });
 
   it('omits the recent sections when there is nothing to show', () => {
@@ -136,6 +136,16 @@ describe('CommandPalette — recents', () => {
     expect(within(recent).getByRole('button')).toHaveTextContent('Alerts');
   });
 
+  it('does not find a named page by an id that is not shown', () => {
+    const s = useRecentsStore.getState();
+    s.hydrate('u1');
+    s.recordPage({ path: '/alerts/188ea8ed', title: 'Alert', name: 'Disk full' });
+    render(<CommandPalette />);
+    act(() => { useUiStore.getState().openCommandPalette(); });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '8ea8' } });
+    expect(screen.queryByTestId('palette-section-recent')).toBeNull();
+  });
+
   it('shows a named page by its item name with the page kind instead of the id path', () => {
     const s = useRecentsStore.getState();
     s.hydrate('u1');
@@ -147,6 +157,53 @@ describe('CommandPalette — recents', () => {
     expect(button).toHaveTextContent('Q-0042 Acme firewall');
     expect(button).toHaveTextContent('Quote');
     expect(button).not.toHaveTextContent('188ea8ed');
+  });
+
+  describe('one entry for one page', () => {
+    const texts = () => within(screen.getByTestId('palette-section-recent-pages')).getAllByTestId(/^palette-item-title$/).map((el) => el.textContent);
+    const showStored = (pages: object[]) => {
+      localStorage.setItem('breeze.recents.u1', JSON.stringify({ devices: [], pages }));
+      useRecentsStore.getState().hydrate('u1');
+      render(<CommandPalette />);
+      act(() => { useUiStore.getState().openCommandPalette(); });
+    };
+
+    it('lists a page once that was visited with several filters, and opens the last of them', () => {
+      showStored([
+        { path: '/alerts?orgId=o-1', title: 'Alerts', visitedAt: 3 },
+        { path: '/scripts', title: 'Scripts', visitedAt: 2 },
+        { path: '/alerts', title: 'Alerts', visitedAt: 1 },
+      ]);
+      expect(texts()).toEqual(['Alerts', 'Scripts']);
+      expect(screen.getByTestId('palette-section-recent-pages')).not.toHaveTextContent('/');
+      fireEvent.click(within(screen.getByTestId('palette-section-recent-pages')).getByRole('button', { name: /Alerts/ }));
+      expect(navigateToMock).toHaveBeenCalledWith('/alerts?orgId=o-1');
+    });
+
+    it('names a page that was stored with its address as the title, and leaves out one that has no name', () => {
+      showStored([
+        { path: '/alerts?orgId=o-1', title: '/alerts?orgId=o-1', visitedAt: 3 },
+        { path: '/no-such-page', title: '/no-such-page', visitedAt: 2 },
+        { path: '/scripts', title: '/scripts', visitedAt: 1 },
+      ]);
+      expect(texts()).toEqual(['Alerts', 'Scripts']);
+    });
+
+    it('keeps two records of one kind, each with its name', () => {
+      showStored([
+        { path: '/alerts/a-1', title: 'Alert', name: 'Disk full', visitedAt: 2 },
+        { path: '/alerts/a-2', title: 'Alert', name: 'Printer offline', visitedAt: 1 },
+      ]);
+      expect(texts()).toEqual(['Disk full', 'Printer offline']);
+    });
+
+    it('is not pushed out by the same page with other filters', () => {
+      showStored([
+        ...[1, 2, 3, 4, 5, 6].map((n) => ({ path: `/alerts?orgId=o-${n}`, title: 'Alerts', visitedAt: 10 - n })),
+        { path: '/scripts', title: 'Scripts', visitedAt: 1 },
+      ]);
+      expect(texts()).toEqual(['Alerts', 'Scripts']);
+    });
   });
 
   it('numbers the first nine items and opens one with Alt/Option + its number', () => {

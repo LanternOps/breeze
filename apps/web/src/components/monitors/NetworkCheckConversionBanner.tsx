@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLive } from '../../hooks/useLive';
 import { fetchWithAuth } from '../../stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
@@ -13,6 +14,8 @@ type Preview = { orgId: string; previewHash: string; blockedBy?: 'prerequisite_m
 
 export default function NetworkCheckConversionBanner({ orgId, onConverted }: { orgId: string; onConverted: () => void }) {
   const { t } = useTranslation(['common', 'monitoring']);
+  // POST /conversion/network-checks/convert and /conversion/retire; the review is for readers too.
+  const mayConvert = usePermissions().can('alerts', 'write');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState(false);
   const [open, setOpen] = useState(false);
@@ -115,12 +118,12 @@ export default function NetworkCheckConversionBanner({ orgId, onConverted }: { o
               </p>
             )}
             {item.notes.map((note, index) => <p key={index} className="mt-1 text-xs text-muted-foreground">{note}</p>)}
-            <button type="button" data-testid={`network-check-retire-${item.sourceId}`} disabled={busy} onClick={() => void retire(item)} className="mt-2 rounded-md border px-3 py-1.5 hover:bg-muted disabled:opacity-60">{t('monitoring:conversion.retire')}</button>
+            {mayConvert && <button type="button" data-testid={`network-check-retire-${item.sourceId}`} disabled={busy} onClick={() => void retire(item)} className="mt-2 rounded-md border px-3 py-1.5 hover:bg-muted disabled:opacity-60">{t('monitoring:conversion.retire')}</button>}
           </li>)}
         </ul>
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" disabled={busy} onClick={() => setOpen(false)} className="h-9 rounded-md border px-4 text-sm">{t('common:actions.cancel')}</button>
-          <button type="button" data-testid="network-check-conversion-confirm" disabled={busy || convertible.length === 0} onClick={() => void convert()} className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60">{t('longTail.monitors.NetworkCheckConversionBanner.convert', { count: convertible.length })}</button>
+          <button type="button" disabled={busy} onClick={() => setOpen(false)} className="h-9 rounded-md border px-4 text-sm">{mayConvert ? t('common:actions.cancel') : t('common:actions.close')}</button>
+          {mayConvert && <button type="button" data-testid="network-check-conversion-confirm" disabled={busy || convertible.length === 0} onClick={() => void convert()} className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60">{t('longTail.monitors.NetworkCheckConversionBanner.convert', { count: convertible.length })}</button>}
         </div>
       </Dialog>
     </div>}

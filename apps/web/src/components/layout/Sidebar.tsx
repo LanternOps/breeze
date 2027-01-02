@@ -394,7 +394,7 @@ export const navSections: NavSection[] = [
       { name: 'PAM', labelKey: 'nav.pam', href: '/pam', heading: 'protect', icon: KeyRound, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'pam' },
       { name: 'Peripherals', labelKey: 'nav.peripherals', href: '/peripherals', heading: 'protect', icon: Usb, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'peripheral_control' },
       { name: 'Sensitive Data', labelKey: 'nav.sensitiveData', href: '/sensitive-data', heading: 'protect', icon: ScanSearch, requiredPermission: { resource: 'devices', action: 'read' } },
-      { name: 'User Risk', labelKey: 'nav.userRisk', href: '/security/user-risk', heading: 'protect', icon: UserCheck, requiredPermission: { resource: 'devices', action: 'read' }, feature: 'user_risk' },
+      { name: 'User Risk', labelKey: 'nav.userRisk', href: '/security/user-risk', heading: 'protect', icon: UserCheck, requiredPermission: { resource: 'users', action: 'read' }, feature: 'user_risk' },
       { name: 'CIS Benchmarks', labelKey: 'nav.cisBenchmarks', href: '/cis-hardening', heading: 'comply', icon: ClipboardCheck, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Compliance Baselines', labelKey: 'nav.complianceBaselines', href: '/audit-baselines', heading: 'comply', icon: ListChecks, requiredPermission: { resource: 'devices', action: 'read' } },
     ],
@@ -407,7 +407,7 @@ export const navSections: NavSection[] = [
     // Backup/recovery surfaces are gated on the backup:read grant.
     items: [
       { name: 'Device Backup', labelKey: 'nav.deviceBackup', href: '/backup', icon: HardDrive, requiredPermission: { resource: 'backup', action: 'read' } },
-      { name: 'Cloud Backup', labelKey: 'nav.cloudBackup', href: '/c2c', icon: Cloud, requiredPermission: { resource: 'backup', action: 'read' }, feature: 'c2c_backup' },
+      { name: 'Cloud Backup', labelKey: 'nav.cloudBackup', href: '/c2c', icon: Cloud, requiredPermission: { resource: 'backup', action: 'read' }, alsoRequiredPermissions: [{ resource: 'organizations', action: 'read' }], feature: 'c2c_backup' },
       { name: 'Disaster Recovery', labelKey: 'nav.disasterRecovery', href: '/dr', icon: ShieldEllipsis, requiredPermission: { resource: 'backup', action: 'read' }, feature: 'dr_plans' },
     ],
   },
@@ -470,7 +470,7 @@ export const navSections: NavSection[] = [
       // time-saved report over the same runs, so it sits beside them.
       { name: 'Impact', labelKey: 'nav.impact', href: '/ai-agents/impact', icon: TrendingUp, heading: 'workers', requiredPermission: { resource: 'ai_agents', action: 'read' } },
       // A door for other people (end users in Office), not a worker.
-      { name: 'Breeze AI for Office', labelKey: 'nav.aiForOffice', href: '/ai-for-office', icon: FileSpreadsheet, partnerScopeOnly: true, requiresAiForOffice: true, feature: 'ai_for_office' },
+      { name: 'Breeze AI for Office', labelKey: 'nav.aiForOffice', href: '/ai-for-office', icon: FileSpreadsheet, partnerScopeOnly: true, requiresAiForOffice: true, requiredPermission: { resource: 'organizations', action: 'read' }, feature: 'ai_for_office' },
       // Governance of the AI's own actions (tool tiers, guardrails, approvals history); un-headed so it sits after the Workers group.
       { name: 'AI governance', labelKey: 'nav.aiRisk', href: '/ai-risk', icon: BrainCircuit, requiredPermission: { resource: 'devices', action: 'read' } },
     ],
@@ -491,7 +491,7 @@ export const navSections: NavSection[] = [
       { name: 'Fleet Posture', labelKey: 'nav.fleetPosture', href: '/devices/posture', icon: Radar, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Time Sync', labelKey: 'nav.timeSync', href: '/devices/time', icon: Radar, requiredPermission: { resource: 'devices', action: 'read' } },
       { name: 'Audit Trail', labelKey: 'nav.auditTrail', href: '/audit', heading: 'records', icon: FileText, requiredPermission: { resource: 'audit', action: 'read' } },
-      { name: 'Event Logs', labelKey: 'nav.eventLogs', href: '/logs', heading: 'records', icon: ScrollText, requiredPermission: { resource: 'audit', action: 'read' } },
+      { name: 'Event Logs', labelKey: 'nav.eventLogs', href: '/logs', heading: 'records', icon: ScrollText, requiredPermission: { resource: 'devices', action: 'read' } },
     ],
   },
   {
