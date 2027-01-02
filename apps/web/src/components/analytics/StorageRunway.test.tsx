@@ -462,7 +462,7 @@ describe('StorageRunway', () => {
 
     describe('a page with fewer rows', () => {
       /** The frame is 800 px high; the button stands at `top`, which follows the rows. */
-      function stage(topOf: (rows: string[]) => number) {
+      function stage(topOf: (rows: (string | null)[]) => number) {
         const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 100, width: 100, x: 0, y: top }) as DOMRect;
         vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
           return this === next() ? rect(topOf(shownRows()), 36) : rect(0, 800);

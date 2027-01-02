@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SUPPORTED_LOCALES, type SupportedLocale } from '@breeze/shared';
 import { i18n, loadLocale } from './index';
 
 // "1 devices · 90% confidence", "Applied 1 item(s)." and "All 1 scan requests failed".
@@ -11,10 +12,9 @@ const KEYS = [
   'fleetDesign:result.rollbackDone',
   'security:securitySecurityScanManager.allScanRequestsFailed',
 ] as const;
-const LOCALES = ['en', 'de-DE', 'es-419', 'fr-CA', 'fr-FR', 'it-IT', 'pt-BR', 'tr-TR'] as const;
 
 describe('the plurals of Fleet Design and of the scan requests', () => {
-  it.each(LOCALES)('%s has a form for one and a form for more, and no loose ending', async (locale) => {
+  it.each(SUPPORTED_LOCALES)('%s has a form for one and a form for more, and no loose ending', async (locale) => {
     await loadLocale(locale);
     const t = i18n.getFixedT(locale);
     for (const key of KEYS) {
@@ -28,7 +28,7 @@ describe('the plurals of Fleet Design and of the scan requests', () => {
   });
 
   it('reads naturally', async () => {
-    const say = async (locale: string, key: string, count: number) => {
+    const say = async (locale: SupportedLocale, key: string, count: number) => {
       await loadLocale(locale);
       return i18n.getFixedT(locale)(key, { count, pct: 90 });
     };
