@@ -138,8 +138,6 @@ test.describe('network device page truth', () => {
     await page.openMonitoringTab();
     await expect(page.pollConfig()).toBeVisible();
     // The honest state, not an empty table that reads as "nothing to report".
-    // Only from here on, so that a fault before it still turns this red. Take it out when the page is right.
-    test.fail(true, 'The OIDs section is empty: "not configured" is not shown.');
     await expect(page.oidTable().or(page.oidNoTemplate()).or(page.oidNotConfigured())).toBeVisible();
   });
 

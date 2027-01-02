@@ -165,8 +165,6 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
 test('the dialog can be sent in a window 720 px high', async ({ authedPage: page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await withFilledDialog(page, async ({ reattach }) => {
-    // Only from here on, so that a fault before it still turns this red. Take it out when the page is right.
-    test.fail(true, 'The dialog is higher than the window and does not scroll: its buttons cannot be reached.');
     await reattach.submit().click();
     await expect(reattach.pending()).toBeVisible();
   });
