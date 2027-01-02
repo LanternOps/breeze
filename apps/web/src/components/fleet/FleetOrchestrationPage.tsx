@@ -284,28 +284,6 @@ export default function FleetOrchestrationPage() {
       if (failedEndpoints.length > 0) {
         setWarnings(failedEndpoints);
       }
-
-      useAiStore.getState().setPageContext({
-        type: 'custom',
-        label: t('longTail.fleet.FleetOrchestrationPage.title'),
-        data: {
-          page: 'fleet',
-          // A figure that was not read is left out, so the assistant is never
-          // told there are none.
-          ...known({
-            policyCount: data.policies.total,
-            activePolicies: data.policies.active,
-            activeDeployments: data.deployments.active,
-            pendingPatches: data.patches.pendingPatches,
-            failedPatches: data.patches.failedPatches,
-            automationCount: data.automationCount,
-            maintenanceActive: data.maintenanceActive,
-            groupCount: data.groupCount,
-          }),
-          ...(data.alerts ? { activeAlerts: data.alerts.total, criticalAlerts: data.alerts.critical } : {}),
-          hint: 'User is on the Fleet Orchestration page. You have fleet-level tools: manage_configuration_policy, get_configuration_policy, configuration_policy_compliance, list_configuration_policies, apply_configuration_policy, remove_configuration_policy_assignment, preview_configuration_change, get_effective_configuration, manage_deployments, manage_patches, manage_groups, manage_maintenance_windows, manage_automations, manage_alert_rules, generate_report. Use these to help with fleet operations.',
-        },
-      });
     } catch (err) {
       if (!isCurrent()) return;
       setError(err instanceof Error ? err.message : t('longTail.fleet.FleetOrchestrationPage.errors.loadFailed'));
@@ -313,6 +291,34 @@ export default function FleetOrchestrationPage() {
       if (isCurrent()) setIsLoading(false);
     }
   };
+
+  // What the assistant is told of the page, under the title that is on screen:
+  // the texts of a language can arrive after the figures.
+  const title = t('longTail.fleet.FleetOrchestrationPage.title');
+  useEffect(() => {
+    if (!stats) return;
+    useAiStore.getState().setPageContext({
+      type: 'custom',
+      label: title,
+      data: {
+        page: 'fleet',
+        // A figure that was not read is left out, so the assistant is never
+        // told there are none.
+        ...known({
+          policyCount: stats.policies.total,
+          activePolicies: stats.policies.active,
+          activeDeployments: stats.deployments.active,
+          pendingPatches: stats.patches.pendingPatches,
+          failedPatches: stats.patches.failedPatches,
+          automationCount: stats.automationCount,
+          maintenanceActive: stats.maintenanceActive,
+          groupCount: stats.groupCount,
+        }),
+        ...(stats.alerts ? { activeAlerts: stats.alerts.total, criticalAlerts: stats.alerts.critical } : {}),
+        hint: 'User is on the Fleet Orchestration page. You have fleet-level tools: manage_configuration_policy, get_configuration_policy, configuration_policy_compliance, list_configuration_policies, apply_configuration_policy, remove_configuration_policy_assignment, preview_configuration_change, get_effective_configuration, manage_deployments, manage_patches, manage_groups, manage_maintenance_windows, manage_automations, manage_alert_rules, generate_report. Use these to help with fleet operations.',
+      },
+    });
+  }, [stats, title]);
 
   // One Refresh for the figures and the findings.
   const [refreshes, setRefreshes] = useState(0);
@@ -354,7 +360,7 @@ export default function FleetOrchestrationPage() {
     <div className="space-y-6 p-6">
       {/* Header */}
       <PageHeader
-        title={t('longTail.fleet.FleetOrchestrationPage.title')}
+        title={title}
         description={t('longTail.fleet.FleetOrchestrationPage.description')}
         actions={
           <button

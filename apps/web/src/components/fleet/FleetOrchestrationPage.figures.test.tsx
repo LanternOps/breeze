@@ -151,4 +151,12 @@ describe('the mark above the chat (#14905)', () => {
     expect(h.setPageContext.mock.calls.at(-1)![0]).toMatchObject({ label: title, data: { page: 'fleet' } });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title);
   });
+
+  it('follows a language whose texts arrive after the figures', async () => {
+    await show();
+    await waitFor(() => expect(h.setPageContext.mock.calls.at(-1)?.[0]).toMatchObject({ label: 'Findings' }));
+    const { data } = h.setPageContext.mock.calls.at(-1)![0];
+    await act(async () => { await applyLocale('de-DE'); });
+    expect(h.setPageContext.mock.calls.at(-1)![0]).toMatchObject({ label: 'Erkenntnisse', data });
+  });
 });
