@@ -2421,6 +2421,7 @@
       "deploymentsStartedSplit": "{{count}} déploiements démarrés",
       "loadingDeploymentOptions": "Chargement des options de déploiement...",
       "tryAgain": "Réessayer",
+      "recordedAsFailed": "Rien n'a été envoyé aux appareils. Le déploiement figure dans la liste comme échoué.",
       "deploymentCreated": "Déploiement créé",
       "yourDeploymentHasBeenQueuedSuccessfully": "Votre déploiement a été mis en file d’attente avec succès.",
       "yourDeploymentsWereSplitAndQueuedSuccessfully": "Votre déploiement a été scindé en {{count}} déploiements par plateforme et mis en file d’attente avec succès.",
