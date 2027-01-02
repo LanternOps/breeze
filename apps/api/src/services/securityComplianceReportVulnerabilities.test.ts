@@ -41,6 +41,7 @@ vi.mock('drizzle-orm', () => ({
   and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   inArray: (column: unknown, values: unknown[]) => ({ op: 'inArray', column, values }),
+  ne: (column: unknown, value: unknown) => ({ op: 'ne', column, value }),
 }));
 
 import { runOutsideDbContext, withSystemDbAccessContext } from '../db';

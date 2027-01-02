@@ -23809,6 +23809,7 @@
       "The per-device tab",
       "Accept risk vs. mitigate",
       "Where the data comes from",
+      "Findings about Windows itself",
       "How risk is scored",
       "Permissions",
       "With the AI agent"
@@ -23833,7 +23834,7 @@
       {
         "heading": "The fleet dashboard",
         "anchor": "the-fleet-dashboard",
-        "text": "The **Vulnerabilities** page is a **fix-first queue**: instead of making you read a flat list of CVEs, it organizes open findings by the action that resolves them, and leads with the numbers that decide what to do first. It has two views, switched with a tab:\n\n- **By software** (default) groups findings into one row per **remediation unit** -- the software product whose update clears them (for example, a browser or runtime), or \"Windows / macOS / Linux OS updates\" for operating-system findings. Each row shows how many devices and how many CVEs the one fix covers, so you remediate a whole class of exposure in a single action.\n- **By CVE** is the classic one-row-per-vulnerability view, one row per CVE across every organization you can access.\n\nThe whole page follows the **organization selector**: with **All orgs** selected you see fleet-wide numbers, and selecting a single organization narrows the stat cards, both views, and their drill-down drawers to that customer. (The per-device Vulnerabilities tab always shows that device's findings, regardless of the selector.)"
+        "text": "The **Vulnerabilities** page is a **fix-first queue**: instead of making you read a flat list of CVEs, it organizes open findings by the action that resolves them, and leads with the numbers that decide what to do first. It has two views, switched with a tab:\n\n- **By software** (default) groups findings into one row per **remediation unit** -- the software product whose update clears them (for example, a browser or runtime), \"Windows update KB…\" for findings about Windows itself (one row per update), or \"macOS updates\" for macOS findings. Each row shows how many devices and how many CVEs the one fix covers, so you remediate a whole class of exposure in a single action.\n- **By CVE** is the classic one-row-per-vulnerability view, one row per CVE across every organization you can access.\n\nThe whole page follows the **organization selector**: with **All orgs** selected you see fleet-wide numbers, and selecting a single organization narrows the stat cards, both views, and their drill-down drawers to that customer. (The per-device Vulnerabilities tab always shows that device's findings, regardless of the selector.)"
       },
       {
         "heading": "Priority stat cards",
@@ -23863,7 +23864,12 @@
       {
         "heading": "Where the data comes from",
         "anchor": "where-the-data-comes-from",
-        "text": "Breeze pulls vulnerability intelligence from several authoritative feeds and refreshes them on a schedule. The feeds themselves need no setup -- they are always kept current; you only choose which scopes to scan against them (see [Enabling vulnerability scanning](#enabling-vulnerability-scanning)). The sources:\n\n| Source | Used for |\n|---|---|\n| **NIST NVD** | The core CVE catalog, CVSS scores, and affected-version ranges for third-party software. |\n| **Microsoft MSRC** | CVEs and fixed builds for Windows and Microsoft products. The daily sync re-reads the current and previous month's advisories, so Microsoft's later revisions (such as a corrected fixed build) are picked up (v0.133.0). |\n| **Apple SOFA** | CVEs and fixed builds for macOS releases. |\n| **CISA KEV** | Marks CVEs that are *known to be actively exploited*. |\n| **FIRST EPSS** | A probability that a CVE will be exploited in the near term. |\n\n  Self-hosted operators can set an optional `NVD_API_KEY` to raise NVD's request rate limits and speed up syncs. It's not required -- without it, syncs simply run at the slower public rate. See the [environment reference](/deploy/environment/)."
+        "text": "Breeze pulls vulnerability intelligence from several authoritative feeds and refreshes them on a schedule. The feeds themselves need no setup -- they are always kept current; you only choose which scopes to scan against them (see [Enabling vulnerability scanning](#enabling-vulnerability-scanning)). The sources:\n\n| Source | Used for |\n|---|---|\n| **NIST NVD** | The core CVE catalog, CVSS scores, and affected-version ranges for third-party software. |\n| **Microsoft MSRC** | CVEs and fixed builds for Windows and Microsoft products. The daily sync re-reads the current and previous month's advisories, so Microsoft's later revisions (such as a corrected fixed build) are picked up (v0.133.0). |\n| **Apple SOFA** | CVEs and fixed builds for macOS releases. |\n| **CISA KEV** | Marks CVEs that are *known to be actively exploited*. |\n| **FIRST EPSS** | A probability that a CVE will be exploited in the near term. |"
+      },
+      {
+        "heading": "Findings about Windows itself",
+        "anchor": "findings-about-windows-itself",
+        "text": "Breeze compares the build of each Windows 10, Windows 11 and Windows Server 2016 or later device (for example `26100.9974`) with the fixed builds in Microsoft's advisories.\n\n- A device is **fixed** at or above the build of the normal monthly update, or exactly on the build of the hotpatch.\n- On a build between the two, the advisory does not say whether the fix is there. Breeze opens no finding, and keeps one that is already open.\n- Windows updates are cumulative. Installing the newest one also clears the rows of older updates at the next daily check.\n- When a CVE also affects an installed program, the device has one finding. It is listed under the program and stays open until both are fixed.\n\nWindows Server 2012 R2 and earlier, IIS and .NET Framework are not covered.\n\n  Self-hosted operators can set an optional `NVD_API_KEY` to raise NVD's request rate limits and speed up syncs. It's not required -- without it, syncs simply run at the slower public rate. See the [environment reference](/deploy/environment/)."
       },
       {
         "heading": "How risk is scored",
