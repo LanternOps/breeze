@@ -29,6 +29,8 @@ import { useRetrying } from './useRetrying';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { toCsv } from '@/lib/csvExport';
+import { downloadBlob } from '@/lib/downloadBlob';
+import { fileDay, orgFilename } from '@/lib/downloadFilename';
 import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 
 // Platform type
@@ -238,13 +240,19 @@ function truncateMessage(message: string, maxLength: number = 80): string {
   return message.substring(0, maxLength) + '...';
 }
 
+/** The time as ISO with its zone; the device's own word when it is not a time. */
+function isoTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toISOString();
+}
+
 // Export to CSV
 function exportToCsv(events: EventLogEntry[], filename: string): void {
   const headers = ['Record ID', 'Level', 'Date/Time', 'Source', 'Event ID', 'Category', 'Message'];
   const rows = events.map(e => [
     e.recordId,
     e.level,
-    formatDateTime(e.timeCreated),
+    isoTime(e.timeCreated),
     e.source,
     String(e.eventId),
     e.category || '',
@@ -254,12 +262,7 @@ function exportToCsv(events: EventLogEntry[], filename: string): void {
   // Neutralize spreadsheet-formula injection from agent-supplied fields
   // (source/category/message) before quoting.
   const csvContent = toCsv(headers, rows);
-  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(link.href);
+  void downloadBlob(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), filename);
 }
 
 export default function EventViewer({
@@ -641,11 +644,12 @@ export default function EventViewer({
               {/* Export */}
               <button
                 type="button"
-                onClick={() => exportToCsv(filteredEvents, selectedLog + '-events.csv')}
-                className="flex items-center gap-2 h-9 px-3 rounded-md border hover:bg-muted text-sm font-medium"
+                onClick={() => exportToCsv(filteredEvents, orgFilename(deviceName || deviceId, orgFilename(selectedLog, `events-${fileDay()}.csv`)))}
+                disabled={filteredEvents.length === 0}
+                className="flex items-center gap-2 h-9 px-3 rounded-md border hover:bg-muted text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Download className="h-4 w-4" />
-                {t('common:actions.export')}
+                {t('eventViewer.exportEvents', { count: filteredEvents.length })}
               </button>
             </div>
           </div>

@@ -32,7 +32,7 @@ export function fallbackInstallerFilename(platform: 'windows' | 'macos'): string
   return platform === 'windows' ? 'breeze-agent-windows.zip' : 'breeze-agent-macos.zip';
 }
 
-/** The longest organization part of a file name, in characters. */
+/** The longest name in front of a file name, in characters. */
 const MAX_ORG_PART = 60;
 
 /**
@@ -40,6 +40,7 @@ const MAX_ORG_PART = 60;
  * starts with its name, as the file of the customer portal does. Letters of any
  * script stay; everything else becomes a hyphen, so no name can hold a path or a
  * character a file system refuses. Without an organization the name is `rest`.
+ * A file of one device starts with the name of the device in the same way.
  */
 export function orgFilename(orgName: string | null | undefined, rest: string): string {
   const words = (orgName ?? '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-/, '');

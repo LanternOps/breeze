@@ -219,7 +219,9 @@
       "search_one": "La ricerca riguarda solo gli eventi caricati. {{count}} corrisponde.",
       "search_other": "La ricerca riguarda solo gli eventi caricati. {{count}} corrispondono."
     },
-    "showDetails": "Mostra dettagli: {{level}}, {{source}}, {{eventId}}, {{time}}"
+    "showDetails": "Mostra dettagli: {{level}}, {{source}}, {{eventId}}, {{time}}",
+    "exportEvents_one": "Esporta {{count}} evento",
+    "exportEvents_other": "Esporta {{count}} eventi"
   },
   "fileActivityPanel": {
     "actions": {

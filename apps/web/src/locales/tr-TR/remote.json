@@ -219,7 +219,9 @@
       "search_one": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme.",
       "search_other": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme."
     },
-    "showDetails": "Ayrıntıları göster: {{level}}, {{source}}, {{eventId}}, {{time}}"
+    "showDetails": "Ayrıntıları göster: {{level}}, {{source}}, {{eventId}}, {{time}}",
+    "exportEvents_one": "{{count}} etkinliği dışa aktar",
+    "exportEvents_other": "{{count}} etkinliği dışa aktar"
   },
   "fileActivityPanel": {
     "actions": {

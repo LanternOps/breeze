@@ -219,7 +219,9 @@
       "search_one": "La búsqueda abarca solo los eventos cargados. {{count}} coincide.",
       "search_other": "La búsqueda abarca solo los eventos cargados. {{count}} coinciden."
     },
-    "showDetails": "Mostrar detalles: {{level}}, {{source}}, {{eventId}}, {{time}}"
+    "showDetails": "Mostrar detalles: {{level}}, {{source}}, {{eventId}}, {{time}}",
+    "exportEvents_one": "Exportar {{count}} evento",
+    "exportEvents_other": "Exportar {{count}} eventos"
   },
   "fileActivityPanel": {
     "actions": {

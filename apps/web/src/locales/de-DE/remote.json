@@ -219,7 +219,9 @@
       "search_one": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer.",
       "search_other": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer."
     },
-    "showDetails": "Details anzeigen: {{level}}, {{source}}, {{eventId}}, {{time}}"
+    "showDetails": "Details anzeigen: {{level}}, {{source}}, {{eventId}}, {{time}}",
+    "exportEvents_one": "{{count}} Ereignis exportieren",
+    "exportEvents_other": "{{count}} Ereignisse exportieren"
   },
   "fileActivityPanel": {
     "actions": {

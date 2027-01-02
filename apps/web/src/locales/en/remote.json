@@ -219,7 +219,9 @@
       "search_one": "The search looks only in the loaded events. {{count}} matches.",
       "search_other": "The search looks only in the loaded events. {{count}} match."
     },
-    "showDetails": "Show details: {{level}}, {{source}}, {{eventId}}, {{time}}"
+    "showDetails": "Show details: {{level}}, {{source}}, {{eventId}}, {{time}}",
+    "exportEvents_one": "Export {{count}} event",
+    "exportEvents_other": "Export {{count}} events"
   },
   "fileActivityPanel": {
     "actions": {
