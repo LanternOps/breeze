@@ -17,6 +17,7 @@ import { CHIP_TONE } from '../shared/chipTones';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatDate } from '../../lib/dateTimeFormat';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { timesheetEntryHref } from '../../lib/timesheetEntryHref';
 import { useAuthStore } from '../../stores/auth';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
@@ -120,6 +121,7 @@ function EntryDay({ entry }: { entry: EntryRow }) {
   return (
     <a
       href={timesheetEntryHref(entry.id, day, isMine ? null : entry.userId)}
+      onClick={(event) => claimSamePageHashClick(event)}
       aria-label={t('ticketTimeBilling.openOnTimesheet', { day: words })}
       className={ENTITY_LINK_CLASS}
       data-testid={`ticket-billing-entry-link-${entry.id}`}
