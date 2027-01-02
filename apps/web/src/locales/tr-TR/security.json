@@ -203,7 +203,7 @@
     "tool": "Araç"
   },
   "aiRiskTierOverviewMatrix": {
-    "filterTools": "Filtre araçları...",
+    "filterTools": "Araçları filtrele...",
     "guardrailTierMatrix": "Korkuluk Katman Matrisi",
     "tier": "Seviye {{tier}}",
     "toolCount": "{{count}} araçlar",
@@ -815,7 +815,7 @@
     },
     "activeScans": "Aktif taramalar",
     "allScanRequestsFailed": "Tüm {{count}} tarama istekleri başarısız oldu",
-    "cData": "C:\\\\Data\\\\",
+    "cData": "C:\\Data\\",
     "cancelTitle": "{{device}} üzerindeki tarama iptal edilsin mi?",
     "cancelMessage": "1 cihaz: tarama henüz başlamadı ve çalıştırılmayacak. Cihaz taramayı daha önce başlatırsa tamamlar ve Breeze bunu size bildirir.",
     "keepScan": "Taramayı sürdür",

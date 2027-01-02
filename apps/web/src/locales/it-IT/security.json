@@ -815,7 +815,7 @@
     },
     "activeScans": "Scansioni attive",
     "allScanRequestsFailed": "Tutte le {{count}} richieste di scansione sono fallite",
-    "cData": "C:\\\\Data\\\\",
+    "cData": "C:\\Data\\",
     "cancelTitle": "Annullare la scansione su {{device}}?",
     "cancelMessage": "1 dispositivo: la scansione non è ancora iniziata e non verrà eseguita. Se il dispositivo la avvia prima, la porta a termine e Breeze te lo segnala.",
     "keepScan": "Mantieni la scansione",

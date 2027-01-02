@@ -83,6 +83,13 @@ describe('words taken in the wrong sense', () => {
     ['es-419', 'A período vencido', ['billing:contracts.shared.billingTiming.arrears']],
     ['pt-BR', 'Postecipado', ['billing:contracts.shared.billingTiming.arrears']],
     ['tr-TR', 'Dönem sonunda', ['billing:contracts.shared.billingTiming.arrears']],
+    ['de-DE', 'Werkzeuge filtern...', ['security:aiRiskTierOverviewMatrix.filterTools']],
+    ['es-419', 'Filtrar herramientas...', ['security:aiRiskTierOverviewMatrix.filterTools']],
+    ['fr-FR', 'Filtrer les outils...', ['security:aiRiskTierOverviewMatrix.filterTools']],
+    ['fr-CA', 'Filtrer les outils...', ['security:aiRiskTierOverviewMatrix.filterTools']],
+    ['tr-TR', 'Araçları filtrele...', ['security:aiRiskTierOverviewMatrix.filterTools']],
+    ['fr-FR', 'Historique des analyses', ['security:securitySecurityScanManager.scanHistory']],
+    ['fr-CA', 'Historique des analyses', ['security:securitySecurityScanManager.scanHistory']],
   ])('%s says "%s" where it is meant', (locale, text, keys) => {
     expect(keys.map((key) => [key, read(locale, ...(key.split(':') as [string, string]))])).toEqual(keys.map((key) => [key, text]));
   });
@@ -118,6 +125,19 @@ describe('one name for one thing', () => {
       expect(other, key).toContain('{{count}}');
       // Turkish leaves the noun as it is after a number.
       if (locale !== 'tr-TR') expect(one, key).not.toBe(other);
+    }
+  });
+});
+
+describe('the examples of a Windows path', () => {
+  it.each(LOCALES)('%s writes one backslash between two folders', (locale) => {
+    for (const [ns, key] of [
+      ['security', 'securitySecurityScanManager.cData'],
+      ['policies', 'software.detectionRulesEditor.cProgramFilesVendorAppAppExe'],
+      ['policies', 'software.detectionRulesEditor.cProgramFilesVendorAppAppExe2'],
+    ] as const) {
+      expect(read(locale, ns, key)).toMatch(/^C:\\/);
+      expect(read(locale, ns, key)).not.toContain('\\\\');
     }
   });
 });

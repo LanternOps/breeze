@@ -203,7 +203,7 @@
     "tool": "Herramienta"
   },
   "aiRiskTierOverviewMatrix": {
-    "filterTools": "Herramientas de filtrado...",
+    "filterTools": "Filtrar herramientas...",
     "guardrailTierMatrix": "Matriz de niveles de barandilla",
     "tier": "Nivel {{tier}}",
     "toolCount": "herramientas {{count}}",
@@ -815,7 +815,7 @@
     },
     "activeScans": "Escaneos activos",
     "allScanRequestsFailed": "Todas las solicitudes de escaneo {{count}} fallaron",
-    "cData": "C:\\\\Data\\\\",
+    "cData": "C:\\Data\\",
     "cancelTitle": "¿Cancelar el análisis en {{device}}?",
     "cancelMessage": "1 dispositivo: el análisis aún no ha empezado y no se ejecutará. Si el dispositivo lo inicia antes, lo termina, y Breeze se lo indica.",
     "keepScan": "Mantener el análisis",
