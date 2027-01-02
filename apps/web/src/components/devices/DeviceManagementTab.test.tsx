@@ -1,4 +1,5 @@
 import { applyLocale } from '@/lib/i18n';
+import type { SupportedLocale } from '@breeze/shared';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -177,7 +178,7 @@ describe('the sentence about the detected tools (#14905)', () => {
   };
   const four = { rmm: [tool('A'), tool('B')], mdm: [tool('C')], siem: [tool('D')], remoteAccess: [] };
 
-  it.each([
+  it.each<[SupportedLocale, string, string]>([
     ['en', '4 tools detected · Categories: 3', '1 tool detected · Categories: 1'],
     ['de-DE', '4 Werkzeuge erkannt · Kategorien: 3', '1 Werkzeug erkannt · Kategorien: 1'],
     ['es-419', '4 herramientas detectadas · Categorías: 3', '1 herramienta detectada · Categorías: 1'],

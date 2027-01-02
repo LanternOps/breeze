@@ -2,6 +2,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { applyLocale } from '@/lib/i18n';
+import type { SupportedLocale } from '@breeze/shared';
 import { useActivityTitle } from './activityTitle';
 import { useQueuedActionName } from './queuedActionName';
 
@@ -9,7 +10,7 @@ afterEach(async () => { await act(async () => { await applyLocale('en'); }); });
 
 const queued = (type: string) => ({ action: 'device.command.queue', message: 'x', resource: { type: 'device_command', name: type } });
 
-it.each([
+it.each<[SupportedLocale, string, string]>([
   ['en', 'Run script', 'Update agent'],
   ['de-DE', 'Skript ausführen', 'Agent aktualisieren'],
 ])('names the command, not its code, in %s', async (locale, script, update) => {

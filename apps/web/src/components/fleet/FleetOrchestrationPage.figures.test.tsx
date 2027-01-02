@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { applyLocale } from '@/lib/i18n';
+import type { SupportedLocale } from '@breeze/shared';
 import { encodeAlertsHash, parseAlertsHash } from '../alerts/alertsHash';
 import { statusOrder } from '../alerts/alertConfig';
 import { parseListHash } from '../configurationPolicies/policyListQuery';
@@ -144,7 +145,7 @@ describe('asking Breeze AI in another language', () => {
 describe('the mark above the chat (#14905)', () => {
   afterEach(async () => { await act(() => applyLocale('en')); });
 
-  it.each([['en', 'Findings'], ['de-DE', 'Erkenntnisse']])('has the title of the page in %s', async (locale, title) => {
+  it.each<[SupportedLocale, string]>([['en', 'Findings'], ['de-DE', 'Erkenntnisse']])('has the title of the page in %s', async (locale, title) => {
     await act(async () => { await applyLocale(locale); });
     await show();
     await waitFor(() => expect(h.setPageContext).toHaveBeenCalled());
