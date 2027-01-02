@@ -58,7 +58,7 @@ describe('found logs as cards on a phone', () => {
     await open();
     const first = card('l1');
     const message = within(first).getByText(MESSAGE);
-    expect(message.closest('.truncate, [class*="line-clamp"]')).toBeNull();
+    expect(message.closest('.truncate, [class^="line-clamp"], [class*=" line-clamp"]')).toBeNull();
     for (const text of ['Error', 'Hardware', 'ntfs', 'Front desk', 'ws-01', 'Main office']) expect(first).toHaveTextContent(text);
     expect(first.textContent!.indexOf(MESSAGE)).toBe(0);
     expect(within(first).queryByText('Message')).toBeNull();

@@ -72,7 +72,7 @@ interface RemediationProps {
 type PartProps = { rem: Remediation; testId: string };
 
 /** For a part that cuts a name with `truncate`. */
-const WHOLE_NAME = '[&_.truncate]:whitespace-normal [&_.truncate]:wrap-break-word';
+const WHOLE_NAME = '[&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:wrap-break-word [&_.truncate]:[word-break:normal]';
 
 function Device({ rem, orgName }: { rem: Remediation; orgName: string | undefined }) {
   // With all organizations in view the cell names the device's own.

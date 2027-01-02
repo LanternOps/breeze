@@ -58,7 +58,7 @@ function useTimeColumns(): ListColumn<FleetTimeRow>[] {
             device={{ id: row.deviceId, name: rowName(row), hostname: row.hostname, status: isRemoved(row) ? null : row.status }}
             showOrg={false}
             // Two names can differ in their last letters only, so a long one goes on in the next line.
-            className="sm:min-w-40 sm:max-w-44 [&_.truncate]:whitespace-normal [&_.truncate]:wrap-break-word"
+            className="sm:min-w-40 sm:max-w-44 [&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:wrap-break-word [&_.truncate]:[word-break:normal]"
           />
           {isRemoved(row) && (
             <span
