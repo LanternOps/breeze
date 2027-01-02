@@ -76,13 +76,13 @@ describe('DockShell', () => {
     expect(backdrop).not.toHaveClass('inset-0');
   });
 
-  it('switches tools without remounting either slot or its contents', () => {
+  it('switches tools without remounting either slot or its contents', async () => {
     render(<DockShell />);
     const ai = screen.getByTestId('right-dock-slot-ai');
     const help = screen.getByTestId('right-dock-slot-help');
-    const aiContent = screen.getByTestId('ai-stub');
     const helpContent = screen.getByTestId('help-stub');
     act(() => useAiStore.getState().open());
+    const aiContent = await screen.findByTestId('ai-stub');
     expect(ai).toBeVisible();
     expect(help).not.toBeVisible();
     act(() => useHelpStore.getState().open());
@@ -120,13 +120,13 @@ describe('DockShell', () => {
     expect(screen.getByTestId('help-stub')).toBeInTheDocument();
   });
 
-  it('falls back only to a single open tool when the claim is stale', () => {
+  it('falls back only to a single open tool when the claim is stale', async () => {
     render(<DockShell />);
     act(() => useHelpStore.getState().open());
     act(() => useDockStore.setState({ active: 'ai' }));
     expect(screen.getByTestId('help-stub')).toBeVisible();
     act(() => useAiStore.setState({ isOpen: true }));
-    expect(screen.getByTestId('ai-stub')).toBeVisible();
+    expect(await screen.findByTestId('ai-stub')).toBeVisible();
     expect(screen.getByTestId('help-stub')).not.toBeVisible();
     act(() => useDockStore.setState({ active: null }));
     expect(screen.getByTestId('right-dock')).toHaveAttribute('inert');
@@ -144,14 +144,14 @@ describe('DockShell', () => {
     expect(opener).toHaveFocus();
   });
 
-  it('returns focus on narrow Escape unless another control handled it', () => {
+  it('returns focus on narrow Escape unless another control handled it', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     render(<><button data-testid="opener" /><DockShell /></>);
     const opener = screen.getByTestId('opener');
     opener.focus();
     act(() => useAiStore.getState().open());
     expect(opener).toHaveFocus();
-    const inside = screen.getByTestId('ai-stub');
+    const inside = await screen.findByTestId('ai-stub');
     inside.focus();
     inside.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
     fireEvent.keyDown(inside, { key: 'Escape' });
@@ -180,11 +180,11 @@ describe('DockShell', () => {
 });
 
 describe('Ticket reply slot', () => {
-  it('retains the mounted editor and draft when Breeze AI or Help takes the dock', () => {
+  it('retains the mounted editor and draft when Breeze AI or Help takes the dock', async () => {
     render(<DockShell />);
     expect(screen.queryByTestId('reply-stub')).toBeNull();
     act(() => useTicketSessionStore.setState({ carried }));
-    const editor = screen.getByTestId('reply-stub');
+    const editor = await screen.findByTestId('reply-stub');
     expect(editor).not.toBeVisible();
     act(() => claimDock('ticketReply'));
     fireEvent.change(editor, { target: { value: 'draft' } });
@@ -208,14 +208,14 @@ describe('Ticket reply slot', () => {
     expect(useTicketSessionStore.getState().carried).toBe(carried);
   });
 
-  it.each(['Escape', 'backdrop'])('returns focus and keeps carrying on %s', method => {
+  it.each(['Escape', 'backdrop'])('returns focus and keeps carrying on %s', async method => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     useTicketSessionStore.setState({ carried });
     render(<><button data-testid="opener" /><DockShell /></>);
     const opener = screen.getByTestId('opener');
     opener.focus();
     act(() => claimDock('ticketReply'));
-    screen.getByTestId('reply-stub').focus();
+    (await screen.findByTestId('reply-stub')).focus();
     if (method === 'Escape') fireEvent.keyDown(document, { key: 'Escape' });
     else fireEvent.click(screen.getByTestId('right-dock-backdrop'));
     expect(useDockStore.getState().active).toBeNull();

@@ -808,6 +808,10 @@
     }
   },
   "layout": {
+    "dock": {
+      "loadFailed": "No se pudo cargar {{tool}}",
+      "loadFailedHint": "Es posible que Breeze se haya actualizado desde que se abrió esta página. Si vuelve a fallar, recargue la página."
+    },
     "skipToContent": "Ir al contenido",
     "logoAlt": "logotipo {{brand}}",
     "breadcrumb": "Ruta de navegación",
