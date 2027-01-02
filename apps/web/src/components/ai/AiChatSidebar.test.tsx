@@ -188,6 +188,18 @@ describe('AiChatSidebar keyboard shortcut (#9613)', () => {
     expect(toggle).toHaveBeenCalledTimes(1);
   });
 
+  it('throws nothing on a keydown without a key, which a browser sends when it fills in a field', () => {
+    const toggle = vi.fn();
+    const thrown = vi.fn((event: ErrorEvent) => event.preventDefault());
+    vi.mocked(useAiStore).mockReturnValue({ ...baseState, toggle, isOpen: false });
+    render(<AiChatSidebar />);
+    window.addEventListener('error', thrown);
+    window.dispatchEvent(Object.assign(new Event('keydown'), { ctrlKey: true, shiftKey: true }));
+    window.removeEventListener('error', thrown);
+    expect(thrown).not.toHaveBeenCalled();
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
   it('does not toggle without Shift or without a modifier', () => {
     const toggle = setup();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));

@@ -166,7 +166,7 @@ export default function AiChatSidebar() {
   // composer instead of opening the pane.
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "a") {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && typeof e.key === "string" && e.key.toLowerCase() === "a") {
         e.preventDefault();
         if (!canUseAi) return;
         toggle();

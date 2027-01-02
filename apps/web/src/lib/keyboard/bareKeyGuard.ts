@@ -52,7 +52,8 @@ export function areCharacterKeyShortcutsEnabled(): boolean {
 }
 
 export function isPrintableKey(event: KeyboardEvent): boolean {
-  return event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
+  // A browser sends a keydown without `key` when a suggestion is taken or a field is filled in by itself.
+  return typeof event.key === 'string' && event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
 }
 
 let lastPrintableAt = Number.NEGATIVE_INFINITY;
