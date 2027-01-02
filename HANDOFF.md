@@ -1,6 +1,3 @@
-## State
-Working: all points are coded and pushed; the last checks are running.
-
 # Handoff: rows and questions name the customer, and numbers fit together
 
 Branch `fix/rows-name-the-customer`, from `origin/fix/shared-parts-joined-66`. No pull request is open. `W/` = `apps/web/src/components/`, `A/` = `apps/api/src/`.
@@ -27,7 +24,7 @@ No point was already fixed, and none was left out whole. **Four lines in files o
 
 ## Before and after, measured in the browser
 
-Made-up data of the large company, real builds of both states, Chromium, 1280 × 800 and 360 × 740, English and German. 112 page views. No page was wider than its window in either state. Where one value stands, it is the same at both widths and in both languages.
+Made-up data of the large company, real builds of both states, Chromium, 1280 × 800 and 360 × 740, English and German. No page was wider than its window in either state. Where one value stands, it is the same at both widths and in both languages.
 
 | Point | Before | After |
 |---|---|---|
@@ -39,7 +36,7 @@ Made-up data of the large company, real builds of both states, Chromium, 1280 ×
 | 1c New scan, 79 policies | 12 different texts | 79 different texts |
 | 1c New scan, 50 devices named `FRONTDESK-01` | 6 different texts | 25 different texts (site only) |
 | 1d Violations, 25 rows, answer as today | no customer | no customer: in this data all are of policies for all customers |
-| 1d The same with the line for the route | no customer | customer in the row |
+| 1d The same with the line for the route | no customer (read from the code: `showOrg={false}`) | customer in the row |
 | 1e DNS events, 150 integrations | 3 different texts | 150 different texts |
 | 1e AI runs, 30 agents (*) | 6 different texts | 30 different texts |
 | 1f Scan profiles (*) | no site | site under the name |
@@ -84,13 +81,24 @@ After these measurements the review brought small changes (below). They are cove
 
 ## Checks
 
-Still running.
+Run on the last commit of the branch unless it says otherwise. The web has 3880 test files, the API 6463 unit test files and 2562 integration files.
+
+| Check | Result |
+|---|---|
+| Web tests of every changed folder (`dnsSecurity`, `peripherals`, `sensitiveData`, `software`, `aiAgents`, `discovery`, `cisHardening`, `ticketImport`, `settings`, `shared`, `hooks`, `lib/i18n`, `locales`) | 820 of 820 files, 14,351 tests passed |
+| Web tests that read the source from disk | 252 of 252 files, 5,963 tests passed, 1 todo |
+| `npx astro check` | 7,455 files, 0 errors, 0 warnings. It needs more than 6 GB of memory; the first run with 6 GB was aborted for that |
+| API, `services/aiModels` and `routes/aiModels` with everything below | 109 of 109 files, 3,557 tests passed |
+| API integration, `aiModelsRoutes.integration.test.ts` (local PostgreSQL 16 and Redis, all migrations) | 1 of 1 file, 47 tests passed |
+| `pnpm pre-pr` | 80 of 81 checks passed. `golangci-lint` failed because the C header `pcap.h` was missing on this machine. With `libpcap-dev` installed I ran that check alone again: 0 issues. This branch changes nothing in `agent/` |
+
+Not run: the other integration files and the RLS and cascade suites, because no table, policy or migration was changed; the browser test suite of the repository; CI.
 
 ## Seen red
 
 - 1a: 4 of 6 new DNS tests, 1 peripheral test ("Organization: Contoso" was missing in the description of the question).
 - 1b, 1c: 3 tests of the policies, 1 of the window. 1d: 2. 1e: 1 DNS, 1 agents. 1f: 1 profiles, 1 jobs.
-- 2: 2 tests. 3: 9 of 11. 4a: 2 of the API, 4 of the page. 4b: 1. 4c: 1. 4d: 2.
+- 2: 2 tests. 3: 9 tests. 4a: 2 of the API, 4 of the page. 4b: 1. 4c: 1. 4d: 2.
 - Corrections after the review: 5 tests.
 - "Last sync" has no test that sees it, since jsdom has no layout: measured before and after instead.
 
