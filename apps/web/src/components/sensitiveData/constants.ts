@@ -18,11 +18,11 @@ export const FINDING_STATUSES = ['open', 'remediated', 'accepted', 'false_positi
 export const SCAN_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancelled'] as const;
 
 export const REMEDIATION_ACTIONS = [
-  { value: 'encrypt', label: 'Encrypt', destructive: true },
-  { value: 'quarantine', label: 'Quarantine', destructive: true },
-  { value: 'secure_delete', label: 'Secure Delete', destructive: true },
-  { value: 'accept_risk', label: 'Accept Risk', destructive: false },
-  { value: 'false_positive', label: 'False Positive', destructive: false },
+  { value: 'encrypt', destructive: true },
+  { value: 'quarantine', destructive: true },
+  { value: 'secure_delete', destructive: true },
+  { value: 'accept_risk', destructive: false },
+  { value: 'false_positive', destructive: false },
 ] as const;
 
 export const RISK_COLORS: Record<string, string> = {
