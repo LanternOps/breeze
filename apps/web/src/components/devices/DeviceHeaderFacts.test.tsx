@@ -13,6 +13,8 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const can = vi.fn((_resource: string, _action?: string) => true);
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can }) }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can }) }));
+const opens = vi.hoisted(() => ({ org: true, site: true }));
+vi.mock('@/hooks/useOpensRecords', () => ({ useOpensRecords: () => opens }));
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const device = (over: Partial<Device> = {}): Device => ({
@@ -178,6 +180,22 @@ describe('DeviceHeaderFacts', () => {
     expect(headings[1]).toContain('Entire organization');
     expect(within(panel).getAllByText('Kerri Castellini')).toHaveLength(1);
     expect(within(panel).getByRole('link', { name: '7037750035' })).toHaveAttribute('href', 'tel:7037750035');
+  });
+
+  it.each([[true, '/organizations/org-1#contacts'], [false, null]])('"Manage contacts" is there for a person who may open organizations: %s', async (org, href) => {
+    opens.org = org;
+    try {
+      route({ contacts: json({ responsibilities: [{ role: 'technical', level: 'site', contacts: [
+        { contactId: 'c1', name: 'Kerri Castellini', email: 'k@example.com', phone: null, mobile: null, title: null, isPrimary: true },
+      ] }] }) });
+      render(<DeviceHeaderFacts device={device()} />);
+      fireEvent.click(await screen.findByTestId('device-fact-contact'));
+      const panel = within(screen.getByTestId('device-fact-contact-panel'));
+      expect(panel.getByText('Kerri Castellini')).toBeInTheDocument();
+      expect(panel.queryByRole('link', { name: 'Manage contacts' })?.getAttribute('href') ?? null).toBe(href);
+    } finally {
+      opens.org = true;
+    }
   });
 
   it('never shows billing in the header (it lives on the Details tab) and does not fetch it', async () => {

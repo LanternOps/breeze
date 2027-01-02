@@ -4263,6 +4263,7 @@
     "decommissionOldDevice": "Retirer l’ancien appareil",
     "decommissionSucceeded": "Ancien appareil retiré",
     "message": "Cet appareil remplace peut-être {{hostname}} — vérifiez et retirez l’ancienne fiche.",
+    "messageNoAction": "Cet appareil remplace peut-être {{hostname}}.",
     "oldDeviceDecommissioned": "Ancien appareil retiré — plus rien à vérifier.",
     "oldDeviceUnavailable": "La fiche de l’ancien appareil n’est plus disponible.",
     "title": "Inscription potentiellement en double",

@@ -14,6 +14,7 @@ import { ChevronDown, MapPin, Network, Phone, ShieldAlert, ShieldCheck, ShieldX,
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { asList } from '@/lib/asList';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { formatDate } from '@/lib/dateTimeFormat';
@@ -362,6 +363,7 @@ const ICON = 'h-3.5 w-3.5 shrink-0 text-muted-foreground';
 
 export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 }: Props) {
   const { t } = useTranslation(['devices', 'contactResponsibilities', 'common']);
+  const opens = useOpensRecords();
   const [retries, retry] = useReducer((n: number) => n + 1, 0);
   const warranty = useKeyedLoad(device.id, loadWarranty, null, factsVersion + retries);
   const placement = useKeyedLoad(device.id, loadPlacement, null, factsVersion + retries);
@@ -528,7 +530,7 @@ export default function DeviceHeaderFacts({ device, onOpenTab, factsVersion = 0 
                     </li>
                   ))}
                 </ul>
-                {device.orgId && (
+                {device.orgId && opens.org && (
                   <a href={`/organizations/${device.orgId}#contacts`} className={PANEL_LINK}>
                     {t('deviceHeaderFacts.manageContacts')}
                   </a>

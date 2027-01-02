@@ -4263,6 +4263,7 @@
     "decommissionOldDevice": "Eski cihazı çıkar",
     "decommissionSucceeded": "Eski cihaz çıkarıldı",
     "message": "Bu cihaz {{hostname}} yerini alabilir — eski satırı inceleyip çıkarabilirsiniz.",
+    "messageNoAction": "Bu cihaz, {{hostname}} cihazının yerini almış olabilir.",
     "oldDeviceDecommissioned": "Eski cihaz çıkarıldı — incelenecek bir şey kalmadı.",
     "oldDeviceUnavailable": "Eski cihaz kaydı artık mevcut değil.",
     "title": "Olası mükerrer kayıt",

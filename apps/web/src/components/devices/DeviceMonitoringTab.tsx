@@ -57,6 +57,7 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
   // UX gate only: the reset route asks for alerts:write.
   const { can } = usePermissions();
   const canReset = can('alerts', 'write');
+  const opensAlert = can('alerts', 'read');
   // Guards against a slow earlier read overwriting a newer one (device switch
   // or a Refresh racing a post-reset reload).
   const generation = useRef(0);
@@ -174,7 +175,11 @@ export default function DeviceMonitoringTab({ deviceId, deviceName, timezone }: 
                     </span>
                   </td>
                   <td className="p-3">
-                    {row.openEpisode ? (
+                    {row.openEpisode?.alertId && !opensAlert ? (
+                      <span data-testid={`device-monitor-episode-${row.monitorId}`}>
+                        {formatDateTime(row.openEpisode.startedAt, { timeZone: timezone })}
+                      </span>
+                    ) : row.openEpisode ? (
                       <a
                         data-testid={`device-monitor-episode-${row.monitorId}`}
                         className="hover:underline"

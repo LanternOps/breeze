@@ -4263,6 +4263,7 @@
     "decommissionOldDevice": "Remover dispositivo antigo",
     "decommissionSucceeded": "Dispositivo antigo removido",
     "message": "Este dispositivo pode substituir {{hostname}} — revise e remova o registro antigo.",
+    "messageNoAction": "Este dispositivo pode substituir {{hostname}}.",
     "oldDeviceDecommissioned": "Dispositivo antigo removido — nada mais a revisar.",
     "oldDeviceUnavailable": "O registro do dispositivo antigo não está mais disponível.",
     "title": "Possível registro duplicado",

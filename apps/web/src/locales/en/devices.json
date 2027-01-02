@@ -4283,6 +4283,7 @@
     "decommissionOldDevice": "Remove old device",
     "decommissionSucceeded": "Old device removed",
     "message": "This device may replace {{hostname}} — review and remove the old row.",
+    "messageNoAction": "This device may replace {{hostname}}.",
     "oldDeviceDecommissioned": "Old device removed — nothing left to review.",
     "oldDeviceUnavailable": "The old device record is no longer available.",
     "title": "Possible duplicate enrollment",

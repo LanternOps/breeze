@@ -51,7 +51,7 @@ import { deviceStartBlock } from './deviceAgentConnection';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
-import { loginPathWithNext } from '../../lib/authScope';
+import { loginPathWithNext, useJwtClaims } from '../../lib/authScope';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
 import { formatSkipReason, INTERRUPTED_STATUS_CLASS, isInterruptedBackup, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import RestorePointList from './RestorePointList';
@@ -337,6 +337,9 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const { can } = usePermissions();
+  const session = useJwtClaims();
+  // While the scope is not known, nothing is offered that a partner may not open.
+  const ownOrganization = session.status === 'resolved' && session.claims.scope === 'organization';
   // A running backup goes when it has ended, and its Stop with it.
   const jobsRef = useRef<HTMLDivElement>(null);
   useListFocus(jobsRef, t('deviceBackupTab.jobHistory'));
@@ -866,11 +869,10 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         />
       ))}
 
+      <div ref={jobsRef} className="space-y-6">
       <DeviceBackupActiveJobs
         jobs={activeJobs}
         onStop={jobStop.ask}
-      <div ref={jobsRef} className="space-y-6">
-      <div ref={jobsRef} className="space-y-6">
         stoppingId={jobStop.stoppingId}
       />
       {jobStop.question}
@@ -948,7 +950,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                         </span>
                         {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
-                      <td className="py-2 pr-4 text-muted-foreground">
+                      <td className="py-2 pr-4 text-muted-foreground max-sm:whitespace-nowrap">
                         {formatTime(job.startedAt, effectiveZone)}
                       </td>
                       <td data-testid="backup-job-duration" className="py-2 pr-4 text-muted-foreground">
@@ -1030,14 +1032,14 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           </div>
         )}
         {jobs.length > JOB_HISTORY_ROWS && (
-          <DeviceJobHistoryLimit shown={JOB_HISTORY_ROWS} deviceName={mayReadTab('overview', can) ? deviceName : null} />
+          <DeviceJobHistoryLimit shown={JOB_HISTORY_ROWS} deviceName={mayReadTab('overview', can, ownOrganization) ? deviceName : null} />
         )}
         </StateRegion>
+      </div>
       </div>
 
       {/* Latest-run diagnostic. Rendered whether or not there is VSS metadata:
           a run whose shadow copy could not be created reports its degradation
-      </div>
           ONLY here, and that is precisely the run that would otherwise look
           clean. Styled by the job's real status — a completed-but-degraded run
           is a warning, not an error (the job list's blanket "error log" framing

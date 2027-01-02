@@ -4263,6 +4263,7 @@
     "decommissionOldDevice": "Rimuovi il vecchio dispositivo",
     "decommissionSucceeded": "Vecchio dispositivo rimosso",
     "message": "Questo dispositivo potrebbe sostituire {{hostname}}: controlla e rimuovi la vecchia scheda.",
+    "messageNoAction": "Questo dispositivo potrebbe sostituire {{hostname}}.",
     "oldDeviceDecommissioned": "Vecchio dispositivo rimosso: non c'è altro da controllare.",
     "oldDeviceUnavailable": "La scheda del vecchio dispositivo non è più disponibile.",
     "title": "Possibile registrazione duplicata",
