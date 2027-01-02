@@ -96,10 +96,10 @@ const START_PERMISSIONS = [
   { resource: 'organizations', action: 'write' },
 ] as const;
 
-/** Whether the viewer may preview and start an identity recipe. */
+/** Whether the viewer may start an identity recipe: the route asks for both permissions. */
 export function useMayStartIdentityRecipe(): boolean {
   const { can } = usePermissions();
-  return START_PERMISSIONS.every(({ resource, action }) => can(resource, action));
+  return can('ai_agents', 'write') && can('organizations', 'write');
 }
 
 /** One line in place of the start: which permission is missing. Nothing while the permissions are not known. */
@@ -1093,8 +1093,8 @@ function OnboardingStartRecipeForm(props: StartRecipeFormProps) {
 
 export default function StartRecipeForm(props: StartRecipeFormProps) {
   const { t } = useTranslation('aiOperator');
-  const mayStart = useMayStartIdentityRecipe();
-  const { permissions } = usePermissions();
+  const { permissions, can } = usePermissions();
+  const mayStart = START_PERMISSIONS.every(({ resource, action }) => can(resource, action));
   // An open form keeps what was typed when the role is read again.
   const [wasOffered, setWasOffered] = useState(mayStart);
   if (mayStart && !wasOffered) setWasOffered(true);
