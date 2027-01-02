@@ -617,7 +617,12 @@ function vmColumns({ t, isRefreshing, pendingAction }: {
     },
     {
       id: 'host', label: t('hypervDashboard.host'), sortKey: 'host', card: 'subtitle',
-      cell: (vm) => <EntityLink kind="device" id={vm.deviceId} name={vm.hostName} />,
+      // A long host name is cut, so that the state stays in view beside the action column.
+      cell: (vm) => (
+        <span className="block sm:max-w-48 2xl:max-w-80">
+          <EntityLink kind="device" id={vm.deviceId} name={vm.hostName} />
+        </span>
+      ),
       exportValue: (vm) => vm.hostName,
     },
     {

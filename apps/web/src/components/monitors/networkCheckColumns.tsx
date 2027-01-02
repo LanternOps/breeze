@@ -73,7 +73,7 @@ export function networkCheckColumns({ t, assets, sites, onOpen }: {
       exportValue: (check) => check.name,
       cell: (check) => (
         <span className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => onOpen(check)} className="break-words text-left font-medium text-primary hover:underline">
+          <button type="button" onClick={() => onOpen(check)} className="min-w-40 break-words text-left font-medium text-primary hover:underline">
             {check.name}
           </button>
           {!check.isActive && <span className={`${CHIP} ${CHIP_TONE.neutral}`}>{t('common:states.inactive')}</span>}

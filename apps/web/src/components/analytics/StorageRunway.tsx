@@ -262,7 +262,10 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     ) : null;
 
   const renderDevice = (row: StorageRunwayRow) => (
-    <EntityLink kind="device" id={row.deviceId} name={row.deviceName} hash="performance/storage" />
+    // A long name is cut, so that the day the disk is full stays in view.
+    <span className="block md:max-w-40 2xl:max-w-72">
+      <EntityLink kind="device" id={row.deviceId} name={row.deviceName} hash="performance/storage" />
+    </span>
   );
 
   const renderOrganization = (row: StorageRunwayRow) => (
@@ -318,7 +321,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
               className="align-top hover:bg-muted/40"
             >
               <td className="px-4 py-3 font-medium">{renderDevice(row)}</td>
-              <td className="max-w-[14rem] px-4 py-3">{renderOrganization(row)}</td>
+              <td className="max-w-40 px-4 py-3 2xl:max-w-[14rem]">{renderOrganization(row)}</td>
               <td className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="whitespace-nowrap font-mono">{row.mountPoint}</span>
