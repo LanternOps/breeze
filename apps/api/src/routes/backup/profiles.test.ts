@@ -93,6 +93,9 @@ vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
 
+const { policiesByProfileMock } = vi.hoisted(() => ({ policiesByProfileMock: vi.fn() }));
+vi.mock('./readablePolicies', () => ({ readablePoliciesByProfile: policiesByProfileMock }));
+
 import { authMiddleware } from '../../middleware/auth';
 import { profilesRoutes } from './profiles';
 
@@ -152,6 +155,7 @@ describe('backup profiles routes', () => {
     insertMock.mockReset();
     updateMock.mockReset();
     deleteMock.mockReset();
+    policiesByProfileMock.mockReset().mockResolvedValue(new Map());
 
     authState = {
       user: { id: 'user-123', email: 'admin@customer.example', name: 'Org Admin' },
@@ -197,6 +201,20 @@ describe('backup profiles routes', () => {
 
       authState = { ...authState, allowedSiteIds: [] } as AuthState;
       expect((await (await list()).json()).canWrite).toBe(false);
+    });
+  });
+
+  describe('GET /profiles: the policies that use a profile', () => {
+    it('names the readable ones beside the number, which still counts all of them', async () => {
+      const second = 'bbbbbbbb-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+      selectMock
+        .mockReturnValueOnce(chainMock([{ profile: { id: PROFILE_ID }, orgName: null }, { profile: { id: second }, orgName: null }]))
+        .mockReturnValueOnce(chainMock([{ profileId: PROFILE_ID, count: '3' }]));
+      policiesByProfileMock.mockResolvedValue(new Map([[PROFILE_ID, [{ id: 'p-1', name: 'Servers' }]]]));
+      const body = await (await app.request('/backup/profiles')).json();
+      expect(body.data[0]).toMatchObject({ inUseByPolicies: 3, policies: [{ id: 'p-1', name: 'Servers' }] });
+      expect(body.data[1]).toMatchObject({ inUseByPolicies: 0, policies: [] });
+      expect(policiesByProfileMock).toHaveBeenCalledWith(authState, undefined, [PROFILE_ID]);
     });
   });
 

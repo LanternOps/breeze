@@ -16,6 +16,7 @@ import { seedDefaultCisCheckCatalog } from '../services/cisCatalog';
 import { deferUntilDatabaseWritable } from '../db/deferUntilWritable';
 import { isReadOnlySqlError } from '../db/readOnlyDatabase';
 import { publishEvent } from '../services/eventBus';
+import { stableEventId } from '../services/eventIds';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { isReusableState } from '../services/bullmqUtils';
@@ -396,12 +397,14 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
     previous_average_score: number | null;
     devices_audited: number;
     non_compliant_devices: number;
+    newest_result_at: string;
   }>`
     WITH ranked AS (
       SELECT
         org_id,
         device_id,
         score,
+        created_at,
         row_number() OVER (PARTITION BY org_id, device_id, baseline_id ORDER BY checked_at DESC) AS rn
       FROM cis_baseline_results
     ),
@@ -411,7 +414,8 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
         AVG(CASE WHEN rn = 1 THEN score END)::numeric(6,2) AS current_average_score,
         AVG(CASE WHEN rn = 2 THEN score END)::numeric(6,2) AS previous_average_score,
         COUNT(*) FILTER (WHERE rn = 1)::int AS devices_audited,
-        SUM(CASE WHEN rn = 1 AND score < ${CIS_COMPLIANCE_THRESHOLD} THEN 1 ELSE 0 END)::int AS non_compliant_devices
+        SUM(CASE WHEN rn = 1 AND score < ${CIS_COMPLIANCE_THRESHOLD} THEN 1 ELSE 0 END)::int AS non_compliant_devices,
+        MAX(created_at)::text AS newest_result_at
       FROM ranked
       WHERE rn <= 2
       GROUP BY org_id
@@ -421,7 +425,8 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
       current_average_score,
       previous_average_score,
       devices_audited,
-      non_compliant_devices
+      non_compliant_devices,
+      newest_result_at
     FROM aggregated
   `);
 
@@ -431,6 +436,7 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
     previous_average_score: number | null;
     devices_audited: number;
     non_compliant_devices: number;
+    newest_result_at: string;
   }>;
 
   for (const row of rows) {
@@ -455,7 +461,10 @@ async function processAggregateScores(): Promise<{ orgsProcessed: number }> {
           capturedAt: new Date().toISOString(),
           source: 'cis-score-aggregator',
         },
-        'cis-score-aggregator'
+        'cis-score-aggregator',
+        // Every hour finds the same change until a new scan, so the id repeats with it. The scan is
+        // told by created_at: checked_at is the device's clock, and one that runs ahead hides later scans.
+        { eventId: stableEventId('compliance.cis_score_changed', row.org_id, previousAverageScore, currentAverageScore, row.newest_result_at) },
       );
     } catch (error) {
       console.error('[CisJobs] Failed to publish compliance.cis_score_changed event:', error);

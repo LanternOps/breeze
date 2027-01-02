@@ -648,7 +648,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
               {t("accountingConnection.reconnectKeepsOrganisation", { provider: providerName })}
             </p>
           )}
-          <div className="mt-4 flex items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <AccountingConnectButton
               provider={provider}
               reconnect={needsReauth}
@@ -928,7 +928,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
             </p>
           )}
 
-          <div className="flex items-center gap-3 border-t pt-4">
+          <div className="flex flex-wrap items-center gap-3 border-t pt-4">
             <button
               type="button"
               onClick={() => void load()}

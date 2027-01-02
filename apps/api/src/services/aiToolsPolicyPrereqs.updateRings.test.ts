@@ -43,7 +43,9 @@ vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyDeviceIds: vi.fn(async () => []),
   schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
 }));
-vi.mock('./patchCompliance/marks', () => ({ schedulePatchComplianceMarks: vi.fn() }));
+vi.mock('./patchCompliance/marks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./patchCompliance/marks')>()), schedulePatchComplianceMarks: vi.fn(),
+}));
 vi.mock('./aiToolsSoftwarePolicyAudit', () => ({
   auditSoftwarePolicyToolEvent: vi.fn(),
   summarizeEnforcementChange: vi.fn(() => ({})),
@@ -133,20 +135,23 @@ describe('manage_update_rings partner-wide capability gate', () => {
     expect(updateMock).not.toHaveBeenCalled();
   });
 
-  it('update proceeds for all access', async () => {
+  it.each([
+    ['a new name leaves its devices as they were', { name: 'Production' }, 0],
+    ['a new deadline has them judged again', { name: 'Production', deadlineDays: 3 }, 1],
+  ])('update proceeds for all access: %s', async (_, changes, marks) => {
     mockExistingRing();
     updateMock.mockReturnValue({
       set: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
     });
 
     const output = await getUpdateRingsTool().handler(
-      { action: 'update', ringId: RING_ID, name: 'Production' },
+      { action: 'update', ringId: RING_ID, ...changes },
       makeAuth('all'),
     );
 
     expect(JSON.parse(output).success).toBe(true);
     expect(updateMock).toHaveBeenCalledOnce();
-    expect(schedulePatchComplianceMarks).toHaveBeenCalledWith({ kind: 'ring', ringId: RING_ID });
+    expect(vi.mocked(schedulePatchComplianceMarks).mock.calls).toEqual(Array(marks).fill([{ kind: 'ring', ringId: RING_ID }]));
   });
 });
 

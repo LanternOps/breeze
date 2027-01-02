@@ -48,6 +48,7 @@ const removeFromDashboard = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/dashboardGroups', () => ({ removeFromDashboard }));
 
 import DashboardGroupsCard from './DashboardGroupsCard';
+import { useAuthStore } from '../../stores/auth';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { deviceGroupDevicesHref } from '../devices/list/devicesHref';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
@@ -96,6 +97,10 @@ function renderCard(props: {
 
 beforeEach(() => {
   removeFromDashboard.mockReset();
+  useAuthStore.setState({
+    user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never,
+    tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } as never,
+  });
 });
 
 describe('DashboardGroupsCard states', () => {
