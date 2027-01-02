@@ -45,7 +45,7 @@ describe('the audit trail as a table', () => {
   it('has its columns in their order, the newest entry first, and asks once', async () => {
     const table = await open();
     expect(within(table).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(
-      [expect.stringMatching(/^Timestamp/), 'User', 'Action', 'Result', 'Resource', 'Details', 'IP', 'Row actions']);
+      [expect.stringMatching(/^Timestamp/), 'User', 'Action', 'Result', 'Resource', 'Details', 'IP']);
     const [, first, second] = within(table).getAllByRole('row');
     expect(first).toHaveTextContent('Dana Reed');
     expect(first).toHaveTextContent('10.0.0.1');
@@ -67,13 +67,14 @@ describe('the audit trail as a table', () => {
 });
 
 describe('the audit trail on a narrow window', () => {
-  it('has "View details" in the actions of the row, and only the text under Details', async () => {
+  it('has one "View details" for each row, in its first cell, and only the text under Details', async () => {
     const table = await open();
     const heads = within(table).getAllByRole('columnheader').map((th) => th.textContent);
-    const cells = within(within(table).getAllByRole('row')[1]!).getAllByRole('cell');
-    expect(within(cells[heads.indexOf('Details')]!).queryByRole('button')).toBeNull();
-    expect(cells[heads.indexOf('Details')]).toHaveTextContent(LONG_DETAIL);
-    expect(within(cells.at(-1)!).getByRole('button', { name: 'View details' })).toBeInTheDocument();
+    for (const row of within(table).getAllByRole('row').slice(1)) {
+      const button = within(row).getByRole('button', { name: 'View details' });
+      expect(within(row).getAllByRole('cell')[0]).toContainElement(button);
+    }
+    expect(within(within(table).getAllByRole('row')[1]!).getAllByRole('cell')[heads.indexOf('Details')]).toHaveTextContent(LONG_DETAIL);
   });
 });
 

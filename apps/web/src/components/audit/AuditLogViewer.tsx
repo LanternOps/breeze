@@ -559,6 +559,8 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
           <div>
             <p className="font-medium text-foreground">{formatDateTime(entry.timestamp, { timeZone: timezone })}</p>
             <p className="text-xs text-muted-foreground">{formatResourceType(entry.resourceType)}</p>
+            {/* In the first column: further right it is outside the frame on a laptop. */}
+            {detailButton(entry, 'whitespace-nowrap text-xs')}
           </div>
         </div>
       ),
@@ -732,8 +734,6 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
         rows={entries}
         getRowId={(entry) => entry.id}
         total={totalCount}
-        // The table keeps them at its right edge, however wide the rows are.
-        renderRowActions={(entry) => detailButton(entry, 'whitespace-nowrap text-xs')}
         renderCardActions={cardActions}
         renderDetail={expandedLines}
         empty={!shown || isLoading ? (
