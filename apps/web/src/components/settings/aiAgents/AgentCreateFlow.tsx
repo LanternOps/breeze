@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AI_AGENT_KINDS, SUPPORTED_AGENT_MODES, type AiAgentDto } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
@@ -109,6 +109,21 @@ export default function AgentCreateFlow({
   // returning should not cost three Next clicks — #5048 QA).
   const [maxStepReached, setMaxStepReached] = useState(0);
   const [issues, setIssues] = useState<string[]>([]);
+  // Where the focus goes once the step is drawn. A new object each time: the
+  // same problem twice brings the person back to the field twice.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const [focusOn, setFocusOn] = useState<{ place: 'opened' | 'heading' | 'problem' }>({ place: 'opened' });
+  useEffect(() => {
+    // The flow takes the place of the list, and of the button that opened it.
+    if (focusOn.place === 'opened' && document.activeElement && document.activeElement !== document.body) return;
+    // The severities carry no mark of their own; they are the first fields of their step.
+    const field = focusOn.place === 'problem'
+      ? fieldsRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?? fieldsRef.current?.querySelector<HTMLElement>('input:enabled, select:enabled, textarea:enabled')
+      : null;
+    (field ?? headingRef.current)?.focus();
+  }, [focusOn]);
   const [forceNameError, setForceNameError] = useState(false);
   const [actAck, setActAck] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -169,6 +184,7 @@ export default function AgentCreateFlow({
         if (problems.length > 0) {
           setIssues(problems);
           setStep(index);
+          setFocusOn({ place: 'problem' });
           return;
         }
       }
@@ -178,6 +194,7 @@ export default function AgentCreateFlow({
     // showing — that is how a server 422 from Create stays visible on the
     // step the operator is sent back to fix it on.
     setStep(clamped);
+    setFocusOn({ place: 'heading' });
     setMaxStepReached((reached) => Math.max(reached, clamped));
   };
 
@@ -194,7 +211,7 @@ export default function AgentCreateFlow({
   const reachableStep = nextDisabled ? step : maxStepReached;
 
   const create = useCallback(async () => {
-    if (saving) return;
+    if (saving || kindsExhausted) return;
     const problems: string[] = [];
     if (draft.ownerScope === 'organization' && !orgScope.orgId) {
       problems.push(t('aiAgentsPage.issues.org'));
@@ -237,7 +254,7 @@ export default function AgentCreateFlow({
       setSaving(false);
     }
     if (created) onCreated(created);
-  }, [draft, orgScope.orgId, saving, onCreated, t, catalog, ceilingState, ceiling]);
+  }, [draft, orgScope.orgId, saving, kindsExhausted, onCreated, t, catalog, ceilingState, ceiling]);
 
   const orgName = draft.ownerScope === 'organization' ? (orgScope.org?.name ?? null) : null;
 
@@ -276,17 +293,24 @@ export default function AgentCreateFlow({
         />
 
         <div className="min-w-0 space-y-3">
-          {issues.length > 0 && (
-            <ul
-              className="list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive"
-              data-testid="ai-agent-issues"
-            >
-              {issues.map((issue) => (
-                <li key={issue}>{issue}</li>
-              ))}
-            </ul>
-          )}
+          <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold focus:outline-hidden">
+            {stepLabel(stepKey)}
+          </h3>
+          {/* In the page before there is a problem, so that the problem is read out. */}
+          <div role="alert" className="empty:!mt-0" data-testid="agent-create-flow-problems">
+            {issues.length > 0 && (
+              <ul
+                className="list-disc space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-6 py-2 text-sm text-destructive"
+                data-testid="ai-agent-issues"
+              >
+                {issues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            )}
+          </div>
 
+          <div ref={fieldsRef}>
           {stepKey === 'purpose' && (
             <PurposeStep
               draft={draft}
@@ -336,6 +360,7 @@ export default function AgentCreateFlow({
           {stepKey === 'review' && (
             <ReviewStep draft={draft} patch={patch} orgId={orgScope.orgId} orgName={orgName} roles={roles} onEdit={goToSection} />
           )}
+          </div>
         </div>
       </div>
 
@@ -354,6 +379,7 @@ export default function AgentCreateFlow({
         </div>
         {step < stepKeys.length - 1 ? (
           <button
+            key="next"
             type="button"
             onClick={goNext}
             disabled={nextDisabled}
@@ -364,10 +390,12 @@ export default function AgentCreateFlow({
           </button>
         ) : (
           <button
+            key="create"
             type="button"
-            onClick={() => void create()}
-            disabled={saving || kindsExhausted}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            // It stands where Next was: the second half of a double click there creates nothing.
+            onClick={(event) => { if (event.detail <= 1) void create(); }}
+            aria-disabled={saving || kindsExhausted || undefined}
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             data-testid="agent-create-flow-create"
           >
             {t('aiAgentsPage.flow.createAgent')}
