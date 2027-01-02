@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "Zeiteintrag über {{duration}} von {{tech}} löschen: {{description}}",
     "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden."
   },
+  "timerActions": {
+    "noRunningTimer": "Derzeit läuft kein Timer.",
+    "ticketNotFound": "Dieses Ticket existiert nicht mehr.",
+    "approvedImmutable": "Genehmigte Einträge können nur von einem Administrator geändert werden.",
+    "entryRunning": "Es läuft bereits ein Timer. Stoppen Sie ihn zuerst.",
+    "ticketWrongPartner": "Dieses Ticket gehört zu einem anderen Partner.",
+    "started": "Timer gestartet",
+    "stopFailed": "Der Timer konnte nicht gestoppt werden",
+    "entrySaved": "Zeiteintrag gespeichert"
+  },
   "inboundReviewQueue": {
     "title": "Prüfwarteschlange",
     "description": "Unter Quarantäne gestellte (unbekannter Absender) und fehlgeschlagene eingehende E-Mails. In ein Ticket umwandeln oder verwerfen.",
@@ -823,6 +833,7 @@
     "aiDraft": {
       "kindReply": "KI-Antwortentwurf",
       "kindResolutionNote": "KI-Entwurf des Lösungsvermerks",
+      "waiting": "KI-Entwurf wartet",
       "sendAsMe": "Als ich senden",
       "sending": "Wird gesendet…",
       "discard": "Verwerfen",
@@ -978,7 +989,8 @@
     "minimum": "Mindestens {{minutes}} Min.",
     "missingRate": "Abrechenbar · Stundensatz nicht konfiguriert",
     "recalculated": "Die Abrechnung wird beim Speichern für diese Tätigkeitsart neu berechnet.",
-    "unavailable": "Abrechnungsergebnis nicht verfügbar"
+    "unavailable": "Abrechnungsergebnis nicht verfügbar",
+    "setByHand": "Abrechnung von Hand gesetzt"
   },
   "ticketApproval": {
     "errors": {
@@ -992,7 +1004,7 @@
       "entryNotResolvable": "Diese Zeit kann erst abgeschrieben werden, nachdem die Freigabeanfrage abgelehnt wurde, abgelaufen ist oder storniert wurde.",
       "approvalRequestPending": "Für dieses Ticket wartet eine Freigabeanfrage auf den Kunden, daher kann es nicht verschoben werden. Stornieren oder klären Sie zuerst die Anfrage.",
       "sourceAwaitingApproval": "Ein Teil der Zeit auf dieser Rechnung wartet auf die Freigabe des Kunden. Lassen Sie sie freigeben oder schreiben Sie sie ab, bevor Sie die Rechnung ausstellen.",
-      "approvalRequired": "Für abrechenbare Zeit auf diesem Ticket ist zuerst die Freigabe des Kunden nötig. Fordern Sie die Freigabe im Bereich „Freigaben“ des Tickets an."
+      "approvalRequired": "Für abrechenbare Zeit auf diesem Ticket ist zuerst die Freigabe des Kunden nötig. Fordern Sie die Freigabe im Bereich „Genehmigungen“ des Tickets an."
     },
     "budget": {
       "title": "Budget und Freigabe",
@@ -1058,7 +1070,7 @@
       },
       "cancel": "Anfrage stornieren",
       "cancelConfirmTitle": "Diese Freigabeanfrage stornieren?",
-      "cancelConfirmMessage": "Der Kunde kann nicht mehr antworten. Bereits zurückgehaltene Zeit bleibt zurückgehalten, bis Sie erneut anfragen oder sie abschreiben.",
+      "cancelConfirmMessage": "Der Kunde kann diese Anfrage nicht mehr beantworten. Zurückgehaltene Zeit wird sofort neu geprüft: Was jetzt den Freigaberegeln entspricht, wird zur Abrechnung freigegeben. Der Rest bleibt zurückgehalten, und der Kunde erhält dafür eine neue Anfrage.",
       "cancelled": "Freigabeanfrage storniert",
       "cancelFailed": "Die Anfrage konnte nicht storniert werden",
       "reask": "Erneut anfragen",
@@ -1093,7 +1105,8 @@
       "writeOffFailed": "Die Zeit konnte nicht abgeschrieben werden"
     },
     "timer": {
-      "startNonBillable": "Als nicht abrechenbar starten"
+      "startNonBillable": "Als nicht abrechenbar starten",
+      "openApprovals": "Genehmigungen öffnen"
     },
     "loadError": "Kundenfreigaben konnten nicht geladen werden",
     "retry": "Erneut versuchen"

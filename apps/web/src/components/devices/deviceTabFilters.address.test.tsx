@@ -188,14 +188,14 @@ describe('Activities that could not be read', () => {
 describe('Change history', () => {
   it('keeps both filters in the address, and opens with them again', async () => {
     render(<DeviceChangeHistoryTab deviceId="d1" />);
-    fireEvent.change(await screen.findByLabelText('Change Type'), { target: { value: 'service' } });
-    fireEvent.change(await screen.findByLabelText('Change Action'), { target: { value: 'removed' } });
+    fireEvent.change(await screen.findByLabelText('Type'), { target: { value: 'service' } });
+    fireEvent.change(await screen.findByLabelText('Action'), { target: { value: 'removed' } });
     expect(window.location.hash).toBe('#change-history&changeType=service&changeAction=removed');
     cleanup();
     request.mockClear();
     render(<DeviceChangeHistoryTab deviceId="d1" />);
     await waitFor(() => expect(Object.fromEntries(lastQuery())).toMatchObject({ changeType: 'service', changeAction: 'removed' }));
-    expect(await screen.findByLabelText('Change Type')).toHaveValue('service');
+    expect(await screen.findByLabelText('Type')).toHaveValue('service');
   });
 
   it('ignores a filter of the address that it does not offer', async () => {

@@ -148,6 +148,9 @@ async function persistResolvedCompany(order: VersionedOrder, pax8CompanyId: stri
 }
 
 function assertSubmittable(order: Pax8OrderRow): asserts order is Pax8OrderRow & { status: typeof SUBMITTABLE_STATUSES[number] } {
+  if (order.status === 'submitting') {
+    throw new Pax8OrderError('Another submit of this Pax8 order is running or did not finish.', 409, { phase: 'claim', code: 'SUBMIT_RUNNING' });
+  }
   if (!isSubmittableStatus(order.status)) {
     throw new Pax8OrderError('This Pax8 order cannot be submitted in its current state.', 409, { phase: 'claim', code: 'NOT_PENDING' });
   }

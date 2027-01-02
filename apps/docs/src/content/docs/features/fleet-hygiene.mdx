@@ -63,7 +63,7 @@ Remediation requires the device-execute permission and a fresh **MFA check** —
 
 Targets are re-validated **at dispatch time**, not when you click — so a device that was removed, left the finding, or moved out of your site access between click and dispatch is skipped rather than acted on. Offline devices are skipped, not queued indefinitely. A run times out after 30 minutes; still-pending devices are marked failed with a timeout reason.
 
-Skip reasons you may see per device: *Site not accessible to you*, *No longer affected by this finding*, *Device is removed*, *Device is in a maintenance window* (script fixes only), *Timed out after 30 minutes*, *Never dispatched — queueing failed*, *Not sent in time — start it again if it is still needed* (reboots must be sent within 10 minutes), or `unreachable` (the device was not online at dispatch time).
+Skip reasons you may see per device: *Site not accessible to you*, *No longer affected by this finding*, *Device is removed*, *Device is in a maintenance window* (script fixes only), *Timed out after 30 minutes*, *Never dispatched — queueing failed*, *Not sent in time — start it again if it is still needed* (reboots must be sent within 10 minutes), or *Device was not online* (when the run reached it).
 
 Every remediation run — and every acknowledge/dismiss/reopen — is recorded in the [audit log](/reference/audit-logs/).
 

@@ -54,7 +54,7 @@ The same controls apply to every worker: the [AI risk engine](#ai-risk-engine) a
 
 ## AI Risk Engine
 
-The AI Risk Engine categorises every AI tool into one of four tiers that control how it executes. Navigate to it via **AI → AI governance** in the sidebar.
+The AI Risk Engine categorises every AI tool into one of four tiers that control how it executes. Navigate to it via **AI → AI governance** in the sidebar. The **Analytics**, **Approvals**, **Denials** and **Tool discovery** tabs are built from other people's AI sessions. They appear only for people whose role includes `ai_sessions:read_all`.
 
 ### AI-authored scripts
 
@@ -195,7 +195,7 @@ Tier 3 requests raised from AI chat or the MCP server are stored durably, so a p
 
 This also means an approved identity action against a connected Google Workspace or Microsoft 365 tenant (for example a password reset, sign-out, or user disable) runs against that organization's connection without needing the original chat session to still be open. Microsoft 365 write actions additionally require the Graph-actions executor to be enabled — see [Customer Microsoft 365 Graph-actions (write) executor](/deploy/environment/#customer-microsoft-365-graph-actions-write-executor-optional).
 
-When an approved Microsoft 365 **password reset** executes this way, the requesting technician retrieves the temporary password afterwards with a one-time **Reveal temporary password** action in **AI → AI governance → Approvals** — see [Identity Console → Retrieving a reset password](/features/identity-console/#retrieving-a-microsoft-365-reset-password).
+When an approved Microsoft 365 **password reset** executes this way, the technician who requested it retrieves the temporary password afterwards with a one-time **Reveal temporary password** action in **AI → AI governance → Approvals**. That tab needs the `ai_sessions:read_all` permission, which of the built-in roles only **Org Admin** and **Partner Admin** have. See [Identity Console → Retrieving a reset password](/features/identity-console/#retrieving-a-microsoft-365-reset-password).
 
 ### Rate limits
 
@@ -855,7 +855,7 @@ These tools read and change how your organizations are billed: rate cards and wo
 | `manage_accounting_sync` (link_mapping/unlink_mapping/sync_mapping) | 3 | Link a Breeze organization or catalog item to a QuickBooks or Xero record, unlink it, or re-send a linked one. Linking and syncing overwrite the provider's record with Breeze's details. Creating a new record in the provider is done in the web app |
 | `manage_accounting_sync` (push/push_bulk) | 3 | Push one invoice, or up to 10, into QuickBooks or Xero. It needs a second approver (four-eyes); the push also syncs the invoice's customer and items if they are not synced yet. If the invoice, its customer or items, or the connection change before release, the release is refused |
 
-Pax8 submission refusal codes (the `PAX8_SUBMIT_REFUSAL_CODES` contract): `PREVIEW_MISMATCH`, `PRICE_CHANGED`, `COMMITMENT_CHANGED`, `COST_UNKNOWN`, `COMMITMENT_AMBIGUOUS`, `TOO_MANY_LINES`, `NOT_PENDING`, `COMPANY_UNRESOLVED`, `TERM_UNKNOWN`, `QUANTITY_UNKNOWN`, `SUBSCRIPTION_NOT_FOUND`, `PRODUCT_UNKNOWN`, `CONTRACT_LINE_MISSING`, `CLAIM_LOST`, `INTEGRATION_UNAVAILABLE`, `BASELINE_NOT_CAPTURED`, `INTEGRATION_CHANGED`, `PREFLIGHT_FAILED`, `CONFLICT`. Claim refusals mean nothing was sent by that attempt; preview and approve again. Post-send persistence conflicts require inspection and reconciliation of unknown writes. A successful vendor write with `billingConflicts` requires a person to resolve billing without resubmitting it.
+Pax8 submission refusal codes (the `PAX8_SUBMIT_REFUSAL_CODES` contract): `PREVIEW_MISMATCH`, `PRICE_CHANGED`, `COMMITMENT_CHANGED`, `COST_UNKNOWN`, `COMMITMENT_AMBIGUOUS`, `TOO_MANY_LINES`, `NOT_PENDING`, `COMPANY_UNRESOLVED`, `TERM_UNKNOWN`, `QUANTITY_UNKNOWN`, `SUBSCRIPTION_NOT_FOUND`, `PRODUCT_UNKNOWN`, `CONTRACT_LINE_MISSING`, `CLAIM_LOST`, `INTEGRATION_UNAVAILABLE`, `BASELINE_NOT_CAPTURED`, `INTEGRATION_CHANGED`, `PREFLIGHT_FAILED`, `RESTAGE_REQUIRED`, `CONTRACT_LINE_CHANGED`, `SUBMIT_RUNNING`, `CONFLICT`. Claim refusals mean nothing was sent by that attempt; preview and approve again. Post-send persistence conflicts require inspection and reconciliation of unknown writes. A successful vendor write with `billingConflicts` requires a person to resolve billing without resubmitting it.
 
 The existing contract and invoice reads gained one view each: `get_contract` with `periodId` returns that billing period's outcome (devices billed, uncovered and flagged, overages), `list_contracts` with `view: currency_mismatches` lists contracts whose currency differs from their organization's, and `get_invoice` with `lineId` pages the devices one invoice line billed.
 

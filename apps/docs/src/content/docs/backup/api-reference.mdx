@@ -168,7 +168,7 @@ Bootable ISO images for BMR, built from a recovery token. Currently `linux`/`amd
 | GET | `/backup/vault` | List vaults |
 | POST | `/backup/vault` | Create vault |
 | PATCH | `/backup/vault/:id` | Update vault |
-| DELETE | `/backup/vault/:id` | Delete a vault (soft delete) |
+| DELETE | `/backup/vault/:id` | Deactivate a vault. It stays in the list, and its copies stay on the disk |
 | POST | `/backup/vault/:id/sync` | Trigger sync |
 | GET | `/backup/vault/:id/status` | Get vault sync status (last sync time, status, size, error) |
 

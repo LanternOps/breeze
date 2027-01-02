@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Chiudi la finestra",
-    "intro": "Quando la posta punta a Breeze, chiudi la finestra. Ogni organizzazione riceve allora il riepilogo dell'importazione.",
+    "intro": "Quando la posta punta a Breeze, chiudi la finestra. Questa pagina mostra allora ciò che è stato importato per ogni organizzazione. Ai clienti non viene inviato nulla.",
     "noWindow": "Questa sorgente non ha alcuna finestra di migrazione.",
     "runActive": "Un'esecuzione è ancora in corso: si ferma alla chiusura della finestra.",
     "liveCounts": "Importato finora (la finestra termina il {{ends}}):",

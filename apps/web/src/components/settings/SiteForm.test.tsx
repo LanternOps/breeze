@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import SiteForm from './SiteForm';
@@ -54,5 +55,64 @@ describe('SiteForm timezone', () => {
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({ timezone: 'Europe/Madrid' });
+  });
+});
+
+describe('SiteForm while it saves', () => {
+  const submits = () => screen.getByTestId('site-form-submit');
+
+  it('the button keeps the focus, and neither it nor Enter in a field sends again', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const { rerender } = render(<SiteForm onSubmit={onSubmit} defaultValues={{ name: 'HQ' }} loading={false} />);
+    submits().focus();
+    rerender(<SiteForm onSubmit={onSubmit} defaultValues={{ name: 'HQ' }} loading />);
+    expect(submits()).toHaveFocus();
+    expect(submits()).toBeEnabled();
+    expect(submits()).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    await user.type(screen.getByLabelText('Site name'), '{Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    rerender(<SiteForm onSubmit={onSubmit} defaultValues={{ name: 'HQ' }} loading={false} />);
+    await user.click(submits());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+  });
+
+  it('two presses in a row send once', async () => {
+    const onSubmit = vi.fn(() => new Promise<void>(() => {}));
+    render(<SiteForm onSubmit={onSubmit} defaultValues={{ name: 'HQ' }} loading={false} />);
+    fireEvent.click(submits());
+    fireEvent.click(submits());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel waits too', () => {
+    const onCancel = vi.fn();
+    const { rerender } = render(<SiteForm onCancel={onCancel} loading />);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(cancel);
+    expect(onCancel).not.toHaveBeenCalled();
+    rerender(<SiteForm onCancel={onCancel} loading={false} />);
+    fireEvent.click(cancel);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SiteForm with a field that is not right', () => {
+  it('the field says what is wrong with it', async () => {
+    render(<SiteForm onSubmit={vi.fn()} defaultValues={{ contactEmail: 'nobody' }} />);
+    const name = screen.getByLabelText('Site name');
+    expect(name).not.toHaveAttribute('aria-describedby');
+    // Not through the button: the browser's own check of the e-mail field comes before it.
+    fireEvent.submit(name.closest('form')!);
+    await waitFor(() => expect(name).toBeInvalid());
+    expect(name).toHaveFocus();
+    expect(name).toHaveAccessibleDescription(/required/i);
+    expect(screen.getByLabelText('Email')).toBeInvalid();
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(/email/i);
   });
 });

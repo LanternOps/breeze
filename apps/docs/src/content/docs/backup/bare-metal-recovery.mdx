@@ -56,7 +56,9 @@ The media is a Debian live system with the `breeze-backup` binary and nothing el
 <Aside type="note">
   One recovery at a time per device. While a recovery is anywhere between `created` and `rebooted`, creating another for the same device is refused with `recovery_in_progress`; it clears once the recovery reaches a terminal state (`checked_in`, `completed`, `failed` or `refused`).
 
-  An expired code does not end its recovery. If a code was created and never used, or a machine never checked in, the recovery stays open and blocks the next one. The **Bare-metal recovery** panel has no control for this; end it with the API call `POST /backup/bmr/recoveries/:id/cancel`, which needs `backup:write` and two-factor authentication. `POST /backup/bmr/recoveries/:id/reissue-code` gives a new code for a recovery in the state `created` or `media_booted`; it also needs `devices:execute`.
+  A code that nobody used keeps its recovery in `created`, also after the 15 minutes are over. The **Bare-metal recovery** panel then says that the code ran out and offers **Cancel recovery**. Breeze asks first: the recovery ends for good and its code never works again, while the backup and the device stay as they are. After that you can create a new code. Cancelling needs permission to write backups. When another recovery stands in the way of a new code, the panel shows that one, so you can see what it waits for.
+
+  A recovery that was begun and never checked in also stays open and blocks the next one. The panel has no control for that one; end it with the API call `POST /backup/bmr/recoveries/:id/cancel`, which needs `backup:write` and two-factor authentication. `POST /backup/bmr/recoveries/:id/reissue-code` gives a new code for a recovery in the state `created` or `media_booted`; it also needs `devices:execute`.
 </Aside>
 
 <Aside type="note">
@@ -334,8 +336,10 @@ the recovery media uses).
 <Steps>
 1. Go to **Backup → Device Backup → Hyper-V** and find the **VM Restore Wizard**.
 2. Select the backup snapshot to restore. The list leaves out backups that
-   cannot become a virtual machine, such as SQL Server and Hyper-V backups
-   (restore those from their own tabs), and says how many it left out.
+   cannot become a virtual machine, such as SQL Server and Hyper-V backups,
+   and says how many it left out. No page restores SQL Server and Hyper-V
+   backups yet; restore them through the
+   [API](/backup/api-reference/#sql-server).
 3. On the **Restore mode** step, choose **Rebuild engine**.
 4. Pick a **rebuild host** running the same platform as the snapshot — an
    online device running the Breeze helper with enough free disk space for
@@ -354,8 +358,12 @@ the recovery media uses).
    kept, and the failure is reported rather than hidden: it is the first
    warning on the restore job (shown as its error summary in the restore
    history) and is recorded on the recovery's result as `vmCreated: false`
-   with the reason in `vmError`. The VM gets the memory and CPU count that you enter on the **VM Specs** step.
-7. Click **Start Rebuild**.
+   with the reason in `vmError`.
+7. On the **VM Specs** step, check the memory and the CPU count of that VM.
+   Without a VM name the step asks for nothing. It never asks for a disk
+   size: the new disk gets the size of the system disk of the backed-up
+   machine.
+8. Click **Start Rebuild**.
 </Steps>
 
 The rebuilt image always gets a **new machine identity** — a new machine ID,

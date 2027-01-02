@@ -182,7 +182,7 @@ export default function DashboardGroupsCard({ groups, counts, currentOrgId, onGr
               data-testid={`dashboard-group-row-${group.id}`}
               className="flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
             >
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 <DashboardMetric
                   metric="dashboardGroups.count"
                   label={group.name}

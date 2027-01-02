@@ -254,6 +254,42 @@ describe('permissions that arrive late, or not at all (#14888)', () => {
   });
 });
 
+describe('no devices yet (#14905)', () => {
+  const noDevices = () => {
+    mockApi(() => ({ data: [], total: 0 }));
+    devicesAnswer(() => deviceCount(0));
+  };
+  const addDevice = () => screen.queryByRole('link', { name: /Install your first device/ });
+  const ASK = 'No devices that you can see yet. Ask an administrator to add one.';
+
+  it('offers to add one to a person who may', async () => {
+    h.granted = ['devices:read', 'organizations:write'];
+    noDevices();
+    render(<AlertsPage />);
+    expect(await screen.findByTestId('alerts-empty-no-devices')).not.toHaveTextContent(ASK);
+    expect(addDevice()).toHaveAttribute('href', '/devices#add-device');
+  });
+
+  it('sends a person who may not to an administrator', async () => {
+    h.granted = ['devices:read'];
+    noDevices();
+    render(<AlertsPage />);
+    const empty = await screen.findByTestId('alerts-empty-no-devices');
+    expect(empty).toHaveTextContent(ASK);
+    expect(empty).not.toHaveTextContent(/install/i);
+    expect(addDevice()).toBeNull();
+  });
+
+  it('says neither until the permissions are known', async () => {
+    h.known = false;
+    noDevices();
+    render(<AlertsPage />);
+    const empty = await screen.findByTestId('alerts-empty-no-devices');
+    expect(empty).not.toHaveTextContent(ASK);
+    expect(addDevice()).toBeNull();
+  });
+});
+
 describe('Groups and device fields (#14888)', () => {
   it.each([
     ['could not be read', () => json({ error: 'x' }, false)],

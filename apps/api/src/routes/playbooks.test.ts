@@ -160,15 +160,14 @@ describe('playbook routes', () => {
       allowed: true,
       missingPermissions: [],
     });
-    vi.mocked(db.insert).mockReturnValue({
-      values: vi.fn().mockReturnValue({
-        returning: vi.fn().mockResolvedValue([{
-          id: EXECUTION_ID,
-          status: 'pending',
-          currentStepIndex: 0,
-        }]),
-      }),
-    } as any);
+    const values = vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue([{
+        id: EXECUTION_ID,
+        status: 'pending',
+        currentStepIndex: 0,
+      }]),
+    });
+    vi.mocked(db.insert).mockReturnValue({ values } as any);
 
     const res = await app.request(`/playbooks/${PLAYBOOK_ID}/execute`, {
       method: 'POST',
@@ -177,6 +176,8 @@ describe('playbook routes', () => {
     });
 
     expect(res.status).toBe(200);
+    // A person or a script made this run. `ai` stands for a run that began in a chat.
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ triggeredBy: 'manual' }));
     const body = await res.json();
     expect(body.execution.id).toBe(EXECUTION_ID);
     expect(body.playbook.id).toBe(PLAYBOOK_ID);
@@ -406,6 +407,35 @@ describe('playbook routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.execution.status).toBe('running');
+  });
+
+  it.each([
+    ['gets a start when it had none', null, {}, expect.any(Date)],
+    ['keeps the start it has', new Date('2026-09-01T08:00:00Z'), {}, undefined],
+    ['takes the start it is given', null, { startedAt: '2026-09-01T09:00:00.000Z' }, new Date('2026-09-01T09:00:00Z')],
+  ])('a run that is set to running %s', async (_what, startedAt, given, expected) => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        leftJoin: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{ id: EXECUTION_ID, status: 'pending', startedAt }]),
+          }),
+        }),
+      }),
+    } as any);
+    const set = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: EXECUTION_ID, status: 'running' }]) }),
+    });
+    vi.mocked(db.update).mockReturnValue({ set } as any);
+
+    const res = await app.request(`/playbooks/executions/${EXECUTION_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ status: 'running', ...given }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(set.mock.calls[0]![0].startedAt).toEqual(expected);
   });
 
   it('rejects invalid execution status transitions', async () => {

@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Fechar a janela",
-    "intro": "Assim que o e-mail estiver apontando para o Breeze, feche a janela. Cada organização recebe então o resumo da importação.",
+    "intro": "Assim que o e-mail estiver apontando para o Breeze, feche a janela. Esta página mostra então o que foi importado para cada organização. Nada é enviado aos seus clientes.",
     "noWindow": "Esta origem não tem janela de migração.",
     "runActive": "Ainda há uma execução em andamento: ela para quando a janela fechar.",
     "liveCounts": "Importado até agora (a janela termina em {{ends}}):",

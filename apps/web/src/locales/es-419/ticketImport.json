@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Cerrar la ventana",
-    "intro": "Cuando el correo apunte a Breeze, cierre la ventana. Cada organización recibe entonces su resumen de importación.",
+    "intro": "Cuando el correo apunte a Breeze, cierre la ventana. Esta página muestra entonces lo que se importó para cada organización. No se envía nada a sus clientes.",
     "noWindow": "Este origen no tiene ventana de migración.",
     "runActive": "Todavía hay una ejecución en curso: se detiene cuando la ventana se cierra.",
     "liveCounts": "Importado hasta ahora (la ventana termina el {{ends}}):",

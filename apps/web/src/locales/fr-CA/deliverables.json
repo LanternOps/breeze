@@ -91,7 +91,17 @@
     "checklistTemplate": "Modèle de liste de vérification",
     "checklistTemplateNone": "Aucun",
     "checklistTemplateAllOrgs": "Toutes les orgs",
-    "checklistTemplateManage": "Gérer les modèles de liste de vérification"
+    "checklistTemplateManage": "Gérer les modèles de liste de vérification",
+    "ownerNone": "Aucun responsable",
+    "ownerHelp": "Le billet de chaque occurrence est assigné à cette personne si elle a accès à cette organisation.",
+    "ownersFailed": "Impossible de charger la liste des personnes. Le responsable ne change pas.",
+    "ticketCategoryNone": "Aucune catégorie",
+    "ticketCategoryHelp": "Le billet de chaque occurrence reçoit cette catégorie.",
+    "ticketCategoriesFailed": "Impossible de charger les catégories de billets. La catégorie ne change pas.",
+    "choicesLoading": "Chargement…",
+    "choiceInactive": "{{name}} (désactivé)",
+    "choiceUnlisted": "Choix actuel (nom inconnu)",
+    "ownerUnusable": "{{name}} (ne peut pas se connecter)"
   },
   "drawer": {
     "title": "Occurrences",
@@ -124,13 +134,17 @@
     "linkAgreementLoading": "Chargement des ententes signées…",
     "linkAgreementPlaceholder": "Choisir une entente signée…",
     "linkAgreementEmpty": "Aucune entente signée pour cette organisation pour le moment.",
-    "link": "Lier"
+    "link": "Lier",
+    "reportRunNone": "Aucune exécution de rapport",
+    "reportRunsLoading": "Chargement des exécutions de rapport…",
+    "reportRunsEmpty": "Cette organisation n’a aucune exécution de rapport terminée pouvant servir de preuve.",
+    "reportRunsCut": "Seules les exécutions les plus récentes sont dans la liste.",
+    "reportRunsOlder": "Charger les exécutions plus anciennes"
   },
   "evidence": {
     "reportRun": "Exécution de rapport",
     "document": "Document",
-    "signedAgreement": "Entente signée",
-    "reportRunId": "Identifiant d'exécution de rapport"
+    "signedAgreement": "Entente signée"
   },
   "upcoming": {
     "title": "90 prochains jours",
@@ -152,7 +166,9 @@
     "linkFailed": "Impossible de lier le document.",
     "libraryLoadFailed": "Impossible de charger la bibliothèque de documents.",
     "agreementsLoadFailed": "Impossible de charger les ententes signées.",
-    "agreementsForbidden": "Vous n'avez pas l'autorisation de consulter les ententes signées."
+    "agreementsForbidden": "Vous n'avez pas l'autorisation de consulter les ententes signées.",
+    "reportRunsLoadFailed": "Impossible de charger les exécutions de rapport.",
+    "reportRunsForbidden": "Vous n’avez pas l’autorisation de consulter les exécutions de rapport."
   },
   "confirm": {
     "deactivate": "Désactiver {{name}}? Les occurrences ouvertes seront fermées et aucune nouvelle ne sera planifiée.",

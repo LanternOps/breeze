@@ -596,6 +596,16 @@ describe('bare-metal recoveries routes', () => {
       expect(createAuditLogAsyncMock).toHaveBeenCalledWith(expect.objectContaining({ action: 'bmr.recovery.cancel', resourceId: RECOVERY_ID }));
     });
 
+    it('leaves a recovery that has begun alone when only an unused one should end', async () => {
+      selectMock.mockReturnValue(chainMock([fullRecoveryRow({ status: 'media_booted' })]));
+      const res = await app.request(`/backup/bmr/recoveries/${RECOVERY_ID}/cancel`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ onlyIfNotBegun: true }),
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: 'invalid_state' });
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
     it('409s invalid_state for a terminal recovery', async () => {
       selectMock.mockReturnValue(chainMock([fullRecoveryRow({ status: 'completed' })]));
       const res = await app.request(`/backup/bmr/recoveries/${RECOVERY_ID}/cancel`, { method: 'POST' });

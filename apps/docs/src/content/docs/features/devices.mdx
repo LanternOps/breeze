@@ -207,7 +207,11 @@ On the **Devices & Assets** page, open the **Add** menu at the top and choose **
 - **Assigned to** — an organization contact (not a Breeze technician login) responsible for the asset.
 - **Tags** and **notes**.
 
-Serial numbers are not required to be unique — the same manufacturer's serial format can legitimately repeat across vendors. If you enter a serial that already exists in the organization, the asset is saved and the form stays open with a warning. Close it with **Cancel**; choosing **Create** again adds a second asset.
+Serial numbers are not required to be unique — the same manufacturer's serial format can legitimately repeat across vendors. If you enter a serial that another manual asset in the organization has already, the asset is still created. The window then says so and names the other asset, with a link to it, when you have access to its site. Choose **Open it** to edit the asset you just made, or **Close**.
+
+If no answer comes back after **Create**, for example because the connection dropped, the window says that the asset may or may not have been created. Look for it in the list before you choose **Create** again.
+
+Tags are stored in lowercase, as on the page of a device, so "VIP" and "vip" are one tag. Tags an asset already has are left as they are.
 
 ### Editing, linking, and deleting
 
@@ -227,7 +231,7 @@ Removing a device takes it out of the active fleet and stops monitoring it, with
 
 ### Removing a device
 
-From **More actions** on the device page (the **…** button, which reads **Actions** on a phone), the row menu in the list, or the bulk actions bar after selecting several active devices, choose **Remove**. It needs `devices:delete`. For one device the dialog names it, and you have a few seconds to undo the removal. If you close or reload the page before that, the removal is sent at once. The confirm dialog asks one question: what should happen to the Breeze agent still sitting on the machine.
+From **More actions** on the device page (the **…** button, which reads **Actions** on a phone), the row menu in the list, or the bulk actions bar after selecting several active devices, choose **Remove**. It needs `devices:delete`. For one device the dialog names it, and you have 20 seconds to undo the removal. The time stands still while the pointer or the keyboard focus is on the message; **F8** takes you to it. If you close the message, reload the page or sign out before that, the removal is sent at once. The confirm dialog asks one question: what should happen to the Breeze agent still sitting on the machine.
 
 - **Uninstall the Breeze agent** (the default) -- queues a durable uninstall command. An online device collects it within moments; an offline one runs it the next time it checks in, within a window of 72 hours by default (self-hosters set it; the dialog shows the hours), after which the command is cancelled as expired rather than running late.
 - **Leave the agent installed** -- the machine keeps running the agent, but it can no longer be managed until the device is restored.
@@ -254,7 +258,7 @@ On Windows, from the release after v0.127.0, the agent reports the uninstall onl
 **More actions** on a removed device's page, and its row menu, offer two choices in place of Remove:
 
 - **Restore** -- returns the device to the active fleet and cancels any still-pending agent uninstall. A restored device counts toward the partner's device limit again, so Restore is refused with **Device limit reached** when the partner is already at its limit, the same as enrolling a new device. Quick Support devices and devices waiting in the holding area never count, so restoring one of those is not limited.
-- **Delete permanently** -- deletes the device record and every record that references it (open tickets are kept but detached from the device). For one device the dialog names it, and you have a few seconds to undo before the deletion starts; for several you type how many. If you close or reload the page during those seconds, the deletion is sent at once. A finished deletion cannot be undone.
+- **Delete permanently** -- deletes the device record and every record that references it (open tickets are kept but detached from the device). For one device the dialog names it, and you have 20 seconds to undo before the deletion starts; for several you type how many. The time stands still while the pointer or the keyboard focus is on the message; **F8** takes you to it. If you close the message, reload the page or sign out during those seconds, the deletion is sent at once. A finished deletion cannot be undone.
 
 From v0.118.0, **Delete permanently** (and the automatic purge below) is refused while the device has a backup snapshot under legal hold or inside its immutability window. From v0.122.1, a legal hold set on the device's backup policy or on a configuration policy's backup settings blocks it too. Release the hold, or wait for the window to end, then try again.
 

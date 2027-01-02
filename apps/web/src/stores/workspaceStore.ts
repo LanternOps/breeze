@@ -1111,7 +1111,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             }
 
             reader = res.body?.getReader();
-            if (!reader) throw new Error('No response body');
+            if (!reader) throw new Error(i18n.t('ai:errors.noResponseBody'));
 
             // Store reader for interrupt/cleanup
             get()._readers.set(sessionId, reader);
@@ -1234,7 +1234,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const result = await decideChatToolExecution(
             `/ai/sessions/${tab.sessionId}/approve/${executionId}`,
             approved,
-            'Failed to process approval. It may have timed out.',
+            i18n.t('ai:errors.approval'),
           );
           if (result.kind === 'decided') {
             updateTab(tabId, { pendingApproval: null, hasApprovalPending: false });
@@ -1273,7 +1273,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const result = await decideChatPlan(
             `/ai/sessions/${tab.sessionId}/approve-plan`,
             approved,
-            'Failed to process plan approval',
+            i18n.t('ai:errors.planApproval'),
           );
           if (result.kind === 'policy_refused') {
             // The organization's approval policy refused the approve: the plan

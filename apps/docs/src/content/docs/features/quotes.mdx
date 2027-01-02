@@ -23,7 +23,7 @@ The **tax rate** is not set per quote. It comes from the organization's tax sett
 
 - **Drag to reorder** -- every line has a drag handle to rearrange it within its pricing table. The line's **⋯** menu has **Move line up** and **Move line down** for keyboard use, and under **Move to** it lists the other pricing tables. Sections have a drag handle and a **⋯** menu of their own. A sticky **Contents** outline in the side rail lets you jump between sections of a long quote, and pricing sections can be collapsed while you work.
 - **Bulk edit** -- select multiple lines (across sections) with their checkboxes (they show when you point at a line) to reveal a bulk action bar: **Set markup %**, **Set cost**, **Taxable on**, or **Taxable off**. A markup applies only to lines with a cost above zero.
-- **Undo delete** -- deleting a line or a whole section asks first, then shows an undo message for a few seconds, so a slip doesn't cost you the work.
+- **Undo delete** -- deleting a line or a whole section asks first, then shows an undo message for 20 seconds, and the time stands still while the pointer or the keyboard focus is on it, so a slip doesn't cost you the work.
 - **Unassigned lines** -- if a quote ends up with lines that don't belong to any pricing section (for example, on some quotes cloned in older versions), they now appear in a dedicated **Unassigned lines** bucket below the document instead of silently counting toward the totals, and the **Move to…** list on each one puts it into a pricing section.
 
 ### Internal Cost Details
@@ -213,7 +213,7 @@ The dialog asks for:
 
 - **How did they agree?** -- verbal or by phone, email, signed document, purchase order, or other.
 - **Reference** -- required. This is where a reviewer would go to find the customer's agreement (for example, "PO 4471" or a link to the email thread). Because there's no click-through consent trail for an on-behalf acceptance, the reference is what stands in for it if the acceptance is ever disputed.
-- **Who agreed** -- required. Filled in with the quote's bill-to name; change it to the person who agreed.
+- **Who agreed** -- required. The person who agreed to the quote. The field starts empty, because the quote only knows the company, and names that company below it as a hint.
 - **Their email** -- optional.
 - **Evidence file** -- optional. The signed document or purchase order itself, as a PDF, PNG, or JPEG up to 10 MB. It is uploaded right after the acceptance is recorded; if the upload fails the acceptance still stands and you can attach the file from the quote page.
 

@@ -743,6 +743,17 @@ describe('InvoiceDetail — QuickBooks accounting sync rail card', () => {
     expect(screen.queryByTestId('invoice-detail-accounting-sync')).not.toBeInTheDocument();
   });
 
+  it('offers the push of the list on an invoice that was never pushed', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/accounting/providers') return json(activeQuickbooksProviders);
+      if (input.endsWith('/payments')) return json({ data: [] });
+      return json({ data: {} });
+    });
+    render(<InvoiceDetail detail={{ ...issued, accountingSync: null }} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('invoice-accounting-sync-push'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/accounting/quickbooks/invoices/inv-1/push', expect.objectContaining({ method: 'POST' })));
+  });
+
   // Ruling R9: the card's post-Issue watch is what refetches the invoice until
   // the auto-push lands the mapping row. A user with invoices:write but no
   // accounting grants can never resolve a push provider (GET

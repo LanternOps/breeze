@@ -321,7 +321,7 @@ const PAGES: PageCase[] = [
     refused: [button('Update connection'), button('Disconnect')], kept: [['the domain', () => screen.queryAllByText('northwind.example').length > 0]],
   },
   {
-    page: 'Google Workspace: not connected', draw: <GoogleWorkspaceIntegration />, hash: '', ready: 'Inactive', notice: 'The Google Workspace connection holds',
+    page: 'Google Workspace: not connected', draw: <GoogleWorkspaceIntegration />, hash: '', ready: 'Not connected', notice: 'The Google Workspace connection holds',
     answers: { '/google/connection': { connected: false } },
     refused: [['the form', () => usable(screen.queryAllByRole('textbox'))]], kept: [],
   },

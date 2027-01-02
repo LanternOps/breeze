@@ -74,7 +74,8 @@ describe.each(LISTS)('$name: pages', ({ url, id, tab, row, list }) => {
     fireEvent.click(button(/next/i));
     await screen.findByTestId(`${id}-error`);
     expect(screen.queryAllByText(/row-on-page/)).toHaveLength(0);
-    expect(button(/next/i)).toBeDisabled();
+    // One of these lists has the shared pager, whose buttons keep the focus.
+    expect(button(/next/i).matches(':disabled, [aria-disabled="true"]')).toBe(true);
     // The shared list names the page alone: it has no rows to give a range of.
     expect(document.body.textContent).toMatch(/Page 2|51.*100/);
     expect(document.body.textContent).not.toMatch(/pageOf|\{\{/);

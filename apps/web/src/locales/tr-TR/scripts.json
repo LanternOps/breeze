@@ -169,7 +169,7 @@
       "cronExpression": "Cron İfadesi",
       "eventType": "Etkinlik Türü",
       "webhookUrl": "Web kancası URL'si",
-      "webhookSecret": "Webhook Sırrı (isteğe bağlı)",
+      "webhookSecret": "Webhook Sırrı",
       "mode": "Modu",
       "script": "Komut Dosyası",
       "runAs": "Farklı Çalıştır",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Günlük bakım kontrolü",
       "description": "Bu otomasyonun ne yaptığını açıklayın...",
-      "webhookSecret": "Otomatik olarak oluşturmak için boş bırakın",
       "value": "Değer",
       "selectScript": "Bir komut dosyası seçin...",
       "selectChannel": "Bir kanal seçin...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Kaydedildikten sonra bir webhook URL'si oluşturulacaktır.",
-      "postHint": "Otomasyonu tetiklemek için bu URL'ye bir POST isteği gönderin"
+      "postHint": "Otomasyonu tetiklemek için bu URL'ye bir POST isteği gönderin",
+      "secretNeeded": "Webhook işi için bir sır gerekir. Bir sır yazın veya “Bir tane oluştur” seçeneğini kullanın.",
+      "makeSecret": "Bir tane oluştur",
+      "copySecret": "Sırrı kopyala",
+      "copyFailed": "Sır kopyalanamadı. Seçip elle kopyalayın.",
+      "newSecretHint": "Gerekli. Gönderen her çağrıyı bununla imzalar. Kaydetmeden önce kopyalayın: bir daha gösterilmez.",
+      "storedSecretHint": "Mevcut sırrı korumak için boş bırakın. Yeni bir sır onun yerini alır ve gönderenin de yenisini kullanması gerekir."
     },
     "manual": {
       "hint": "Bu otomasyon yalnızca kullanıcı arayüzünden veya API üzerinden manuel olarak tetiklendiğinde çalışacaktır."
@@ -1363,8 +1368,8 @@
       "title_other": "{{formatted}} komut dosyasını sil",
       "question_one": "“{{name}}” silinsin mi?",
       "question_other": "Bu {{formatted}} komut dosyası silinsin mi?",
-      "consequence_one": "Onu kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 5 saniye boyunca geri alabilirsiniz.",
-      "consequence_other": "Onları kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 5 saniye boyunca geri alabilirsiniz.",
+      "consequence_one": "Onu kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 20 saniye boyunca geri alabilirsiniz.",
+      "consequence_other": "Onları kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 20 saniye boyunca geri alabilirsiniz.",
       "skipped": "Silinemeyen komut dosyaları atlanır ve ardından adlarıyla bildirilir.",
       "waiting_one": "“{{name}}” siliniyor…",
       "waiting_other": "{{formatted}} komut dosyası siliniyor…",

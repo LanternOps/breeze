@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Analytics, Approvals and Denials read other people's AI sessions
-// (`ai_sessions:read_all`), which technicians and viewers do not have.
+// Analytics, Approvals, Denials and Tool discovery ask the server for
+// `ai_sessions:read_all`, which technicians and viewers do not have.
 
 type Grant = { resource: string; action: string };
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
@@ -26,7 +26,7 @@ import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
 const TECHNICIAN: Grant[] = [{ resource: 'devices', action: 'read' }, { resource: 'ai_sessions', action: 'use' }];
 const AUDITOR: Grant[] = [...TECHNICIAN, { resource: 'ai_sessions', action: 'read_all' }];
-const AUDIT_TABS = [['analytics', 'Analytics'], ['approvals', 'Approvals'], ['denials', 'Denials']] as const;
+const AUDIT_TABS = [['analytics', 'Analytics'], ['approvals', 'Approvals'], ['denials', 'Denials'], ['discovery', 'Tool discovery']] as const;
 
 const as = (permissions: Grant[] | undefined) => { session.state = { user: { id: 'viewer', permissions } }; };
 const tab = (name: string) => screen.queryByRole('button', { name });

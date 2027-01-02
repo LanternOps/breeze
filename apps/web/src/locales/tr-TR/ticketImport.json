@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Pencereyi kapat",
-    "intro": "E-posta Breeze'e yönlendirildiğinde pencereyi kapatın. Her kuruluş ardından aktarım özetini alır.",
+    "intro": "E-posta Breeze'e yönlendirildiğinde pencereyi kapatın. Bu sayfa ardından her kuruluş için nelerin aktarıldığını gösterir. Müşterilerinize hiçbir şey gönderilmez.",
     "noWindow": "Bu kaynağın taşıma penceresi yok.",
     "runActive": "Hâlâ bir çalıştırma sürüyor: pencere kapanınca durur.",
     "liveCounts": "Şu ana kadar aktarılan (pencere {{ends}} tarihinde biter):",

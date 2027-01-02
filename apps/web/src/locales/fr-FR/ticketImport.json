@@ -406,7 +406,7 @@
   },
   "close": {
     "title": "Fermer la fenêtre",
-    "intro": "Une fois le courrier redirigé vers Breeze, fermez la fenêtre. Chaque organisation reçoit alors son récapitulatif d'import.",
+    "intro": "Une fois le courrier redirigé vers Breeze, fermez la fenêtre. Cette page affiche alors ce qui a été importé pour chaque organisation. Rien n'est envoyé à vos clients.",
     "noWindow": "Cette source n'a aucune fenêtre de migration.",
     "runActive": "Une exécution est encore en cours : elle s'arrête à la fermeture de la fenêtre.",
     "liveCounts": "Importé jusqu'ici (la fenêtre se termine le {{ends}}) :",

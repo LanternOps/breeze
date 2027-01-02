@@ -245,7 +245,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
           data-testid="power-hold-banner"
           className="mt-3 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm"
         >
-          <p className="flex items-center gap-2 font-medium text-warning">
+          <p className="flex items-center gap-2 font-medium text-warning-ink">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             {t("queuedActions.powerHold.title", { action: humanizeCommandType(heldPowerRow.type) })}
           </p>
@@ -259,7 +259,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                   data-testid="power-hold-running-row"
                   className="flex items-center justify-between gap-3"
                 >
-                  <p className="min-w-0 text-xs text-muted-foreground">
+                  <p className="min-w-0 text-xs text-foreground/80">
                     {t("queuedActions.powerHold.body", {
                       action: humanizeCommandType(heldPowerRow.type),
                       command: humanizeCommandType(running.type),
@@ -280,7 +280,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                       data-testid="power-hold-mark-failed"
                       onClick={() => handleMarkFailed(running.id)}
                       disabled={markingIds.has(running.id)}
-                      className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
+                      className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-foreground/80 transition hover:bg-muted hover:text-foreground disabled:opacity-50"
                     >
                       {t("queuedActions.powerHold.markFailed")}
                     </button>

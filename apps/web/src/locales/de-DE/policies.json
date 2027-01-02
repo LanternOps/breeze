@@ -2037,6 +2037,15 @@
       "failedHttp": "{{step}} fehlgeschlagen (HTTP {{status}})",
       "failedReason": "{{step}} fehlgeschlagen: {{reason}}"
     },
+    "upload": {
+      "errors": {
+        "chunkAnswer": "Ein Teil der Datei wurde mit einer unerwarteten Antwort bestätigt (erwartet: bytesReceived). Der Upload kann nicht fortgesetzt werden",
+        "otherInstance": "Der Upload kann nicht fortgesetzt werden: Er wurde auf einer anderen Instanz des API-Servers gestartet (die API wurde neu gestartet, oder Anfragen werden ohne Sitzungsaffinität auf mehrere Replikate verteilt). Aktivieren Sie Sticky Sessions für die API oder betreiben Sie nur ein Replikat, und starten Sie den Upload dann erneut.",
+        "noUploadId": "Der Server hat für den Upload keine uploadId zurückgegeben",
+        "stalledResyncs": "Der Upload kam auch nach mehreren Abgleichen mit dem Server nicht voran. Bitte versuchen Sie es erneut",
+        "stalled": "Der Upload kam nicht voran. Bitte versuchen Sie es erneut"
+      }
+    },
     "addPackageModal": {
       "failedToCreatePackage": "Paket konnte nicht erstellt werden",
       "addPackageError": "Das Paket konnte nicht hinzugefügt werden",

@@ -624,7 +624,7 @@ export default function OrgOverviewTab({
         </section>
       )}
 
-      <div data-testid="org-overview-account-tier" className="grid items-start gap-4 lg:grid-cols-3">
+      <div data-testid="org-overview-account-tier" className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
         {visibleAccount.length > 0 && (
           <section
             ref={accountRef}
@@ -680,7 +680,7 @@ export default function OrgOverviewTab({
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section data-testid="org-overview-critical-alerts" className="rounded-lg border bg-card">
           <header className="flex items-center justify-between border-b px-4 py-2.5">
             <h2 className="text-sm font-semibold">{t('orgRecord.overview.criticalAlerts.title')}</h2>
@@ -726,7 +726,7 @@ export default function OrgOverviewTab({
             <>
             <ul className="divide-y">
               {alerts.rows.map((alert) => (
-                <li key={alert.id} data-testid={`org-overview-critical-alert-${alert.id}`} className="px-4 py-2.5 text-sm">
+                <li key={alert.id} data-testid={`org-overview-critical-alert-${alert.id}`} className="px-4 py-2.5 text-sm [overflow-wrap:anywhere]">
                   <a className="font-medium hover:underline" href={`/alerts/${alert.id}`}>
                     {resolveAlertTitle(alert.title ?? alert.message, alert.subjectName || alert.deviceHostname, alert.id)}
                   </a>
@@ -812,7 +812,7 @@ export default function OrgOverviewTab({
                   can,
                 );
                 return (
-                  <li key={row.id} className="px-4 py-2 text-sm">
+                  <li key={row.id} className="px-4 py-2 text-sm [overflow-wrap:anywhere]">
                     <span className="font-medium">{formatAuditAction(row.action)}</span>
                     {row.correction && (
                       <AuditCorrectionMark

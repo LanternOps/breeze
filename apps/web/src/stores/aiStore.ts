@@ -1184,7 +1184,7 @@ export const useAiStore = create<AiState>()(
           // session; the error banner keeps the server's reason.
           set({ errorCode: code, ...(code && WISP_GRANT_UNUSABLE.has(code) ? { wisp: null } : {}) });
         }
-        throw new ActionError(extractApiError(data, 'Failed to create session'), res.status, typeof data?.code === 'string' ? data.code : undefined);
+        throw new ActionError(extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.start')), res.status, typeof data?.code === 'string' ? data.code : undefined);
       }
       const data = await res.json();
       if (!ownsSession()) return;
@@ -1216,7 +1216,7 @@ export const useAiStore = create<AiState>()(
     } catch (err) {
       if (!ownsSession()) return;
       set({
-        error: err instanceof Error ? err.message : 'Failed to create session',
+        error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.start'),
         errorCode: err instanceof ActionError ? err.code ?? null : null,
         errorStatus: err instanceof ActionError ? err.status : null,
         isLoading: false
@@ -1263,7 +1263,7 @@ export const useAiStore = create<AiState>()(
         if (res.status === 404) {
           set({ sessionId: null, sessionOrgId: null, messages: [], isLoading: false });
         } else {
-          set({ error: 'Failed to load session', isLoading: false });
+          set({ error: i18n.t('ai:workspaceChatPanel.errors.sessionLoad'), isLoading: false });
         }
         return;
       }
@@ -1323,7 +1323,7 @@ export const useAiStore = create<AiState>()(
         sessionId: null,
         sessionOrgId: null,
         messages: [],
-        error: err instanceof Error ? err.message : 'Failed to load session',
+        error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.sessionLoad'),
         isLoading: false
       });
     }
@@ -1487,7 +1487,7 @@ export const useAiStore = create<AiState>()(
           set((s) => ({
             // A refused retry's bubble stays: the failed turn's row is stored.
             messages: retry ? s.messages : s.messages.filter((m) => m.id !== userMsgId),
-            error: extractApiError(data, 'Failed to send message'),
+            error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.send')),
             errorCode: code,
             isStreaming: false,
           }));
@@ -1508,7 +1508,7 @@ export const useAiStore = create<AiState>()(
             }
             return;
           }
-          set({ error: extractApiError(data, 'Failed to send message'), errorCode: code });
+          set({ error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.send')), errorCode: code });
           return;
         }
 
@@ -1535,7 +1535,7 @@ export const useAiStore = create<AiState>()(
           const composerDraft = restoredDraft(trimmedContent, get().composerDraft);
           set(get().error
             ? { composerDraft }
-            : { composerDraft, error: extractApiError(data, 'Failed to send message'), errorCode: code });
+            : { composerDraft, error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.send')), errorCode: code });
           return;
         }
 
@@ -1561,7 +1561,7 @@ export const useAiStore = create<AiState>()(
           // chat can offer a way forward (Buy credits) instead of bare text.
           set((s) => ({
             messages: retry ? s.messages : s.messages.filter((m) => m.id !== userMsgId),
-            error: extractApiError(data, 'Failed to send message'),
+            error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.send')),
             errorCode: code,
             isStreaming: false,
           }));
@@ -1580,7 +1580,7 @@ export const useAiStore = create<AiState>()(
         set((s) => ({
           messages: retry ? s.messages : s.messages.filter((m) => m.id !== userMsgId),
           ...(retry ? {} : { composerDraft: restoredDraft(trimmedContent, s.composerDraft) }),
-          error: extractApiError(data, 'Failed to send message'),
+          error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.send')),
           errorCode: failureCode,
           isStreaming: false,
         }));
@@ -1589,7 +1589,7 @@ export const useAiStore = create<AiState>()(
       }
 
       const reader = res.body?.getReader();
-      if (!reader) throw new Error('No response body');
+      if (!reader) throw new Error(i18n.t('ai:errors.noResponseBody'));
       heldReader = reader;
       currentSendReader = reader;
 
@@ -1651,7 +1651,7 @@ export const useAiStore = create<AiState>()(
       // replaced it — its failure is no longer anything the user can act on.
       if (!ownsStream()) return;
       set({
-        error: err instanceof Error ? err.message : 'Failed to send message',
+        error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.send'),
         // #9428: the request or its stream broke; the turn may still have run.
         errorCode: 'disconnect',
         errorDetail: null,
@@ -1733,7 +1733,7 @@ export const useAiStore = create<AiState>()(
     const result = await decideChatToolExecution(
       `/ai/sessions/${sessionId}/approve/${executionId}`,
       approved,
-      'Failed to process approval. It may have timed out.',
+      i18n.t('ai:errors.approval'),
     );
     if (result.kind === 'decided') {
       set({ pendingApproval: null });
@@ -1768,7 +1768,7 @@ export const useAiStore = create<AiState>()(
     if (!sessionId) return;
 
     const plan = get().pendingPlan;
-    const result = await decideChatPlan(`/ai/sessions/${sessionId}/approve-plan`, approved, 'Failed to process plan approval');
+    const result = await decideChatPlan(`/ai/sessions/${sessionId}/approve-plan`, approved, i18n.t('ai:errors.planApproval'));
     if (result.kind === 'policy_refused') {
       // The organization's approval policy refused the approve: the plan is
       // still waiting, and the card links to its request on the Approvals page.
@@ -1806,13 +1806,13 @@ export const useAiStore = create<AiState>()(
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        set({ error: extractApiError(data, 'Failed to abort plan') });
+        set({ error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.abortPlan')) });
         return;
       }
       set({ activePlan: null });
     } catch (err) {
       console.error('[AI] Plan abort failed:', err);
-      set({ error: 'Failed to abort plan' });
+      set({ error: i18n.t('ai:workspaceChatPanel.errors.abortPlan') });
     }
   },
 
@@ -1827,13 +1827,13 @@ export const useAiStore = create<AiState>()(
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        set({ error: extractApiError(data, 'Failed to pause AI') });
+        set({ error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.pause')) });
         return;
       }
       set({ isPaused: paused });
     } catch (err) {
       console.error('[AI] Pause failed:', err);
-      set({ error: 'Failed to pause AI' });
+      set({ error: i18n.t('ai:workspaceChatPanel.errors.pause') });
     }
   },
 
@@ -1846,14 +1846,14 @@ export const useAiStore = create<AiState>()(
       const res = await fetchWithAuth(`/ai/sessions/${sessionId}`, { method: 'DELETE' });
       if (!ownsSession()) return;
       if (!res.ok) {
-        set({ error: 'Failed to close session' });
+        set({ error: i18n.t('ai:errors.closeSession') });
         return;
       }
       set({ sessionId: null, sessionOrgId: null, messages: [], transcriptPurgedAt: null, boundM365ConnectionId: null, isStreaming: false, joinedMidResponse: false });
       resetModelPicker();
     } catch (err) {
       console.error('[AI] Failed to close session:', err);
-      set({ error: 'Failed to close session' });
+      set({ error: i18n.t('ai:errors.closeSession') });
     }
   },
 
@@ -1868,11 +1868,11 @@ export const useAiStore = create<AiState>()(
       const res = await fetchWithAuth(`/ai/sessions/${sessionId}/interrupt`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.interrupted === false) {
-        set({ error: data.reason || 'Could not interrupt the response' });
+        set({ error: data.reason || i18n.t('ai:workspaceChatPanel.errors.interrupt') });
       }
     } catch (err) {
       console.error('[AI] Interrupt failed:', err);
-      set({ error: 'Failed to interrupt the response' });
+      set({ error: i18n.t('ai:workspaceChatPanel.errors.interrupt') });
     } finally {
       set({ isInterrupting: false });
     }
@@ -1886,12 +1886,12 @@ export const useAiStore = create<AiState>()(
     set({ showHistory: false, isLoading: true, error: null, errorCode: null, errorDetail: null, retryTarget: null, errorStatus: null });
     try {
       const res = await fetchWithAuth(`/ai/sessions/${sessionId}`);
-      if (!res.ok) throw new Error('Failed to load session');
+      if (!res.ok) throw new Error(i18n.t('ai:workspaceChatPanel.errors.sessionLoad'));
       const data = await res.json();
       if (!ownsSession()) return;
       // #9427: only chat sessions are reachable; any other type takes the same
       // path as a non-OK response (the current session stays bound).
-      if (!isChatSessionType(data.session?.type)) throw new Error('Failed to load session');
+      if (!isChatSessionType(data.session?.type)) throw new Error(i18n.t('ai:workspaceChatPanel.errors.sessionLoad'));
 
       const messages = mapMessagesFromApi(data.messages || []);
 
@@ -1926,7 +1926,7 @@ export const useAiStore = create<AiState>()(
     } catch (err) {
       if (!ownsSession()) return;
       set({
-        error: err instanceof Error ? err.message : 'Failed to load session',
+        error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.sessionLoad'),
         isLoading: false
       });
     }
@@ -1942,13 +1942,13 @@ export const useAiStore = create<AiState>()(
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        set({ error: extractApiError(data, 'Failed to flag session') });
+        set({ error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.flag')) });
         return;
       }
       set({ isFlagged: true, flagReason: reason ?? null });
     } catch (err) {
       console.error('Failed to flag session:', err);
-      set({ error: 'Failed to flag session' });
+      set({ error: i18n.t('ai:workspaceChatPanel.errors.flag') });
     }
   },
 
@@ -1959,13 +1959,13 @@ export const useAiStore = create<AiState>()(
       const res = await fetchWithAuth(`/ai/sessions/${sessionId}/flag`, { method: 'DELETE' });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        set({ error: extractApiError(data, 'Failed to unflag session') });
+        set({ error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.unflag')) });
         return;
       }
       set({ isFlagged: false, flagReason: null });
     } catch (err) {
       console.error('Failed to unflag session:', err);
-      set({ error: 'Failed to unflag session' });
+      set({ error: i18n.t('ai:workspaceChatPanel.errors.unflag') });
     }
   },
 
@@ -2093,7 +2093,7 @@ export const useAiStore = create<AiState>()(
     if (!get().sessionId || get().wisp) {
       const { error, errorStatus } = get();
       set({ error: null, errorCode: null, errorStatus: null });
-      throw new WispTalkError('session_create_failed', error ?? 'Failed to create session', { status: errorStatus ?? undefined });
+      throw new WispTalkError('session_create_failed', error ?? i18n.t('ai:workspaceChatPanel.errors.start'), { status: errorStatus ?? undefined });
     }
     set((state) => ({
       composerDraft: talkPrefill(state.composerDraft, target),
@@ -2167,7 +2167,7 @@ export const useAiStore = create<AiState>()(
     if (!get().sessionId || current?.grantId !== grant.grantId || current.threadId !== grant.threadId || !isActiveGrant(current)) {
       const { error, errorStatus } = get();
       set({ error: null, errorCode: null, errorStatus: null });
-      throw new WispTalkError('session_create_failed', error ?? 'Failed to create session', { status: errorStatus ?? undefined });
+      throw new WispTalkError('session_create_failed', error ?? i18n.t('ai:workspaceChatPanel.errors.start'), { status: errorStatus ?? undefined });
     }
     const sessionId = get().sessionId;
     const pinOwner = sessionOwnerToken;

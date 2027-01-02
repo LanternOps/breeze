@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError, ActionError } from '../../lib/runAction';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { useTicketMessageText } from './ticketActionContext';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
@@ -60,6 +61,14 @@ interface EntryRow {
   /** Snapshot rate + its currency; null while unrated. Absent on an older API. */
   hourlyRate?: string | null;
   currencyCode?: string | null;
+  /** The customer approval that held time waits for; absent on an older API. */
+  approvalRequestId?: string | null;
+}
+
+/** The Approvals section beside this one in the ticket's details, unless the ticket has none. */
+function approvalsBeside(own: HTMLElement | null): HTMLDetailsElement | null {
+  const found = own?.closest('details')?.parentElement?.querySelector<HTMLDetailsElement>(':scope > [data-testid="ticket-details-approvals"]');
+  return found && !found.hidden ? found : null;
 }
 
 /** #8133: localized copy for the API's refusals of a time-entry DELETE. */
@@ -189,6 +198,18 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   const [startingTimer, setStartingTimer] = useState(false);
   // Hard-mode approval gate (#8196): the start was refused with APPROVAL_REQUIRED.
   const [approvalBlocked, setApprovalBlocked] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [approvalsShown, setApprovalsShown] = useState(false);
+  useEffect(() => { if (approvalBlocked) setApprovalsShown(approvalsBeside(rootRef.current) !== null); }, [approvalBlocked]);
+  const openApprovals = () => {
+    const section = approvalsBeside(rootRef.current);
+    if (!section) return;
+    section.open = true;
+    const heading = section.querySelector('summary');
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    scrollWithinNearest(heading, { block: 'start' });
+  };
 
   // Assigned during render so it is already current when the ticketId prop
   // changes — a state update would land a tick too late for an in-flight fetch.
@@ -310,7 +331,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   if (orgScope) return null;
 
   return (
-    <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-time-billing">
+    <div ref={rootRef} className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-time-billing">
       {!embedded && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ticketTimeBilling.title')}</p>}
 
       {timeAccessDenied && (
@@ -418,6 +439,17 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       {approvalBlocked && !readOnly && (
         <div className="mt-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-foreground" role="alert" data-testid="ticket-billing-approval-required">
           <p>{t('ticketApproval.errors.approvalRequired')}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
+          {approvalsShown && (
+            <button
+              type="button"
+              onClick={openApprovals}
+              className="rounded-md border border-warning/50 px-2 py-1 text-xs hover:bg-warning/20"
+              data-testid="ticket-billing-open-approvals"
+            >
+              {t('ticketApproval.timer.openApprovals')}
+            </button>
+          )}
           {/* Only billing managers may start non-billable (the server enforces it),
               so a tech without the grant gets guidance, not a button that would 403. */}
           {canManageBilling && (
@@ -425,12 +457,13 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
               type="button"
               onClick={() => startTimer({ nonBillable: true })}
               disabled={startingTimer}
-              className="mt-1.5 rounded-md border border-warning/50 px-2 py-1 text-xs hover:bg-warning/20 disabled:opacity-50"
+              className="rounded-md border border-warning/50 px-2 py-1 text-xs hover:bg-warning/20 disabled:opacity-50"
               data-testid="ticket-billing-start-non-billable"
             >
               {t('ticketApproval.timer.startNonBillable')}
             </button>
           )}
+          </div>
         </div>
       )}
 
@@ -475,7 +508,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
                   </span>
                 )}
               </span>
-              {isAwaitingApproval(entry) && !readOnly && <WriteOffHeldButton entryId={entry.id} className="shrink-0 !px-1.5 !py-0.5 !text-[11px]" />}
+              {isAwaitingApproval(entry) && !readOnly && <WriteOffHeldButton entry={{ ...entry, ticketId }} className="shrink-0 !px-1.5 !py-0.5" />}
               {canWriteTime && !readOnly && entry.billingStatus !== 'billed' && (
                 <button
                   type="button"

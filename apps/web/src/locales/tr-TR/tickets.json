@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "{{tech}} tarafından girilen {{duration}} zaman girişini sil: {{description}}",
     "noteInvoiceCue": "Faturalama ayarlarınız notları gizlemedikçe müşteriler bu notu faturalarında görür."
   },
+  "timerActions": {
+    "noRunningTimer": "Şu anda çalışan bir zamanlayıcı yok.",
+    "ticketNotFound": "Bu bilet artık mevcut değil.",
+    "approvedImmutable": "Onaylanan girişler yalnızca yönetici tarafından değiştirilebilir.",
+    "entryRunning": "Zaten çalışan bir zamanlayıcı var. Önce onu durdurun.",
+    "ticketWrongPartner": "Bu bilet başka bir iş ortağına ait.",
+    "started": "Zamanlayıcı başlatıldı",
+    "stopFailed": "Zamanlayıcı durdurulamadı",
+    "entrySaved": "Zaman girişi kaydedildi"
+  },
   "inboundReviewQueue": {
     "title": "İnceleme kuyruğu",
     "description": "Karantinaya alındı (bilinmeyen gönderen) ve gelen e-postalar başarısız oldu. Bir bilete dönüştürün veya reddedin.",
@@ -823,6 +833,7 @@
     "aiDraft": {
       "kindReply": "Yapay zeka tarafından hazırlanan yanıt",
       "kindResolutionNote": "Yapay zeka tarafından hazırlanan çözüm notu",
+      "waiting": "Yapay zeka taslağı bekliyor",
       "sendAsMe": "Benim adıma gönder",
       "sending": "Gönderiliyor…",
       "discard": "Vazgeç",
@@ -978,7 +989,8 @@
     "minimum": "En az {{minutes}} dk.",
     "missingRate": "Faturalandırılabilir · ücret yapılandırılmamış",
     "recalculated": "Kaydedildiğinde bu iş türü için faturalandırma yeniden hesaplanır.",
-    "unavailable": "Faturalandırma sonucu kullanılamıyor"
+    "unavailable": "Faturalandırma sonucu kullanılamıyor",
+    "setByHand": "Faturalama elle belirlendi"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1070,7 @@
       },
       "cancel": "Talebi iptal et",
       "cancelConfirmTitle": "Bu onay talebi iptal edilsin mi?",
-      "cancelConfirmMessage": "Müşteri artık yanıt veremeyecek. Zaten bekletilen süre, yeniden isteyene veya silene kadar bekletilmeye devam eder.",
+      "cancelConfirmMessage": "Müşteri bu talebi artık yanıtlayamaz. Bekletilen süre hemen yeniden denetlenir: artık onay kurallarına uyan kısım faturalamaya açılır. Kalanı bekletilmeye devam eder ve müşteriye bunun için yeni bir talep gider.",
       "cancelled": "Onay talebi iptal edildi",
       "cancelFailed": "Talep iptal edilemedi",
       "reask": "Yeniden iste",
@@ -1093,7 +1105,8 @@
       "writeOffFailed": "Süre silinemedi"
     },
     "timer": {
-      "startNonBillable": "Faturalanamaz olarak başlat"
+      "startNonBillable": "Faturalanamaz olarak başlat",
+      "openApprovals": "Onaylar bölümünü aç"
     },
     "loadError": "Müşteri onayları yüklenemedi",
     "retry": "Yeniden dene"

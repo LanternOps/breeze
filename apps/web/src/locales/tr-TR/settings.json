@@ -2539,8 +2539,8 @@
           "description": "Müşteriler portaldan destek bildirimleri açabilir ve takip edebilir."
         },
         "enableAssetCheckout": {
-          "label": "Varlık ödemesi",
-          "description": "Müşteriler cihazları kontrol edebilir ve tekrar giriş yapabilir."
+          "label": "Varlık ödünç alma",
+          "description": "Oturum açan kişiye ödünç verilmiş cihazları listeleyen, salt okunur bir “Equipment” sayfası ekler. Portalda henüz cihaz ödünç almak veya iade etmek mümkün değildir."
         },
         "enableSelfService": {
           "label": "Self servis",
@@ -2556,6 +2556,13 @@
       "title": "Görünürlük",
       "description": "Bu müşterinin portalda hangi hizmet bilgilerini görebileceğini seçin.",
       "enableAll": "Tüm görünürlüğü etkinleştir",
+      "notes": {
+        "needsOff": "Kapalı olan “{{parent}}” gerekir. Önce onu açın.",
+        "needs": "“{{parent}}” gerekir.",
+        "noEffect": "Açık, ancak “{{parent}}” kapalıyken etkisi yoktur.",
+        "alsoOff": "Buna ihtiyaç duydukları için bunlar da kapatıldı: {{names}}.",
+        "noPage": "Henüz görünür bir etkisi yok: müşteri portalında bunun için bir sayfa yok. Açık olduğu sürece portal girişleri bu verileri portalın arabirimi (API) üzerinden zaten okuyabilir."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Cihazlar",
@@ -2595,19 +2602,19 @@
         },
         "enableHardwareHealth": {
           "label": "Donanım sağlığı",
-          "description": "Müşterinizin makinelerindeki bileşen sağlığını, olayları, diskleri ve pil durumunu gösterir."
+          "description": "Müşterinizin makinelerindeki bileşen sağlığı, olaylar, diskler ve pil durumu."
         },
         "enableHardwareInventory": {
           "label": "Donanım envanteri",
-          "description": "Müşterinizin makineleri için üretici, model, işlemci, bellek, ağ bağdaştırıcıları ve bağlantı sayılarını gösterir."
+          "description": "Müşterinizin makinelerinin üreticisi, modeli, işlemcisi, belleği, ağ bağdaştırıcıları ve bağlantı sayıları."
         },
         "enablePerformanceMetrics": {
           "label": "Performans metrikleri",
-          "description": "Müşterinizin makineleri için CPU, bellek, disk ve ağ performansı eğilimlerini salt okunur olarak gösterir."
+          "description": "Müşterinizin makinelerinin salt okunur CPU, bellek, disk ve ağ performansı eğilimleri."
         },
         "enableSoftwareInventory": {
           "label": "Yazılım envanteri",
-          "description": "Müşterinizin cihazlarındaki yazılımların adını, sürümünü, sağlayıcısını, kurulum tarihini ve son görülme zamanını gösterir."
+          "description": "Müşterinizin cihazlarındaki yazılımların adı, sürümü, sağlayıcısı, kurulum tarihi ve son görülme zamanı."
         },
         "enableNetworkVisibility": {
           "label": "Ağ görünürlüğü",
@@ -2619,15 +2626,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Ağ uyarıları",
-          "description": "Müşteri portalında ağ varlıklarındaki etkin uyarı sayısını ve bağlı açık talepleri gösterir."
+          "description": "Ağ varlıklarının etkin uyarı sayısı ve bağlı açık talepleri."
         },
         "enablePatchDetail": {
           "label": "Yama ayrıntısı",
-          "description": "Bu kuruluşun tüm portal girişlerine her cihazın bekleyen, yüklenen ve başarısız yamalarını (başlık, önem derecesi, sürüm, KB bağlantısı) gösterir. Hangi makinelerde yama eksik olduğunu açığa çıkarır. Tüm görünürlüğü etkinleştir seçeneğiyle açılmaz."
+          "description": "Her cihazın bekleyen, yüklenen ve başarısız yamaları (başlık, önem derecesi, sürüm, KB bağlantısı); bu kuruluşun tüm portal girişleri için. Hangi makinelerde yama eksik olduğunu açığa çıkarır. Tüm görünürlüğü etkinleştir seçeneğiyle açılmaz."
         },
         "enableVulnerabilityDetail": {
           "label": "Güvenlik açığı ayrıntısı",
-          "description": "Bu kuruluşun her portal girişine, her cihazın CVE bulgularını ve önem derecesini gösterir (CVE kimliği, açıklama, önem derecesi, CVSS puanı, yama durumu, durum). Bu, hangi makinelerin savunmasız olduğunu ortaya çıkarır. Tüm görünürlüğü etkinleştir ile açılmaz."
+          "description": "Her cihazın CVE bulguları ve önem derecesi (CVE kimliği, açıklama, önem derecesi, CVSS puanı, yama durumu, durum); bu kuruluşun tüm portal girişleri için. Hangi makinelerin savunmasız olduğunu açığa çıkarır. Tüm görünürlüğü etkinleştir seçeneğiyle açılmaz."
         },
         "enablePhysicalPlacement": {
           "label": "Fiziksel yerleşim",
@@ -2635,7 +2642,7 @@
         },
         "enableHourBlock": {
           "label": "Destek saatleri",
-          "description": "Müşterinin destek kullanımı bölümünde ön ödemeli saat paketinin kullanılan ve kalan saatlerini gösterir. Destek kullanımı gerektirir. Tüm görünürlüğü etkinleştirdiğinizde açılmaz."
+          "description": "Müşterinin destek kullanımı bölümünde ön ödemeli saat paketinin kullanılan ve kalan saatlerini gösterir. Tüm görünürlüğü etkinleştirdiğinizde açılmaz."
         }
       }
     },
@@ -6229,8 +6236,6 @@
     "lastUsed": "Son kullanılan",
     "never": "Hiçbir zaman",
     "requestFailed": "İstek başarısız oldu ({{status}})",
-    "notEnabledTitle": "Bağlı uygulamalar bu sunucuda etkin değil",
-    "notEnabledBody": "MCP OAuth bu sunucuda devre dışı. Bağlı uygulamalara izin vermek için MCP_OAUTH_ENABLED=true ayarlayın ve API'yi yeniden başlatın.",
     "revokeConfirm": "{{name}} erişimi iptal edilsin mi? Erişim jetonları 10 dakika içinde çalışmayı durduracaktır.",
     "revokeConfirmPeople_one": "{{name}} erişimi iptal edilsin mi? Uygulamayı kullanan: {{people}}. Bu uygulama üzerinden erişim 10 dakika içinde sona erer; devam etmek için bu kişinin uygulamayı yeniden yetkilendirmesi gerekir.",
     "revokeConfirmPeople_other": "{{name}} erişimi iptal edilsin mi? Uygulamayı kullananlar: {{people}}. Bu uygulama üzerinden erişim 10 dakika içinde sona erer; devam etmek için her birinin uygulamayı yeniden yetkilendirmesi gerekir.",
@@ -7459,7 +7464,7 @@
       "notifications": "Bildirimler",
       "notificationsDescription": "E-posta, Slack, web kancaları",
       "ticketing": "Biletleme",
-      "ticketingDescription": "SLA ve faturalandırmayı geçersiz kılma",
+      "ticketingDescription": "SLA, çalışma saatleri ve müşteri onayı",
       "ai": "Yapay Zeka",
       "aiDescription": "Breeze AI bütçesi, hız sınırları ve onay modu"
     },
@@ -7666,7 +7671,7 @@
       "editProvisioning": "Temel hazırlık ayrıntıları",
       "saveDetails": "Ayrıntıları kaydet",
       "cancelEdit": "İptal",
-      "reviewSubmit": "Ön kontrol ve gönderim",
+      "reviewSubmit": "Gözden geçir ve gönder",
       "reconcile": "Uzlaştır",
       "completed": "Sipariş tamamlandı"
     },
@@ -7685,7 +7690,6 @@
       "lineAdded": "Ürün siparişe eklendi",
       "lineUpdated": "Temel hazırlık ayrıntıları kaydedildi",
       "lineRemoved": "Sipariş satırı kaldırıldı",
-      "preflightPassed": "Pax8 ön kontrolü geçti",
       "submitted": "Pax8 siparişi gönderildi",
       "submitNeedsAttention": "Pax8 siparişi ilgilenilmesi gereken öğelerle tamamlandı",
       "reconciled": "Pax8 siparişi mutabakatı sağlandı"
@@ -7704,7 +7708,30 @@
       "removeLine": "Sipariş satırı kaldırılamadı.",
       "preflight": "Pax8 ön kontrolü başarısız oldu.",
       "submit": "Pax8 siparişi gönderilemedi.",
-      "reconcile": "Pax8 siparişi mutabakatı sağlanamadı."
+      "reconcile": "Pax8 siparişi mutabakatı sağlanamadı.",
+      "submitNotKnown": "Pax8'in bu siparişi alıp almadığı bilinmiyor. Yeniden göndermeden önce bu siparişe ve Pax8'deki siparişlere bakın.",
+      "orderChanged": "Bu sipariş, siz açtıktan sonra değişti. Göndermeden önce yeniden bakın. Hiçbir şey sipariş edilmedi.",
+      "notOrdered": "Sipariş yeniden okunamadı. Hiçbir şey sipariş edilmedi. Yeniden deneyin.",
+      "nothingOrdered": "Hiçbir şey sipariş edilmedi.",
+      "submitRefused": {
+        "restage": "Bir miktar değişikliği artık Breeze'deki sözleşmeye uymuyor. Onu siparişten kaldırıp yeniden hazırlayın.",
+        "contractLineChanged": "Bu siparişteki bir abonelik artık başka bir sözleşme satırına bağlı. Onu siparişten kaldırıp yeniden hazırlayın.",
+        "contractLineMissing": "Bu siparişteki bir öğenin sözleşme satırı artık yok.",
+        "baseline": "Sözleşmedeki miktar siparişten önce kaydedilemedi. Yeniden deneyin.",
+        "running": "Bu siparişin başka bir gönderimi sürüyor ya da tamamlanmadı."
+      }
+    },
+    "submitQuestion": {
+      "title": "Bu sipariş Pax8 üzerinden verilsin mi?",
+      "message": "{{customer}} için sipariş, onayladığınız anda Pax8'e gider. Buradan geri alamazsınız.",
+      "messageNoName": "Bu kuruluş için sipariş, onayladığınız anda Pax8'e gider. Buradan geri alamazsınız.",
+      "confirm": "Sipariş ver",
+      "quantity": "Adet: {{quantity}}",
+      "checked": "Pax8 yeni abonelikleri kontrol etti ve hata bulmadı.",
+      "notChecked": "Pax8 siparişten önce yalnızca yeni abonelikleri kontrol eder. Miktar değişiklikleri ve iptaller kontrol edilmedi.",
+      "noPrice": "Bu sayfa siparişin toplam maliyetini bilmez. Pax8'de görürsünüz.",
+      "namesMissing": "Adı bilinmeyen bir abonelik Pax8 kimliğiyle listelenir.",
+      "quantityChange": "Adet: {{quantity}} (önceki: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -9335,7 +9362,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Tek tuşlu kısayollar",
-    "description": "g ardından d, c ardından c, /, ? ve bilet kuyruğu tuşları gibi tek tuşlu kısayollar. Ekran okuyucu veya sesle girişle çakışıyorsa kapatın. Ctrl/Cmd+K etkilenmez.",
+    "description": "g ardından d, c ardından c, /, ? ve bilet kuyruğu tuşları gibi tek tuşlu kısayollar. Ekran okuyucu veya sesle girişle çakışıyorsa kapatın. Ctrl/Cmd+K, ok tuşları, Home, End ve Enter etkilenmez.",
     "label": "Tek tuşlu kısayolları etkinleştir",
     "enabledToast": "Tek tuşlu kısayollar açıldı",
     "disabledToast": "Tek tuşlu kısayollar kapatıldı",

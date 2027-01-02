@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   PartnerMailStreamValue,
@@ -12,6 +12,8 @@ import { handleActionError } from '../../lib/runAction';
 import { dispatchTrustDenied } from '../../lib/trustProbation';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states/StateRegion';
 import {
   createSendingDomain,
   deleteSenderIdentity,
@@ -59,10 +61,14 @@ export default function PartnerSendingDomainTab() {
   const [inbound, setInbound] = useState<InboundState>({ configured: false, address: null });
   const [confirmRemove, setConfirmRemove] = useState<SendingDomainDto | null>(null);
 
+  // The answer of a reading counts only while no newer one was started.
+  const readSeq = useRef(0);
   const load = useCallback(async (showSpinner: boolean) => {
+    const seq = ++readSeq.current;
     if (showSpinner) setLoading(true);
     try {
       const result = await fetchSendingDomains();
+      if (seq !== readSeq.current) return;
       setNowMs(Date.now());
       if (!result.supported) {
         setUnsupported(true);
@@ -73,7 +79,7 @@ export default function PartnerSendingDomainTab() {
       }
       setLoadFailed(false);
     } catch {
-      setLoadFailed(true);
+      if (seq === readSeq.current) setLoadFailed(true);
     } finally {
       if (showSpinner) setLoading(false);
     }
@@ -179,27 +185,25 @@ export default function PartnerSendingDomainTab() {
     void run(() => sendSendingDomainTest({ domainId, maxDomains, onUnauthorized: UNAUTHORIZED }), 'errorTestFailed');
   };
 
+  // Stays mounted around the states and the content, so that Retry keeps the focus.
+  const region = (content: ReactNode) => <StateRegion label={t('partnerSendingDomains.title')}>{content}</StateRegion>;
+
   if (loading) {
-    return (
-      <p className="text-sm text-muted-foreground" data-testid="sending-domains-loading">
+    return region(
+      <p className="text-sm text-muted-foreground" data-state-loading="" data-testid="sending-domains-loading">
         {t('common:states.loading')}
-      </p>
+      </p>,
     );
   }
 
-  if (loadFailed) {
-    return (
-      <p className="text-sm text-muted-foreground" data-testid="sending-domains-error">
-        {t('partnerSendingDomains.loadFailed')}{' '}
-        <button
-          type="button"
-          onClick={() => void load(true)}
-          className="underline hover:text-foreground"
-          data-testid="sending-domains-retry"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </p>
+  if (loadFailed && !data) {
+    return region(
+      <ReadFailed
+        message={t('partnerSendingDomains.loadFailed')}
+        onRetry={() => load(true)}
+        testId="sending-domains-error"
+        retryTestId="sending-domains-retry"
+      />,
     );
   }
 
@@ -225,8 +229,18 @@ export default function PartnerSendingDomainTab() {
     }
   };
 
-  return (
+  return region(
     <div className="max-w-3xl space-y-4" data-testid="partner-sending-domains-tab">
+      {/* A reading after the first one failed: what was read before stays. */}
+      {loadFailed && (
+        <ReadFailed
+          variant="warning"
+          message={t('common:stateParts.error.refreshFailed')}
+          onRetry={() => load(false)}
+          testId="sending-domains-stale"
+          retryTestId="sending-domains-stale-retry"
+        />
+      )}
       <section className="rounded-lg border p-4">
         <h3 className="mb-1 text-sm font-semibold">{t('partnerSendingDomains.title')}</h3>
         <p className="text-xs text-muted-foreground">{t('partnerSendingDomains.description')}</p>
@@ -305,6 +319,6 @@ export default function PartnerSendingDomainTab() {
         isLoading={busy}
         confirmTestId="sending-domains-remove-confirm"
       />
-    </div>
+    </div>,
   );
 }

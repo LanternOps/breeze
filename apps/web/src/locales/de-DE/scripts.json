@@ -169,7 +169,7 @@
       "cronExpression": "Cron-Ausdruck",
       "eventType": "Ereignistyp",
       "webhookUrl": "Webhook URL",
-      "webhookSecret": "Webhook-Geheimnis (optional)",
+      "webhookSecret": "Webhook-Geheimnis",
       "mode": "Modus",
       "script": "Skript",
       "runAs": "Ausführen als",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Tägliche Wartungskontrolle",
       "description": "Beschreiben Sie, was diese Automatisierung bewirkt ...",
-      "webhookSecret": "Für die automatische Generierung leer lassen",
       "value": "Wert",
       "selectScript": "Wählen Sie ein Skript aus...",
       "selectChannel": "Wählen Sie einen Kanal...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Nach dem Speichern wird ein Webhook URL generiert.",
-      "postHint": "Senden Sie eine POST-Anfrage an diesen URL, um die Automatisierung auszulösen"
+      "postHint": "Senden Sie eine POST-Anfrage an diesen URL, um die Automatisierung auszulösen",
+      "secretNeeded": "Ein Webhook-Auftrag braucht ein Geheimnis. Geben Sie eines ein oder wählen Sie „Erzeugen“.",
+      "makeSecret": "Erzeugen",
+      "copySecret": "Geheimnis kopieren",
+      "copyFailed": "Das Geheimnis konnte nicht kopiert werden. Markieren Sie es und kopieren Sie es von Hand.",
+      "newSecretHint": "Erforderlich. Der Absender signiert damit jeden Aufruf. Kopieren Sie es vor dem Speichern: Es wird nicht noch einmal angezeigt.",
+      "storedSecretHint": "Lassen Sie das Feld leer, um das jetzige Geheimnis zu behalten. Ein neues ersetzt es, und der Absender braucht dann ebenfalls das neue."
     },
     "manual": {
       "hint": "Diese Automatisierung wird nur ausgeführt, wenn sie manuell über die Benutzeroberfläche oder API ausgelöst wird."
@@ -1363,8 +1368,8 @@
       "title_other": "{{formatted}} Skripte löschen",
       "question_one": "„{{name}}“ löschen?",
       "question_other": "Diese {{formatted}} Skripte löschen?",
-      "consequence_one": "Aufträge und Abläufe, die es verwenden, können es nicht mehr ausführen. Nach der Bestätigung können Sie dies 5 Sekunden lang rückgängig machen.",
-      "consequence_other": "Aufträge und Abläufe, die sie verwenden, können sie nicht mehr ausführen. Nach der Bestätigung können Sie dies 5 Sekunden lang rückgängig machen.",
+      "consequence_one": "Aufträge und Abläufe, die es verwenden, können es nicht mehr ausführen. Nach der Bestätigung können Sie dies 20 Sekunden lang rückgängig machen.",
+      "consequence_other": "Aufträge und Abläufe, die sie verwenden, können sie nicht mehr ausführen. Nach der Bestätigung können Sie dies 20 Sekunden lang rückgängig machen.",
       "skipped": "Skripte, die nicht gelöscht werden können, werden übersprungen und anschließend genannt.",
       "waiting_one": "„{{name}}“ wird gelöscht…",
       "waiting_other": "{{formatted}} Skripte werden gelöscht…",

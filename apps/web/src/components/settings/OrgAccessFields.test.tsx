@@ -136,12 +136,11 @@ describe('OrgAccessFields: nothing is chosen', () => {
     const { rerender } = render(fields());
     const region = screen.getByRole('alert');
     expect(region).toBeEmptyDOMElement();
-    expect(screen.getByRole('group', { name: 'Organizations' })).not.toHaveAttribute('aria-describedby');
+    expect(search()).not.toHaveAttribute('aria-describedby');
     rerender(fields('Choose at least one organization.'));
     expect(screen.getByRole('alert')).toBe(region);
     expect(region).toHaveTextContent('Choose at least one organization.');
-    const picker = screen.getByRole('group', { name: 'Organizations' });
-    expect(picker).toContainElement(search());
-    expect(picker).toHaveAccessibleDescription('Choose at least one organization.');
+    expect(screen.getByRole('group', { name: 'Organizations' })).toContainElement(search());
+    expect(search()).toHaveAccessibleDescription('Choose at least one organization.');
   });
 });

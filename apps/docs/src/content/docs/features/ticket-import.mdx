@@ -61,7 +61,7 @@ Imported tickets carry an **Imported** chip in the ticket list and in the ticket
 
 7. **Delta run.** On cutover day, stop the old help desk's email channels and tell agents to stop working there, but keep its API reachable. Tick the box that says the help desk is frozen and click **Start delta run**. It imports new comments and files and header changes, and applies the status unless someone already changed it in Breeze. In its report, choose a kind above **Issues**; the list starts with the ones to read first: comments edited or made internal in the source, requesters changed, statuses Breeze kept, and tickets deleted or hidden in the source. Nothing is ever deleted in Breeze.
 
-8. **Close the window.** Once mail points at Breeze, click **Close the window** and confirm with **Close window**. The page shows the counts per organization, and Breeze sends the webhook event **Migration Window Closed** (`migration.window_closed`) with the counts once for each organization.
+8. **Close the window.** Once mail points at Breeze, click **Close the window** and confirm with **Close window**. The page shows the counts per organization. Nothing is sent to your customers; Breeze sends the webhook event **Migration Window Closed** (`migration.window_closed`) with the counts once for each organization.
 
 </Steps>
 

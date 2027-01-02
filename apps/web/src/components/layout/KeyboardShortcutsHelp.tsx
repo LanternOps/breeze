@@ -75,6 +75,7 @@ export default function KeyboardShortcutsHelp() {
     { keys: [`${mod}+Shift+A`], label: t('layout.shortcuts.aiSidebar') },
     { keys: [`${mod}+Shift+H`], label: t('layout.shortcuts.help') },
     { keys: ['?'], label: t('layout.shortcuts.showThis') },
+    { keys: ['F8'], label: t('layout.shortcuts.message') },
     { keys: ['Esc'], label: t('layout.shortcuts.close') },
   ];
 

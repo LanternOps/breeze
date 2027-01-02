@@ -218,6 +218,7 @@ export default function AlertsPage() {
   const { permissions, can } = usePermissions();
   const permissionsKnown = permissions !== undefined;
   const canReadDevices = can('devices', 'read');
+  const canAddDevice = can('organizations', 'write');
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // One rule for what the bar offers and what the list is asked for.
   const supports = useMemo(
@@ -998,11 +999,12 @@ export default function AlertsPage() {
           // signal. Point the user at enrolling their first device instead.
           <EmptyState
             icon={<HardDriveDownload className="h-7 w-7" />}
-            title={can('organizations', 'write') ? t('alertsPage.noDevicesTitle') : t('alertsPage.noDevicesAskAdministrator')}
+            title={canAddDevice || !permissionsKnown ? t('alertsPage.noDevicesTitle') : t('alertsPage.noDevicesAskAdministrator')}
             headingLevel={2}
-            description={can('organizations', 'write') ? t('alertsPage.noDevicesInstallAgentToSeeAlerts') : undefined}
+            // The Add device dialog opens only with this permission. Until it is known, neither the button nor "ask an administrator".
+            description={canAddDevice ? t('alertsPage.noDevicesInstallAgentToSeeAlerts') : undefined}
             testId="alerts-empty-no-devices"
-            action={can('organizations', 'write') && (
+            action={canAddDevice && (
               <a
                 href="/devices#add-device"
                 className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"

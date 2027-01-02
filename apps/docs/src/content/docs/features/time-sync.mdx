@@ -187,6 +187,9 @@ In the **Time** section on a Windows device's **Details** tab:
 - **Apply time policy now** asks the agent to reconcile immediately, bypassing
   its normal rate limit. The agent still checks domain role and Group Policy.
 
+These actions need the `devices:execute` permission. Without it the section shows what the device
+reported, and a line in place of the actions says which permission is missing.
+
 The fleet **Reports → Time Sync** page has **Resync selected devices** and **Set selected devices to
 their expected timezone**, which sets each device to its own expected timezone. Both need the
 `devices:execute` permission. Tick the devices in the list (only devices with time data can be ticked); the

@@ -144,7 +144,7 @@
         "cpuUtilization": "Utilisation du processeur",
         "diskUsage": "Utilisation du disque",
         "memoryUtilization": "Utilisation de la mémoire",
-        "networkThroughput": "Débit réseau, entrant uniquement"
+        "networkThroughput": "Débit réseau, entrant uniquement (octets/s)"
       },
       "metricTypes": {
         "performance": "Performances"

@@ -177,4 +177,81 @@ describe('ConnectSsoLoginPage (#4067)', () => {
 
     await waitFor(() => screen.getByTestId('connect-sso-expired'));
   });
+
+  it.each([
+    ['the password was sent', async () => {
+      vi.mocked(apiSsoLinkConfirm).mockResolvedValue({ state: 'failed', reason: 'expired' });
+      render(<ConnectSsoLoginPage />);
+      await screen.findByTestId('connect-sso-password');
+      screen.getByTestId('connect-sso-submit').focus();
+      await submitPassword();
+    }],
+    ['the code was sent', async () => {
+      vi.mocked(apiSsoLinkConfirm).mockResolvedValue({
+        state: 'mfa',
+        challenge: { tempToken: 't', primary: 'totp', methods: ['totp'], phoneLast4: null, allowedMethods: { totp: true, sms: false, passkey: false } },
+      } as never);
+      vi.mocked(apiVerifyMFA).mockResolvedValue({ success: false, error: 'sso_link_expired' } as never);
+      render(<ConnectSsoLoginPage />);
+      await submitPassword();
+      fireEvent.change(await screen.findByTestId('mfa-digit-0'), { target: { value: '123456' } });
+      fireEvent.click(screen.getByTestId('mfa-submit'));
+    }],
+  ])('puts the focus on the heading when the link has expired after %s', async (_what, send) => {
+    await send();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'This sign-in link has expired' })).toHaveFocus());
+  });
+
+  it('takes no focus when the link had expired before the page opened', async () => {
+    vi.mocked(apiSsoLinkPending).mockResolvedValue({ success: false, expired: true } as never);
+    render(<ConnectSsoLoginPage />);
+    await screen.findByTestId('connect-sso-expired');
+    expect(document.body).toHaveFocus();
+  });
+
+  it('has a heading while it checks the link', () => {
+    vi.mocked(apiSsoLinkPending).mockReturnValue(new Promise(() => {}));
+    render(<ConnectSsoLoginPage />);
+    expect(screen.getByTestId('connect-sso-checking')).toContainElement(screen.getByRole('heading', { level: 1, name: 'Connect and sign in' }));
+  });
+
+  it('sends the password once, and the button keeps the focus while it waits', async () => {
+    let answer: (result: Awaited<ReturnType<typeof apiSsoLinkConfirm>>) => void = () => {};
+    vi.mocked(apiSsoLinkConfirm).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    render(<ConnectSsoLoginPage />);
+    await screen.findByTestId('connect-sso-password');
+    const button = screen.getByTestId('connect-sso-submit');
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByTestId('connect-sso-password'), { target: { value: 'hunter2!' } });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(button).toHaveFocus();
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(apiSsoLinkConfirm).toHaveBeenCalledTimes(1);
+    answer({ state: 'failed', reason: 'invalid', error: 'Invalid password' } as never);
+    expect(await screen.findByText('Invalid password')).toBeInTheDocument();
+    expect(button).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('drops the error of one verification method when another one is picked', async () => {
+    vi.mocked(apiSsoLinkConfirm).mockResolvedValue({
+      state: 'mfa',
+      challenge: {
+        tempToken: 't', primary: 'totp', methods: ['totp', 'recovery'], phoneLast4: null,
+        allowedMethods: { totp: true, sms: false, passkey: false },
+      },
+    } as never);
+    vi.mocked(apiVerifyMFA).mockResolvedValue({ success: false, error: 'Invalid MFA code' } as never);
+    render(<ConnectSsoLoginPage />);
+    await submitPassword();
+    const first = await screen.findByTestId('mfa-digit-0');
+    fireEvent.change(first, { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('mfa-submit'));
+    expect(await screen.findByText('Invalid MFA code')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('mfa-method-select'), { target: { value: 'recovery' } });
+    expect(screen.getByTestId('mfa-recovery-code')).toBeInTheDocument();
+    expect(screen.queryByText('Invalid MFA code')).not.toBeInTheDocument();
+  });
 });

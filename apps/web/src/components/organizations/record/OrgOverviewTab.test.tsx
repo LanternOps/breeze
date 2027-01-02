@@ -1016,3 +1016,15 @@ describe('OrgOverviewTab — the critical alerts are the ones the tile counts', 
     expect(applyOrgSwitch).not.toHaveBeenCalled();
   });
 });
+
+describe('OrgOverviewTab on a small screen', () => {
+  it('has no grid that grows with a long name', async () => {
+    renderTab({ ...BASE_SUMMARY, contacts: { count: 4, primary: null } }, fetchFor({}));
+    await screen.findByTestId('org-overview-account-tier');
+    // Without a column of its own below the breakpoint a grid is as wide as its longest line (#14905).
+    const open = [...document.querySelectorAll('[class*="grid-cols-"]')].filter(
+      (grid) => !/(^| )grid-cols-/.test(grid.className),
+    );
+    expect(open.map((grid) => grid.className)).toEqual([]);
+  });
+});

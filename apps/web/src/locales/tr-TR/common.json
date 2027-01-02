@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Bir yapay zeka temsilcisine mi bağlanıyorsunuz?",
       "title": "AI temsilcinizi buraya yönlendirin",
-      "description": "Bu URL'yi MCP istemcinize (Claude.ai, ChatGPT, Cursor,…) yapıştırın. Bağlantıyı OAuth aracılığıyla yetkilendirmek için buraya geri gönderileceksiniz. Bir API anahtarını mı tercih edersiniz? ai:read/ai:write kapsamıyla bir X-API-Key başlığı gönderin."
+      "description": "Bu URL'yi MCP istemcinize (Claude.ai, ChatGPT, Cursor,…) yapıştırın. Bağlantıyı OAuth aracılığıyla yetkilendirmek için buraya geri gönderileceksiniz. Bir API anahtarını mı tercih edersiniz? ai:read/ai:write kapsamıyla bir X-API-Key başlığı gönderin.",
+      "oauthOff": "Yapay zekâ programları burada henüz oturum açamıyor: bu sunucuda OAuth ile oturum açma kapalı. Sunucu yöneticinizden açmasını isteyin.",
+      "oauthOffAdmin": "Yapay zekâ programları burada henüz oturum açamıyor: bu sunucuda OAuth ile oturum açma kapalı. Açmak için API sunucusunda <code>{{setting}}</code> ayarlayın; başka nelerin gerektiği belgelerin “MCP Server” sayfasında yazar.",
+      "checkFailed": "Yapay zekâ programlarının bu sunucuda oturum açıp açamadığı kontrol edilemedi"
     },
     "progress": {
       "count": "{{current}} / {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Geri al",
-      "dismiss": "Kapat"
+      "dismiss": "Kapat",
+      "keyHint": "Bu iletiye gitmek için F8 tuşuna basın"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Saat dilimlerini arayın…",
@@ -839,10 +843,13 @@
       "onlyAppTitle": "Bu sizin tek yetkili uygulamanızdır.",
       "onlyAppDescription": "İptal ettikten sonra, herhangi bir AI istemcisinin kiracınız üzerinde işlem yapabilmesi için yeniden yetkilendirme yapmanız gerekecektir.",
       "reasonPlaceholder": "Artık gerekmiyor, şüpheli etkinlik, …",
-      "revokeAction": "Erişimi iptal et"
+      "revokeAction": "Erişimi iptal et",
+      "revokeNamed": "İptal Et: {{app}}",
+      "saveNamed": "Araç listesini kaydet: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "İçeriğe geç",
     "logoAlt": "{{brand}} logosu",
     "breadcrumb": "Ekmek kırıntısı",
     "scope": {
@@ -1077,6 +1084,7 @@
       "cycleSidebar": "Kenar çubuğu modunu değiştir",
       "help": "Yardım panelini aç",
       "showThis": "Bu kartı göster",
+      "message": "Düğmesi olan en son iletiye git",
       "orgSwitcher": "Kuruluş seçiciyi aç",
       "aiSidebar": "Breeze AI’ı aç veya kapat",
       "close": "Bir iletişim kutusunu veya menüyü kapat",
@@ -1092,7 +1100,7 @@
         "script": "Yeni betik"
       },
       "charKeysOn": "Tek tuşlu kısayollar açık.",
-      "charKeysOff": "Tek tuşlu kısayollar kapalı. Yalnızca Ctrl/Cmd kısayolları çalışır.",
+      "charKeysOff": "Tek tuşlu kısayollar kapalı. Ctrl/Cmd kısayolları, ok tuşları, Home, End ve Enter çalışmaya devam eder.",
       "charKeysManage": "Profil ayarlarından değiştir",
       "queueTitle": "Bilet kuyruğu",
       "queueHint": "Biletler sayfasında, bir metin alanının dışında.",
@@ -2547,7 +2555,7 @@
           "remediate_one": "{{count}} cihazında düzeltme yapın",
           "remediate_other": "{{count}} cihazlarda düzeltme yapın",
           "remediateDisabledReason": "Bu bulguda düzeltilecek cihaz kalmadı.",
-          "acknowledge": "Teşekkür ederim",
+          "acknowledge": "Onayla",
           "dismiss": "Reddet",
           "reopen": "Yeniden aç"
         },
@@ -2620,7 +2628,8 @@
           "timeout": "30 dakika sonra zaman aşımına uğradı",
           "dispatchEnqueueFailed": "Hiçbir zaman gönderilmedi — sıraya alma işlemi başarısız oldu",
           "notSentInTime": "Zamanında gönderilmedi — hâlâ gerekiyorsa yeniden başlatın",
-          "maintenanceWindow": "Cihaz bir bakım penceresinde"
+          "maintenanceWindow": "Cihaz bir bakım penceresinde",
+          "unreachable": "Cihaz çevrimiçi değildi"
         },
         "viewProgress": "İlerlemeyi görüntüle",
         "errors": {
@@ -3772,6 +3781,15 @@
       "failed": "reddedilemedi"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Bulgu onaylandı",
+    "dismissed": "Bulgu reddedildi",
+    "reopened": "Bulgu yeniden açıldı",
+    "acknowledgeFailed": "Bulgu onaylanamadı",
+    "dismissFailed": "Bulgu reddedilemedi",
+    "reopenFailed": "Bulgu yeniden açılamadı",
+    "mfaRequired": "Düzeltme, çok faktörlü kimlik doğrulama gerektirir. Profil güvenlik ayarlarınızda MFA’yı etkinleştirin ve tekrar deneyin."
+  },
   "recordPage": {
     "moreActions": "Diğer işlemler",
     "tabsLabel": "Bu kaydın bölümleri",
@@ -3787,7 +3805,13 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+    "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
+    "errors": {
+      "unexpectedResponse": "Sunucudan beklenmeyen yanıt.",
+      "passkeyStart": "Geçiş anahtarı doğrulaması başlatılamadı.",
+      "failed": "Doğrulama başarısız oldu.",
+      "codeSend": "Kod gönderilemedi."
+    }
   },
   "deviceConditionPicker": {
     "search": "Cihaz ara",

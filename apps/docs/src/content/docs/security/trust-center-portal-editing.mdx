@@ -50,8 +50,21 @@ They can also open a **preview** of the draft. The preview link expires after 15
 - Settings the draft inherits from your partner template. A customer edit sets an explicit value on the page for the field it changed. Fields the customer did not touch keep inheriting.
 
 <Aside type="note">
-Each customer save increases the page's revision number. If you loaded the editor before the customer saved, your publish is refused with "This page changed since you loaded it". Reload, review the customer's change, then publish. A customer whose save collides with yours sees the same kind of message and reloads.
+Each customer save increases the page's revision number. If you loaded the editor before the customer saved, your publish is refused with "This page changed since you loaded it". Review the customer's change, then publish. A customer whose save collides with yours sees the same kind of message and reloads.
 </Aside>
+
+### When you and the customer edit at the same time
+
+Saving in the Trust Center tab does not write over what the customer changed after you opened it. **Page content** and the access request settings send only the fields you changed. The controls section sends only the setting you changed. **Frequently asked questions**, **Subprocessors**, **Documents** and **Framework view** send their whole list, but never over a newer one. A declared control is sent on its own. This is what you see:
+
+- **Only the customer changed a field.** Breeze takes the new value over, and the section tells you which field it was.
+- **You both changed the same field.** Breeze keeps your text and shows it next to the saved value. Choose **Use the saved value** or **Keep mine**. You can save when every such field has a choice. Lists that are saved as a whole are compared as a whole.
+- **A switch in the controls section.** When the same setting was changed in the meantime, your switch goes back and a message says why. Check the current state and switch again.
+- **The history switch and Use default in the framework view.** When the page was changed in the meantime, nothing is saved and a message says so. Check the current state and try again.
+
+If you leave the tab while a save is running and that save is refused, a message says so. For the sections in which you can choose between two values, it names the section. Open the tab and enter the change again.
+
+The same applies when a colleague edits the page at the same time. One part still keeps the last save: the list of websites allowed to embed the card, which only your team edits.
 
 ## Withdrawal
 

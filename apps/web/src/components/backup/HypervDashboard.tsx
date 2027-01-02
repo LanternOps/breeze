@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   AlertTriangle,
   Database,
@@ -13,6 +13,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
 import HypervVMActions, { useVmActionLabel } from './HypervVMActions';
 import { useHypervHosts } from './useHypervHosts';
+import { useDiscoveryFocus } from './useDiscoveryFocus';
 import { LinkNotFound, useLinkNotFound } from './LinkNotFound';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
@@ -95,7 +96,13 @@ const VM_KEY = 'vm';
 
 // ── Component ─────────────────────────────────────────────────────
 
+/** Around all states of the page, so that the focus can be brought to a place in the one that is shown. */
 export default function HypervDashboard({ orgId }: { orgId: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  return <div ref={root}><HypervPage orgId={orgId} root={root} /></div>;
+}
+
+function HypervPage({ orgId, root }: { orgId: string; root: RefObject<HTMLDivElement | null> }) {
   const { t } = useTranslation(['backup', 'common']);
   const stableT = useStableT(t);
   const instantBoot = useFeatureAvailable('backup_instant_boot');
@@ -241,6 +248,10 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
     [discoveryTargets, discoverTargetDeviceId]
   );
 
+  const discovering = discoveringDeviceId !== null;
+  const discoveringSelected = discovering && discoveringDeviceId === discoverTargetDeviceId;
+  useDiscoveryFocus(root, discovering || refreshingHosts.length > 0);
+
   const eligibleDiscoveryTargets = useMemo(
     () => discoveryTargets.filter((device) => device.eligible),
     [discoveryTargets]
@@ -366,11 +377,12 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
             )}
             <button
               type="button"
-              onClick={() => void handleDiscover(discoverTargetDeviceId)}
-              disabled={!discoverTargetDeviceId || discoveringDeviceId === discoverTargetDeviceId || !selectedDiscoveryTarget?.eligible}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              onClick={() => { if (!discoveringSelected) void handleDiscover(discoverTargetDeviceId); }}
+              disabled={!discoveringSelected && !selectedDiscoveryTarget?.eligible}
+              aria-disabled={discoveringSelected || undefined}
+              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
-              {discoveringDeviceId === discoverTargetDeviceId ? (
+              {discoveringSelected ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Search className="h-4 w-4" />
@@ -426,11 +438,12 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
           )}
           <button
             type="button"
-            onClick={() => void handleDiscover(discoverTargetDeviceId)}
-            disabled={!discoverTargetDeviceId || discoveringDeviceId !== null || !selectedDiscoveryTarget?.eligible}
-            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+            onClick={() => { if (!discovering) void handleDiscover(discoverTargetDeviceId); }}
+            disabled={!discovering && !selectedDiscoveryTarget?.eligible}
+            aria-disabled={discovering || undefined}
+            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
-            {discoveringDeviceId ? (
+            {discovering ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Search className="h-3.5 w-3.5" />
@@ -662,9 +675,9 @@ function OutcomeUnknown({ vmName, actions, refreshing, onRefresh }: {
       </div>
       {onRefresh && <button
         type="button"
-        onClick={() => void onRefresh()}
-        disabled={refreshing}
-        className="rounded-md border border-warning/40 px-2.5 py-1 text-xs font-medium hover:bg-warning/10 disabled:opacity-50"
+        onClick={() => { if (!refreshing) void onRefresh(); }}
+        aria-disabled={refreshing || undefined}
+        className="rounded-md border border-warning/40 px-2.5 py-1 text-xs font-medium hover:bg-warning/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         {t('hypervVMActions.askHostAgain')}
       </button>}

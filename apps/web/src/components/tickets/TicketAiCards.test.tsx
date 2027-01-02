@@ -1,5 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const scrollWithinNearest = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 import TicketAiCards from './TicketAiCards';
 import type { TicketAiDraft, TicketReplyState } from './ticketWorkbenchTypes';
 
@@ -176,5 +180,108 @@ describe('TicketAiCards while the triage is read', () => {
     const apply = screen.getByTestId('ticket-triage-apply');
     rerender(cards({ triageSuggestion: suggestion, triageLoading: true }));
     expect(screen.getByTestId('ticket-triage-apply')).toBe(apply);
+  });
+});
+
+// The cards end the conversation, and a ticket opens at its top.
+describe('"AI draft waiting" while the draft is out of sight', () => {
+  const LINK = 'ticket-ai-draft-waiting';
+  // jsdom has no layout: the thread shows 0 to 400, and the draft starts at `draftTop`.
+  // `composer`, where there is one, covers the thread from its top on.
+  let draftTop = 0;
+  let composer = { top: 400, height: 100 };
+  beforeEach(() => {
+    draftTop = 900;
+    composer = { top: 400, height: 100 };
+    scrollWithinNearest.mockReset();
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const id = this.dataset.testid;
+      const [top, height] = id?.startsWith('ticket-ai-draft-re') ? [draftTop, 150]
+        : id === 'composer' ? [composer.top, composer.height]
+        // What sticks stands as far over the lower edge as it says itself.
+        : [400 - (parseFloat(this.style.bottom) || 0), 0];
+      return { top, bottom: top + height, height } as DOMRect;
+    });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+  const scrollTo = (top: number) => act(() => { draftTop = top; fireEvent.scroll(screen.getByTestId('thread')); });
+
+  const resolution = { id: 'draft-2', kind: 'resolution_note', content: 'Replaced the fuser', editedBody: null, createdAt: '2026-12-04T00:00:00Z', runId: null };
+  const suggestion = { modelVersion: 'm', confidence: 0.8, priority: 'high', categoryId: null, categoryName: null, reasons: [] };
+  const thread = (over: Record<string, unknown> = {}) => {
+    const ai = {
+      triageSuggestion: null, triageLoading: false, aiDrafts: [draftWith()], draftContent: {}, setDraftContent: vi.fn(),
+      sendingDraftId: null, discardingDraftId: null, sendingAsAiId: null, aiSendOutcome: {}, aiProposal: null, postingProposal: false, ...over,
+    };
+    return <div data-testid="thread"><TicketAiCards config={null} categories={[]} ai={ai as never} /></div>;
+  };
+
+  it('shows, goes when the card scrolls into view, and comes back', () => {
+    render(thread());
+    expect(screen.getByRole('button', { name: 'AI draft waiting' })).toBe(screen.getByTestId(LINK));
+    scrollTo(395); // a sliver of the card is not the card
+    expect(screen.getByTestId(LINK)).toBeInTheDocument();
+    scrollTo(300);
+    expect(screen.queryByTestId(LINK)).toBeNull();
+    scrollTo(900);
+    expect(screen.getByTestId(LINK)).toBeInTheDocument();
+  });
+
+  it('goes to the card, with the focus on it', () => {
+    render(thread());
+    fireEvent.click(screen.getByTestId(LINK));
+    const card = screen.getByTestId('ticket-ai-draft-reply');
+    expect(card).toHaveFocus();
+    expect(card).toHaveAccessibleName('AI-drafted reply');
+    expect(scrollWithinNearest.mock.calls).toEqual([[card, { block: 'start' }]]);
+  });
+
+  it.each([
+    ['a thread that scrolls by itself, by the part that the composer covers', 'auto', '60px', true],
+    ['a workbench that scrolls as a whole, by the height of the composer', 'visible', '100px', false],
+  ])('stands over the composer in %s', (_name, overflowY, bottom, bringsThread) => {
+    composer = { top: 340, height: 100 };
+    const draw = (top: number) => { draftTop = top; return <div>{thread()}<div data-testid="composer" /></div>; };
+    const { rerender } = render(draw(900));
+    const place = screen.getByTestId('thread');
+    place.style.overflowY = overflowY;
+    rerender(draw(900));
+    const link = screen.getByTestId(LINK);
+    expect(link.parentElement).toHaveStyle({ bottom });
+    // Under the composer a card is not in view.
+    scrollTo(350);
+    expect(screen.getByTestId(LINK)).toBeInTheDocument();
+    fireEvent.click(link);
+    expect(scrollWithinNearest.mock.calls.map(([node]) => node === place)).toEqual(bringsThread ? [false, true] : [false]);
+  });
+
+  it('is one link with one text for two drafts, and leads to the first', () => {
+    render(thread({ aiDrafts: [draftWith(), resolution] }));
+    fireEvent.click(screen.getByRole('button', { name: 'AI draft waiting' }));
+    expect(screen.getByTestId('ticket-ai-draft-reply')).toHaveFocus();
+  });
+
+  it('shows for a resolution note, and goes when the draft is discarded', () => {
+    const { rerender } = render(thread({ aiDrafts: [resolution] }));
+    expect(screen.getByTestId(LINK)).toHaveTextContent('AI draft waiting');
+    rerender(thread({ aiDrafts: [] }));
+    expect(screen.queryByTestId(LINK)).toBeNull();
+  });
+
+  it.each([
+    ['approved', { aiDrafts: [draftWith({ ...reviewState, approvalStatus: 'approved_pending_send' })] }],
+    ['approved just now', { aiDrafts: [draftWith(reviewState)], aiSendOutcome: { 'draft-1': { kind: 'pending' } } }],
+    ['sent', { aiDrafts: [draftWith({ ...reviewState, approvalStatus: 'sent' })] }],
+  ])('does not show for a reply that is %s: it waits for nobody', (_name, over) => {
+    render(thread(over));
+    expect(screen.getByTestId('ticket-ai-draft-reply')).toBeInTheDocument();
+    expect(screen.queryByTestId(LINK)).toBeNull();
+  });
+
+  it('says nothing of a triage suggestion, nor before the cards are there', () => {
+    const { rerender } = render(thread({ triageLoading: true }));
+    expect(screen.queryByTestId(LINK)).toBeNull();
+    rerender(thread({ aiDrafts: [], triageSuggestion: suggestion }));
+    expect(screen.queryByTestId(LINK)).toBeNull();
   });
 });

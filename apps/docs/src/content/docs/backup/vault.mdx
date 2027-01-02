@@ -35,7 +35,7 @@ The vault appears in the list with a **Never synced** status. After each file ba
 
 Use a dedicated vault directory. New roots and newly written directories and objects are private to the agent service account. An existing non-private root pauses vault operations with a migration diagnostic; Breeze does not change its permissions automatically. Verify the path, then migrate to a new private location or harden it explicitly before retrying; the steps are in [Local destination permissions](/backup/storage/#local-destination-permissions). Review existing object permissions too; Windows descendant ACLs require a separate maintenance pass.
 
-SMB and NAS shares are not supported as vaults. Breeze refuses to save a vault of type SMB share or a vault whose path is not an absolute path on a volume of the device (UNC and device paths are refused), and the agent refuses a vault on a network volume, including a drive letter mapped to a share. A vault saved on a share before this release is refused on the device until you move it to an attached disk; you can still deactivate or delete it. Do not add the device's computer account to the file server's Administrators group to make a share pass the checks. See [Network shares](/backup/storage/#network-shares).
+SMB and NAS shares are not supported as vaults. Breeze refuses to save a vault of type SMB share or a vault whose path is not an absolute path on a volume of the device (UNC and device paths are refused), and the agent refuses a vault on a network volume, including a drive letter mapped to a share. A vault saved on a share before this release is refused on the device until you move it to an attached disk; you can still deactivate it. Do not add the device's computer account to the file server's Administrators group to make a share pass the checks. See [Network shares](/backup/storage/#network-shares).
 
 ---
 
@@ -72,7 +72,8 @@ If one file cannot be copied, the sync fails and the vault does not keep that sn
 
 - **Deactivate** — temporarily disables the vault without deleting its configuration. No further syncs will run, and copies that are already in the vault stay there. Breeze asks first. Use **Activate** on the inactive vault to turn it on again.
 - **Edit** — changes the path, the type or the retention count. The device of a vault cannot be changed.
-- **Delete** — removes the vault configuration. Does not delete the data already on the local storage.
+
+A vault cannot be removed: an inactive one stays in the list, and you can activate it again.
 
 ---
 

@@ -94,9 +94,13 @@ export function ManualAssetLinkPicker({ kind, orgId, busy, onLink }: Props) {
         <button
           type="button"
           data-testid={`manual-asset-link-${kind}-button`}
-          onClick={() => onLink(chosen)}
-          disabled={!chosen || busy || state !== 'ready'}
-          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+          onClick={() => {
+            if (!busy) onLink(chosen);
+          }}
+          disabled={!chosen || state !== 'ready'}
+          // Not `disabled`: the button keeps the focus while the link runs.
+          aria-disabled={busy || undefined}
+          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {kind === 'device' ? t('manualAssetModal.linkToDevice') : t('manualAssetModal.linkToAsset')}
         </button>

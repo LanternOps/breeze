@@ -275,12 +275,28 @@ describe('Pax8 submit pipeline (real Postgres)', () => {
       orderId: fixture.order.id,
       actorUserId: fixture.user.id,
       mode: { kind: 'rest' },
-    })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('no longer matches') });
+    })).rejects.toMatchObject({ status: 409, code: 'CONTRACT_LINE_CHANGED', message: expect.stringContaining('no longer matches') });
 
     expect(client.cancelSubscription).not.toHaveBeenCalled();
     const [unrelatedAfter] = await withSystemDbAccessContext(() => db.select()
       .from(contractLines).where(eq(contractLines.id, unrelated!.id)));
     expect(unrelatedAfter?.manualQuantity).toBe('33.00');
+  });
+
+  runDb.each([
+    ['submitting', 'SUBMIT_RUNNING'],
+    ['completed', 'NOT_PENDING'],
+  ] as const)('refuses an order that is %s with %s, and calls nothing', async (status, code) => {
+    const fixture = await seedOrder();
+    await withSystemDbAccessContext(() => db.update(pax8Orders)
+      .set({ status, submittedAt: new Date() }).where(eq(pax8Orders.id, fixture.order.id)));
+    const client = successfulClient();
+    const { service, createClient } = serviceHarness(client);
+    await expect(service.submitOrder({
+      partnerId: fixture.partner.id, orderId: fixture.order.id, actorUserId: fixture.user.id, mode: { kind: 'rest' },
+    })).rejects.toMatchObject({ status: 409, phase: 'claim', code });
+    expect(createClient).not.toHaveBeenCalled();
+    expect(client.createOrder).not.toHaveBeenCalled();
   });
 
   runDb('rechecks an active direct product mapping at submit time', async () => {
@@ -310,7 +326,7 @@ describe('Pax8 submit pipeline (real Postgres)', () => {
       orderId: fixture.order.id,
       actorUserId: fixture.user.id,
       mode: { kind: 'rest' },
-    })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('changed') });
+    })).rejects.toMatchObject({ status: 409, code: 'RESTAGE_REQUIRED', message: expect.stringContaining('changed') });
 
     expect(createClient).not.toHaveBeenCalled();
     expect(client.updateSubscriptionQuantity).not.toHaveBeenCalled();

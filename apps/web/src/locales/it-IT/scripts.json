@@ -169,7 +169,7 @@
       "cronExpression": "Espressione cron",
       "eventType": "Tipo di evento",
       "webhookUrl": "URL webhook",
-      "webhookSecret": "Segreto webhook (facoltativo)",
+      "webhookSecret": "Segreto webhook",
       "mode": "Modalità",
       "script": "Script",
       "runAs": "Esegui come",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Controllo manutenzione giornaliero",
       "description": "Descrivi cosa fa questa automazione...",
-      "webhookSecret": "Lascia vuoto per generare automaticamente",
       "value": "Valore",
       "selectScript": "Seleziona uno script...",
       "selectChannel": "Seleziona un canale...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Dopo il salvataggio verrà generato un URL webhook.",
-      "postHint": "Invia una richiesta POST a questo URL per attivare l'automazione"
+      "postHint": "Invia una richiesta POST a questo URL per attivare l'automazione",
+      "secretNeeded": "Un’attività con webhook richiede un segreto. Inseriscine uno o scegli «Creane uno».",
+      "makeSecret": "Creane uno",
+      "copySecret": "Copia segreto",
+      "copyFailed": "Impossibile copiare il segreto. Selezionalo e copialo a mano.",
+      "newSecretHint": "Obbligatorio. Il mittente firma con esso ogni chiamata. Copialo prima di salvare: non viene più mostrato.",
+      "storedSecretHint": "Lascia vuoto per mantenere il segreto attuale. Uno nuovo lo sostituisce, e anche il mittente dovrà usare quello nuovo."
     },
     "manual": {
       "hint": "Questa automazione verrà eseguita solo quando viene attivata manualmente dall'interfaccia utente o dall'API."
@@ -1363,8 +1368,8 @@
       "title_other": "Elimina {{formatted}} script",
       "question_one": "Eliminare “{{name}}”?",
       "question_other": "Eliminare questi {{formatted}} script?",
-      "consequence_one": "Le attività e i flussi che lo usano non potranno più eseguirlo. Puoi annullare per 5 secondi dopo la conferma.",
-      "consequence_other": "Le attività e i flussi che li usano non potranno più eseguirli. Puoi annullare per 5 secondi dopo la conferma.",
+      "consequence_one": "Le attività e i flussi che lo usano non potranno più eseguirlo. Puoi annullare per 20 secondi dopo la conferma.",
+      "consequence_other": "Le attività e i flussi che li usano non potranno più eseguirli. Puoi annullare per 20 secondi dopo la conferma.",
       "skipped": "Gli script che non possono essere eliminati vengono ignorati e indicati alla fine.",
       "waiting_one": "Eliminazione di “{{name}}”…",
       "waiting_other": "Eliminazione di {{formatted}} script…",

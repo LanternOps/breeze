@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { FormError } from './FormMessage';
 import LoginForm from './LoginForm';
 import MFAVerifyForm from './MFAVerifyForm';
 import McpUrlCard from '../shared/McpUrlCard';
@@ -193,12 +194,13 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
   // Only meaningful once enforceSSO is true: lets the user reveal the password
   // form that's collapsed behind it (see the enforceSSO comment below).
   const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const [ssoBootstrapping, setSsoBootstrapping] = useState(false);
   // Org-axis SSO for the address currently in the email field (#3229). Null
   // until an entered address resolves to an org that MANDATES SSO; the server
   // answers null for every other case, so this is only ever set when the
   // password form would be refused anyway.
-  const [orgSso, setOrgSso] = useState<SsoDiscoveryProvider | null>(null);
+  const [orgSso, setOrgSso] = useState<(SsoDiscoveryProvider & { email: string }) | null>(null);
   const [orgSsoDismissed, setOrgSsoDismissed] = useState(false);
   // The address the in-flight/last discovery was for, so retyping the same
   // address (tab out, tab back) does not re-spend the rate-limit budget.
@@ -240,6 +242,9 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     getLoginContext(partnerSlug).then((ctx) => {
       if (cancelled) return;
       if (ctx.partnerSso) {
+        // The answer can be later than the first key: the form is not taken
+        // away from a person who is already in it.
+        if (formRef.current?.contains(document.activeElement)) setShowPasswordForm(true);
         setPartnerSso({
           providerName: ctx.partnerSso.providerName,
           loginUrl: ctx.partnerSso.loginUrl,
@@ -400,7 +405,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
     const seq = ++discoverySeq.current;
     void discoverOrgSso(email).then((provider) => {
       if (seq !== discoverySeq.current) return;
-      setOrgSso(provider);
+      setOrgSso(provider && { ...provider, email });
       // A newly discovered tenant re-collapses the password controls: the
       // previous "show me the password form anyway" was about the previous
       // address, not this one.
@@ -528,9 +533,9 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
         <button
           type="button"
           onClick={handlePartnerSso}
-          disabled={ssoBootstrapping}
+          aria-disabled={ssoBootstrapping || undefined}
           data-testid="partner-sso-button"
-          className="mb-4 flex w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+          className="mb-4 flex w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {t('login.signInWithProvider', {
             defaultValue: `Sign in with ${partnerSso.providerName}`,
@@ -547,31 +552,39 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
         time server-side (ssoPolicy), never by hiding the form client-side.
       */}
       {partnerSso?.enforceSSO && !showPasswordForm ? (
-        <button
-          type="button"
-          data-testid="show-password-form"
-          onClick={() => setShowPasswordForm(true)}
-          className="w-full text-center text-sm text-muted-foreground hover:text-foreground hover:underline"
-        >
-          {t('login.signInWithPasswordInstead', { defaultValue: 'Sign in with password instead' })}
-        </button>
+        <div className="space-y-4">
+          {/* The form shows its error itself; folded away it cannot. */}
+          <FormError testId="login-error">{error}</FormError>
+          <button
+            type="button"
+            data-testid="show-password-form"
+            onClick={() => setShowPasswordForm(true)}
+            className="w-full text-center text-sm text-muted-foreground hover:text-foreground hover:underline"
+          >
+            {t('login.signInWithPasswordInstead', { defaultValue: 'Sign in with password instead' })}
+          </button>
+        </div>
       ) : (
-        <LoginForm
-          onSubmit={handleLogin}
-          errorMessage={error}
-          loading={loading}
-          onEmailSettled={handleEmailSettled}
-          ssoPrompt={
-            orgSso && !orgSsoDismissed
-              ? {
-                  providerName: orgSso.providerName,
-                  onSelect: () => { void handleOrgSso(); },
-                  onUsePassword: () => setOrgSsoDismissed(true),
-                  busy: ssoBootstrapping,
-                }
-              : null
-          }
-        />
+        <div ref={formRef}>
+          <LoginForm
+            onSubmit={handleLogin}
+            errorMessage={error}
+            loading={loading}
+            autoFocus={showPasswordForm}
+            onEmailSettled={handleEmailSettled}
+            ssoPrompt={
+              orgSso && !orgSsoDismissed
+                ? {
+                    email: orgSso.email,
+                    providerName: orgSso.providerName,
+                    onSelect: () => { void handleOrgSso(); },
+                    onUsePassword: () => setOrgSsoDismissed(true),
+                    busy: ssoBootstrapping,
+                  }
+                : null
+            }
+          />
+        </div>
       )}
       <McpUrlCard variant="compact" requireOAuth className="mt-8" />
     </div>

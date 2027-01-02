@@ -124,6 +124,14 @@ describe('ApprovalsInbox + script proposals', () => {
     expect(useScriptProposal).toHaveBeenCalledWith('p1');
   });
 
+  it('the decisions of the opened proposal say which request they are about', async () => {
+    renderInbox([row({ actionToolName: 'run_script', actionArguments: { proposalId: 'p1' } })]);
+    await screen.findByTestId('approval-row-a1');
+    fireEvent.click(screen.getByTestId('approval-script-review-toggle-a1'));
+    expect(screen.getByTestId('script-proposal-approve-button')).toHaveAccessibleName('Approve, Run AI-authored script, Acme Dental');
+    expect(screen.getByTestId('script-proposal-reject-button')).toHaveAccessibleName('Deny, Run AI-authored script, Acme Dental');
+  });
+
   it('approves through the existing decide path with the acknowledged set', async () => {
     renderInbox([row({ actionToolName: 'run_script', actionArguments: { proposalId: 'p1' } })]);
     await screen.findByTestId('approval-row-a1');

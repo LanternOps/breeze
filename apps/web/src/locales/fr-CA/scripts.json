@@ -169,7 +169,7 @@
       "cronExpression": "Expression cron",
       "eventType": "Type d’événement",
       "webhookUrl": "URL du webhook",
-      "webhookSecret": "Secret du webhook (facultatif)",
+      "webhookSecret": "Secret du webhook",
       "mode": "Mode",
       "script": "Script",
       "runAs": "Exécuter en tant que",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Contrôle de maintenance quotidien",
       "description": "Décrivez ce que fait cette automatisation...",
-      "webhookSecret": "Laisser vide pour générer automatiquement",
       "value": "Valeur",
       "selectScript": "Sélectionner un script...",
       "selectChannel": "Sélectionner un canal...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Une URL de webhook sera générée après l’enregistrement.",
-      "postHint": "Envoyez une requête POST à cette URL pour déclencher l’automatisation"
+      "postHint": "Envoyez une requête POST à cette URL pour déclencher l’automatisation",
+      "secretNeeded": "Une tâche avec webhook a besoin d’un secret. Saisissez-en un ou choisissez « En créer un ».",
+      "makeSecret": "En créer un",
+      "copySecret": "Copier le secret",
+      "copyFailed": "Le secret n’a pas pu être copié. Sélectionnez-le et copiez-le à la main.",
+      "newSecretHint": "Obligatoire. L’expéditeur signe chaque appel avec ce secret. Copiez-le avant d’enregistrer : il ne sera plus affiché.",
+      "storedSecretHint": "Laissez le champ vide pour conserver le secret actuel. Un nouveau secret le remplace, et l’expéditeur devra aussi l’utiliser."
     },
     "manual": {
       "hint": "Cette automatisation ne s’exécutera que lorsqu’elle sera déclenchée manuellement depuis l’interface ou l’API."
@@ -1363,8 +1368,8 @@
       "title_other": "Supprimer {{formatted}} scripts",
       "question_one": "Supprimer « {{name}} »?",
       "question_other": "Supprimer ces {{formatted}} scripts?",
-      "consequence_one": "Les tâches et les flux qui l’utilisent ne pourront plus l’exécuter. Vous pouvez annuler pendant 5 secondes après la confirmation.",
-      "consequence_other": "Les tâches et les flux qui les utilisent ne pourront plus les exécuter. Vous pouvez annuler pendant 5 secondes après la confirmation.",
+      "consequence_one": "Les tâches et les flux qui l’utilisent ne pourront plus l’exécuter. Vous pouvez annuler pendant 20 secondes après la confirmation.",
+      "consequence_other": "Les tâches et les flux qui les utilisent ne pourront plus les exécuter. Vous pouvez annuler pendant 20 secondes après la confirmation.",
       "skipped": "Les scripts qui ne peuvent pas être supprimés sont ignorés et nommés ensuite.",
       "waiting_one": "Suppression de « {{name}} »…",
       "waiting_other": "Suppression de {{formatted}} scripts…",

@@ -66,7 +66,7 @@ describe('DeviceInfoTab — tags', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Add' }));
     fireEvent.click(within(card).getByRole('button', { name: 'Remove tag lab' }));
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
     await waitFor(() => expect(patchBodies()).toEqual([{ tags: ['kiosk', 'front-desk'] }]));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     // Back to the read view (no editor), showing the saved list.
@@ -82,13 +82,13 @@ describe('DeviceInfoTab — tags', () => {
     const card = await screen.findByTestId('device-tags');
 
     fireEvent.click(within(card).getByRole('button', { name: 'Edit tags' }));
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
     await waitFor(() => expect(within(card).queryByRole('textbox')).toBeNull());
     expect(patchBodies()).toEqual([]);
 
     fireEvent.click(within(card).getByRole('button', { name: 'Edit tags' }));
     fireEvent.change(within(card).getByRole('textbox', { name: 'Add a tag' }), { target: { value: 'kiosk' } });
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
     await waitFor(() => expect(patchBodies()).toEqual([{ tags: ['lab', 'kiosk'] }]));
   });
 
@@ -99,14 +99,15 @@ describe('DeviceInfoTab — tags', () => {
     const card = await screen.findByTestId('device-tags');
     fireEvent.click(within(card).getByRole('button', { name: 'Edit tags' }));
     fireEvent.change(within(card).getByRole('textbox', { name: 'Add a tag' }), { target: { value: 'kiosk' } });
-    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save: Tags' }));
 
-    expect(await within(card).findByRole('alert')).toHaveTextContent('Tag limit exceeded');
+    // Text and no alert: the toast has said it.
+    expect(await within(card).findByText('Tag limit exceeded')).not.toHaveAttribute('role');
     expect(within(card).getByRole('textbox', { name: 'Add a tag' })).toBeInTheDocument();
     expect(onSaved).not.toHaveBeenCalled();
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
-    expect(within(card).queryByRole('alert')).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel: Tags' }));
+    expect(within(card).queryByText('Tag limit exceeded')).toBeNull();
     expect(within(card).getByText('lab')).toBeInTheDocument();
     expect(within(card).queryByText('kiosk')).toBeNull();
   });
@@ -117,7 +118,7 @@ describe('DeviceInfoTab — tags', () => {
     const card = await screen.findByTestId('device-tags');
     fireEvent.click(within(card).getByRole('button', { name: 'Edit tags' }));
     fireEvent.click(within(card).getByRole('button', { name: 'Remove tag lab' }));
-    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel: Tags' }));
     expect(within(card).getByText('lab')).toBeInTheDocument();
     expect(patchBodies()).toEqual([]);
   });

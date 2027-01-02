@@ -157,7 +157,7 @@ describe('settings lists that grow', () => {
       feeAuthorizationGaps: sixty((orgName, n) => ({ orgId: `o${n}`, orgName, methodType: 'card', authorizedCardFeeBps: null, authorizedAchFeeAmount: null, cardFeeBps: 300, achFeeAmount: '0.00' })),
     };
     await sortsAndPages(<FeeFields view={view as never} setValues={() => {}} disabled scope="partner" />, 'autopay-missing', 'organization');
-    expect(screen.getByTestId('autopay-missing-pager-next')).toBeEnabled();
+    expect(screen.getByTestId('autopay-missing-pager-next')).not.toHaveAttribute('aria-disabled');
   });
 
   it('the people with a role', async () => {

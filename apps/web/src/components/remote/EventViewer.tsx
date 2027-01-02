@@ -521,9 +521,9 @@ export default function EventViewer({
   const hasActiveFilters = query || levelFilters.size > 0 || sourceFilter || eventIdFilter || dateRangeFilter !== 'all';
 
   return (
-    <div className="flex h-full u-min-h-px-600 rounded-lg border bg-card shadow-xs overflow-hidden">
-      {/* Sidebar - Log List */}
-      <div className="w-1/5 min-w-[200px] border-r bg-muted/30 flex flex-col">
+    <div data-testid="two-panes" className="flex h-auto shrink-0 flex-col rounded-lg border bg-card shadow-xs overflow-hidden sm:h-full sm:shrink sm:flex-row sm:max-lg:min-h-fit lg:u-min-h-px-600">
+      {/* Log List: beside the events, on a phone above them */}
+      <div className="shrink-0 border-b bg-muted/30 flex flex-col sm:w-1/5 sm:min-w-[200px] sm:shrink sm:border-b-0 sm:border-r">
         <div className="p-4 border-b">
           <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">
             {isMacOS ? t('eventViewer.categories') : t('eventViewer.eventLogs')}
@@ -534,7 +534,7 @@ export default function EventViewer({
             </p>
           )}
         </div>
-        <nav className="flex-1 overflow-y-auto p-2">
+        <nav className="max-h-48 overflow-y-auto p-2 sm:max-h-none sm:flex-1 sm:max-lg:basis-0">
           {logs.map((log) => (
             <button
               key={log.name}
@@ -562,12 +562,12 @@ export default function EventViewer({
       </div>
 
       {/* Main Content */}
-      <div ref={mainRef} className="flex-1 flex flex-col overflow-hidden">
+      <div ref={mainRef} className="flex-1 flex flex-col overflow-hidden sm:max-lg:u-min-h-px-600">
         {/* Toolbar */}
         <div className="p-4 border-b bg-muted/20">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold">{title}</h2>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="min-w-0 text-lg font-semibold wrap-break-word">{title}</h2>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {/* Search */}
@@ -655,7 +655,7 @@ export default function EventViewer({
                 {/* Level filters */}
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-2 block">{t('eventViewer.fields.level')}</label>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     {FILTER_LEVELS.map((level) => {
                       const config = levelConfig[level];
                       const Icon = config.icon;
@@ -681,7 +681,7 @@ export default function EventViewer({
                 </div>
 
                 {/* Source filter */}
-                <div>
+                <div className="max-w-full">
                   <label className="text-xs font-medium text-muted-foreground mb-2 block">{t('eventViewer.fields.source')}</label>
                   <select
                     value={sourceFilter}
@@ -689,7 +689,7 @@ export default function EventViewer({
                       setSourceFilter(e.target.value);
                       setCurrentPage(1);
                     }}
-                    className="h-8 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                    className="h-8 max-w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
                     <option value="">{t('eventViewer.allSources')}</option>
                     {availableSources.map((source) => (
@@ -749,7 +749,7 @@ export default function EventViewer({
         </div>
 
         {/* Event Table */}
-        <div className="flex-1 overflow-auto">
+        <div className="max-h-96 flex-auto overflow-auto sm:max-h-none sm:flex-1 sm:max-lg:min-h-64 sm:max-lg:basis-0">
           {firstRead ? (
             <div className="flex items-center justify-center h-full">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -904,7 +904,7 @@ export default function EventViewer({
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="p-4 border-t flex items-center justify-between bg-muted/20">
+          <div className="p-4 border-t flex flex-wrap items-center justify-between gap-2 bg-muted/20">
             <p className="text-sm text-muted-foreground">
               {t('eventViewer.showing', { start: startIndex + 1, end: Math.min(startIndex + pageSize, filteredEvents.length), total: filteredEvents.length })}
             </p>

@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Connecter un agent IA ?",
       "title": "Adressez votre agent IA ici",
-      "description": "Collez ce URL dans votre client MCP (Claude.ai, ChatGPT, Cursor, ...). Vous serez renvoyé ici pour autoriser la connexion via OAuth. Vous préférez une clé API? Envoyez un en-tête X-API-Key avec la portée ai:read/ai:write."
+      "description": "Collez ce URL dans votre client MCP (Claude.ai, ChatGPT, Cursor, ...). Vous serez renvoyé ici pour autoriser la connexion via OAuth. Vous préférez une clé API? Envoyez un en-tête X-API-Key avec la portée ai:read/ai:write.",
+      "oauthOff": "Les programmes d’IA ne peuvent pas encore se connecter ici : la connexion OAuth est désactivée sur ce serveur. Demandez à l’administrateur du serveur de l’activer.",
+      "oauthOffAdmin": "Les programmes d’IA ne peuvent pas encore se connecter ici : la connexion OAuth est désactivée sur ce serveur. Définissez <code>{{setting}}</code> sur le serveur API pour l’activer; la page « MCP Server » de la documentation indique ce qu’il faut d’autre.",
+      "checkFailed": "Impossible de vérifier si les programmes d’IA peuvent se connecter à ce serveur"
     },
     "progress": {
       "count": "{{current}} de {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Annuler",
-      "dismiss": "Fermer"
+      "dismiss": "Fermer",
+      "keyHint": "Appuyez sur F8 pour aller à ce message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Rechercher un fuseau horaire…",
@@ -839,10 +843,13 @@
       "onlyAppTitle": "C’est votre seule application autorisée.",
       "onlyAppDescription": "Après la révocation, vous devrez réautoriser avant qu’un client IA puisse agir sur votre locataire.",
       "reasonPlaceholder": "Plus besoin, activité suspecte, ...",
-      "revokeAction": "Révoquer l’accès"
+      "revokeAction": "Révoquer l’accès",
+      "revokeNamed": "Révoquer : {{app}}",
+      "saveNamed": "Enregistrer la liste d’outils : {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Passer au contenu",
     "logoAlt": "Logo {{brand}}",
     "breadcrumb": "Fil d’Ariane",
     "scope": {
@@ -1077,6 +1084,7 @@
       "cycleSidebar": "Changer le mode de la barre latérale",
       "help": "Ouvrir le panneau d'aide",
       "showThis": "Afficher cette carte",
+      "message": "Aller au dernier message avec un bouton",
       "orgSwitcher": "Ouvrir le sélecteur d'organisation",
       "aiSidebar": "Afficher ou masquer Breeze AI",
       "close": "Fermer une boîte de dialogue ou un menu",
@@ -1092,7 +1100,7 @@
         "script": "Nouveau script"
       },
       "charKeysOn": "Les raccourcis à touche unique sont activés.",
-      "charKeysOff": "Les raccourcis à touche unique sont désactivés. Seuls les raccourcis Ctrl/Cmd fonctionnent.",
+      "charKeysOff": "Les raccourcis à touche unique sont désactivés. Les raccourcis Ctrl/Cmd, les flèches, Début, Fin et Entrée fonctionnent toujours.",
       "charKeysManage": "Modifier dans les paramètres du profil",
       "queueTitle": "File d’attente des billets",
       "queueHint": "Sur la page des billets, hors d’un champ de texte.",
@@ -2620,7 +2628,8 @@
           "timeout": "Expiré après 30 minutes",
           "dispatchEnqueueFailed": "Jamais envoyé — la mise en file d'attente a échoué",
           "notSentInTime": "Non envoyé à temps — relancez au besoin",
-          "maintenanceWindow": "Appareil dans une fenêtre de maintenance"
+          "maintenanceWindow": "Appareil dans une fenêtre de maintenance",
+          "unreachable": "L’appareil n’était pas en ligne"
         },
         "viewProgress": "Voir l'avancement",
         "errors": {
@@ -3772,6 +3781,15 @@
       "failed": "il n’a pas pu être rejeté"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Constat pris en charge",
+    "dismissed": "Constat rejeté",
+    "reopened": "Constat rouvert",
+    "acknowledgeFailed": "Impossible de prendre en charge le constat",
+    "dismissFailed": "Impossible de rejeter le constat",
+    "reopenFailed": "Impossible de rouvrir le constat",
+    "mfaRequired": "La correction nécessite l’authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez."
+  },
   "recordPage": {
     "moreActions": "Autres actions",
     "tabsLabel": "Sections de cette fiche",
@@ -3787,7 +3805,13 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
+    "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez.",
+    "errors": {
+      "unexpectedResponse": "Réponse inattendue du serveur.",
+      "passkeyStart": "Impossible de démarrer la vérification par clé d’accès.",
+      "failed": "La vérification a échoué.",
+      "codeSend": "Impossible d’envoyer un code."
+    }
   },
   "deviceConditionPicker": {
     "search": "Rechercher des appareils",

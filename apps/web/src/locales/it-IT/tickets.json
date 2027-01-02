@@ -352,6 +352,16 @@
     "deleteEntryWithDescription": "Elimina la voce di tempo di {{duration}} di {{tech}}: {{description}}",
     "noteInvoiceCue": "I clienti vedono questa nota nella fattura, a meno che le impostazioni di fatturazione non nascondano le note."
   },
+  "timerActions": {
+    "noRunningTimer": "Nessun timer è in esecuzione.",
+    "ticketNotFound": "Questo ticket non esiste più.",
+    "approvedImmutable": "Le voci approvate possono essere modificate solo da un amministratore.",
+    "entryRunning": "Un timer è già in esecuzione: arrestalo prima.",
+    "ticketWrongPartner": "Questo ticket appartiene a un altro partner.",
+    "started": "Timer avviato",
+    "stopFailed": "Impossibile arrestare il timer",
+    "entrySaved": "Voce di tempo salvata"
+  },
   "inboundReviewQueue": {
     "title": "Coda di revisione",
     "description": "Email in quarantena (mittente sconosciuto) e email in ingresso non riuscite. Convertile in ticket o scartale.",
@@ -823,6 +833,7 @@
     "aiDraft": {
       "kindReply": "Risposta redatta dall’IA",
       "kindResolutionNote": "Nota di risoluzione redatta dall’IA",
+      "waiting": "Bozza dell’IA in attesa",
       "sendAsMe": "Invia come me",
       "sending": "Invio in corso…",
       "discard": "Scarta",
@@ -978,7 +989,8 @@
     "minimum": "Minimo {{minutes}} min",
     "missingRate": "Fatturabile · tariffa non configurata",
     "recalculated": "La fatturazione viene ricalcolata per questo tipo di lavoro al salvataggio.",
-    "unavailable": "Esito della fatturazione non disponibile"
+    "unavailable": "Esito della fatturazione non disponibile",
+    "setByHand": "Fatturazione impostata a mano"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1070,7 @@
       },
       "cancel": "Annulla richiesta",
       "cancelConfirmTitle": "Annullare questa richiesta di approvazione?",
-      "cancelConfirmMessage": "Il cliente non potrà più rispondere. Il tempo già trattenuto resta trattenuto finché non la richiedi di nuovo o lo storni.",
+      "cancelConfirmMessage": "Il cliente non potrà più rispondere a questa richiesta. Il tempo trattenuto viene ricontrollato subito: ciò che ora rispetta le regole di approvazione viene sbloccato per la fatturazione. Il resto rimane trattenuto e il cliente riceve una nuova richiesta.",
       "cancelled": "Richiesta di approvazione annullata",
       "cancelFailed": "Impossibile annullare la richiesta",
       "reask": "Richiedi di nuovo",
@@ -1093,7 +1105,8 @@
       "writeOffFailed": "Impossibile stornare il tempo"
     },
     "timer": {
-      "startNonBillable": "Avvia come non fatturabile"
+      "startNonBillable": "Avvia come non fatturabile",
+      "openApprovals": "Apri Approvazioni"
     },
     "loadError": "Impossibile caricare le approvazioni del cliente",
     "retry": "Riprova"

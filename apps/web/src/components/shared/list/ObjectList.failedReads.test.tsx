@@ -147,7 +147,7 @@ describe('a page that could not be read', () => {
 
   it('a timeout keeps it, a refusal for the whole list does not', async () => {
     const { calls } = await failedPage3({}, { kind: 'timeout', message: '' });
-    expect(screen.getByTestId('pears-pager-prev')).toBeEnabled();
+    expect(screen.getByTestId('pears-pager-prev')).not.toHaveAttribute('aria-disabled');
     fireEvent.click(screen.getByTestId('pears-state-retry'));
     await fail(calls[3]!, { kind: 'forbidden', message: 'No access' });
     expect(screen.queryByTestId('pears-pager-range')).toBeNull();
@@ -159,8 +159,8 @@ describe('a page that could not be read', () => {
     await answer(calls[0]!, { rows: pears(50), total: null });
     fireEvent.click(screen.getByTestId('pears-pager-next'));
     await fail(calls[1]!);
-    expect(screen.getByTestId('pears-pager-prev')).toBeEnabled();
-    expect(screen.getByTestId('pears-pager-next')).toBeDisabled();
+    expect(screen.getByTestId('pears-pager-prev')).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByTestId('pears-pager-next')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('a list whose first read failed has none, nor one whose first read of another set failed', async () => {

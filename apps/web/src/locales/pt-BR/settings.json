@@ -2540,7 +2540,7 @@
         },
         "enableAssetCheckout": {
           "label": "Retirada de ativos",
-          "description": "Os clientes podem retirar e devolver dispositivos."
+          "description": "Adiciona uma página “Equipment” somente leitura com os dispositivos emprestados à pessoa conectada. Ainda não é possível retirar nem devolver dispositivos no portal."
         },
         "enableSelfService": {
           "label": "Autoatendimento",
@@ -2556,6 +2556,13 @@
       "title": "Visibilidade",
       "description": "Escolha quais informações de serviço este cliente pode ver no portal.",
       "enableAll": "Ativar toda a visibilidade",
+      "notes": {
+        "needsOff": "Requer “{{parent}}”, que está desativado. Ative-o primeiro.",
+        "needs": "Requer “{{parent}}”.",
+        "noEffect": "Ativado, mas sem efeito enquanto “{{parent}}” estiver desativado.",
+        "alsoOff": "Também desativados, porque precisam disto: {{names}}.",
+        "noPage": "Ainda sem efeito visível: o portal do cliente não tem uma página para isto. Enquanto estiver ativado, os logins do portal já podem ler esses dados pela interface (API) do portal."
+      },
       "toggles": {
         "enableDevices": {
           "label": "Dispositivos",
@@ -2595,19 +2602,19 @@
         },
         "enableHardwareHealth": {
           "label": "Saúde do hardware",
-          "description": "Mostra a saúde dos componentes, eventos, discos e bateria das máquinas do seu cliente."
+          "description": "Saúde dos componentes, eventos, discos e bateria das máquinas do seu cliente."
         },
         "enableHardwareInventory": {
           "label": "Inventário de hardware",
-          "description": "Mostra fabricante, modelo, processador, memória, adaptadores de rede e contagem de conexões das máquinas do seu cliente."
+          "description": "Fabricante, modelo, processador, memória, adaptadores de rede e contagem de conexões das máquinas do seu cliente."
         },
         "enablePerformanceMetrics": {
           "label": "Métricas de desempenho",
-          "description": "Mostra tendências somente leitura de CPU, memória, disco e rede das máquinas do seu cliente."
+          "description": "Tendências somente leitura de desempenho de CPU, memória, disco e rede das máquinas do seu cliente."
         },
         "enableSoftwareInventory": {
           "label": "Inventário de software",
-          "description": "Mostra nome, versão, fornecedor, data de instalação e última observação dos softwares nos dispositivos do cliente."
+          "description": "Nome, versão, fornecedor, data de instalação e última observação dos softwares nos dispositivos do cliente."
         },
         "enableNetworkVisibility": {
           "label": "Visibilidade de rede",
@@ -2619,15 +2626,15 @@
         },
         "enableNetworkAlerts": {
           "label": "Alertas de rede",
-          "description": "Exibe no portal do cliente a contagem de alertas ativos e os chamados abertos vinculados aos ativos de rede."
+          "description": "Contagem de alertas ativos e chamados abertos vinculados dos ativos de rede."
         },
         "enablePatchDetail": {
           "label": "Detalhes de patches",
-          "description": "Mostra a todos os logins do portal desta organização os patches pendentes, instalados e com falha de cada dispositivo (título, gravidade, versão, link KB). Isso revela quais máquinas estão sem patches. Não é ativado por Ativar toda a visibilidade."
+          "description": "Patches pendentes, instalados e com falha de cada dispositivo (título, gravidade, versão, link KB), para todos os logins do portal desta organização. Isso revela quais máquinas estão sem patches. Não é ativado por Ativar toda a visibilidade."
         },
         "enableVulnerabilityDetail": {
           "label": "Detalhes de vulnerabilidades",
-          "description": "Mostra a cada login do portal desta organização os achados de CVE de cada dispositivo e sua gravidade (ID do CVE, descrição, gravidade, pontuação CVSS, disponibilidade de patch, status). Isso revela quais máquinas estão vulneráveis. Não é ativado por Ativar toda a visibilidade."
+          "description": "Achados de CVE de cada dispositivo e sua gravidade (ID do CVE, descrição, gravidade, pontuação CVSS, disponibilidade de patch, status), para todos os logins do portal desta organização. Isso revela quais máquinas estão vulneráveis. Não é ativado por Ativar toda a visibilidade."
         },
         "enablePhysicalPlacement": {
           "label": "Posicionamento físico",
@@ -2635,7 +2642,7 @@
         },
         "enableHourBlock": {
           "label": "Horas de suporte",
-          "description": "Mostra as horas pré-pagas do pacote usadas e restantes dentro da seção de uso de suporte do cliente. Requer Uso de suporte. Não é ativado ao habilitar toda a visibilidade."
+          "description": "Mostra as horas pré-pagas do pacote usadas e restantes dentro da seção de uso de suporte do cliente. Não é ativado ao habilitar toda a visibilidade."
         }
       }
     },
@@ -6229,8 +6236,6 @@
     "lastUsed": "Usado pela última vez",
     "never": "Nunca",
     "requestFailed": "Falha na solicitação ({{status}})",
-    "notEnabledTitle": "Os apps conectados não estão ativados neste servidor",
-    "notEnabledBody": "O MCP OAuth está desativado neste servidor. Defina MCP_OAUTH_ENABLED=true e reinicie a API para permitir apps conectados.",
     "revokeConfirm": "Revogar acesso para {{name}}? O token de acesso deixará de funcionar em 10 minutos.",
     "revokeConfirmPeople_one": "Revogar o acesso de {{name}}? O aplicativo é usado por: {{people}}. O acesso por este aplicativo termina em até 10 minutos, e essa pessoa precisará autorizá-lo novamente para continuar usando.",
     "revokeConfirmPeople_other": "Revogar o acesso de {{name}}? O aplicativo é usado por: {{people}}. O acesso por este aplicativo termina em até 10 minutos, e cada pessoa precisará autorizá-lo novamente para continuar usando.",
@@ -7459,7 +7464,7 @@
       "notifications": "Notificações",
       "notificationsDescription": "E-mail, Slack, webhooks",
       "ticketing": "Chamados",
-      "ticketingDescription": "SLA e substituições de faturamento",
+      "ticketingDescription": "SLA, horário comercial e aprovação do cliente",
       "ai": "IA",
       "aiDescription": "Orçamento do Breeze AI, limites de frequência e modo de aprovação"
     },
@@ -7666,7 +7671,7 @@
       "editProvisioning": "Detalhes de provisionamento",
       "saveDetails": "Salvar detalhes",
       "cancelEdit": "Cancelar",
-      "reviewSubmit": "Validar e enviar",
+      "reviewSubmit": "Revisar e enviar",
       "reconcile": "Reconciliar",
       "completed": "Pedido concluído"
     },
@@ -7685,7 +7690,6 @@
       "lineAdded": "Produto adicionado ao pedido",
       "lineUpdated": "Detalhes de provisionamento salvos",
       "lineRemoved": "Linha do pedido removida",
-      "preflightPassed": "Validação Pax8 aprovada",
       "submitted": "Pedido Pax8 enviado",
       "submitNeedsAttention": "Alguns itens precisam de atenção",
       "reconciled": "Pedido Pax8 reconciliado"
@@ -7704,7 +7708,30 @@
       "removeLine": "Não foi possível remover a linha do pedido.",
       "preflight": "A validação Pax8 falhou.",
       "submit": "Não foi possível enviar o pedido Pax8.",
-      "reconcile": "Não foi possível reconciliar o pedido Pax8."
+      "reconcile": "Não foi possível reconciliar o pedido Pax8.",
+      "submitNotKnown": "Não se sabe se o Pax8 recebeu este pedido. Veja este pedido e os pedidos no Pax8 antes de enviá-lo novamente.",
+      "orderChanged": "Este pedido mudou desde que você o abriu. Veja-o novamente antes de enviá-lo. Nada foi pedido.",
+      "notOrdered": "Não foi possível ler o pedido novamente. Nada foi pedido. Tente novamente.",
+      "nothingOrdered": "Nada foi pedido.",
+      "submitRefused": {
+        "restage": "Uma alteração de quantidade não corresponde mais ao contrato no Breeze. Remova-a do pedido e prepare-a novamente.",
+        "contractLineChanged": "Uma assinatura deste pedido agora está vinculada a outra linha de contrato. Remova-a do pedido e prepare-a novamente.",
+        "contractLineMissing": "A linha de contrato de um item deste pedido não existe mais.",
+        "baseline": "Não foi possível registrar a quantidade do contrato antes do pedido. Tente novamente.",
+        "running": "Outro envio deste pedido está em andamento ou não terminou."
+      }
+    },
+    "submitQuestion": {
+      "title": "Fazer este pedido no Pax8?",
+      "message": "O pedido para {{customer}} vai para o Pax8 assim que você confirmar. Não é possível retirá-lo por aqui.",
+      "messageNoName": "O pedido para esta organização vai para o Pax8 assim que você confirmar. Não é possível retirá-lo por aqui.",
+      "confirm": "Fazer pedido",
+      "quantity": "Quantidade: {{quantity}}",
+      "checked": "O Pax8 verificou as novas assinaturas e não encontrou erros.",
+      "notChecked": "O Pax8 verifica apenas novas assinaturas antes de um pedido. Quantidades alteradas e cancelamentos não foram verificados.",
+      "noPrice": "Esta página não sabe quanto custa o pedido inteiro. Você vê isso no Pax8.",
+      "namesMissing": "Uma assinatura cujo nome não é conhecido aparece com o ID do Pax8.",
+      "quantityChange": "Quantidade: {{quantity}} (antes: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {
@@ -9335,7 +9362,7 @@
   },
   "characterKeyShortcuts": {
     "title": "Atalhos de tecla única",
-    "description": "Atalhos de uma única tecla, como g e depois d, c e depois c, /, ? e as teclas da fila de tickets. Desative se entrarem em conflito com um leitor de tela ou entrada por voz. Ctrl/Cmd+K não é afetado.",
+    "description": "Atalhos de uma única tecla, como g e depois d, c e depois c, /, ? e as teclas da fila de tickets. Desative se entrarem em conflito com um leitor de tela ou entrada por voz. Ctrl/Cmd+K, as setas, Home, End e Enter não são afetados.",
     "label": "Ativar atalhos de tecla única",
     "enabledToast": "Atalhos de tecla única ativados",
     "disabledToast": "Atalhos de tecla única desativados",

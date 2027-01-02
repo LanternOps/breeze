@@ -273,7 +273,10 @@
     "mcp": {
       "connecting": "Connecting an AI agent?",
       "title": "Direct your AI agent here",
-      "description": "Paste this URL into your MCP client (Claude.ai, ChatGPT, Cursor, …). You'll be sent back here to authorize the connection via OAuth. Prefer an API key instead? Send an X-API-Key header with ai:read/ai:write scope."
+      "description": "Paste this URL into your MCP client (Claude.ai, ChatGPT, Cursor, …). You'll be sent back here to authorize the connection via OAuth. Prefer an API key instead? Send an X-API-Key header with ai:read/ai:write scope.",
+      "oauthOff": "AI programs cannot sign in here yet: OAuth sign-in is switched off on this server. Ask your server administrator to switch it on.",
+      "oauthOffAdmin": "AI programs cannot sign in here yet: OAuth sign-in is switched off on this server. Set <code>{{setting}}</code> on the API server to switch it on; the MCP Server page of the documentation lists what else it needs.",
+      "checkFailed": "Could not check whether AI programs can sign in to this server"
     },
     "progress": {
       "count": "{{current}} of {{total}}",
@@ -294,7 +297,8 @@
     },
     "toast": {
       "undo": "Undo",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "keyHint": "Press F8 to go to this message"
     },
     "timezoneSelect": {
       "searchPlaceholder": "Search time zones…",
@@ -839,10 +843,13 @@
       "onlyAppTitle": "This is your only authorized app.",
       "onlyAppDescription": "After revoking, you'll need to re-authorize before any AI client can act on your tenant.",
       "reasonPlaceholder": "No longer needed, suspicious activity, …",
-      "revokeAction": "Revoke access"
+      "revokeAction": "Revoke access",
+      "revokeNamed": "Revoke: {{app}}",
+      "saveNamed": "Save tool list: {{app}}"
     }
   },
   "layout": {
+    "skipToContent": "Skip to content",
     "logoAlt": "{{brand}} logo",
     "breadcrumb": "Breadcrumb",
     "scope": {
@@ -1077,6 +1084,7 @@
       "cycleSidebar": "Cycle the sidebar mode",
       "help": "Open the help panel",
       "showThis": "Show this card",
+      "message": "Go to the latest message with a button",
       "orgSwitcher": "Open the organization switcher",
       "aiSidebar": "Toggle Breeze AI",
       "close": "Close a dialog or menu",
@@ -1092,7 +1100,7 @@
         "script": "New script"
       },
       "charKeysOn": "Character-key shortcuts are on.",
-      "charKeysOff": "Character-key shortcuts are off. Only Ctrl/Cmd shortcuts work.",
+      "charKeysOff": "Character-key shortcuts are off. Ctrl/Cmd shortcuts, the arrow keys, Home, End and Enter still work.",
       "charKeysManage": "Change in profile settings",
       "queueTitle": "Tickets queue",
       "queueHint": "On the Tickets page, outside a text field.",
@@ -2620,7 +2628,8 @@
           "timeout": "Timed out after 30 minutes",
           "dispatchEnqueueFailed": "Never dispatched — queueing failed",
           "notSentInTime": "Not sent in time — start it again if it is still needed",
-          "maintenanceWindow": "Device is in a maintenance window"
+          "maintenanceWindow": "Device is in a maintenance window",
+          "unreachable": "Device was not online"
         },
         "viewProgress": "View progress",
         "errors": {
@@ -3772,6 +3781,15 @@
       "failed": "it could not be dismissed"
     }
   },
+  "fleetFindings": {
+    "acknowledged": "Finding acknowledged",
+    "dismissed": "Finding dismissed",
+    "reopened": "Finding reopened",
+    "acknowledgeFailed": "Failed to acknowledge finding",
+    "dismissFailed": "Failed to dismiss finding",
+    "reopenFailed": "Failed to reopen finding",
+    "mfaRequired": "Remediation requires multi-factor authentication. Enable MFA in your profile security settings, then try again."
+  },
   "recordPage": {
     "moreActions": "More actions",
     "tabsLabel": "Sections of this record",
@@ -3787,7 +3805,13 @@
     "siteObject": "site"
   },
   "stepUp": {
-    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
+    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again.",
+    "errors": {
+      "unexpectedResponse": "Unexpected server response.",
+      "passkeyStart": "Could not start passkey verification.",
+      "failed": "Verification failed.",
+      "codeSend": "Could not send a code."
+    }
   },
   "deviceConditionPicker": {
     "search": "Search devices",

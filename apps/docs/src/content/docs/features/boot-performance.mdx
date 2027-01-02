@@ -8,7 +8,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 Boot & Startup Performance gives fleet administrators visibility into how long devices take to boot and which startup applications are delaying readiness. The Breeze agent collects boot phase timings and per-process startup impact data, stores it in a history per device, and shows it on the device's **Boot performance** tab, in the REST API and in the AI assistant. By tracking boot performance over time you can identify regressions, disable high-impact startup items, and verify that optimization changes actually improve user experience.
 
 <Aside>
-  Boot metrics endpoints require authentication with a role that includes the `devices.read` permission for read operations. Triggering on-demand collection and managing startup items require an online device and the `devices.execute` permission. All mutating operations are audit-logged.
+  Boot metrics endpoints require authentication with a role that includes the `devices.read` permission for read operations. Collecting on demand (API only) and managing startup items require an online device and the `devices.execute` permission. All mutating operations are audit-logged.
 </Aside>
 
 ---
@@ -123,7 +123,7 @@ The agent submits data via `POST /api/v1/agents/:id/boot-performance`. The API v
 
 ### On-Demand Collection
 
-You can trigger an immediate collection with **Collect Now** on the **Boot performance** tab (shown to users with `devices.execute`) or from the API:
+You can read the current figures from a device at once through the API (`devices.execute`):
 
 ```bash
 POST /api/v1/devices/:deviceId/collect-boot-metrics
@@ -132,7 +132,7 @@ POST /api/v1/devices/:deviceId/collect-boot-metrics
 This dispatches a `collect_boot_performance` command to the agent via the command queue with a 30-second timeout. The device must be online. The response returns the raw command result.
 
 <Aside type="caution">
-  On-demand collection only retrieves data for the most recent boot, and its result is not added to the boot history. The API returns it in the response. The tab does not show it: **Boot History** and the startup items change only after the next boot.
+  On-demand collection only retrieves data for the most recent boot, and its result is not added to the boot history. The API returns it in the response only, so the **Boot performance** tab has no button for it: **Boot History** and the startup items change only after the next boot.
 </Aside>
 
 ### Retention
@@ -152,7 +152,7 @@ Open the device, then **More**, and choose **Boot performance** under **History 
 - **Startup Items (Latest Boot)**: a table sorted by **Impact**. You can also sort by **Name**, **CPU Time** or **Disk I/O**.
 - **Boot History**: one row per boot. Select a row to see that boot's ten startup items with the highest impact.
 
-**No Boot Performance Data** means that no boot has been recorded yet.
+**No Boot Performance Data** means that no boot has been recorded yet. The agent records each boot once, 2 to 10 minutes after it. After that, the next record comes with the next restart.
 
 ### Startup Items View
 

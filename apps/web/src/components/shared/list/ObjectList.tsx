@@ -926,13 +926,39 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     await action.run(targets, [...selection.tickedRows()].map(([id, ticked]) => read.get(id) ?? ticked.row));
   };
 
+  // What the last change of page, filter or search brought, for the live region. Not the first
+  // read, and not a read in the background: nobody asked for those.
+  let outcome: string | null = null;
+  if (data.loaded && rowsCurrent && !data.loading && data.shownState?.page === hash.page && data.shownState.pageSize === pageSize) {
+    if (view?.kind === 'noMatch') outcome = `${t('stateParts.noMatch.titleFor', { object })}. ${t('stateParts.noMatch.description')}`;
+    else if (view?.kind === 'empty') outcome = t('list.states.emptyTitle');
+    else if (!view && data.total === null) outcome = t('list.pager.pageOnly', { page: formatNumber(hash.page) });
+    else if (!view && data.total !== null && data.total > 0) {
+      outcome = t('list.pager.range', {
+        from: formatNumber(Math.min((hash.page - 1) * pageSize + 1, data.total)),
+        to: formatNumber(Math.min(hash.page * pageSize, data.total)),
+        total: formatNumber(data.total),
+      });
+    }
+  }
+  const asked = JSON.stringify([hash.page, pageSize, hash.filter, hash.search, hash.cls, hash.groupIds]);
+  const askedBefore = useRef<string | null>(null);
+  const [spoken, setSpoken] = useState('');
+  useEffect(() => setSpoken(selection.announcement), [selection.announcement]);
+  useEffect(() => {
+    if (outcome === null || askedBefore.current === asked) return;
+    const first = askedBefore.current === null;
+    askedBefore.current = asked;
+    if (!first) setSpoken(outcome);
+  }, [outcome, asked]);
+
   const focusRoot = useRef<HTMLElement>(null);
   useListFocus(focusRoot, label);
 
   return (
     <section ref={focusRoot} className={selection.selectedCount > 0 ? 'space-y-3 pb-20 sm:pb-0' : 'space-y-3'} data-testid={testId}>
       <div role="status" aria-live="polite" className="sr-only" data-testid={`${testId}-live`}>
-        {selection.announcement}
+        {spoken}
       </div>
 
       {!forbidden && (
@@ -1090,6 +1116,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           pageSizes={pageSizes}
           onPageChange={(page) => update({ page })}
           onPageSizeChange={setPageSize}
+          announces={false}
           testId={`${testId}-pager`}
         />
       )}

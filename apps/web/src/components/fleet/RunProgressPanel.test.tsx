@@ -63,6 +63,13 @@ beforeEach(() => {
 });
 
 describe('RunProgressPanel content', () => {
+  it('says in words that a device was not online', async () => {
+    getRunMock.mockResolvedValue(run('partial', { targets: [target({ status: 'skipped', skipReason: 'unreachable' })] }));
+    render(<RunProgressPanel runId={RUN_ID} onClose={vi.fn()} />);
+    expect(await screen.findByText(/Device was not online/)).toBeInTheDocument();
+    expect(screen.queryByText(/unreachable/)).toBeNull();
+  });
+
   it('renders a script run whose parameters are withheld from this user', async () => {
     getRunMock.mockResolvedValue(run('running', { actionKind: 'script', commandType: null, parameterSnapshot: null }));
 

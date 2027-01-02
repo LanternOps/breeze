@@ -169,7 +169,7 @@
       "cronExpression": "Expresión cron",
       "eventType": "Tipo de evento",
       "webhookUrl": "URL de webhook",
-      "webhookSecret": "Secreto de webhook (opcional)",
+      "webhookSecret": "Secreto de webhook",
       "mode": "Modo",
       "script": "Script",
       "runAs": "Ejecutar como",
@@ -195,7 +195,6 @@
     "placeholders": {
       "name": "Control de mantenimiento diario",
       "description": "Describa qué hace esta automatización...",
-      "webhookSecret": "Déjelo en blanco para generar automáticamente",
       "value": "Valor",
       "selectScript": "Seleccione un script...",
       "selectChannel": "Seleccione un canal...",
@@ -212,7 +211,13 @@
     },
     "webhook": {
       "generatedAfterSaving": "Se generará un webhook URL después de guardar.",
-      "postHint": "Envíe una solicitud POST a este URL para activar la automatización"
+      "postHint": "Envíe una solicitud POST a este URL para activar la automatización",
+      "secretNeeded": "Un trabajo con webhook necesita un secreto. Escriba uno o elija «Crear uno».",
+      "makeSecret": "Crear uno",
+      "copySecret": "Copiar secreto",
+      "copyFailed": "No se pudo copiar el secreto. Selecciónelo y cópielo a mano.",
+      "newSecretHint": "Obligatorio. El remitente firma cada llamada con él. Cópielo antes de guardar: no se vuelve a mostrar.",
+      "storedSecretHint": "Déjelo vacío para conservar el secreto actual. Uno nuevo lo reemplaza, y el remitente también necesitará el nuevo."
     },
     "manual": {
       "hint": "Esta automatización solo se ejecutará cuando se active manualmente desde UI o API."
@@ -1363,8 +1368,8 @@
       "title_other": "Eliminar {{formatted}} scripts",
       "question_one": "¿Eliminar «{{name}}»?",
       "question_other": "¿Eliminar estos {{formatted}} scripts?",
-      "consequence_one": "Los trabajos y flujos que lo usan ya no podrán ejecutarlo. Puedes deshacerlo durante 5 segundos después de confirmar.",
-      "consequence_other": "Los trabajos y flujos que los usan ya no podrán ejecutarlos. Puedes deshacerlo durante 5 segundos después de confirmar.",
+      "consequence_one": "Los trabajos y flujos que lo usan ya no podrán ejecutarlo. Puedes deshacerlo durante 20 segundos después de confirmar.",
+      "consequence_other": "Los trabajos y flujos que los usan ya no podrán ejecutarlos. Puedes deshacerlo durante 20 segundos después de confirmar.",
       "skipped": "Los scripts que no se pueden eliminar se omiten y se nombran después.",
       "waiting_one": "Eliminando «{{name}}»…",
       "waiting_other": "Eliminando {{formatted}} scripts…",

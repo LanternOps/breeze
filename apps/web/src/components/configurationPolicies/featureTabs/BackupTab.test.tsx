@@ -374,8 +374,8 @@ describe('BackupTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Test connection$/i }));
 
     await screen.findByText(unsupportedMessage);
-    expect(screen.getByRole('button', { name: /Not tested here/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Failed$/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('backup-destination-test-result')).toHaveTextContent(/^Not tested here$/);
+    expect(screen.getByRole('button', { name: /^Test connection$/i })).toBeInTheDocument();
     // Not tested is not a success: no green box.
     expect(screen.getByText(unsupportedMessage).className).not.toMatch(/success|emerald/);
   });
@@ -405,7 +405,7 @@ describe('BackupTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await screen.findByText(/Second S3/i);
     await act(async () => { await answer(); });
-    expect(screen.getByRole('button', { name: /^Test connection$/i })).toBeInTheDocument();
+    expect(screen.getByTestId('backup-destination-test-result')).toBeEmptyDOMElement();
     expect(screen.queryByText(/Connection succeeded|test failed/i)).toBeNull();
     // The list keeps the details that were saved.
     expect(screen.getByText(/Second S3/i)).toBeInTheDocument();
@@ -426,7 +426,7 @@ describe('BackupTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Edit/i }));
     fireEvent.change(screen.getByDisplayValue('backups'), { target: { value: 'other' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
-    expect(await screen.findByRole('button', { name: /^Test connection$/i })).toBeInTheDocument();
+    expect(await screen.findByTestId('backup-destination-test-result')).toBeEmptyDOMElement();
     expect(screen.queryByText(/Connection succeeded/i)).toBeNull();
   });
 
@@ -680,6 +680,18 @@ describe('BackupTab', () => {
 
     expect(await screen.findByText(/Add at least one backup path/i)).toBeTruthy();
     expect(saveMock).not.toHaveBeenCalled();
+  });
+
+  it('names the fields that add to its lists and the bin of each entry (#14905)', async () => {
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    expect(screen.getByRole('textbox', { name: 'Backup Paths' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove: C:/Data' }));
+    expect(screen.queryByRole('button', { name: 'Remove: C:/Data' })).toBeNull();
+    const patterns = screen.getByRole('textbox', { name: 'Exclusion Patterns' });
+    fireEvent.change(patterns, { target: { value: '*.iso' } });
+    fireEvent.keyDown(patterns, { key: 'Enter' });
+    expect(screen.getByRole('button', { name: 'Remove: *.iso' })).toBeInTheDocument();
   });
 
   it('moves focus to the path field and explains next to Save when paths are missing (#11554)', async () => {

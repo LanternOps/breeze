@@ -1965,6 +1965,7 @@ export default function ApprovalsInbox() {
                 {reviewOpenId === approval.id && (
                   <ScriptProposalApprovalCard
                     proposalId={proposalId}
+                    requestTitle={title}
                     onApprove={(acknowledgedPatterns) =>
                       void decide(approval, 'approve', undefined, { acknowledgedPatterns })
                     }

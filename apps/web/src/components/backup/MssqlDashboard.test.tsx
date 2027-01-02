@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { expectReady, expectWaiting, held } from '../../testUtils/waitingButton';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MSSQL_BACKUP_CHAINS_ANSWER } from '@breeze/shared/testing/mssqlBackupChains';
@@ -391,6 +392,56 @@ describe('MssqlDashboard', () => {
       expect(screen.queryByLabelText('Device to discover')).toBeNull();
       expect(screen.getByText('Server 02')).toBeTruthy();
       expect(button()).toBeEnabled();
+    });
+
+    it.each([
+      ['found something', () => makeJsonResponse({ data: [{}], discovery: { outcome: 'stored', found: 1 } })],
+      ['was refused', () => makeJsonResponse({ error: 'timed out', code: 'command_timeout' }, false, 503)],
+    ])('keeps the focus on the button while it runs and after it %s', async (_name, result) => {
+      const { promise, answer } = held<Response>();
+      discover = () => promise;
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      act(() => button().focus());
+      fireEvent.click(button());
+      expectWaiting(button());
+      await act(async () => answer(result()));
+      await waitFor(() => expectReady(button()));
+      expect(button()).toHaveFocus();
+    });
+
+    it('goes to the heading when the device went offline and the button is switched off', async () => {
+      discover = async () => {
+        list = targets.map((device) => ({ ...device, eligible: false }));
+        return makeJsonResponse({ data: [{}], discovery: { outcome: 'stored', found: 1 } });
+      };
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      act(() => button().focus());
+      fireEvent.click(button());
+      await waitFor(() => expect(button()).toBeDisabled());
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'SQL Server Backup' })).toHaveFocus());
+    });
+
+    it('on the empty page: keeps the focus while it runs, then goes to the heading above the first instances', async () => {
+      const { promise, answer } = held<Response>();
+      discover = () => promise;
+      let known: unknown[] = [];
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input) === '/backup/mssql/instances'
+        ? makeJsonResponse({ data: known })
+        : served(input, init)));
+      render(<MssqlDashboard orgId="org-1" />);
+      const run = await screen.findByRole('button', { name: /Run discovery/ });
+      fireEvent.change(screen.getByLabelText('Device to discover'), { target: { value: 'device-2' } });
+      act(() => run.focus());
+      fireEvent.click(run);
+      fireEvent.click(run);
+      expectWaiting(run);
+      known = mockInstances;
+      await act(async () => answer(makeJsonResponse({ data: [{}], discovery: { outcome: 'stored', found: 1 } })));
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'SQL Server Backup' })).toHaveFocus());
+      expect(calls('/discover/')).toHaveLength(1);
     });
 
     it('does not call a device that did not answer a success', async () => {

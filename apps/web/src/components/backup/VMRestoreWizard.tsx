@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { TFunction } from 'i18next';
-import { vmRestoreRefusal } from '@breeze/shared';
+import { DOCS_BASE_URL, vmRestoreRefusal } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
@@ -161,6 +161,10 @@ const fitsHypervEngine = (snapshot: Snapshot): boolean => vmRestoreRefusal(snaps
 /** At least one engine can make a machine of this backup; the API refuses the others. */
 const canBecomeMachine = (snapshot: Snapshot): boolean =>
   fitsHypervEngine(snapshot) || (vmRestoreRefusal(snapshot, 'rebuild') === null && snapshotRebuildPlatform(snapshot) !== null);
+
+/** A SQL Server or Hyper-V backup. No page restores these, only the API does. */
+const needsApiRestore = (snapshot: Snapshot): boolean =>
+  ['database', 'virtual_machine'].includes(vmRestoreRefusal(snapshot, 'rebuild')?.reason ?? '');
 
 type StepId = 'snapshot' | 'mode' | 'target' | 'specs' | 'name' | 'review';
 
@@ -627,10 +631,13 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   }, [availableModes, begin, cpuCount, diskGB, end, hypervRequested, hypervSwitchName, hypervVmName, lose, memoryMB, mode, outputPath, rebuildHostDeviceId, selectedSnapshot, snapshotId, t, targetDeviceId, virtualSwitch, vmName]);
 
   const { run: runWithStepUp } = unattestedStepUp;
+  // One that runs, or has no answer yet: no second one is sent, and the button keeps the focus.
+  const waitsForStart = restoring || unanswered !== null;
   const handleRestore = useCallback(() => {
+    if (waitsForStart) return;
     // Every other failure was surfaced by submitRestore itself.
     void runWithStepUp(submitRestore).catch(() => undefined);
-  }, [runWithStepUp, submitRestore]);
+  }, [runWithStepUp, submitRestore, waitsForStart]);
 
   if (loading) {
     return (
@@ -786,6 +793,19 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               {unsuitableCount > 0 && (
                 <p data-testid="vm-restore-unsuitable" className="text-xs text-muted-foreground">
                   {t('vMRestoreWizard.unsuitableBackups', { count: unsuitableCount, formatted: formatNumber(unsuitableCount) })}
+                  {allSnapshots.some(needsApiRestore) && (
+                    <>
+                      {' '}{t('vMRestoreWizard.restoredByApi')}{' '}
+                      <a
+                        href={`${DOCS_BASE_URL}/backup/api-reference/`}
+                        target="_blank"
+                        rel="noopener"
+                        className="text-primary-ink underline underline-offset-2"
+                      >
+                        {t('vMRestoreWizard.apiDocumentation')}
+                      </a>
+                    </>
+                  )}
                 </p>
               )}
             </div>
@@ -920,6 +940,8 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               cpuCount={cpuCount}
               diskGB={diskGB}
               source={specsSource}
+              rebuild={mode === 'rebuild' ? (hypervRequested ? 'with-vm' : 'disk-only') : undefined}
+              mayCreateVm={rebuildHostOs === 'windows'}
               onMemoryChange={setMemoryMB}
               onCpuChange={setCpuCount}
               onDiskChange={setDiskGB}
@@ -1021,8 +1043,12 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
               <button
                 type="button"
                 onClick={handleRestore}
-                disabled={restoring || unanswered !== null || !canSubmit || missing !== null || waitingForEstimate}
-                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                // The button keeps the focus: Enter that is held down would start the next restore as soon as the first was answered.
+                onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
+                disabled={!waitsForStart && (!canSubmit || missing !== null || waitingForEstimate)}
+                aria-disabled={waitsForStart || undefined}
+                aria-busy={restoring || undefined}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {restoring ? (
                   <>

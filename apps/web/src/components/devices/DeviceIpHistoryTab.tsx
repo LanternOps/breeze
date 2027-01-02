@@ -8,6 +8,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { FilterSelect } from '@/components/shared/FilterSelect';
+import { CHIP_TONE } from '@/components/shared/chipTones';
 import { HistoryTable, type HistoryColumn } from '@/components/shared/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { ReadRegion } from '@/components/shared/states/ReadRegion';
@@ -87,20 +88,12 @@ function formatAssignment(value: string | undefined, t: TFunction): string {
   return t(/* i18n-dynamic */ `recordWords.ipAssignment.${word}`);
 }
 
-function badgeClassForAssignment(value?: string): string {
-  switch (value) {
-    case "dhcp":
-      return "bg-blue-500/10 text-blue-600";
-    case "static":
-      return "bg-emerald-500/10 text-emerald-600";
-    case "vpn":
-      return "bg-violet-500/10 text-violet-600";
-    case "link-local":
-      return "bg-amber-500/10 text-amber-700";
-    default:
-      return "bg-muted text-muted-foreground";
-  }
-}
+/**
+ * How an address is assigned is no state, so its chip is neutral (DESIGN.md). An IPv4 link-local one stands out:
+ * no DHCP server answered. Every IPv6 interface has such an address.
+ */
+const assignmentTone = ({ assignmentType, ipType }: DeviceIpHistoryEntry): string =>
+  assignmentType === "link-local" && ipType !== "ipv6" ? CHIP_TONE.warning : CHIP_TONE.neutral;
 
 const NO_FILTERS = {
   search: "",
@@ -254,7 +247,7 @@ export default function DeviceIpHistoryTab({
       id: "type",
       label: t("deviceIpHistoryTab.type"),
       cell: (row) => (
-        <span className="inline-flex rounded px-1.5 py-0.5 text-xs font-medium bg-muted text-muted-foreground">
+        <span className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.neutral}`}>
           {(row.ipType ?? "ipv4").toUpperCase()}
         </span>
       ),
@@ -264,7 +257,7 @@ export default function DeviceIpHistoryTab({
       label: t("deviceIpHistoryTab.assignment"),
       cell: (row) => (
         <span
-          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${badgeClassForAssignment(row.assignmentType)}`}
+          className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${assignmentTone(row)}`}
         >
           {formatAssignment(row.assignmentType, t)}
         </span>
@@ -295,9 +288,7 @@ export default function DeviceIpHistoryTab({
       cell: (row) => (
         <span
           className={`inline-flex rounded px-1.5 py-0.5 text-xs font-medium ${
-            row.isActive
-              ? "bg-green-500/10 text-green-600"
-              : "bg-muted text-muted-foreground"
+            row.isActive ? CHIP_TONE.success : CHIP_TONE.neutral
           }`}
         >
           {row.isActive
@@ -319,7 +310,7 @@ export default function DeviceIpHistoryTab({
           {first && (
             <span
               data-testid="ip-history-count"
-              className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+              className={`rounded-full px-2 py-0.5 text-xs ${CHIP_TONE.neutral}`}
             >
               {formatNumber(entries.length)}
               {nextCursor && "+"}
