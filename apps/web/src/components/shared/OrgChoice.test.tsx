@@ -125,6 +125,36 @@ describe('OrgChoice', () => {
     }
   });
 
+  describe('two organizations of one name', () => {
+    const TWINS = [
+      { id: 'a', name: 'Main', billingAddressLine1: '1 Quay', billingAddressCity: 'Harbour' },
+      { id: 'b', name: 'main ', billingAddressLine1: '2 Gate', billingAddressCity: 'Airport' },
+      { id: 'c', name: 'Alone', billingAddressCity: 'Harbour' },
+    ];
+
+    it.each([['few', orgs(2)], ['many', orgs(12)]])('are told apart by the city among %s, and no other gets one', (_, options) => {
+      render(choice({ options: [...options, ...TWINS] }));
+      if (field().tagName === 'BUTTON') {
+        fireEvent.click(field());
+        fireEvent.change(screen.getByTestId('org-search'), { target: { value: 'harbour' } });
+        expect(names()).toEqual(['Main Harbour']);
+      } else {
+        expect(names()).toEqual(expect.arrayContaining(['Main (Harbour)', 'main  (Airport)', 'Alone']));
+      }
+    });
+
+    it('in one city are told apart by the address', () => {
+      render(choice({ options: [TWINS[0]!, { ...TWINS[1]!, billingAddressCity: 'Harbour' }], unchosen: undefined }));
+      expect(names().slice(1)).toEqual(['Main (1 Quay · Harbour)', 'main  (2 Gate · Harbour)']);
+    });
+
+    it('get no line that says the same, or nothing', () => {
+      const same = { name: 'Main', billingAddressCity: 'Harbour' };
+      render(choice({ options: [{ id: 'a', ...same }, { id: 'b', ...same }, { id: 'c', name: 'Main', billingAddressCity: null }] }));
+      expect(names().slice(1)).toEqual(['Main', 'Main', 'Main']);
+    });
+  });
+
   // 'south' stands past the end of what is shown.
   it.each(['org-7', 'south'])('opens at the one that is chosen (%s), and Enter keeps it and is no change', (value) => {
     const onChange = vi.fn();

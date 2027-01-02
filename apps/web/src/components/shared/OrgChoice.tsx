@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
+import { formatAddress } from '../../lib/formatAddress';
 import { OrgCombobox, inOneLine, type OrgComboboxOption } from '../billing/shared/OrgCombobox';
 
 /** Up to so many the browser's own choice is better: fewer presses, and a phone has a list of its own for it. */
@@ -8,9 +9,41 @@ export const SHORT_LIST = 10;
 
 const FIELD = 'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60';
 
+/** An organization as the list of them brings it. Who may not read its address gets none. */
+export interface OrgChoiceOption extends OrgComboboxOption {
+  billingAddressLine1?: string | null;
+  billingAddressLine2?: string | null;
+  billingAddressCity?: string | null;
+  billingAddressRegion?: string | null;
+  billingAddressPostalCode?: string | null;
+}
+
+const cityOf = (org: OrgChoiceOption) => org.billingAddressCity?.trim() ?? '';
+const addressOf = (org: OrgChoiceOption) => formatAddress({
+  line1: org.billingAddressLine1, line2: org.billingAddressLine2, city: org.billingAddressCity,
+  region: org.billingAddressRegion, postalCode: org.billingAddressPostalCode,
+});
+
+/** Gives organizations of one name a `detail`: the city, or the address where the city is the same. */
+function tellApart(options: readonly OrgChoiceOption[]): readonly OrgComboboxOption[] {
+  const byName = new Map<string, OrgChoiceOption[]>();
+  for (const option of options) {
+    const name = option.name.trim().toLowerCase();
+    byName.set(name, [...(byName.get(name) ?? []), option]);
+  }
+  if (byName.size === options.length) return options;
+  return options.map((option) => {
+    const others = byName.get(option.name.trim().toLowerCase())!.filter(({ id }) => id !== option.id);
+    if (option.detail || others.length === 0) return option;
+    const own = [cityOf, addressOf].find((say) => say(option) !== '' && others.every((other) => say(other) !== say(option)));
+    return own ? { ...option, detail: own(option) } : option;
+  });
+}
+
 export interface OrgChoiceProps {
-  /** The organizations to choose from, in the order to show them. `detail` tells two of one name apart. */
-  options: readonly OrgComboboxOption[];
+  /** The organizations to choose from, in the order to show them. Two of one name are told apart by their
+   *  address where they bring it; `detail` says something else. */
+  options: readonly OrgChoiceOption[];
   /** The chosen id; '' while none is chosen. */
   value: string;
   onChange: (id: string) => void;
@@ -49,10 +82,11 @@ export interface OrgChoiceProps {
  * short list, and one with a search for a long one.
  */
 export function OrgChoice({
-  options, value, onChange, label, labelClassName = 'block text-sm font-medium', unchosen, first, chosenName,
+  options: given, value, onChange, label, labelClassName = 'block text-sm font-medium', unchosen, first, chosenName,
   id, testId, disabled, busy, invalid, describedBy, fieldRef, className = FIELD, oneLine = false, searchPlaceholder, noResultsText,
 }: OrgChoiceProps) {
   const { t } = useTranslation('common');
+  const options = useMemo(() => tellApart(given), [given]);
   const ownId = useId();
   const fieldId = id ?? ownId;
   const labelId = `${fieldId}-label`;
