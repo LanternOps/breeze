@@ -711,6 +711,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                   <button
                     ref={dueDateButtonRef}
                     type="button"
+                    data-print="keep"
                     onClick={() => { dueDateFocus.current = 'field'; setDueDateEditing(true); }}
                     data-testid="invoice-due-date-edit"
                     className="text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground"
@@ -995,7 +996,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             )}
 
             {canRecordPayment && can('invoices', 'send') && (
-              <div className="mt-3 space-y-2 border-t pt-3" data-testid="invoice-payment-form">
+              <div className="mt-3 space-y-2 border-t pt-3 print:hidden" data-testid="invoice-payment-form">
                 {/* One-click amount fills (#8786). The deposit figure is computeChargeNow's,
                     so it matches what the customer's Pay button would charge. */}
                 {stale && (

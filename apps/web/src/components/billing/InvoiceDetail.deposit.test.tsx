@@ -112,7 +112,7 @@ describe('InvoiceDetail deposit + due-date + request payment', () => {
 
   it('keeps the balance-due headline and offers no deposit chip when there is no deposit', async () => {
     render(<InvoiceDetail detail={detail()} onChanged={vi.fn()} />);
-    await screen.findByTestId('invoice-payment-form');
+    expect(await screen.findByTestId('invoice-payment-form')).toHaveClass('print:hidden');
     expect(screen.queryByTestId('invoice-detail-deposit-due-now')).not.toBeInTheDocument();
     expect(screen.getByTestId('invoice-detail-headline-label')).toHaveTextContent('Balance due');
     expect(screen.queryByTestId('invoice-payment-fill-deposit')).not.toBeInTheDocument();

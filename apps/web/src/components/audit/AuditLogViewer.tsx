@@ -577,7 +577,7 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
             <ChevronDown className={cn('h-4 w-4 transition-transform', expandedRows.has(entry.id) ? 'rotate-180' : 'rotate-0')} />
           </button>
           <div>
-            <p className="font-medium text-foreground">{formatDateTime(entry.timestamp, { timeZone: timezone })}</p>
+            <p className="font-medium text-foreground" data-print="one-line">{formatDateTime(entry.timestamp, { timeZone: timezone })}</p>
             <p className="text-xs text-muted-foreground">{formatResourceType(entry.resourceType)}</p>
             {/* In the first column: further right it is outside the frame on a laptop. */}
             {detailButton(entry, 'whitespace-nowrap text-xs')}

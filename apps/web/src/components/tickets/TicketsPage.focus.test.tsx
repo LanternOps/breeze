@@ -237,6 +237,7 @@ describe('TicketsPage focus mode', () => {
     await waitFor(() => expect(window.location.hash).toBe('#T-1002'));
     expect(window.location.pathname).toBe('/tickets');
     expect(screen.getByTestId('tickets-focus')).toBeInTheDocument();
+    expect(screen.getByTestId('tickets-page')).toHaveAttribute('data-print', 'whole');
     expect(screen.getByTestId('tickets-triage')).toHaveAttribute('hidden');
     expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-2');
     expect(screen.getByTestId('ticket-focus-back')).toHaveTextContent('All open');

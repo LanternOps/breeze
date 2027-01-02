@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import { RecoveryCodesOnPaper } from '../auth/RecoveryCodesOnPaper';
 import { useTranslation } from 'react-i18next';
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -1592,6 +1593,7 @@ export function IssuedRecoveryCodes({ codes, success, onDone, passkey = false, m
         <p className="text-sm text-muted-foreground">
           {passkey ? t('mFASettings.saveRecoveryCodesDescription', { defaultValue: 'Store these somewhere safe. Each code can be used once if you lose access to your sign-in factor. These codes cannot be shown again.' }) : t('mFASettings.saveGeneratedRecoveryCodes')}
         </p>
+        {!!codes?.length && <RecoveryCodesOnPaper />}
       </div>
       {codes?.length ? (
         <div className="space-y-3">

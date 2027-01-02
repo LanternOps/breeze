@@ -311,7 +311,7 @@ export default function DeviceAlertHistory({
         {/* #9030: the date filter is secondary to the list — outline/ghost
             controls, right-aligned. */}
         {showFilters && (
-          <div className="flex flex-wrap items-center gap-2 text-sm sm:justify-end">
+          <div className="flex flex-wrap items-center gap-2 text-sm sm:justify-end print:hidden">
             <select
               aria-label={t("deviceAlertHistory.statusFilter")}
               data-testid="device-alert-status-filter"

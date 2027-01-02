@@ -34,6 +34,7 @@ describe('AuditFilters (#9672)', () => {
   it('offers real code prefixes (script, device, agent.command) as action options', () => {
     render(<AuditFilters />);
     expect(screen.getByTestId('audit-action-option-script')).toBeTruthy();
+    expect(screen.getByTestId('audit-action-option-script').closest('.print\\:hidden')).not.toBeNull();
     expect(screen.getByTestId('audit-action-option-device')).toBeTruthy();
     expect(screen.getByTestId('audit-action-option-agent.command')).toBeTruthy();
     expect(screen.queryByTestId('audit-action-option-dataset')).toBeNull();

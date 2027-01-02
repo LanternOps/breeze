@@ -145,7 +145,7 @@ export function useDeviceHeader(
       scopeMismatch && (
         <p
           data-testid="device-scope-cue"
-          className="flex min-w-0 basis-full flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground"
+          className="flex min-w-0 basis-full flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground print:hidden"
         >
           <span className="min-w-0 break-words">{t("deviceDetails.scopeCue.viewing", { org: device.orgName })}</span>
           {onSwitchToDeviceOrg && (

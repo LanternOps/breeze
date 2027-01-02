@@ -93,6 +93,7 @@ export function FactPopover({
       <button
         ref={buttonRef}
         type="button"
+        data-print="keep"
         data-testid={testId}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}

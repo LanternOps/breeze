@@ -125,7 +125,7 @@ function shiftWeek(weekStart: string, delta: number): string {
 }
 
 // Timesheet days are UTC days, so their names are formatted in UTC.
-const weekName = (week: string, locale?: string) => formatDate(`${week}T00:00:00Z`, { ...(locale ? { locale } : {}), timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
+const weekName = (week: string, locale?: string, daysOn = 0) => formatDate(daysOn ? new Date(Date.parse(`${week}T00:00:00Z`) + daysOn * 86_400_000) : `${week}T00:00:00Z`, { ...(locale ? { locale } : {}), timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
 const dayLabel = (date: string) => formatDate(`${date}T00:00:00Z`, { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
 
 // Pure: takes the raw hash (leading `#` already stripped by useHashState, #2421).
@@ -266,7 +266,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
   viewRef.current = { week, tech };
   // Log time writes for the person signed in, so it is offered on their own
   // sheet only. A link may name them (`tech=<own id>`).
-  const myId = useAuthStore((s) => s.user?.id);
+  const me = useAuthStore((s) => s.user);
+  const myId = me?.id;
   const isMine = useCallback((who: string | null) => who === null || who === myId, [myId]);
   const canLogTime = canWriteTime && isMine(tech);
   // A person corrects the times of their own finished entries, until those are
@@ -807,13 +808,21 @@ function WeekTimesheet({ active }: { active: boolean }) {
 
   // In the language of the text around the date: the server writes English, and so must the first render here.
   const weekLabel = weekName(week, i18n.language);
+  // On paper there is no choice of a technician to read the name from. Without the list, an entry knows its person.
+  const listed = users.length > 0 ? users.find((u) => u.id === (tech ?? myId)) : undefined;
+  const sheetName = (isMine(tech) && (me?.name || me?.email)) || listed?.name || listed?.email
+    || sheet?.days.flatMap((day) => day.entries).find((entry) => entry.userName)?.userName;
 
   return (
     <>
     {leaveViewDialog}
     {closeLogDialog}
     <div className={active ? 'flex flex-col gap-4' : 'hidden'} data-testid="timesheet-week">
-      <div className="flex flex-wrap items-center gap-2">
+      <p className="hidden text-lg font-semibold print:block" data-testid="timesheet-on-paper">
+        {sheetName && <>{sheetName}<br /></>}
+        {weekLabel} – {weekName(week, i18n.language, 6)}
+      </p>
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
         <StateRegion label={t('longTail.time.TimesheetPage.selectTechnician')} className="max-w-full empty:hidden">
         {usersFailed && (
           <ReadFailed message={t('longTail.time.TimesheetPage.techniciansFailed')} onRetry={loadUsers} testId="timesheet-technicians-failed" retryTestId="timesheet-technicians-retry" />
@@ -878,7 +887,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
       </div>
 
       {canLogTime && logOpen && (
-        <section className="w-full max-w-md rounded-lg border bg-card p-4" aria-label={t('tickets:ticketTimeBilling.logTime')} data-testid="timesheet-log-panel">
+        <section className="w-full max-w-md rounded-lg border bg-card p-4 print:hidden" aria-label={t('tickets:ticketTimeBilling.logTime')} data-testid="timesheet-log-panel">
           <UnsavedFormsContext.Provider value={registerLog}>
             <TicketQuickTimeEntry
               chooseTicket

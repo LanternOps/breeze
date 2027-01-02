@@ -67,7 +67,7 @@ describe('the frame of a page on paper', () => {
 describe('the content of a page on paper', () => {
   /** What the print rules say about one element of a page: the last rule that meets it wins here. */
   const printed = (html: string, property: string) => {
-    document.body.innerHTML = `<main data-frame="page">${html}</main>`;
+    document.body.innerHTML = html.includes('<main') ? html : `<main data-frame="page">${html}</main>`;
     const target = document.querySelector('[data-target]')!;
     return [...css.replace(/^\s*@media print \{/, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter(([, selector]) => target.matches(selector!.trim()))
@@ -98,6 +98,60 @@ describe('the content of a page on paper', () => {
     const page = (title: string, paper: string) => `<h1 ${title}>Q-1</h1><div><button>PDF</button><div data-print-alone><header ${paper}>A</header></div></div>`;
     expect(printed(page('data-target', ''), 'display')).toBe('none');
     expect(printed(page('', 'data-target'), 'display')).toBeUndefined();
+  });
+
+  it('the boxes of a page that shares the height of the window are as high as what they hold', () => {
+    const ticket = (thread: string, details: string) => `<div data-print="whole" class="h-full" style="height: 600px"><div class="min-h-0"><div class="min-h-60 basis-0 overflow-y-auto" ${thread}>all comments</div><aside class="min-h-60 contain-size" ${details}></aside></div></div>`;
+    expect(printed(ticket('data-target', ''), 'display')).toBe('block');
+    expect(printed(ticket('data-target', ''), 'height')).toBe('auto !important');
+    expect(printed(ticket('data-target', ''), 'min-height')).toBe('0');
+    expect(printed(ticket('', 'data-target'), 'contain')).toBe('none');
+    // The part that is not open stays closed, and so does what is not for paper.
+    expect(printed(ticket('', 'hidden data-target'), 'display')).toBeUndefined();
+    expect(printed('<div data-print="whole"><div class="min-h-0 print:hidden" data-target></div></div>', 'display')).toBeUndefined();
+  });
+
+  it('an open window is printed alone, and of two the upper one', () => {
+    const open = (page: string, first: string, second: string) => `<div data-frame="window" ${page}><main data-frame="page">a</main></div><div class="dialog-backdrop" ${first}><div class="drawer-panel"><div class="overflow-y-auto"></div></div></div>${second && `<div class="dialog-backdrop" ${second}><button>Close</button></div>`}`;
+    expect(printed(open('data-target', '', ''), 'display')).toBe('none');
+    expect(printed(open('', 'data-target', ''), 'display')).toBe('block');
+    expect(printed(open('', 'data-target', ''), 'position')).toBe('static');
+    expect(printed(open('', 'data-target', 'id="upper"'), 'display')).toBe('none');
+    expect(printed(open('', '', 'data-target'), 'display')).toBe('block');
+    expect(printed('<div data-frame="window"><main data-frame="page" data-target></main></div>', 'display')).toBe('block');
+  });
+
+  it.each([
+    ['a button', '<button data-target>Edit</button>', 'none'],
+    ['a button with an icon in a table', row('<td><button data-target><svg></svg></button></td>'), 'none'],
+    ['the head of a table', '<table><thead><tr><th><button data-target>Name</button></th></tr></thead></table>', 'contents'],
+    ['a name in a table', row('<td><button data-target>harbour-03</button></td>'), undefined],
+    ['a tile', '<button data-target><p>Stale</p><p>10</p></button>', undefined],
+    ['a line of text', '<button class="w-full text-left" data-target>Disk is full</button>', undefined],
+    ['what says so itself', '<button data-print="keep" data-target>10</button>', undefined],
+    ['a switch', '<button role="switch" data-target></button>', undefined],
+    ['a document', '<div data-document-root><button data-target>Terms</button></div>', undefined],
+    ['the open tab', '<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', undefined],
+    ['another tab', '<nav role="tablist"><button role="tab" aria-selected="false" data-target>Preview</button></nav>', 'none'],
+    ['"More" with the name of the open tab', '<div><nav role="tablist"></nav><div><button id="tab" data-target>Alerts</button></div></div>', 'block'],
+    ['"More"', '<div><nav role="tablist"></nav><div><button data-target>More</button></div></div>', 'none'],
+    ['an empty field', '<textarea placeholder="Reply" data-target></textarea>', 'none'],
+    ['a field with a value', '<input placeholder="Name" value="Harbour" data-target>', undefined],
+  ])('%s', (_what, html, display) => {
+    expect(printed(html, 'display')).toBe(display);
+  });
+
+  it('the buttons of a window go too', () => {
+    expect(printed('<main></main><div class="dialog-backdrop"><button data-target>Done</button></div>', 'display')).toBe('none');
+  });
+
+  it('the open tab is a heading', () => {
+    expect(printed('<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', 'font-weight')).toBe('600');
+  });
+
+  it('a time stands in one line, also in the cell of a table', () => {
+    expect(printed(row('<td><p data-print="one-line" data-target>10/13/2026, 8:15:00 AM</p></td>'), 'white-space')).toBe('nowrap !important');
+    expect(printed(row('<td><p data-target>a</p></td>'), 'white-space')).toBe('normal');
   });
 
   it('a compact or dense page has the same distances, which its rules would force with !important', () => {

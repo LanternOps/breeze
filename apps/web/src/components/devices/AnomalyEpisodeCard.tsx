@@ -179,6 +179,7 @@ export default function AnomalyEpisodeCard({
           // bucket for the cpu/ram process pairs.
           <button
             type="button"
+            data-print="keep"
             data-testid="anomaly-episode-chip-detections"
             data-focus-first
             aria-expanded={membersOpen}

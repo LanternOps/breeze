@@ -225,6 +225,8 @@ describe('ListTable', () => {
   it('page checkbox: indeterminate for some, checked for all, calls onTogglePage', () => {
     const { unmount } = setup({ selection: selection({ pageState: 'some' }) });
     const box = screen.getByTestId('lt-select-page') as HTMLInputElement;
+    expect(box.closest('th')).toHaveClass('print:hidden');
+    expect(screen.getByTestId('lt-select-a').closest('td')).toHaveClass('print:hidden');
     expect(box).toHaveAccessibleName('Select all on this page');
     expect(box.indeterminate).toBe(true);
     expect(box.checked).toBe(false);

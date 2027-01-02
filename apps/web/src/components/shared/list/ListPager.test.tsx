@@ -41,6 +41,8 @@ describe('ListPager', () => {
   it('shows the range', () => {
     setup();
     expect(screen.getByTestId('p-range')).toHaveTextContent('1–50 of 3,214');
+    expect(screen.getByRole('navigation').querySelector('.print\\:hidden button')).not.toBeNull();
+    expect(screen.getByTestId('p-range').closest('.print\\:hidden')).toBeNull();
   });
 
   it('shows the second page range and clamps the last page to the total', () => {

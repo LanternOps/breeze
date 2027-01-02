@@ -15,7 +15,7 @@ let canApprove = true;
 beforeEach(() => { canManageBilling = true; canWriteTime = true; canApprove = true; canReadOrgs = true; });
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
-  const state = { user: { id: 'u-me' }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', orgId: null, partnerId: 'p-1' }))}.s` } };
+  const state = { user: { id: 'u-me', email: 'me@example.com' }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner', orgId: null, partnerId: 'p-1' }))}.s` } };
   return {
     registerOrgIdProvider: vi.fn(),
     fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
@@ -56,12 +56,33 @@ beforeEach(() => {
 });
 
 describe('TimesheetPage', () => {
+  it.each([
+    ['#week=2026-06-08&tech=u-1', 'Harbour Technician'],
+    ['#week=2026-06-08', 'me@example.com'],
+  ])('says on paper whose sheet it is and for which days, without the choice of them (%s)', async (hash, name) => {
+    window.location.hash = hash;
+    const answer = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/users') ? jsonRes([{ id: 'u-1', name: 'Harbour Technician', email: 't@example.com' }]) : answer(url)));
+    render(<TimesheetPage />);
+    await screen.findByTestId('timesheet-entry-te-1');
+    const sheet = screen.getByTestId('timesheet-on-paper');
+    await waitFor(() => expect(sheet).toHaveTextContent(`${name}June 8, 2026 – June 14, 2026`));
+    expect(sheet).toHaveClass('hidden', 'print:block');
+    expect(sheet.nextElementSibling).toHaveClass('print:hidden');
+  });
+
   it('fetches the week from the hash and renders day totals + entries', async () => {
     render(<TimesheetPage />);
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith(expect.stringContaining('/time-entries/timesheet?weekStart=2026-06-08')));
     expect((await screen.findByTestId('timesheet-day-2026-06-08')).textContent).toContain('1h 30m');
     expect(screen.getByTestId('timesheet-entry-te-1').textContent).toContain('T-2026-0042');
     expect(screen.getByTestId('timesheet-total').textContent).toContain('1h 30m');
+  });
+
+  it('a week in the address that is no date does not take the page down', async () => {
+    window.location.hash = '#week=2026-13-45';
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-week')).toBeInTheDocument();
   });
 
   it('renders AccessDenied (not a load error) when the own-sheet GET is 403', async () => {

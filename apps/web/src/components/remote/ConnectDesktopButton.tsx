@@ -1493,7 +1493,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     // Outside a menu there are no arrow keys, so Tab has to reach every choice.
     const tabStop = standalone && browserItem !== undefined;
     return (
-      <div className="relative" {...checkBrowser}>
+      <div className="relative print:hidden" {...checkBrowser}>
         <button
           type="button"
           role={tabStop ? undefined : 'menuitem'}

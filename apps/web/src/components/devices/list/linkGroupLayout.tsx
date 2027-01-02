@@ -360,6 +360,7 @@ export function useLinkGroupLayout({
             const toggle = (
               <button
                 type="button"
+                data-print="keep"
                 aria-expanded={!closed}
                 aria-label={
                   closed
@@ -393,6 +394,7 @@ export function useLinkGroupLayout({
             const hiddenLine = closed ? (
               <button
                 type="button"
+                data-print="keep"
                 // The line goes away on expand: focus moves to the host's toggle.
                 onClick={(event) => expandFromLine(event, toggleTestId, () => toggleHost(groupId))}
                 className="inline-flex items-center gap-1.5 pl-6 text-xs text-muted-foreground hover:text-foreground hover:underline"

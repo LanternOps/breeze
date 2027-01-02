@@ -89,6 +89,7 @@ export function GenericHealth({
                   {entry.instances.length > 1 && (
                     <button
                       type="button"
+                      data-print="keep"
                       data-testid={`network-detail-health-more-${entry.baseOid}`}
                       onClick={onViewMonitoring}
                       className="shrink-0 text-xs text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"

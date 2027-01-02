@@ -249,7 +249,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
         <div
           key={draft.id}
           ref={draft === waitingDraft ? waitingCard : undefined}
-          className={PANEL}
+          className={`${PANEL} print:hidden`}
           data-ai-card=""
           role="group"
           aria-labelledby={`${headId}-${draft.kind}`}

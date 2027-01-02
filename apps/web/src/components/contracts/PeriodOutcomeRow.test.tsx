@@ -42,6 +42,7 @@ describe('PeriodOutcomeRow (#3205 W07)', () => {
   it('renders "All billed" when nothing was uncovered or flagged', () => {
     render(<table><tbody><tr><PeriodOutcomeRow contractId="c1" orgId="o1" period={period()} /></tr></tbody></table>);
     expect(screen.getByTestId('period-outcome-summary-p1').textContent).toContain('All billed');
+    expect(screen.getByTestId('period-outcome-toggle-p1')).toHaveClass('print:hidden');
   });
 
   it('renders the uncovered and flagged counts from the summary, with no fetch until expand', () => {

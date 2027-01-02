@@ -70,6 +70,8 @@ describe('AuditLogViewer — links', () => {
     render(<AuditLogViewer orgId="org-record-1" />);
     await tableScreen.findByRole('link', { name: 'Dana Reed' });
     expect(links()).toEqual(expected);
+    // On paper the time would wrap to three lines.
+    expect(tableScreen.getByText(/2026, /).closest('[data-print="one-line"]')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
     fireEvent.click(screen.getByRole('button', { name: 'search' }));

@@ -436,6 +436,7 @@ export function DeviceVulnerabilitiesTab({ deviceId, timezone, offline = false }
           <button
             key={tile.key}
             type="button"
+            data-print="keep"
             data-testid={`vuln-show-${SHOWS[tile.key]?.value ?? 'all'}`}
             aria-pressed={(SHOWS[tile.key]?.value ?? '') === (shows?.value ?? '')}
             onClick={() => {

@@ -131,4 +131,87 @@
     border: 0;
     border-radius: 0;
   }
+
+  /* A page whose boxes share the height of the window (`data-print="whole"`, the
+     open ticket): on paper each is as high as what it holds, one below the other. */
+  [data-print='whole'],
+  [data-print='whole'] :is([class*='min-h-0'], [class*='min-h-60'], [class*='basis-'], [class*='h-full'], [class*='overflow-y-auto']):not([hidden], [hidden] *, button, button *, [class*='print:hidden']) {
+    display: block;
+    width: auto;
+    height: auto !important;
+    min-height: 0;
+    contain: none;
+    overflow: visible;
+  }
+
+  /* An open window (Dialog, Drawer) is printed alone, and of two the upper one:
+     each is added at the end of the page, beside the parts of the frame. */
+  .dialog-backdrop {
+    position: static;
+    display: block;
+    overflow: visible;
+    padding: 0;
+    background: none;
+  }
+  [data-frame]:has(~ .dialog-backdrop),
+  .dialog-backdrop:has(~ .dialog-backdrop) {
+    display: none;
+  }
+  .dialog-backdrop > * {
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
+  }
+  .dialog-backdrop :is([class*='overflow-auto'], [class*='overflow-y-auto'], [class*='overflow-scroll'], [class*='overflow-y-scroll']) {
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* What can only be pressed is not printed. A button that holds something to
+     read stays: a switch, a tile or a card (it holds a block), a name or a line of
+     text (`text-left`), a word or a figure in the cell of a table, and what says so
+     itself (`data-print="keep"`). A document prints as it is. */
+  :is([data-frame='page'], .dialog-backdrop) button:not(thead *, [data-document-root] *, [data-print='keep'], [role='switch'], [role='tab'], [class*='text-left'], :has([class*='text-left'], div, p, h2, h3, h4, ul, dl, table), td :not(:has(svg))),
+  :is([data-frame='page'], .dialog-backdrop) :is([role='menu'], [role='listbox']) {
+    display: none;
+  }
+
+  /* An empty field says nothing; one with a value is read. */
+  :is([data-frame='page'], .dialog-backdrop) :is(textarea, input):placeholder-shown {
+    display: none;
+  }
+  /* A field with a longer text shows all of it. */
+  :is([data-frame='page'], .dialog-backdrop) textarea {
+    field-sizing: content;
+    height: auto;
+    max-height: none;
+  }
+
+  /* Of a strip of tabs the open one stays, as a heading. One that stands in "More"
+     lends its name to that button (OverflowTabs.tsx), which then has an id. */
+  [data-frame='page'] [role='tablist'] :is([role='tab']:not([aria-selected='true']), [aria-hidden='true']),
+  [data-frame='page'] [role='tab'] svg,
+  [data-frame='page'] [role='tablist'] + * > button[id] svg {
+    display: none;
+  }
+  [data-frame='page'] [role='tablist'] + * > button[id] {
+    display: block;
+  }
+  [data-frame='page'] :is([role='tab'], [role='tablist'] + * > button[id]) {
+    padding: 0;
+    border: 0;
+    color: inherit;
+    font-size: 1.125rem;
+    font-weight: 600;
+  }
+
+  /* A cell whose words belong in one line, such as a time. */
+  [data-frame='page'] [data-print='one-line'] {
+    white-space: nowrap !important;
+  }
 }

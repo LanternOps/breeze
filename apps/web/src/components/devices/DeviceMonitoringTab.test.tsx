@@ -37,7 +37,8 @@ const signIn = (...actions: string[]) =>
   useAuthStore.setState({ user: { permissions: actions.map((action) => ({ resource: 'alerts', action })) } as never });
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
 const askReset = async () => {
-  fireEvent.click(await screen.findByTestId('device-monitor-reset-m1'));
+  expect(await screen.findByTestId('device-monitor-reset-m1')).toHaveClass('print:hidden');
+  fireEvent.click(screen.getByTestId('device-monitor-reset-m1'));
   return screen.findByRole('dialog');
 };
 const agree = async () => fireEvent.click(within(await askReset()).getByRole('button', { name: 'Reset escalation' }));

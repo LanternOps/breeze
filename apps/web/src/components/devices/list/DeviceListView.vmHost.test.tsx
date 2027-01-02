@@ -128,6 +128,7 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
     expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected');
 
     const toggle = within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`);
+    expect(toggle).toHaveAttribute('data-print', 'keep'); // The number of guests is read on paper.
     fireEvent.click(toggle);
     expect(drawn()).toEqual(['hv-3', 'pc-4']);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');

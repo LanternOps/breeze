@@ -32,6 +32,7 @@ describe('describes the primary action', () => {
     const line = { action: { label: 'Switch', run: () => undefined } };
     render(header({ scope: { orgId: ORG, line }, actions: [action({ describedByScopeLine: true })] }));
     expect(screen.getByTestId('rec-scope-line')).toHaveTextContent('Switch');
+    expect(screen.getByTestId('rec-scope-line')).toHaveClass('print:hidden'); // On paper there is no header.
     expect(primary()).toHaveAccessibleDescription(LINE);
   });
 

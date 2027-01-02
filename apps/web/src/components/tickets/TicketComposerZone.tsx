@@ -311,7 +311,7 @@ export default function TicketComposerZone({
     // the thread's measure (the feed's right edge). Where the workbench scrolls
     // (a phone, a low window) the composer stays pinned at its bottom. With a panel
     // open it would cover the conversation: then the zone scrolls with the rest.
-    <div ref={zoneRef} className={cn('shrink-0 bg-background', !panelOpen && 'sticky bottom-0 z-10')} data-pinned={!panelOpen} data-testid="ticket-composer-zone">
+    <div ref={zoneRef} className={cn('shrink-0 bg-background print:hidden', !panelOpen && 'sticky bottom-0 z-10')} data-pinned={!panelOpen} data-testid="ticket-composer-zone">
       <div className="border-t pb-1 pt-3 [&:has(>div:empty)]:hidden">
         <div ref={panelsRef} className="max-w-[78ch] space-y-2 px-4" data-testid="ticket-composer-panels">{panels}</div>
       </div>

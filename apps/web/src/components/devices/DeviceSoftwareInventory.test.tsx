@@ -568,6 +568,7 @@ describe('DeviceSoftwareInventory choices in the address', () => {
     open();
     expect(await screen.findByText('App 119')).toBeInTheDocument();
     expect(screen.getByTestId('software-search')).toHaveValue('App');
+    expect(screen.getByTestId('software-search').closest('.print\\:hidden')).not.toBeNull();
     expect(screen.getByTestId('software-publisher-filter')).toHaveValue('Odd & Sons');
     expect(screen.queryByText('App 118')).toBeNull();
   });

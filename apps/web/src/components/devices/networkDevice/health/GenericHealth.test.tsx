@@ -64,6 +64,7 @@ describe('GenericHealth', () => {
       oid({ baseOid: '1.2.5', name: 'single' }),
     ] }, { onViewMonitoring });
     expect(screen.getByTestId('network-detail-health-more-1.2.3')).toHaveTextContent('+2 more values');
+    expect(screen.getByTestId('network-detail-health-more-1.2.3')).toHaveAttribute('data-print', 'keep');
     expect(screen.getByTestId('network-detail-health-more-1.2.4')).toHaveTextContent('+1 more value');
     expect(screen.queryByTestId('network-detail-health-more-1.2.5')).toBeNull();
     await userEvent.click(screen.getByTestId('network-detail-health-more-1.2.3'));

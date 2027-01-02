@@ -307,6 +307,7 @@ describe('OrgRecordHeader', () => {
   it('states the mismatch as a visible line naming both orgs, and shows nothing when scopes agree', () => {
     const { unmount } = renderHeader({ mismatchedScopeOrgName: 'Beta Legal' });
     const line = screen.getByTestId('org-record-scope-chip');
+    expect(line).toHaveClass('print:hidden'); // On paper there is no header to differ from.
     expect(line.textContent).toBe('Working in Beta Legal · this record is Acme Dental');
     // No tooltip-only meaning: the text is on the page, and the action it
     // explains points at it for screen readers.
