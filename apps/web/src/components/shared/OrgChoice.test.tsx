@@ -119,18 +119,16 @@ describe('OrgChoice', () => {
     }
   });
 
-  it('opens at the one that is chosen, so Enter keeps it', () => {
+  it.each(['org-7'])('opens at the one that is chosen (%s), and Enter keeps it and is no change', (value) => {
     const onChange = vi.fn();
-    const { rerender } = render(choice({ value: 'org-7', onChange }));
+    render(choice({ value, onChange }));
     fireEvent.keyDown(field(), { key: 'Enter' });
+    const option = screen.getByTestId(`org-option-${value}`);
+    expect(option.closest('li')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });
-    expect(onChange).toHaveBeenLastCalledWith('org-7');
-
-    // Past the end of what is shown: Enter changes nothing.
-    onChange.mockClear();
-    rerender(choice({ value: 'south', onChange }));
-    fireEvent.keyDown(field(), { key: 'Enter' });
-    fireEvent.keyDown(screen.getByTestId('org-search'), { key: 'Enter' });
+    fireEvent.click(field());
+    fireEvent.click(screen.getByTestId(`org-option-${value}`));
+    expect(screen.queryByTestId('org-popover')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
 

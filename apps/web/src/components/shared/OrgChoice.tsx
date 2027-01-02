@@ -107,7 +107,8 @@ export function OrgChoice({
         <OrgCombobox
           options={entries}
           value={value}
-          onSelect={onChange}
+          // As with a <select>: the same one chosen again is no change, so no form empties what hangs on it.
+          onSelect={(chosen) => { if (chosen !== value) onChange(chosen); }}
           label={label}
           id={fieldId}
           labelledBy={labelId}
