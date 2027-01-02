@@ -480,7 +480,7 @@ Network alerting is off by default. In the profile's create/edit form, open the 
 |---|---|
 | New assets | A device this profile hasn't seen before shows up in a scan |
 | Disappeared assets | An approved asset this profile previously saw no longer responds |
-| Changed assets | A known device's MAC address changes. The asset also goes back to **Pending** |
+| Changed assets | A scan finds a different MAC address at the IP address of a known asset. The asset also goes back to **Pending**. Dismissed assets, known guests and assets linked to a managed device do not alert and keep their status |
 
 **Retain change log (days)** sets how long detected-change records are kept before they're pruned (1-365, default 90).
 
@@ -629,7 +629,7 @@ The asset list endpoint (`GET /discovery/assets`) includes `snmpMonitoringEnable
 | GET | `/discovery/assets/:id` | Get single asset detail (identity, monitoring status, discovery metadata) |
 | POST | `/discovery/assets/:id/link` | Link asset to enrolled device |
 | DELETE | `/discovery/assets/:id/link` | Unlink asset from its enrolled device |
-| PATCH | `/discovery/assets/:id` | Update asset fields |
+| PATCH | `/discovery/assets/:id` | Update an asset's `label`, `notes`, `tags`, `assetType` or `siteId`; `resetTypeToAuto: true` returns to the detected type |
 | POST | `/discovery/assets/:id/probe` | Run an on-demand reachability probe |
 | PATCH | `/discovery/assets/:id/approve` | Approve asset |
 | PATCH | `/discovery/assets/:id/dismiss` | Dismiss asset |

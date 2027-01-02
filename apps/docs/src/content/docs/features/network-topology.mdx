@@ -161,7 +161,7 @@ Open a connection in the inspector to see how Breeze classified it:
 | **Port** | *Identified port*, *Learned through this port* (from a MAC table), *Shared or upstream port*, or *Port not identified*. |
 | **Association** | For controller data: *Wired connection*, *Wireless association (reported by controller)*, *VPN or tunnel association*, or *Uplink reported by controller*. |
 | **Reported by** | LLDP neighbor, CDP neighbor, Learned MAC address table (FDB), UniFi controller, Manual assertion, or Legacy discovery. |
-| **Confidence** | *High* (a measured neighbour), *Medium* (a single MAC-table candidate, or a UniFi controller report), *Low* (competing candidates, or a neighbour that could not be identified), or *Asserted* (entered by hand). |
+| **Confidence** | *High* (a measured neighbour, with the device and the ports at both ends identified), *Medium* (a single MAC-table candidate, or a UniFi controller report), *Low* (competing candidates, or a neighbour whose device or port could not be identified), or *Asserted* (entered by hand). |
 
 MAC tables are treated cautiously:
 
