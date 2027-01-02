@@ -10,4 +10,6 @@ it('renders on the server, on the Overview, without claiming to be offline', () 
   const html = renderToString(<PamPage />);
   expect(html).toContain('data-testid="pam-heading"');
   expect(html).not.toContain('Offline');
+  // Which tab the address names is not known here: the panel says that it is loading.
+  expect(html).toContain('data-testid="pam-tab-loading"');
 });
