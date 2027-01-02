@@ -1,6 +1,6 @@
 import { usePermissions } from '../../lib/permissions';
 import type { BillingOutcomeStamp } from '../time/BillingOutcome';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -10,8 +10,9 @@ import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { useTicketMessageText } from './ticketActionContext';
 import { approvalFriendly } from '../../lib/ticketApproval';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from '../time/HeldEntryControls';
-import { askToStopTimer, startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction, noteRunningTimer, readRunningTimer, refreshRunningTimer, useRunningTimer } from '../../lib/timerActions';
+import { askToStopTimer, startTimerAction, onTimerChanged, onBillingChanged, deleteTimeEntryAction, noteRunningTimer, readRunningTimer, refreshRunningTimer, useRunningTimer, type StartCheck } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import OutcomeNotice from '../shared/OutcomeNotice';
 import { showToast } from '../shared/Toast';
 import { CHIP_TONE } from '../shared/chipTones';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
@@ -340,6 +341,19 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
 
   // State is a render late: the ref is what makes two quick presses one start.
   const starting = useRef(false);
+  // A start without an answer: the reason why the button waits stands at it. `text` names the ticket once another one is here.
+  const [startCheck, setStartCheck] = useState<(StartCheck & { text: (message: string) => string }) | null>(null);
+  const startCheckId = useId();
+  const startButton = useRef<HTMLButtonElement>(null);
+  const shownCheck = useRef<StartCheck | 'gone' | null>(null);
+  useEffect(() => {
+    shownCheck.current = null;
+    return () => {
+      const check = shownCheck.current;
+      shownCheck.current = 'gone';
+      if (check && check !== 'gone') check.sayInMessage();
+    };
+  }, []);
   const startTimer = async (opts: { nonBillable?: boolean } = {}) => {
     // Guard against double-fire: a start request takes a beat server-side, and
     // overlapping starts race the one-running-timer unique index. Disabling the
@@ -368,12 +382,23 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       },
       approvalFriendly(t),
       toastText,
+      (check) => {
+        if (shownCheck.current === 'gone') return false;
+        shownCheck.current = check;
+        setStartCheck({ ...check, text: toastText });
+        return true;
+      },
     )
       .catch((err) => {
         if (err instanceof ActionError && err.code === 'APPROVAL_REQUIRED') setApprovalBlocked(true);
         handleActionError(err, t('ticketTimeBilling.toast.startTimerFailed'));
       })
-      .finally(() => { starting.current = false; setStartingTimer(false); });
+      .finally(() => {
+        if (shownCheck.current !== 'gone') shownCheck.current = null;
+        setStartCheck(null);
+        starting.current = false;
+        setStartingTimer(false);
+      });
   };
 
   // #8133: delete one entry after the confirm dialog. deleteTimeEntryAction
@@ -493,6 +518,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       <div className="mt-2 flex gap-2">
         {/* One button, so that the focus stays on it when Start becomes Stop. */}
         <button
+          ref={startButton}
           type="button"
           onClick={(event) => { if (startingTimer) return; if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
           // Enter held down in the window of the header would go on here, as Start.
@@ -500,11 +526,12 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           disabled={readOnly}
           // Not `disabled` while it starts: the focus would go from it.
           aria-disabled={startingTimer || undefined}
+          aria-describedby={startCheck ? startCheckId : undefined}
           aria-haspopup={runsHere ? 'dialog' : undefined}
           className="rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid={runsHere ? 'ticket-billing-stop-timer' : 'ticket-billing-start-timer'}
         >
-          {runsHere ? t('ticketTimeBilling.stopTimer') : startingTimer ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
+          {runsHere ? t('ticketTimeBilling.stopTimer') : startingTimer && !startCheck ? t('ticketTimeBilling.starting') : t('ticketTimeBilling.startTimer')}
         </button>
         <button
           type="button"
@@ -516,6 +543,17 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           {t('ticketTimeBilling.logTime')}
         </button>
       </div>
+      {startCheck && (
+        <OutcomeNotice
+          id={startCheckId}
+          state={startCheck.state}
+          message={startCheck.text(t('timerActions.startNotKnown'))}
+          onRetry={startCheck.retry}
+          returnFocus={() => startButton.current?.focus()}
+          testId="ticket-billing-start-not-known"
+          retryTestId="ticket-billing-start-check-again"
+        />
+      )}
       </>}
 
       {approvalBlocked && !readOnly && (

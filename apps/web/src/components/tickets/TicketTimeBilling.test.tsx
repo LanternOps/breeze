@@ -168,6 +168,60 @@ describe('TicketTimeBilling', () => {
     expect(screen.getByTestId('time-entry-note-invoice-cue')).toHaveTextContent(/on their invoice/i);
   });
 
+  describe('a lost start that cannot be looked up', () => {
+    beforeEach(() => { showToast.mockReset(); });
+    const notKnown = 'No answer came back, so it is not known whether the timer was started.';
+    let broken: boolean;
+    const startLost = async () => {
+      broken = false;
+      let asked = false;
+      fetchWithAuth.mockImplementation(async (url: string) => {
+        if (url === '/time-entries/start') { broken = asked = true; throw new TypeError('Failed to fetch'); }
+        if (url === '/time-entries/running') {
+          if (broken) throw new TypeError('Failed to fetch');
+          return { ok: true, status: 200, json: async () => ({ data: asked ? { id: 'te-9', ticketId: 'tk-1', startedAt: '2026-06-15T08:00:00.000Z' } : null }) } as Response;
+        }
+        return route(url);
+      });
+      const view = render(<TicketTimeBilling ticketId="tk-1" />);
+      const button = await screen.findByTestId('ticket-billing-start-timer');
+      button.focus();
+      fireEvent.click(button);
+      await screen.findByTestId('ticket-billing-start-check-again');
+      return view;
+    };
+    const started = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/time-entries/start').length;
+
+    it('the reason stands at the button that waits, and no message says it as well', async () => {
+      await startLost();
+      const button = screen.getByTestId('ticket-billing-start-timer');
+      const notice = screen.getByTestId('ticket-billing-start-not-known');
+      expect(notice).toHaveTextContent(notKnown);
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAttribute('aria-describedby', notice.id);
+      expect(button).toHaveFocus();
+      fireEvent.click(button);
+      expect(started()).toBe(1);
+      expect(showToast).not.toHaveBeenCalled();
+      broken = false;
+      screen.getByTestId('ticket-billing-start-check-again').focus();
+      fireEvent.click(screen.getByTestId('ticket-billing-start-check-again'));
+      await waitFor(() => expect(screen.queryByTestId('ticket-billing-start-not-known')).toBeNull());
+      expect(showToast.mock.calls.map(([m]) => (m as { message: string }).message)).toEqual(['Timer started']);
+      expect(button).toHaveFocus();
+      expect(button).not.toHaveAttribute('aria-describedby');
+    });
+
+    it('the person leaves: then a message says it, with Retry', async () => {
+      const view = await startLost();
+      view.unmount();
+      expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', message: notKnown, action: expect.objectContaining({ label: 'Retry' }) })]]);
+      broken = false;
+      await act(async () => { (showToast.mock.calls[0]![0] as { action: { onClick(): void } }).action.onClick(); });
+      await waitFor(() => expect(showToast).toHaveBeenLastCalledWith({ type: 'success', message: 'Timer started' }));
+    });
+  });
+
   it('quick-add posts a manual entry with computed start/end', async () => {
     render(<TicketTimeBilling ticketId="tk-1" />);
     fireEvent.click(await screen.findByTestId('ticket-billing-quick-add-toggle'));
