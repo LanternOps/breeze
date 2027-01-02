@@ -579,6 +579,7 @@
     "explain": "Expliquer",
     "explainAgain": "Expliquer à nouveau",
     "cancel": "Arrêter",
+    "slow": "La réponse prend plus de temps que d’habitude. Vous pouvez attendre ou l’arrêter.",
     "started": "Enquête réseau démarrée",
     "startFailed": "Impossible de démarrer l'enquête réseau",
     "intro": "Demandez à l'IA d'expliquer cette sélection à partir des preuves enregistrées. Elle ne fait que lire ; rien ne s'exécute sans votre approbation.",

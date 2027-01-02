@@ -135,7 +135,68 @@ describe('Explain this (M4 Task 5)', () => {
     renderPanel();
     fireEvent.click(screen.getByTestId('topology-explain'));
     expect(await screen.findByTestId('topology-explain-no-evidence')).toBeVisible();
-    expect(screen.getByTestId('topology-explain-partial')).toHaveTextContent('no longer available');
+    expect(screen.getByTestId('topology-explain-evidence-changed')).toHaveTextContent('no longer available');
+    // That answer is not a partial one: each state has its own name.
+    expect(screen.queryByTestId('topology-explain-partial')).toBeNull();
+  });
+
+  describe('no first word for a long time', () => {
+    const after = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const status = () => screen.getByTestId('topology-explain-status');
+    /** A turn whose events come one after the other, when the test lets them. */
+    function stream() {
+      const waiting: ((chunk: { done: boolean; value?: Uint8Array }) => void)[] = [];
+      serve([], { send: { ok: true, status: 200, body: { getReader: () => ({ read: () => new Promise((resolve) => { waiting.push(resolve); }), cancel: async () => undefined }) } } as unknown as Response });
+      const give = async (chunk: { done: boolean; value?: Uint8Array }) => { await act(async () => { waiting.shift()!(chunk); await vi.advanceTimersByTimeAsync(0); }); };
+      return { send: (event: unknown) => give({ done: false, value: new TextEncoder().encode(`data: ${JSON.stringify(event)}\n`) }), end: () => give({ done: true }) };
+    }
+    beforeEach(() => { vi.useFakeTimers(); });
+
+    it('says after 15 seconds that it takes longer and can be stopped, and at the end what failed', async () => {
+      const turnOf = stream();
+      renderPanel();
+      fireEvent.click(screen.getByTestId('topology-explain'));
+      await after(14_900);
+      expect(status()).not.toHaveTextContent('longer than usual');
+      await after(200);
+      expect(status()).toHaveAttribute('role', 'status');
+      expect(status()).toHaveTextContent('The answer is taking longer than usual. You can wait or stop it.');
+      expect(screen.getByTestId('topology-explain-cancel')).toBeEnabled();
+      await turnOf.send({ type: 'error', message: 'The topology explanation could not be completed.' });
+      await turnOf.send({ type: 'done' });
+      await turnOf.end();
+      expect(screen.getByTestId('topology-explain-fallback')).toHaveTextContent('unavailable right now');
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('is taken back by the first word, and does not come again in that answer', async () => {
+      const turnOf = stream();
+      renderPanel();
+      fireEvent.click(screen.getByTestId('topology-explain'));
+      await after(16_000);
+      expect(status()).toHaveTextContent('longer than usual');
+      await turnOf.send({ type: 'topology_progress', phase: 'gathering_evidence' });
+      expect(status()).toHaveTextContent('Gathering evidence…');
+      expect(status()).not.toHaveTextContent('longer than usual');
+      await turnOf.send({ type: 'topology_progress', phase: 'analyzing' });
+      await after(20_000);
+      expect(status()).not.toHaveTextContent('longer than usual');
+    });
+
+    it('goes with Stop, and the next question waits its own 15 seconds', async () => {
+      stream();
+      renderPanel();
+      fireEvent.click(screen.getByTestId('topology-explain'));
+      await after(16_000);
+      fireEvent.click(screen.getByTestId('topology-explain-cancel'));
+      await after(0);
+      expect(status()).toBeEmptyDOMElement();
+      fireEvent.click(screen.getByTestId('topology-explain'));
+      await after(14_000);
+      expect(status()).not.toHaveTextContent('longer than usual');
+      await after(2_000);
+      expect(status()).toHaveTextContent('longer than usual');
+    });
   });
 
   it('marks a citation whose evidence left the viewer\'s graph as expired detail, not a link', async () => {

@@ -23,6 +23,8 @@ import { formatDateTime } from '../../lib/dateTimeFormat';
  */
 
 const RUN_TERMINAL = new Set(['completed', 'failed', 'cancelled', 'expired']);
+/** The server tries a failing provider again for minutes and says nothing meanwhile. */
+const SLOW_AFTER_MS = 15_000;
 const HOST_ALIAS = /\bhost-[0-9a-f]{8}\b/g;
 
 /** Replace a host alias with the node's name ONLY when that node is in the viewer's authorized graph. */
@@ -66,6 +68,14 @@ export default function TopologyExplanationPanel({ siteId, selection, graph, can
   const investigation = useTopologyInvestigation(selection, { initialSessionId, initialRunId, onSession: onInvestigation });
   const { status, phase, explanation, error, proposal, runId, historical } = investigation;
   const busy = status === 'starting' || status === 'running';
+  // The server names a phase only once the model has said something.
+  const unanswered = busy && (phase === null || phase === 'starting') && !explanation && !proposal;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!unanswered) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => { clearTimeout(timer); setSlow(false); };
+  }, [unanswered]);
   const [dismissedRun, setDismissedRun] = useState<string | null>(null);
   const shownRun = runId && runId !== dismissedRun ? runId : null;
   useEffect(() => { if (runId && runId !== initialRunId) onRun(runId); }, [runId]);
@@ -89,7 +99,7 @@ export default function TopologyExplanationPanel({ siteId, selection, graph, can
     </div>
     {status === 'idle' && !explanation && <p className="text-sm text-muted-foreground">{t('ai.intro')}</p>}
     <p data-testid="topology-explain-status" role="status" aria-live="polite" className="text-sm text-muted-foreground">
-      {proposal ? t('ai.phase.awaiting_approval') : phase ? t(/* i18n-dynamic */ `ai.phase.${phase}`) : ''}</p>
+      {proposal ? t('ai.phase.awaiting_approval') : slow && unanswered ? t('ai.slow') : phase ? t(/* i18n-dynamic */ `ai.phase.${phase}`) : ''}</p>
 
     {(status === 'error' || status === 'fallback') && <div data-testid="topology-explain-fallback" role="alert" className="rounded border border-dashed p-2 text-sm">
       <p>{status === 'fallback' ? t('ai.errors.invalid') : t(/* i18n-dynamic */ errorCopyKey(error))}</p>
@@ -99,7 +109,7 @@ export default function TopologyExplanationPanel({ siteId, selection, graph, can
     {explanation && <div data-testid="topology-explanation" className="space-y-3">
       {historical && <p data-testid="topology-explain-historical" className="rounded bg-muted p-2 text-sm">{t('ai.historical')}</p>}
       {explanation.status === 'partial' && <p data-testid="topology-explain-partial" className="text-sm text-muted-foreground">{t('ai.partial')}</p>}
-      {explanation.status === 'evidence_changed' && <p data-testid="topology-explain-partial" className="text-sm text-muted-foreground">{t('ai.evidenceChanged')}</p>}
+      {explanation.status === 'evidence_changed' && <p data-testid="topology-explain-evidence-changed" className="text-sm text-muted-foreground">{t('ai.evidenceChanged')}</p>}
       {empty && <p data-testid="topology-explain-no-evidence" className="text-sm">{t('ai.noEvidence')}</p>}
       {findings.length > 0 && <div data-testid="topology-explain-findings"><h5 className="text-sm font-medium">{t('ai.findings')}</h5>
         <ul className="space-y-2">{findings.map((finding, i) => <li key={i} data-testid="topology-explain-finding" className="space-y-1 text-sm">

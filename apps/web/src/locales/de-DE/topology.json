@@ -579,6 +579,7 @@
     "explain": "Erklären",
     "explainAgain": "Erneut erklären",
     "cancel": "Stoppen",
+    "slow": "Die Antwort dauert länger als üblich. Sie können warten oder sie stoppen.",
     "started": "Netzwerkanalyse gestartet",
     "startFailed": "Die Netzwerkanalyse konnte nicht gestartet werden",
     "intro": "Lassen Sie die KI diese Auswahl anhand der erfassten Nachweise erklären. Sie liest nur; nichts wird ohne Ihre Freigabe ausgeführt.",
