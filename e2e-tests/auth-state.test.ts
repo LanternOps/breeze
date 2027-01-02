@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   hasRefreshCookie,
   persistStorageState,
+  renewSession,
   REFRESH_COOKIE_NAME,
   snapshotAfterMountRefresh,
   trackRefreshes,
@@ -29,6 +30,26 @@ describe('hasRefreshCookie', () => {
     expect(hasRefreshCookie({ cookies: [{ name: 'other', value: 'x' }] })).toBe(false);
     expect(hasRefreshCookie({ cookies: [] })).toBe(false);
     expect(hasRefreshCookie({})).toBe(false);
+  });
+});
+
+describe('renewSession', () => {
+  const context = (status: number, cookies = [{ name: 'breeze_csrf_token', value: 'a%3Db' }]) => {
+    const post = vi.fn(async (_url: string, _options: { headers: Record<string, string> }) => ({ status: () => status }));
+    return { ctx: { cookies: async () => cookies, request: { post } } as never, post };
+  };
+
+  it('renews with the CSRF value of the saved session, from the address of the app', async () => {
+    const { ctx, post } = context(200);
+    await expect(renewSession(ctx, 'http://x.test:18080')).resolves.toBe(true);
+    expect(post).toHaveBeenCalledWith('http://x.test:18080/api/v1/auth/refresh', {
+      headers: { origin: 'http://x.test:18080', 'x-breeze-csrf': 'a=b' },
+    });
+  });
+
+  it('reports a cookie the API refuses, and only that', async () => {
+    await expect(renewSession(context(401).ctx, 'http://x.test')).resolves.toBe(false);
+    await expect(renewSession(context(503).ctx, 'http://x.test')).resolves.toBe(true);
   });
 });
 

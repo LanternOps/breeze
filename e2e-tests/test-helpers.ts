@@ -95,3 +95,12 @@ export function clearLoginRateLimit() {
     // Non-fatal — the login itself will surface a clearer error.
   }
 }
+
+/** Clear what each user has used of the topology investigations of this hour (10), so that a second run has its own. */
+export function clearTopologyAiQuota() {
+  try {
+    deleteRedisKeys(['topology-ai:*:user:*']);
+  } catch (err) {
+    console.warn('[test-helpers] clearTopologyAiQuota failed (is redis running?):', err);
+  }
+}

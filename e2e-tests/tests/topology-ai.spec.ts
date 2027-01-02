@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures';
 import { TopologyAiPage } from '../pages/TopologyAiPage';
+import { clearTopologyAiQuota } from '../test-helpers';
 import { SPEC_LOCK_HOOK_MS, claimSpecLock } from '../helpers/specLock';
 import { AI_MODELS_LOCK, actionSideEffects, MockLlm, mockLlmUrl, seedTopologyAi, type TopologyAiFixture } from '../helpers/topologyAiSeed';
 
@@ -61,6 +62,7 @@ let releaseMock: (() => void) | undefined;
 test.beforeAll(async () => {
   test.setTimeout(SPEC_LOCK_HOOK_MS);
   releaseMock = await claimSpecLock(AI_MODELS_LOCK);
+  clearTopologyAiQuota();
   mock = new MockLlm(mockUrl!);
   await mock.reset();
   fixture = seedTopologyAi();

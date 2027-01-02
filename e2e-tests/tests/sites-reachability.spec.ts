@@ -56,6 +56,8 @@ interface Seed {
   deviceBId: string;
 }
 
+/** Both seeded devices carry it: other specs leave devices behind, so the list has more than one page. */
+const SEEDED_HOSTNAMES = 'e2e-w06-';
 const ORG_USER_EMAIL = 'e2e-w06-orgadmin@breeze.local';
 
 async function loginAsOrgUser(browser: Browser, baseURL: string): Promise<BrowserContext> {
@@ -187,6 +189,7 @@ test.describe('Sites reachability', () => {
     test('bulk-moves a device into the new site from the devices list', async () => {
       const devices = new DevicesPage(page);
       await devices.goto();
+      await devices.listSearch().fill(SEEDED_HOSTNAMES);
       await devices.listRowSelect(seed.deviceAId).check({ timeout: 15_000 });
       const move = await devices.listBulkActionControl('move-site');
       await expect(move).toBeEnabled();
@@ -269,6 +272,7 @@ test.describe('Sites reachability', () => {
     test('bulk move is disabled with a reason for devices of two organizations', async () => {
       const devices = new DevicesPage(page);
       await devices.goto();
+      await devices.listSearch().fill(SEEDED_HOSTNAMES);
       await devices.listRowSelect(seed.deviceAId).check({ timeout: 15_000 });
       await devices.listRowSelect(seed.deviceBId).check();
       const move = await devices.listBulkActionControl('move-site');

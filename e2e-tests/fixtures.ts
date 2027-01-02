@@ -1,5 +1,5 @@
 import { test as base, expect, type Page } from '@playwright/test';
-import { loginAndSaveState, persistStorageState, trackRefreshes, workerStoragePath } from './auth-state';
+import { loginAndSaveState, persistStorageState, renewSession, trackRefreshes, workerStoragePath } from './auth-state';
 import { clearLoginRateLimit } from './test-helpers';
 import { skipProductTour } from './helpers/skipProductTour';
 
@@ -19,14 +19,14 @@ type WorkerFixtures = {
   workerStorageState: string;
 };
 
+const baseUrlOf = ({ project }: { project: { use: { baseURL?: string } } }): string =>
+  project.use.baseURL ?? process.env.E2E_BASE_URL ?? 'http://localhost:4321';
+
 export const test = base.extend<Fixtures, WorkerFixtures>({
   workerStorageState: [
     async ({ browser }, use, workerInfo) => {
       const statePath = workerStoragePath(workerInfo.parallelIndex);
-      const baseURL =
-        (workerInfo.project.use.baseURL as string | undefined) ??
-        process.env.E2E_BASE_URL ??
-        'http://localhost:4321';
+      const baseURL = baseUrlOf(workerInfo);
       clearLoginRateLimit();
       await loginAndSaveState(browser, baseURL, statePath);
       await use(statePath);
@@ -36,9 +36,17 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
 
   // Fresh BrowserContext seeded from this worker's storageState. The cookies
   // are written back on teardown so the next test on the worker continues
-  // from the latest refresh rotation rather than replaying a stale one.
-  authedPage: async ({ browser, workerStorageState }, use) => {
-    const ctx = await browser.newContext({ storageState: workerStorageState });
+  // from the latest refresh rotation rather than replaying a stale one. A
+  // session that the test before it lost is replaced by a new sign-in.
+  authedPage: async ({ browser, workerStorageState }, use, testInfo) => {
+    const baseURL = baseUrlOf(testInfo);
+    let ctx = await browser.newContext({ storageState: workerStorageState });
+    if (!(await renewSession(ctx, baseURL))) {
+      await ctx.close();
+      clearLoginRateLimit();
+      await loginAndSaveState(browser, baseURL, workerStorageState);
+      ctx = await browser.newContext({ storageState: workerStorageState });
+    }
     await skipProductTour(ctx);
     const refreshes = trackRefreshes(ctx);
     const page = await ctx.newPage();

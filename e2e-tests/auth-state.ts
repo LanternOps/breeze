@@ -262,6 +262,26 @@ export async function loginAndSaveState(browser: Browser, baseURL: string, state
   }
 }
 
+/** Mirrors `CSRF_COOKIE_NAME` and `CSRF_HEADER_NAME` of the API's auth routes. */
+const CSRF_COOKIE_NAME = 'breeze_csrf_token';
+const CSRF_HEADER_NAME = 'x-breeze-csrf';
+
+/**
+ * Renews the session of a fresh context as the app does on a page load; false when the API refuses the cookie.
+ *
+ * `persistStorageState` cannot save every session: a page load that cuts off a POST /auth/refresh can lose the
+ * cookie the server has already rotated to (#9476). The worker's next test would then start signed out, for
+ * what the test before it did.
+ */
+export async function renewSession(ctx: Pick<BrowserContext, 'cookies' | 'request'>, baseURL: string): Promise<boolean> {
+  const csrf = (await ctx.cookies()).find((c) => c.name === CSRF_COOKIE_NAME)?.value;
+  const res = await ctx.request.post(new URL('/api/v1/auth/refresh', baseURL).href, {
+    headers: { origin: new URL(baseURL).origin, ...(csrf ? { [CSRF_HEADER_NAME]: decodeURIComponent(csrf) } : {}) },
+  });
+  // Any other answer (a rate limit, a server fault) says nothing about the cookie: the test itself meets it.
+  return res.status() !== 401;
+}
+
 /**
  * Write a context's current cookies back to its worker's state file so the
  * NEXT context on this worker starts from the latest rotation instead of the
