@@ -519,7 +519,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
                         type="button"
                         onClick={() => void saveEdit()}
                         aria-disabled={!editLabel.trim() || busy}
-                        className={`rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-white ${WAITS}`}
+                        className={`rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground ${WAITS}`}
                         data-testid={`ticket-checklist-edit-save-${item.id}`}
                       >
                         {t('actions.save')}

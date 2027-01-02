@@ -107,7 +107,7 @@ function PendingForm({ open, reason, onCancel, onSubmit }: PendingFormState) {
         <button
           type="button"
           onClick={onSubmit}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
           data-testid="ticket-workbench-pending-submit"
         >
           {open === 'pending' ? t('ticketWorkbench.pending.setPending') : t('ticketWorkbench.pending.putOnHold')}

@@ -477,7 +477,7 @@ export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite,
               type="button"
               onClick={() => void submitAdd()}
               disabled={!picked || adding}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
               data-testid="ticket-link-submit"
             >
               {adding ? t('ticketLinks.adding') : t('ticketLinks.addSubmit')}

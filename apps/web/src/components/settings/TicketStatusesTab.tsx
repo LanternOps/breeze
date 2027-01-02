@@ -299,7 +299,7 @@ export default function TicketStatusesTab() {
           ref={addToggle}
           type="button"
           onClick={() => (addOpen ? addGuard.requestClose() : setAddOpen(true))}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
           data-testid="status-add-toggle"
         >
           {addOpen ? t('ticketStatusesTab.cancel') : t('ticketStatusesTab.addStatus')}
@@ -364,7 +364,7 @@ export default function TicketStatusesTab() {
               type="submit"
               aria-disabled={!addName.trim() || adding}
               aria-describedby={addName.trim() ? undefined : 'status-form-missing'}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="status-form-submit"
             >
               {t('ticketStatusesTab.add')}</button>
@@ -519,7 +519,7 @@ export default function TicketStatusesTab() {
                                   onClick={() => void saveEdit(s.id, s.isSystem)}
                                   aria-disabled={saving || !draft.name.trim()}
                                   aria-describedby={draft.name.trim() ? undefined : `status-edit-missing-${s.id}`}
-                                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                                  className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                                   data-testid={`status-save-${s.id}`}
                                 >
                                   {t('ticketStatusesTab.save')}</button>

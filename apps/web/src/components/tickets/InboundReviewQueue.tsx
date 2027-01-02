@@ -295,7 +295,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                         type="button"
                         onClick={() => void convert(r.id)}
                         disabled={!convertOrgId}
-                        className="rounded-md bg-primary px-2.5 py-1 text-sm text-white disabled:opacity-50"
+                        className="rounded-md bg-primary px-2.5 py-1 text-sm text-primary-foreground disabled:opacity-50"
                         data-testid={`inbound-convert-submit-${r.id}`}
                       >
                         {t('inboundReviewQueue.createTicket')}

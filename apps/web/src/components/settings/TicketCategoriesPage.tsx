@@ -410,7 +410,7 @@ export default function TicketCategoriesPage() {
           onClick={() => void create()}
           aria-disabled={!name.trim() || adding}
           aria-describedby={name.trim() ? undefined : 'category-add-missing'}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-categories-create-button"
         >
           {t('ticketCategoriesPage.add')}</button>
@@ -621,7 +621,7 @@ export default function TicketCategoriesPage() {
                         onClick={() => void saveEdit(c.id)}
                         aria-disabled={saving || !draft.name.trim()}
                         aria-describedby={draft.name.trim() ? undefined : 'category-edit-missing'}
-                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         data-testid={`ticket-category-save-${c.id}`}
                       >
                         {t('ticketCategoriesPage.save')}</button>
