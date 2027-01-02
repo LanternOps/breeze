@@ -104,10 +104,17 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
     typeof err.body === "object" &&
     (err.body as Record<string, unknown>).error === "scripts_write_required";
 
+  // Counts the openings. The design can change under the open drawer (Back in
+  // the browser), and an answer about the one before is not shown for this one.
+  const opening = useRef(0);
+
   useEffect(() => {
     if (!open) return;
+    const mine = ++opening.current;
+    const isCurrent = () => opening.current === mine;
     setResult(null);
     setRollbackResult(null);
+    setConfirmRollback(false);
     setPreview(null);
     setPreviewFailed(false);
     setScriptsWriteRequired(false);
@@ -119,17 +126,20 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
         const data = await runAction<FleetDesignApplyPreview>({
           request: () => previewApply(reportRunId, body),
           errorFallback: t("errors.genericPreview"),
+          suppressErrorToast: () => !isCurrent(),
           friendly,
           parseSuccess: (d) => d as FleetDesignApplyPreview,
         });
-        setPreview(data);
+        if (isCurrent()) setPreview(data);
       } catch (err) {
+        if (!isCurrent()) return;
         setPreviewFailed(true);
         if (isScriptsWriteRequired(err)) setScriptsWriteRequired(true);
       } finally {
-        setPreviewLoading(false);
+        if (isCurrent()) setPreviewLoading(false);
       }
     })();
+    return () => { opening.current += 1; };
   }, [open, reportRunId]);
 
   const displacements: FleetDesignApplyDisplacement[] = preview?.policies.flatMap((p) => p.displaces) ?? [];
@@ -148,6 +158,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
 
   const handleConfirm = async () => {
     if (!canConfirm) return;
+    const mine = opening.current;
     setApplying(true);
     setScriptsWriteRequired(false);
     try {
@@ -158,9 +169,10 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
         friendly,
         parseSuccess: (d) => d as FleetDesignApplyResult,
       });
-      setResult(data);
+      if (opening.current === mine) setResult(data);
       onApplied();
     } catch (err) {
+      if (opening.current !== mine) return;
       if (err instanceof ActionError && err.status === 409 && err.body && typeof err.body === "object") {
         const body = err.body as { blockers?: FleetDesignApplyPreview["blockers"]; unaccepted?: FleetDesignApplyDisplacement[] };
         // The world moved under us between preview and apply — surface what
@@ -176,6 +188,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
   };
 
   const handleRollback = async () => {
+    const mine = opening.current;
     setRollingBack(true);
     try {
       const data = await runAction<FleetDesignRollbackResult>({
@@ -184,7 +197,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
         successMessage: (d) => t("result.rollbackDone", { count: d.rolledBack.length }),
         parseSuccess: (d) => d as FleetDesignRollbackResult,
       });
-      setRollbackResult(data);
+      if (opening.current === mine) setRollbackResult(data);
       onApplied();
     } catch {
       // Already toasted.
