@@ -591,7 +591,7 @@ describe('AppliesToPanel: beforeApply (#3381)', () => {
 });
 
 it('leaves the title to the window, and keeps the name of the group for a screen reader', async () => {
-  renderPanel({ owner: { kind: 'partner' } as never });
+  renderPanel({ owner: { kind: 'msp' } });
   const group = await screen.findByRole('group', { name: 'Applies to' });
   expect(group.querySelector('legend')).toHaveClass('sr-only');
 });
