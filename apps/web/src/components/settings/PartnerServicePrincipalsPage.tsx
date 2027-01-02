@@ -180,7 +180,13 @@ export default function PartnerServicePrincipalsPage() {
   // The rows as they were read last, for a question that waited for that.
   const latest = useRef(principals);
   latest.current = principals;
-  const { savedThenRead, openAfterRead } = useOpenAfterRead();
+  const { savedThenRead, openAfterRead: openWhenRead } = useOpenAfterRead();
+  // The question that waits for a read. It is asked after a failed one too; a later press takes its place.
+  const waitingQuestion = useRef<(() => void) | null>(null);
+  const openAfterRead = (id: string | null, open: () => void) => {
+    waitingQuestion.current = null;
+    openWhenRead(id, open);
+  };
 
   /** False when it failed; the page says so. */
   const load = useCallback(async (): Promise<boolean> => {
@@ -209,7 +215,12 @@ export default function PartnerServicePrincipalsPage() {
     }
   }, []);
   /** Reads the list behind a change. `waitFor`: the row that does not show all of it before. */
-  const readAgain = (waitFor: string | null = null) => void savedThenRead(waitFor, load());
+  const readAgain = (waitFor: string | null = null) => {
+    const read = load();
+    const request = requestRef.current;
+    void savedThenRead(waitFor, read);
+    void read.then((ok) => { if (!ok && request === requestRef.current) waitingQuestion.current?.(); });
+  };
 
   useEffect(() => { void load(); }, [load]);
 
@@ -421,14 +432,16 @@ export default function PartnerServicePrincipalsPage() {
     setAnswering(false);
   };
 
-  // The question names every key that stops, also one that was just made.
+  // The question names every key that stops, also one that was just made. After a failed read it names
+  // the keys that are there, and the page says that they may be old: nobody has to wait to disable one.
   const askDisable = ({ id }: Principal) => {
-    // The last read failed, so a key can be missing here.
-    if (loadError) readAgain(id);
-    openAfterRead(id, () => {
+    const ask = () => {
+      waitingQuestion.current = null;
       const principal = latest.current.find((row) => row.id === id);
       if (principal) setQuestion({ action: 'disable', principal });
-    });
+    };
+    waitingQuestion.current = ask;
+    openWhenRead(id, ask);
   };
 
   const questionMessage = () => {

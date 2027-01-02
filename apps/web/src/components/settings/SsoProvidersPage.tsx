@@ -403,7 +403,8 @@ export default function SsoProvidersPage() {
   const showSaved = (id: string, saved: Partial<SsoProvider>) =>
     setProviders((shown) => shown.map((row) => (row.id === id ? { ...row, ...listed(saved) } : row)));
 
-  const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean) => {
+  /** False when it was not changed; the reason was told. */
+  const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean): Promise<boolean> => {
     const seq = switchSeq.current;
     const done = startStatusChange();
     const failed = t('ssoProvidersPage.failedToUpdateProviderStatus', { name: provider.name });
@@ -428,19 +429,21 @@ export default function SsoProvidersPage() {
 
       showSaved(provider.id, { status: newStatus });
       void fetchProviders();
+      return true;
     } catch (err) {
       // The server backstop refused an unconfirmed lockout (the preflight
       // read failed, or someone became unlinked between preflight and save):
       // converge on the same confirm dialog, fed by the 409's own payload.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
-        if (seq !== switchSeq.current) return;
+        if (seq !== switchSeq.current) return false;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'activate', provider });
-          return;
+          return false;
         }
       }
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
+      return false;
     } finally {
       done();
     }
@@ -554,7 +557,8 @@ export default function SsoProvidersPage() {
     await submitProvider(values, false);
   };
 
-  const submitProvider = async (values: SsoProviderFormValues, acknowledgeLockout: boolean) => {
+  /** False when it was not saved; the reason was told. */
+  const submitProvider = async (values: SsoProviderFormValues, acknowledgeLockout: boolean): Promise<boolean> => {
     const seq = openSeq.current;
     const editing = modalMode === 'edit' && selectedProvider !== null;
     let payload: Record<string, unknown>;
@@ -563,7 +567,7 @@ export default function SsoProvidersPage() {
       if (Object.keys(payload).length === 0) {
         showToast({ type: 'info', message: t('ssoProvidersPage.nothingToSave') });
         handleCloseModal();
-        return;
+        return true;
       }
       // #4068: confirm-through for the API's lockout guard. Only PATCH (and
       // the status route) accept it — a create can't lock anyone out because
@@ -630,6 +634,7 @@ export default function SsoProvidersPage() {
       // Reads the organization that is selected now. After a switch too: a
       // partner-wide provider stands in every organization's list.
       void fetchProviders();
+      return true;
     } catch (err) {
       // Server backstop refused an unconfirmed lockout (preflight was
       // unavailable, or the population changed between preflight and save):
@@ -637,27 +642,36 @@ export default function SsoProvidersPage() {
       // can actually proceed — never leave them looping on a toast.
       if (err instanceof ActionError && err.code === 'sso_enforcement_lockout_confirmation_required') {
         const preflight = (err.body as { preflight?: EnforcementPreflight } | undefined)?.preflight;
-        if (seq !== openSeq.current || formOrgGoneRef.current) return;
+        if (seq !== openSeq.current || formOrgGoneRef.current) return false;
         if (preflight) {
           openLockoutConfirm(preflight, { kind: 'save', values });
-          return;
+          return false;
         }
       }
       handleActionError(err, t('ssoProvidersPage.anErrorOccurred'));
+      return false;
     } finally {
       done();
     }
   };
 
+  // The question stays until the server has answered, and after a refusal.
+  const sentQuestion = useRef<PendingEnforceAction | null>(null);
+  const shownQuestion = useRef(pendingEnforceAction);
+  shownQuestion.current = pendingEnforceAction;
   const handleConfirmEnforceLockout = async () => {
-    if (!pendingEnforceAction) return;
     const action = pendingEnforceAction;
-    closeLockoutConfirm();
-    if (action.kind === 'save') {
-      await submitProvider(action.values, true);
-    } else {
-      await performToggleStatus(action.provider, 'active', true);
-    }
+    if (!action || sentQuestion.current === action) return;
+    sentQuestion.current = action;
+    const saved = action.kind === 'save'
+      ? await submitProvider(action.values, true)
+      : await performToggleStatus(action.provider, 'active', true);
+    if (sentQuestion.current === action) sentQuestion.current = null;
+    // Another question took its place, or the organization changed.
+    if (shownQuestion.current !== action) return;
+    if (saved) closeLockoutConfirm();
+    // Asked afresh: its Confirm takes one press only.
+    else setLockoutQuestion((count) => count + 1);
   };
 
   const handleConfirmDelete = async () => {
@@ -907,7 +921,7 @@ export default function SsoProvidersPage() {
         <SsoLockoutDialog
           key={lockoutQuestion}
           preflight={enforcePreflight}
-          onClose={closeLockoutConfirm}
+          onClose={() => { if (sentQuestion.current !== pendingEnforceAction) closeLockoutConfirm(); }}
           onConfirm={() => void handleConfirmEnforceLockout()}
         />
       )}
