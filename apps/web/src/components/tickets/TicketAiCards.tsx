@@ -169,7 +169,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
 
   return (
     <>
-    <div ref={cards} onClickCapture={keepFocus} className="max-w-[78ch] space-y-2 px-4 pb-4 empty:hidden" data-testid="ticket-ai-cards">
+    <div ref={cards} onClickCapture={keepFocus} className="max-w-[78ch] space-y-2 px-4 pb-4 [overflow-wrap:anywhere] empty:hidden" data-testid="ticket-ai-cards">
       {(triageSuggestion || checking) && (
         <div className={PANEL} data-ai-card="" role="group" aria-labelledby={`${headId}-triage`} tabIndex={-1} data-testid="ticket-triage-suggestion">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

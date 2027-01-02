@@ -120,3 +120,9 @@ describe('the focus after a press on an AI card', () => {
     expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus();
   });
 });
+
+// Measured in a browser at 360 px: the recipient, the disclosure line and the proposal pushed the ticket sideways.
+it('a long word in any card breaks', () => {
+  draw({ aiDrafts: [draft('reply', review)] });
+  expect(screen.getByTestId('ticket-ai-cards')).toHaveClass('[overflow-wrap:anywhere]');
+});
