@@ -14,7 +14,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../../lib/permissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/permissions')>()),
-  usePermissions: () => ({ permissions: [], can: () => false }),
+  usePermissions: () => ({ permissions: [{ resource: 'scripts', action: 'read' }], can: () => false }),
 }));
 vi.mock('../extensions/ExtensionSlotHost', () => ({
   useExtensionSlotDescriptors: () => extensions.tabs,
