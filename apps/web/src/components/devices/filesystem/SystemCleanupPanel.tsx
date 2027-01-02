@@ -3,6 +3,9 @@ import { AlertCircle, Loader2, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
+import { listRowSelection } from "../../shared/list/rowSelection";
+import { SelectPageBox, SelectRowBox } from "../../shared/list/SelectBoxes";
+import { useListSelection } from "../../shared/list/useListSelection";
 import { ActionError, runAction } from "../../../lib/runAction";
 import { fetchWithAuth } from "../../../stores/auth";
 import { formatBytes } from "../../../lib/utils";
@@ -34,6 +37,12 @@ type CatalogAction = {
   affectsVolumes: string[];
 };
 
+/** One thing that can be started: an action, or each part of an action that has parts. */
+type RunnableAction = Pick<SubAction, "id" | "label" | "riskFlags"> & Pick<CatalogAction, "available" | "unavailableReason">;
+
+const actionId = (action: RunnableAction) => action.id;
+const actionLabel = (action: RunnableAction) => action.label;
+
 type Catalog = { catalogVersion: number; actions: CatalogAction[]; volumesBefore: Array<{ mount: string; freeBytes: number }> };
 
 type RunProjection = {
@@ -62,7 +71,6 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   const { t } = useTranslation("devices");
 
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<null | "list" | "run">(null);
   const [error, setError] = useState<string | null>(null);
   const [minAgentVersion, setMinAgentVersion] = useState<string | null>(null);
@@ -70,6 +78,35 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const [run, setRun] = useState<RunProjection | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
+
+  const runnable = useMemo<RunnableAction[]>(
+    () => (catalog?.actions ?? []).flatMap((action): RunnableAction[] =>
+      action.subActions?.length
+        ? action.subActions.map((sub) => ({
+            ...sub,
+            riskFlags: [...action.riskFlags, ...sub.riskFlags],
+            available: action.available,
+            unavailableReason: action.unavailableReason,
+          }))
+        : [action],
+    ),
+    [catalog],
+  );
+  const selection = useListSelection<RunnableAction>({
+    getRowId: actionId,
+    isSelectable: (action) => action.available || { reason: action.unavailableReason ?? "" },
+    resetKey: "",
+  });
+  const { clear: clearSelection } = selection;
+  const ticks = listRowSelection(selection, { rows: runnable, getRowId: actionId, rowLabel: actionLabel });
+  /** While something runs, the ticks stay as they are. */
+  const shownTicks = {
+    ...ticks,
+    selectableReason: (action: RunnableAction) =>
+      ticks.selectableReason(action) ?? (busy === null ? null : t("common:states.processing")),
+  };
+  // The question and the request both speak of these actions.
+  const selectedActions = runnable.filter((action) => action.available && selection.isSelected(action.id));
 
   const mounted = useRef(true);
   const abort = useRef<AbortController | null>(null);
@@ -160,7 +197,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         if (body.data.status === "completed") {
           if (!mounted.current) return;
           setCatalog(body.data.catalog as Catalog);
-          setSelected(new Set());
+          clearSelection();
           return;
         }
         if (body.data.status === "failed") throw new Error(body.data.error || t("systemCleanupPanel.listFailed"));
@@ -174,16 +211,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
     } finally {
       if (mounted.current) setBusy(null);
     }
-  }, [deviceId, handleFailure, friendlyActionError, t]);
-
-  const selectedActions = useMemo(
-    () => (catalog?.actions ?? []).flatMap((action) =>
-      action.subActions?.length
-        ? action.subActions.map((sub) => ({ ...sub, riskFlags: [...action.riskFlags, ...sub.riskFlags] }))
-        : [action],
-    ).filter((action) => selected.has(action.id)),
-    [catalog, selected],
-  );
+  }, [clearSelection, deviceId, handleFailure, friendlyActionError, t]);
 
   // Spec §13 #15. Irreversible losses each have their own sentence in the
   // dialog: uninstalled packages, driver rollback, the Windows "go back"
@@ -201,7 +229,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   );
   const needsAcknowledgement = consequences.length > 0;
 
-  const executeRun = useCallback(async () => {
+  const executeRun = async () => {
     setConfirmOpen(false);
     abort.current?.abort();
     const controller = new AbortController();
@@ -253,14 +281,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
     } finally {
       if (mounted.current) { setBusy(null); setAcknowledged(false); }
     }
-  }, [deviceId, handleFailure, friendlyActionError, selectedActions, t]);
-
-  const toggle = (id: string) =>
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
+  };
 
   const estimateLabel = (action: { estimateKnown: boolean; estimateBytes?: number; estimateDetail?: string }) =>
     action.estimateKnown
@@ -268,6 +289,11 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         ? formatBytes(action.estimateBytes ?? 0)
         : t("systemCleanupPanel.estimateUpTo", { size: formatBytes(action.estimateBytes ?? 0) })
       : t("systemCleanupPanel.estimateUnknown");
+
+  const rowBox = (id: string) => {
+    const row = runnable.find((action) => action.id === id);
+    return row && <SelectRowBox row={row} id={id} selection={shownTicks} testId={`system-cleanup-check-${id}`} />;
+  };
 
   return (
     <section className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
@@ -308,18 +334,20 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
       )}
 
       {catalog && catalog.actions.length > 0 && (
+        <>
+        <div className="border-b border-slate-100 pb-2 dark:border-slate-800">
+          <SelectPageBox
+            selection={shownTicks}
+            testId="system-cleanup-select-all"
+            label={t("common:list.selection.selectAll")}
+            disabled={busy !== null || !runnable.some((action) => action.available)}
+          />
+          <span role="status" className="sr-only">{selection.announcement}</span>
+        </div>
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
           {catalog.actions.map((action) => (
             <li key={action.id} data-testid={`system-cleanup-row-${action.id}`} className="flex items-start gap-3 py-2">
-              {!action.subActions?.length && <input
-                type="checkbox"
-                className="mt-1"
-                data-testid={`system-cleanup-check-${action.id}`}
-                checked={selected.has(action.id)}
-                disabled={!action.available || busy !== null}
-                onChange={() => toggle(action.id)}
-                aria-label={action.label}
-              />}
+              {!action.subActions?.length && rowBox(action.id)}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`text-xs font-medium ${action.available ? "text-slate-900 dark:text-slate-100" : "text-slate-400 dark:text-slate-500"}`}>
@@ -343,15 +371,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
                   <ul aria-label={action.label} className="mt-2 space-y-2">
                     {action.subActions!.map((sub) => (
                       <li key={sub.id} className="flex items-start gap-3">
-                        <input
-                          type="checkbox"
-                          className="mt-1"
-                          data-testid={`system-cleanup-check-${sub.id}`}
-                          checked={selected.has(sub.id)}
-                          disabled={!action.available || busy !== null}
-                          onChange={() => toggle(sub.id)}
-                          aria-label={sub.label}
-                        />
+                        {rowBox(sub.id)}
                         <div className="min-w-0 flex-1 flex flex-wrap items-center gap-2">
                           <span className="text-xs">{sub.label}</span>
                           {sub.riskFlags.map((flag) => (
@@ -377,6 +397,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
             </li>
           ))}
         </ul>
+        </>
       )}
 
       {(catalog && catalog.actions.length > 0 || minAgentVersion !== null) && (
@@ -385,7 +406,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
             type="button"
             data-testid="system-cleanup-run"
             onClick={() => { setAcknowledged(false); setConfirmOpen(true); }}
-            disabled={busy !== null || selected.size === 0 || minAgentVersion !== null}
+            disabled={busy !== null || selectedActions.length === 0 || minAgentVersion !== null}
             className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
           >
             {t("systemCleanupPanel.run")}
@@ -432,7 +453,11 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         confirmTestId="system-cleanup-confirm"
         dialogTestId="system-cleanup-confirm-dialog"
         confirmDisabled={needsAcknowledgement && !acknowledged}
+        scrollBody
       >
+        <ul data-testid="system-cleanup-confirm-actions" className="list-disc space-y-1 pl-5 text-xs">
+          {selectedActions.map((action) => <li key={action.id}>{action.label}</li>)}
+        </ul>
         {needsAcknowledgement && (
           <>
             <ul data-testid="system-cleanup-consequences" className="mt-2 list-disc space-y-1 pl-5 text-xs">

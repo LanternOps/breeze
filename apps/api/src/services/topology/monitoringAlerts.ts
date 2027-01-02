@@ -6,6 +6,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { alerts, topologyChangeOutbox } from '../../db/schema';
 import { publishEvent } from '../eventBus';
 import { TOPOLOGY_MONITORING_ALERT_EVENT, type TopologyMonitoringAlertEvent } from './monitoringEvents';
+import { noticesDueAfterInsert } from '../alertNotices/marks';
 
 /**
  * Site-owned topology policy alerts (M3 Task 8, amendment M3-D6).
@@ -76,6 +77,8 @@ export async function openTopologyPolicyAlert(input: {
     },
     status: 'active',
     triggeredAt: input.now,
+    // A silent opening (cooldown) announces nothing, so nothing is followed up.
+    noticesDueAt: input.notify ? noticesDueAfterInsert() : null,
   }).onConflictDoNothing().returning({ id: alerts.id });
   if (created) {
     await recordTransition(input.scope, { action: 'open', alertId: created.id, policyId: input.policy.id, contextKey: input.contextKey, family: input.family, occurrenceKey: input.occurrenceKey, notify: input.notify });

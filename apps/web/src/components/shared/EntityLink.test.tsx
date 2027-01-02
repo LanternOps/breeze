@@ -14,7 +14,7 @@ beforeEach(() => {
 describe('entityHref', () => {
   it.each<[EntityKind, string]>([
     ['org', '/organizations/x-1'],
-    ['site', '/settings/sites/x-1'],
+    ['site', '/sites/x-1'],
     ['device', '/devices/x-1'],
     ['networkDevice', '/devices/network/x-1'],
     ['ticket', '/tickets/x-1'],
@@ -48,7 +48,7 @@ describe('EntityLink', () => {
     render(<EntityLink kind="site" id="s-1" name="HQ" />);
     const link = screen.getByTestId('site-record-link');
     expect(link.tagName).toBe('A');
-    expect(link).toHaveAttribute('href', '/settings/sites/s-1');
+    expect(link).toHaveAttribute('href', '/sites/s-1');
     expect(link).toHaveTextContent('HQ');
   });
 

@@ -25,6 +25,16 @@ describe('command timeouts', () => {
     }
   });
 
+  it('gives up on a delivered pam_cleanup_v2 after five minutes, so that it is tried again', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(getCommandTimeoutMs('pam_cleanup_v2')).toBe(5 * 60 * 1000);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('times caller_verify out just past the longest prompt the helper can show (#6354 W02)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

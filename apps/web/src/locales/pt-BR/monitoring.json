@@ -238,6 +238,7 @@
       "site": "Local",
       "noSite": "Sem local",
       "sitesFailed": "Não foi possível carregar os locais.",
+      "noSiteToTest": "Você não tem nenhum local nesta organização, portanto não há alerta para testar.",
       "manage": "Gerenciar entrega",
       "draft": "A prévia usa os valores atuais do editor.",
       "skipped": "Ignorado {{name}}: {{reason}}",
@@ -531,6 +532,8 @@
     "title": "Regras de alerta legadas",
     "description": "Regras de alerta independentes que não são gerenciadas por um monitor. Converta-as para reunir respostas, entrega e escalonamento em um só lugar.",
     "empty": "Nenhuma regra de alerta independente precisa de conversão.",
+    "object": "regras de alerta legadas",
+    "searchScope": "Pesquisar regras de alerta por nome, modelo ou organização",
     "columns": {
       "name": "Nome",
       "template": "Modelo",
@@ -545,6 +548,8 @@
       "device": "Dispositivo"
     },
     "convert": "Converter em monitor",
+    "convertNamed": "Converter em monitor: {{name}}",
+    "partnerWideLocked": "Esta regra se aplica a todas as organizações. Só uma pessoa com acesso a todas pode convertê-la.",
     "converted": "Convertida",
     "notConvertible": "As condições desta regra não podem ser expressas como um único monitor.",
     "systemManaged": "Regra gerenciada pelo sistema. O Breeze gera este alerta por conta própria, então não há nada para converter.",
@@ -554,9 +559,17 @@
     },
     "truncated": "Nem todas as regras são listadas. Converta as regras mostradas aqui e abra esta lista novamente para ver as demais."
   },
+  "ruleLists": {
+    "filterNotHere": "Esta lista só pode ser filtrada por uma gravidade e um status de cada vez.",
+    "cut": "Nem todos os alertas integrados estão listados. Selecione uma organização para ver todos os dela.",
+    "noneInPart": "Nenhuma das regras lidas corresponde. Nem todas as regras foram lidas.",
+    "sortCut": "Só uma parte das regras foi lida, por isso elas não podem ser ordenadas."
+  },
   "builtInRules": {
     "title": "Alertas integrados",
     "description": "Alertas que o Breeze gera por conta própria. Desative um para interromper esse alerta na organização dele; os alertas já abertos continuam abertos até você resolvê-los.",
+    "object": "alertas integrados",
+    "searchScope": "Pesquisar alertas integrados por nome ou organização",
     "columns": {
       "name": "Nome",
       "organization": "Organização",
@@ -576,13 +589,20 @@
   },
   "devices": {
     "title": "Dispositivos",
+    "count": "Dispositivos ({{formatted}})",
+    "countAtLeast": "Dispositivos ({{formatted}} ou mais)",
+    "limit": "Esta lista pode não estar completa: no máximo {{formatted}} dispositivos são verificados por monitor, e há outros que ele pode cobrir. Os números são apenas dos dispositivos listados.",
+    "unavailable": "Removido ou indisponível",
+    "unavailableTitle": "Removidos ou indisponíveis ({{formatted}})",
+    "unavailableHint": "O monitor ainda tem um estado para estes dispositivos. Nenhuma ação pode ser executada neles.",
+    "orgUnknown": "organização desconhecida",
     "columns": {
-      "device": "Dispositivo",
       "enabled": "Habilitado",
       "overrides": "Substituições",
       "source": "Política de origem"
     },
     "empty": "Nenhum dispositivo é coberto por este monitor ainda.",
+    "noneOfFirst": "Nenhum dos primeiros {{formatted}} dispositivos é coberto por este monitor. Há outros dispositivos que não foram verificados.",
     "openPolicy": "Abrir política",
     "errors": {
       "fetch": "Falha ao carregar os dispositivos"
@@ -591,7 +611,6 @@
   "activity": {
     "title": "Atividade",
     "columns": {
-      "device": "Dispositivo",
       "state": "Estado",
       "openSince": "Aberto desde",
       "episodesInWindow": "Episódios na janela",
@@ -613,13 +632,18 @@
       "success": "Escalonamento redefinido",
       "error": "Falha ao redefinir o escalonamento"
     },
-    "empty": {
-      "title": "Ainda sem atividade",
-      "body": "Este monitor ainda não avaliou nenhum dispositivo."
+    "filters": {
+      "search": "Pesquisar dispositivos por nome ou site",
+      "responsesPaused": "Respostas pausadas",
+      "notHere": "Os dispositivos de um monitor não podem ser filtrados por isto"
     },
     "loadFailed": "Não foi possível carregar a atividade deste monitor.",
+    "factsFailed": "Não foi possível carregar o status, o sistema operacional e o site dos dispositivos. Até lá, nenhuma ação pode ser executada neles.",
+    "orgsFailed": "Não foi possível carregar as organizações dos dispositivos.",
     "episodes": {
       "title": "Episódios",
+      "titleOf": "Episódios em {{device}}",
+      "show": "Mostrar episódios",
       "empty": "Ainda não há episódios neste dispositivo.",
       "loadFailed": "Não foi possível carregar os episódios deste dispositivo.",
       "openAlert": "Abrir o alerta",
@@ -785,6 +809,7 @@
     "title": "Monitores efetivos",
     "empty": "Nenhum monitor se aplica a este dispositivo.",
     "error": "Não foi possível carregar os monitores efetivos.",
+    "resetConfirm": "Redefinir o escalonamento do monitor “{{monitor}}” em {{device}}? Isso zera o contador de recorrência e retoma as respostas automáticas. Não fecha o episódio aberto nem resolve o alerta.",
     "monitor": "Nome do monitor",
     "kind": "Tipo",
     "policy": "Política de origem",
@@ -826,6 +851,7 @@
           "sync_disabled": "A sincronização de hora está desabilitada",
           "sync_stale": "Nenhuma sincronização bem-sucedida recente",
           "correction_refused": "A correção de hora foi recusada",
+          "clock_offset": "O relógio do dispositivo está errado",
           "timezone_mismatch": "O fuso horário é diferente do esperado",
           "policy_not_applied": "A política de hora não foi aplicada",
           "policy_conflict_gpo": "A Política de Grupo controla as configurações de hora"
@@ -873,21 +899,12 @@
     },
     "filters": {
       "allSites": "Todos os locais",
-      "allStates": "Todas as impressoras",
-      "search": "Pesquisar impressoras",
       "clear": "Limpar filtros",
-      "site": "Filtrar por local",
-      "state": "Filtrar por estado"
+      "site": "Filtrar por local"
     },
     "columns": {
       "printer": "Impressora",
-      "organization": "Organização",
-      "site": "Local",
-      "supplies": "Suprimentos",
-      "lowest": "Mais baixo",
-      "runsOut": "Acaba em",
-      "pages30d": "Páginas, 30 dias",
-      "lastReading": "Última leitura"
+      "site": "Local"
     },
     "state": {
       "notMonitored": "Não monitorada",

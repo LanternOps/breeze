@@ -10,6 +10,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import type { InviteMail } from './InviteMailChip';
 
 /**
  * Portal access for the Contacts tab (portal registration W01, #11378).
@@ -29,10 +30,11 @@ export type PortalLogin = {
   authMethod: string;
   browserAccess: 'granted' | 'none';
   effectiveStatus: 'active' | 'disabled' | 'pending_setup';
+  inviteMail?: InviteMail;
 };
 
 type ContactRef = { id: string; email: string | null };
-type Derived = { status: ContactPortalStatus; portalUserId: string | null };
+type Derived = { status: ContactPortalStatus; portalUserId: string | null; inviteMail?: InviteMail };
 
 const NONE: Derived = { status: 'none', portalUserId: null };
 
@@ -85,7 +87,11 @@ export function derivePortalStatus(
     }
     return NONE;
   }
-  return { status: STATUS_BY_EFFECTIVE[chosen.effectiveStatus], portalUserId: chosen.id };
+  return {
+    status: STATUS_BY_EFFECTIVE[chosen.effectiveStatus],
+    portalUserId: chosen.id,
+    ...(chosen.inviteMail ? { inviteMail: chosen.inviteMail } : {}),
+  };
 }
 
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-users`;

@@ -170,27 +170,43 @@ async function persistAuditLog(params: StoredAuditEntry): Promise<void> {
   // `runOutsideDbContext` exits the AsyncLocalStorage so the nested
   // `withSystemDbAccessContext` actually opens a fresh system-scope
   // transaction on its own pooled connection.
-  const bounded = boundAuditLogFields(params);
   return runOutsideDbContext(() =>
-    withSystemDbAccessContext(async () => {
-      const { actorType = 'user', trigger, partnerId, ...rest } = bounded;
-      // Audit writes commit independently and async retries can exhaust after
-      // three attempts. The feed is a convenience view; reports read typed
-      // execution columns. Never rewrite historical checksum-chain rows.
-      const details = trigger ? {
-        ...rest.details,
-        triggerKind: trigger.kind,
-        triggerRefId: trigger.refId ?? null,
-        triggerKey: trigger.key ?? null,
-      } : rest.details;
-      await db.insert(auditLogs).values({
-        actorType,
-        ...rest,
-        partnerId: rest.orgId ? null : (partnerId ?? null),
-        ...(trigger ? { details } : {}),
-      });
-    })
+    withSystemDbAccessContext(() => insertAuditLogRow(db, params))
   );
+}
+
+async function insertAuditLogRow(writer: Pick<typeof db, 'insert'>, params: CreateAuditLogParams): Promise<void> {
+  const { actorType = 'user', trigger, partnerId, ...rest } = boundAuditLogFields(params);
+  // Audit writes commit independently and async retries can exhaust after
+  // three attempts. The feed is a convenience view; reports read typed
+  // execution columns. Never rewrite historical checksum-chain rows.
+  const details = trigger ? {
+    ...rest.details,
+    triggerKind: trigger.kind,
+    triggerRefId: trigger.refId ?? null,
+    triggerKey: trigger.key ?? null,
+  } : rest.details;
+  await writer.insert(auditLogs).values({
+    actorType,
+    ...rest,
+    partnerId: rest.orgId ? null : (partnerId ?? null),
+    ...(trigger ? { details } : {}),
+  });
+}
+
+/**
+ * The exception to the rule above: a row written in the caller's own
+ * SYSTEM-scope transaction, so that the action and its record commit together
+ * or not at all. For an action that deletes everything else that could tell of
+ * it. Throws on failure, which must fail the action. Write it last: the audit
+ * chain of the organization is locked from this insert to the commit.
+ */
+export async function insertAuditLogInTransaction(
+  tx: Pick<typeof db, 'insert'>,
+  params: CreateAuditLogParams,
+): Promise<void> {
+  await insertAuditLogRow(tx, params);
+  markRequestAuditWritten();
 }
 
 /**

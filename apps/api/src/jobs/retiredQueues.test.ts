@@ -40,9 +40,10 @@ beforeEach(() => {
 });
 
 describe('retired BullMQ queues', () => {
-  it('lists the deleted drift report and the five queues nobody reads, each with a reason', () => {
+  it('lists the deleted drift report, the browser policy evaluation and the five queues nobody reads, each with a reason', () => {
     expect(NAMES).toEqual([
       'portal-identity-reconcile',
+      'browser-policy-evaluation',
       'invoice-events', 'quote-events', 'catalog-events', 'time-entry-events', 'agreement-events',
     ]);
     for (const q of RETIRED_QUEUES) expect(q.reason.length, q.name).toBeGreaterThan(10);

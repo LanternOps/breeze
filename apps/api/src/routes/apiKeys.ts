@@ -6,6 +6,7 @@ import { and, eq, gte, ilike, isNull, lt, or, sql, desc, inArray, type SQL } fro
 import { db } from '../db';
 import { apiKeys, organizations, users } from '../db/schema';
 import { escapeLike } from '../utils/sql';
+import { chosenOrder, listSortParams, textOrder } from '../utils/listSort';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { createHash, randomBytes } from 'crypto';
 import { createAuditLogAsync } from '../services/auditService';
@@ -294,7 +295,8 @@ const listApiKeysSchema = z.object({
   orgId: z.string().guid().optional(),
   status: z.enum(['active', 'revoked', 'expired']).optional(),
   // Part of the name or of the key's visible prefix, over every page.
-  search: z.string().trim().max(255).optional()
+  search: z.string().trim().max(255).optional(),
+  ...listSortParams(['name', 'organization', 'keyPrefix', 'createdAt', 'lastUsedAt', 'expiresAt', 'status'])
 });
 
 const createApiKeySchema = z.object({
@@ -420,13 +422,23 @@ apiKeyRoutes.get(
         updatedAt: apiKeys.updatedAt,
         status: apiKeys.status,
         source: apiKeys.source,
+        principalType: apiKeys.principalType,
         mcpDomains: apiKeys.mcpDomains,
         mcpToolListMode: apiKeys.mcpToolListMode
       })
       .from(apiKeys)
       .leftJoin(organizations, eq(apiKeys.orgId, organizations.id))
       .where(whereCondition)
-      .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
+      .orderBy(...chosenOrder({
+        name: textOrder(apiKeys.name),
+        organization: textOrder(organizations.name),
+        keyPrefix: textOrder(apiKeys.keyPrefix),
+        createdAt: apiKeys.createdAt,
+        lastUsedAt: apiKeys.lastUsedAt,
+        expiresAt: apiKeys.expiresAt,
+        // As `shownKeyStatus` shows it.
+        status: sql`CASE WHEN ${and(eq(apiKeys.status, 'active'), lt(apiKeys.expiresAt, now))} THEN 'expired' ELSE ${apiKeys.status}::text END`,
+      }, query), desc(apiKeys.createdAt), desc(apiKeys.id))
       .limit(limit)
       .offset(offset);
 
@@ -610,6 +622,7 @@ apiKeyRoutes.get(
         updatedAt: apiKeys.updatedAt,
         status: apiKeys.status,
         source: apiKeys.source,
+        principalType: apiKeys.principalType,
         mcpDomains: apiKeys.mcpDomains,
         mcpToolListMode: apiKeys.mcpToolListMode
       })

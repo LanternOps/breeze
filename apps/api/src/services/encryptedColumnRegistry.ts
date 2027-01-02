@@ -3,6 +3,7 @@ import { db, withSystemDbAccessContext } from '../db';
 import { getActiveSecretEncryptionKeyId, isEncryptedSecret } from './secretCrypto';
 import { decryptMfaTotpSecret, isMfaEncryptedSecret, isMfaEncryptionKeyConfigured } from './mfaSecretCrypto';
 import { BACKUP_PROVIDER_CONFIG_COLUMN } from './backupProviderConfigSealing';
+import { MAIL_LINK_PAYLOAD_COLUMN } from './mailLinks/payload';
 import {
   isSecretJsonPath,
   openSealedLeaves,
@@ -162,6 +163,7 @@ export const UNIFI_KEY_COLUMN_SPEC = {
 export const encryptedColumnRegistry: EncryptedColumnSpec[] = [
   UNIFI_KEY_COLUMN_SPEC,
   { table: 'billing_link_tokens', column: 'token_ct', kind: 'text', aadBinding: 'row', description: 'Autopay bearer link token, encrypted and bound to its row id' },
+  MAIL_LINK_PAYLOAD_COLUMN,
   { table: 'ticket_mailbox_connections', column: 'imap_password_encrypted', kind: 'text', aadBinding: 'row', description: 'IMAP mailbox password, bound to its mailbox connection id' },
   { table: 'caller_verifications', column: 'sealed_link_token', kind: 'text', aadBinding: 'row', description: 'Caller verification SMS/email link token (#6354 W03), sealed for post-commit (re)delivery and bound to its row id' },
 

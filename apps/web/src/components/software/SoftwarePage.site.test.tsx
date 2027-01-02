@@ -23,6 +23,9 @@ vi.mock('./ComplianceDashboard', () => ({ default: () => <div data-testid="polic
 import { applyOrgSwitch, orgSwitchKeptHash } from '@/lib/orgSwitch';
 import SoftwarePage from './SoftwarePage';
 
+// jsdom gives every element the width 0, which puts all tabs but one behind "More".
+beforeEach(() => { vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280); });
+
 const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const ORG_A = '11111111-2222-4333-8444-555566667777';
 const ORG_B = '99999999-2222-4333-8444-555566667777';
@@ -32,7 +35,7 @@ const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json:
 const listUrls = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/software-inventory?'));
 const lastParams = () => new URLSearchParams(listUrls().at(-1)!.split('?')[1]);
 const zoom = async () => within(await screen.findByTestId('software-titles-table')).findByText('Zoom');
-const tab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 50)); });
 const selectOrg = (id: string | null) => act(() => useOrgStore.setState({ currentOrgId: id, allOrgs: id === null }));
 

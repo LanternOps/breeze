@@ -19,7 +19,7 @@ import {
 import { managementFindings, readEnforcement } from './enforcement';
 import { healthForFindings } from './findings';
 import {
-  getDeviceTimeStatusView,
+  getDeviceTimeStatusViews,
   storedFindings,
   type DeviceTimeStatusView,
 } from './view';
@@ -52,6 +52,36 @@ export const fleetReportFiltersSchema = fleetDomainFiltersSchema.extend({
   /** Belongs to `sort`: without one the report keeps its own order, and this is taken but not used. */
   sortDir: z.enum(['asc', 'desc']).optional(),
 });
+/** The most devices that one read of the list takes by id. */
+const MAX_DEVICE_IDS = 100;
+const deviceIdsSchema = z
+  .array(z.string().uuid())
+  .min(1)
+  .max(MAX_DEVICE_IDS)
+  .refine(
+    (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
+    'Name each device once',
+  );
+const oneOrSeveralDevices = (q: { deviceId?: string; deviceIds?: string[] }) =>
+  !(q.deviceId && q.deviceIds);
+const notBoth = {
+  message: 'Use deviceId or deviceIds, not both',
+  path: ['deviceIds'],
+};
+/** The filters of the list alone: those of the report, and several devices by id. */
+const fleetListFiltersSchema = fleetReportFiltersSchema
+  .extend({ deviceIds: deviceIdsSchema.optional() })
+  .refine(oneOrSeveralDevices, notBoth);
+/** The same as a query string, where the ids are a comma separated list. */
+export const fleetListQuerySchema = fleetReportFiltersSchema
+  .extend({
+    deviceIds: z
+      .string()
+      .transform((value) => value.split(','))
+      .pipe(deviceIdsSchema)
+      .optional(),
+  })
+  .refine(oneOrSeveralDevices, notBoth);
 export type FleetTimeDomainFilters = ReportFilters & {
   search?: string;
   includeDecommissioned?: boolean;
@@ -59,6 +89,9 @@ export type FleetTimeDomainFilters = ReportFilters & {
 export type FleetTimeFilters = FleetTimeDomainFilters & {
   sort?: (typeof FLEET_TIME_SORT_KEYS)[number];
   sortDir?: 'asc' | 'desc';
+};
+export type FleetTimeListFilters = FleetTimeFilters & {
+  deviceIds?: string[];
 };
 export interface FleetTimeRow {
   deviceId: string;
@@ -142,7 +175,7 @@ function rowOrder({ sort, sortDir = 'asc' }: ParsedFleetFilters): SQL[] {
 // Policy-dependent findings and health are evaluated from the canonical device
 // view. SQL limits only authorization and policy-independent candidate selection.
 export function fleetScope(
-  filters: FleetTimeFilters,
+  filters: FleetTimeListFilters,
   auth: AuthContext,
   displayFilters = true,
 ): SQL | undefined {
@@ -161,6 +194,10 @@ export function fleetScope(
       : undefined,
     filters.orgId ? eq(devices.orgId, filters.orgId) : undefined,
     filters.deviceId ? eq(devices.id, filters.deviceId) : undefined,
+    // A display filter: the time source of a domain may not be among the devices asked for.
+    displayFilters && filters.deviceIds
+      ? inArray(devices.id, filters.deviceIds)
+      : undefined,
     displayFilters && filters.siteId
       ? eq(devices.siteId, filters.siteId)
       : undefined,
@@ -191,12 +228,11 @@ const shownName = (row: { hostname: string; displayName: string | null }) =>
 export async function hydrate(
   rows: Array<Omit<FleetTimeRow, 'view'>>,
 ): Promise<FleetTimeRow[]> {
-  const result: FleetTimeRow[] = [];
-  for (const row of rows) {
-    const view = await getDeviceTimeStatusView(row.deviceId);
-    if (view) result.push({ ...row, view });
-  }
-  return result;
+  const views = await getDeviceTimeStatusViews(rows.map((row) => row.deviceId));
+  return rows.flatMap((row) => {
+    const view = views.get(row.deviceId);
+    return view ? [{ ...row, view }] : [];
+  });
 }
 export type ParsedFleetFilters = ReturnType<
   typeof fleetReportFiltersSchema.parse
@@ -279,10 +315,14 @@ export async function* fleetHealth(
       .where(and(where, after ? gt(devices.id, after) : undefined))
       .orderBy(asc(devices.id))
       .limit(HEALTH_BATCH);
+    const views = await getDeviceTimeStatusViews(
+      rows
+        .filter(({ status }) => healthWithoutPolicy(status) === null)
+        .map((row) => row.deviceId),
+    );
     for (const { status, hostname, displayName, domainDns, ...row } of rows) {
       const health =
-        healthWithoutPolicy(status) ??
-        (await getDeviceTimeStatusView(row.deviceId))?.health;
+        healthWithoutPolicy(status) ?? views.get(row.deviceId)?.health;
       // Gone since the batch was read.
       if (!health) continue;
       if (q.health && health !== q.health) continue;
@@ -361,10 +401,10 @@ async function* fleetCandidates(q: ParsedFleetFilters, where: SQL | undefined) {
 }
 // Every statically eligible candidate is hydrated through the same uncached,
 // policy-aware view used for device display; finding/health filters are applied
-// only after that. One pass is O(visible candidates), sequential on the ambient
-// request connection. Any later batching must reuse the same resolver; never
-// restore a SQL prefilter on policy findings. Callers that need every row (the
-// CSV exports) consume this stream once rather than re-walking it per page.
+// only after that. One pass is O(visible candidates), read batch by batch on the
+// ambient request connection. The batch uses the resolver of the single-device
+// view; never restore a SQL prefilter on policy findings. Callers that need every
+// row (the CSV exports) consume this stream once rather than re-walking it per page.
 export async function* hydratedFleetRows(
   q: ParsedFleetFilters,
   where: SQL | undefined,
@@ -400,10 +440,10 @@ export function iterateFleetTimeRows(
   );
 }
 export async function listFleetTimeStatus(
-  filters: FleetTimeFilters,
+  filters: FleetTimeListFilters,
   auth: AuthContext,
 ): Promise<FleetTimeResult> {
-  const q = fleetReportFiltersSchema.parse(filters),
+  const q = fleetListFiltersSchema.parse(filters),
     // Site + device axes named at the entry point (idempotent with fleetScope)
     // so the aiToolsDeviceScope/SiteScope contracts can verify this delegate.
     where = and(

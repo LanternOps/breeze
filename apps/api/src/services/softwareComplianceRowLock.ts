@@ -23,14 +23,19 @@ export async function complianceRowIdsOfCommands(where: SQL): Promise<string[]> 
   return [...new Set(rows.flatMap(({ id }) => (id && UUID_RE.test(id) ? [id] : [])))];
 }
 
-/** Locks the compliance rows `ids`, and those matching `also`, until the transaction ends; the ids it locked. */
-export async function lockComplianceRows(ids: readonly string[], also?: SQL): Promise<string[]> {
+/** Locks the compliance rows `ids`, and those matching `also`, until the transaction (`executor`, else the ambient one) ends; the ids it locked. */
+export async function lockComplianceRows(ids: readonly string[], also?: SQL, executor: Pick<typeof db, 'execute'> = db): Promise<string[]> {
   const conditions = [
     ...(ids.length > 0 ? [sql`id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`] : []),
     ...(also ? [also] : []),
   ];
   if (conditions.length === 0) return [];
-  const rows = await db.execute<{ id: string }>(sql`
+  const rows = await executor.execute<{ id: string }>(sql`
     SELECT id FROM software_compliance_status WHERE ${sql.join(conditions, sql` OR `)} ORDER BY id FOR UPDATE`);
   return Array.from(rows, (row) => row.id);
+}
+
+/** Every compliance row of the policy, for a caller that goes on to write or delete them all. */
+export async function lockComplianceRowsOfPolicy(policyId: string, executor?: Pick<typeof db, 'execute'>): Promise<void> {
+  await lockComplianceRows([], sql`policy_id = ${policyId}::uuid`, executor);
 }

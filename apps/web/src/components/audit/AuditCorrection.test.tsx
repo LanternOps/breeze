@@ -5,8 +5,9 @@ import { formatAuditAction } from '@/lib/auditFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import AuditLogViewer from './AuditLogViewer';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -54,20 +55,21 @@ describe('the mark on a corrected entry', () => {
   ])('%s, %s: a short label, and the full sentence for screen readers', async (outcome, part, label, sentence) => {
     serve([first(outcome, part)]);
     render(<AuditLogViewer />);
-    const mark = await screen.findByTestId('audit-correction-mark');
+    const mark = await tableScreen.findByTestId('audit-correction-mark');
     expect(within(mark).getByText(label).getAttribute('aria-hidden')).toBe('true');
     expect(within(mark).getByText(sentence).className).toContain('sr-only');
-    expect(mark.getAttribute('title')).toBe(sentence);
+    expect(mark).toBe(tableScreen.getByRole('button', { name: label, description: sentence }));
+    expect(mark.hasAttribute('title')).toBe(false);
     // It stands beside the action, not instead of the result.
-    expect(mark.closest('td')!.contains(screen.getByTestId('audit-action-badge'))).toBe(true);
-    expect(screen.getByTestId('audit-result').dataset.result).toBe('success');
+    expect(mark.closest('td')!.contains(tableScreen.getByTestId('audit-action-badge'))).toBe(true);
+    expect(tableScreen.getByTestId('audit-result').dataset.result).toBe('success');
   });
 
   it('is not on any other entry, also when the server sends no such field', async () => {
     const { correction: _c, corrects: _d, ...old } = plain;
     serve([plain, old, correcting]);
     render(<AuditLogViewer />);
-    await screen.findAllByTestId('audit-action-badge');
+    await tableScreen.findAllByTestId('audit-action-badge');
     expect(screen.queryByTestId('audit-correction-mark')).toBeNull();
   });
 

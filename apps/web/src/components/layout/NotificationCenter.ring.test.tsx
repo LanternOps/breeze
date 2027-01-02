@@ -114,4 +114,20 @@ describe('NotificationCenter ring on new notifications', () => {
     expect(bell()).toHaveAttribute('data-ringing', 'true');
     expect(chimeMock).not.toHaveBeenCalled();
   });
+
+  // Some notifications have no live event, so only the poll brings them to a hidden tab.
+  it('chimes in a hidden tab for an approval that only the poll finds', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      fetchMock.mockResolvedValueOnce(json({ notifications: [] }));
+      fetchMock.mockResolvedValue(json({ notifications: [row('a1', 'approval')] }));
+      await act(async () => { render(<NotificationCenter />); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(chimeMock).toHaveBeenCalledTimes(1);
+    } finally {
+      hidden.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });

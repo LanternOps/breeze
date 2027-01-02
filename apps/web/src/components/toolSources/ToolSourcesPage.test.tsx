@@ -213,7 +213,7 @@ describe('ToolSourcesPage', () => {
       expect(showToast.mock.calls.map(([toast]) => toast.message)).toEqual(['This tool source had already been deleted.']);
     });
 
-    it('a deletion that answers late leaves the question about another source open', async () => {
+    it('the question stays open until the deletion has answered, and the next one is about the other source', async () => {
       api.listToolSources.mockResolvedValue([source(), source({ id: 's-2', name: 'Docs' })]);
       let release = () => {};
       api.deleteToolSource.mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
@@ -223,13 +223,13 @@ describe('ToolSourcesPage', () => {
       await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
       await user.click(await screen.findByTestId('tool-source-delete-confirm'));
       await user.keyboard('{Escape}');
+      expect(screen.getByTestId('tool-source-delete-dialog')).toBeInTheDocument();
+      await act(async () => { release(); });
       await waitFor(() => expect(screen.queryByTestId('tool-source-delete-dialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull());
       await openMenu(user, 's-2');
       await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
       expect(await screen.findByTestId('tool-source-delete-confirm')).not.toHaveAttribute('aria-disabled', 'true');
-      await act(async () => { release(); });
-      await waitFor(() => expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull());
-      expect(screen.getByTestId('tool-source-delete-dialog')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: /Docs/ })).toBeInTheDocument();
     });
 
@@ -421,6 +421,37 @@ describe('ToolSourcesPage', () => {
       viewer.user = { canManagePartnerWide: true, permissions: [{ resource: 'tool_sources', action: 'read' }] };
       render(<ToolSourcesPage />);
       expect(within(await screen.findByTestId('tool-source-row-s-2')).queryByRole('button')).toBeNull();
+    });
+  });
+
+  describe('sorting and pages', () => {
+    beforeEach(() => window.history.replaceState({}, '', '/settings/tool-sources'));
+    const shown = () => screen.getAllByTestId(/^tool-source-row-/).map((row) => row.getAttribute('data-testid')!.replace('tool-source-row-', ''));
+
+    it('sorts by every column', async () => {
+      api.listToolSources.mockResolvedValue([
+        source({ id: 'b', name: 'Bravo', kind: 'openapi', toolCount: 10, lastDiscoveredAt: null }),
+        source({ id: 'a', name: 'Alpha', toolCount: 9, lastDiscoveredAt: '2026-10-16T00:00:00.000Z' }),
+        source({ id: 'c', name: 'Charlie', toolCount: 1, lastDiscoveredAt: '2026-10-15T00:00:00.000Z' }),
+      ]);
+      render(<ToolSourcesPage />);
+      fireEvent.click(await screen.findByTestId('tool-sources-sort-name'));
+      expect(shown()).toEqual(['a', 'b', 'c']);
+      expect(window.location.hash).toBe('#sort=name');
+      fireEvent.click(screen.getByTestId('tool-sources-sort-tools'));
+      expect(shown()).toEqual(['c', 'a', 'b']);
+      fireEvent.click(screen.getByTestId('tool-sources-sort-discovered'));
+      expect(shown()).toEqual(['c', 'a', 'b']);
+      // The cards of a narrow page have no headers.
+      fireEvent.change(screen.getByTestId('tool-sources-sort'), { target: { value: 'name:desc' } });
+      expect(shown()).toEqual(['c', 'b', 'a']);
+    });
+
+    it('has pages', async () => {
+      api.listToolSources.mockResolvedValue(Array.from({ length: 60 }, (_, i) => source({ id: `s${i}`, name: `Source ${i}` })));
+      render(<ToolSourcesPage />);
+      fireEvent.click(await screen.findByTestId('tool-sources-pager-next'));
+      expect(shown()).toHaveLength(10);
     });
   });
 

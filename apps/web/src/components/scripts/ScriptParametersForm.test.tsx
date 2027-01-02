@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 
-import { render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ScriptParametersForm, { validateParameters } from './ScriptParametersForm';
 import type { ScriptParameter } from './ScriptFormSchema';
@@ -216,5 +217,36 @@ describe('ScriptParametersForm rendering', () => {
       />
     );
     expect(screen.queryByTestId('script-parameters-all-supplied')).toBeNull();
+  });
+});
+
+describe('ScriptParametersForm: a choice the script no longer offers', () => {
+  const MODE: ScriptParameter = { name: 'mode', type: 'select', options: 'safe, fast' };
+  function Host({ value }: { value: unknown }) {
+    const [values, setValues] = useState<Record<string, unknown>>({ mode: value });
+    return <ScriptParametersForm parameters={[MODE]} values={values} onChange={(name, next) => setValues({ ...values, [name]: next })} />;
+  }
+  const field = () => screen.getByLabelText('mode') as HTMLSelectElement;
+  const labels = () => [...field().options].map((option) => option.text);
+
+  it('is shown, marked, for as long as it is the value', () => {
+    render(<Host value="legacy" />);
+    expect(field().value).toBe('legacy');
+    expect(field().selectedOptions[0]!.text).toBe('legacy (not in the list)');
+    fireEvent.change(field(), { target: { value: 'fast' } });
+    expect(field().value).toBe('fast');
+    expect(labels()).toEqual(['Select...', 'safe', 'fast']);
+  });
+
+  it.each([[0, '0'], [false, 'false']])('also when it is %s', (value, shown) => {
+    render(<Host value={value} />);
+    expect(field().value).toBe(shown);
+    expect(labels()).toContain(`${shown} (not in the list)`);
+  });
+
+  it.each([['fast'], [''], [undefined], [null]])('adds nothing for %s', (value) => {
+    render(<Host value={value} />);
+    expect(labels()).toEqual(['Select...', 'safe', 'fast']);
+    expect(field().value).toBe(value ?? '');
   });
 });

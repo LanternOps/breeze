@@ -20,7 +20,7 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: { tokens: null; user: undefined }) => unknown) => sel({ tokens: null, user: undefined }),
 }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
 vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => false }));
 vi.mock('../shared/Toast', async () => {
   const actual = await vi.importActual<typeof import('../shared/Toast')>('../shared/Toast');

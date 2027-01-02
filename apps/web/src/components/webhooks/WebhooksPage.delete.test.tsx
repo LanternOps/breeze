@@ -38,14 +38,14 @@ const WEBHOOK = {
 function routeFetch(mutation: { status: number; payload: unknown }) {
   fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    if (!init?.method && url === '/webhooks') return jsonResponse({ data: [WEBHOOK] });
-    if (!init?.method && url.endsWith('/deliveries')) return jsonResponse({ data: [] });
+    if (!init?.method && String(url).startsWith('/webhooks?')) return jsonResponse({ data: [WEBHOOK] });
+    if (!init?.method && url.includes('/deliveries')) return jsonResponse({ data: [], pagination: { total: 0 } });
     return jsonResponse(mutation.payload, mutation.status);
   });
 }
 
 const listFetches = () =>
-  fetchMock.mock.calls.filter(([url, init]) => url === '/webhooks' && !init?.method).length;
+  fetchMock.mock.calls.filter(([url, init]) => String(url).startsWith('/webhooks?') && !init?.method).length;
 
 async function openDeleteDialog() {
   render(<WebhooksPage />);

@@ -9,8 +9,14 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import HuntressIncidentList from './HuntressIncidentList';
-import S1ThreatList from './S1ThreatList';
+import S1ThreatListOfPage from './S1ThreatList';
+import { useS1Quarantine } from './edr/useS1Quarantine';
 import { answer, FAULTS, reads, refuse, serve, settle, type Handler } from './readStatesTestKit';
+
+/** The list with what the page keeps for it. */
+function S1ThreatList() {
+  return <S1ThreatListOfPage quarantine={useS1Quarantine()} />;
+}
 
 const LISTS = [
   { name: 'SentinelOne', List: S1ThreatList, rows: '/s1/threats', status: '/s1/status', id: 's1', none: 'No SentinelOne threats found.', tab: '/integrations#sentinelone' },
@@ -20,6 +26,7 @@ const LISTS = [
 describe.each(LISTS)('an empty $name list', ({ name, List, rows, status, id, none, tab }) => {
   let routes: Record<string, Handler>;
   beforeEach(() => {
+    window.history.replaceState(null, '', window.location.pathname);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     routes = { [rows]: () => answer({ data: [], total: 0, pagination: { total: 0 } }), [status]: () => answer({ integration: { id: 'i' } }) };
   });
@@ -45,10 +52,10 @@ describe.each(LISTS)('an empty $name list', ({ name, List, rows, status, id, non
     render(<List />);
     await screen.findByText(none);
     const asked = reads(fetchWithAuth, status);
-    fireEvent.change(screen.getByTestId(`${id}-filter-severity`), { target: { value: 'low' } });
+    fireEvent.click(screen.getByTestId(`${id}-filter-quick-high`));
     fireEvent.click(await screen.findByTestId(`${id}-no-match-clear-filters`));
     expect(await screen.findByText(none)).toBeInTheDocument();
-    expect(screen.getByTestId(`${id}-filter-severity`)).toHaveValue('all');
+    expect(screen.getByTestId(`${id}-filter-quick-high`)).toHaveAttribute('aria-pressed', 'false');
     expect(reads(fetchWithAuth, status)).toBe(asked + 1);
   });
 

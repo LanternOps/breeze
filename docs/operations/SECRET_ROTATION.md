@@ -455,6 +455,7 @@ whose key or path is marked secret.
 | `huntress_integrations` | `api_key_encrypted`, `webhook_secret_encrypted`, `account_key_encrypted` |
 | `invoices` | `public_link_token_ct` |
 | `m365_connections` | `client_secret` |
+| `mail_links` | `payload` (links sent by mail and pending sign-ups; at most seven days) |
 | `manifest_signing_keys` | `private_key_enc` (agent update signing keys) |
 | `notification_channel_configs` | `config` |
 | `organizations` | `settings` |
@@ -499,7 +500,7 @@ still carries an old key ID:
 | `device_commands.payload` | Sealed fields inside queued commands; counted while the command is pending or sent |
 | `action_intents.result` (`temporaryPasswordEnc`) | Temporary passwords awaiting reveal; removed when revealed or expired |
 | Redis `sso:pendinglink:` records | Pending SSO account links; expire after 5 minutes |
-| Redis `pending-reg:` records | Pending sign-ups awaiting email verification; expire after 1 hour. A stored value that cannot be read as a sign-up record makes `--verify` print `VERIFY INCOMPLETE` |
+| Redis `pending-reg:` records | Sign-ups awaiting email verification that a version before `mail_links` left there; expire after 1 hour. New ones are in `mail_links.payload` and are re-encrypted. A stored value that cannot be read as a sign-up record makes `--verify` print `VERIFY INCOMPLETE` |
 | Queued agent command relays (Redis) | Not counted; cleared by waiting one minute after the key ID changes |
 
 This list reflects the code at the time of writing. Do not treat it as proof

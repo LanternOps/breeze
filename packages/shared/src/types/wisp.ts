@@ -111,7 +111,7 @@ export function wispEntityHref(kind: WispEntityKind, id: string, _orgId: string 
     case 'contract': return `/contracts/${e}`;
     case 'device': return `/devices/${e}`;
     case 'organization': return `/organizations/${e}`;
-    case 'site': return `/settings/sites/${e}`;
+    case 'site': return `/sites/${e}`;
     case 'alert': return `/alerts/${e}`;
     case 'run': return `/ai-agents/runs/${e}`;
     case 'task': return `/operator/tasks/${e}`;

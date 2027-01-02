@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plug, RefreshCw, Trash2, Plus, Clock } from 'lucide-react';
+import { getOrgScope, orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import AddDnsIntegrationModal from './AddDnsIntegrationModal';
+import DnsCoverage from './DnsCoverage';
 import EditDnsRetentionModal from './EditDnsRetentionModal';
 import { usePermissions } from '@/lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -78,21 +81,36 @@ const MAX_POLL_FAILURES = 3;
 // its answer (or error) is dropped in favour of the newer one.
 type FetchOutcome = 'ok' | 'failed' | 'stale' | 'aborted' | 'unauthorized';
 
+const NO_ROWS: Integration[] = [];
+
 export default function DnsSecurityIntegrationsTab() {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
-  const mayChange = can('organizations', 'write');
+  const mayWrite = can('organizations', 'write');
+  // Changing an integration holds for the whole organization; reading it again now does not.
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayChange = mayWrite && !siteLimited;
   const showOrg = useShowRowOrganization();
   // `#integrations&integration=<id>`: the row that a policy links to.
   const pointedAt = useHashParams(DNS_TABS)[0]?.integration?.[0];
   const pointedRow = useRef<HTMLTableRowElement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Integration | null>(null);
-  const [integrations, setIntegrations] = useState<Integration[]>([]);
-  const [loading, setLoading] = useState(true);
+  // The rows with the selection of organization they were read for: under another one they are nobody's.
+  const scopeKey = orgScopeKey(useOrgScope());
+  const [read, setRead] = useState<{ scope: string; rows: Integration[] } | null>(null);
+  const rowsAreHere = read?.scope === scopeKey;
+  const integrations = rowsAreHere ? read.rows : NO_ROWS;
+  const [requesting, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
+  const loading = requesting || (!rowsAreHere && !error);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [retentionTarget, setRetentionTarget] = useState<Integration | null>(null);
+  useCloseWhenSiteLimited(siteLimited, showAddModal || retentionTarget !== null || deleteTarget !== null, () => {
+    setShowAddModal(false);
+    setRetentionTarget(null);
+    setDeleteTarget(null);
+  });
   // Integrations this tab asked to delete, by id → name, so their removal by
   // the background job can be announced. Rows deleted elsewhere drop silently.
   const deletesStartedHere = useRef(new Map<string, string>());
@@ -110,6 +128,8 @@ export default function DnsSecurityIntegrationsTab() {
     { quiet = false }: { quiet?: boolean } = {},
   ): Promise<FetchOutcome> => {
     const requestId = ++latestRequest.current;
+    // The selection that `fetchWithAuth` sends along.
+    const scope = orgScopeKey(getOrgScope());
     if (!quiet) {
       setLoading(true);
       setError(null);
@@ -133,7 +153,7 @@ export default function DnsSecurityIntegrationsTab() {
       // empty list it would announce every pending delete as finished.
       if (!Array.isArray(payload)) throw new Error('[DnsSecurityIntegrationsTab] the answer holds no list');
       const rows = payload as Integration[];
-      setIntegrations(rows);
+      setRead({ scope, rows });
       setError(null);
       if (!quiet) setPollEpoch((n) => n + 1);
       const present = new Set(rows.map((r) => r.id));
@@ -156,7 +176,7 @@ export default function DnsSecurityIntegrationsTab() {
       }
       setError(failure);
       // The rows of an earlier answer stay under the notice, but not after a refusal.
-      if (failure.kind === 'forbidden') setIntegrations([]);
+      if (failure.kind === 'forbidden') setRead({ scope, rows: [] });
       return 'failed';
     } finally {
       if (!quiet && !signal?.aborted && !ended) setLoading(false);
@@ -165,9 +185,11 @@ export default function DnsSecurityIntegrationsTab() {
 
   useEffect(() => {
     const controller = new AbortController();
+    // Rows that are missing under another selection were not deleted.
+    deletesStartedHere.current.clear();
     void fetchIntegrations(controller.signal);
     return () => controller.abort();
-  }, [fetchIntegrations]);
+  }, [fetchIntegrations, scopeKey]);
 
   const pointedIsHere = integrations.some(({ id }) => id === pointedAt);
   useEffect(() => {
@@ -258,6 +280,7 @@ export default function DnsSecurityIntegrationsTab() {
   };
 
   const handleDelete = async (integration: Integration) => {
+    const scope = orgScopeKey(getOrgScope());
     setDeleteTarget(null);
     setBusyId(integration.id);
     try {
@@ -269,7 +292,7 @@ export default function DnsSecurityIntegrationsTab() {
         successMessage: t('dnsSecurityDnsSecurityIntegrationsTab.messages.deleteSuccess', { name: integration.name }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      deletesStartedHere.current.set(integration.id, integration.name);
+      if (scope === orgScopeKey(getOrgScope())) deletesStartedHere.current.set(integration.id, integration.name);
       await fetchIntegrations();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -305,6 +328,8 @@ export default function DnsSecurityIntegrationsTab() {
         />
       )}
 
+      {showOrg && !loading && !error && <DnsCoverage integrations={integrations} />}
+
       {loading ? (
         <LoadingState layout="rows" columns={5} label={t('dnsSecurityDnsSecurityIntegrationsTab.loading')} testId="dns-integrations-loading" />
       ) : error && integrations.length === 0 ? (
@@ -332,7 +357,7 @@ export default function DnsSecurityIntegrationsTab() {
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.provider')}</th>
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.lastSync')}</th>
                 <th className="px-4 py-2 text-left">{t('dnsSecurityDnsSecurityIntegrationsTab.table.events')}</th>
-                {mayChange && <th className="px-4 py-2 text-right">{t('dnsSecurityDnsSecurityIntegrationsTab.table.actions')}</th>}
+                {mayWrite && <th className="px-4 py-2 text-right">{t('dnsSecurityDnsSecurityIntegrationsTab.table.actions')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -393,10 +418,10 @@ export default function DnsSecurityIntegrationsTab() {
                     )}
                   </td>
                   <td className="px-4 py-2">{it.totalEventsProcessed ?? 0}</td>
-                  {mayChange && (
+                  {mayWrite && (
                     <td className="sticky right-0 bg-card px-4 py-2 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <button
+                        {mayChange && <button
                           type="button"
                           onClick={() => setRetentionTarget(it)}
                           disabled={busyId === it.id || isDeleting(it)}
@@ -405,7 +430,7 @@ export default function DnsSecurityIntegrationsTab() {
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                         >
                           <Clock className="h-4 w-4" />
-                        </button>
+                        </button>}
                         <button
                           type="button"
                           onClick={() => handleSync(it)}
@@ -416,7 +441,7 @@ export default function DnsSecurityIntegrationsTab() {
                         >
                           <RefreshCw className={`h-4 w-4 ${busyId === it.id ? 'animate-spin' : ''}`} />
                         </button>
-                        <button
+                        {mayChange && <button
                           type="button"
                           onClick={() => setDeleteTarget(it)}
                           disabled={busyId === it.id || isDeleting(it)}
@@ -425,7 +450,7 @@ export default function DnsSecurityIntegrationsTab() {
                           className="inline-flex h-7 w-7 items-center justify-center rounded text-destructive hover:bg-destructive/10 disabled:opacity-50"
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   )}
@@ -437,7 +462,7 @@ export default function DnsSecurityIntegrationsTab() {
       )}
       </StateRegion>
 
-      {retentionTarget && (
+      {mayChange && retentionTarget && (
         <EditDnsRetentionModal
           integration={{
             id: retentionTarget.id,
@@ -462,7 +487,7 @@ export default function DnsSecurityIntegrationsTab() {
       )}
 
       <ConfirmDialog
-        open={deleteTarget !== null}
+        open={mayChange && deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => { if (deleteTarget) void handleDelete(deleteTarget); }}
         title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
@@ -471,7 +496,7 @@ export default function DnsSecurityIntegrationsTab() {
         confirmTestId="dns-integration-delete-confirm"
       />
 
-      {showAddModal && (
+      {mayChange && showAddModal && (
         <AddDnsIntegrationModal
           onClose={() => setShowAddModal(false)}
           onCreated={() => void fetchIntegrations()}

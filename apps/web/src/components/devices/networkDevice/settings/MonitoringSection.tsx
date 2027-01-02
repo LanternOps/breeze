@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { DiscoveredAsset } from '@/components/discovery/DiscoveredAssetList';
+import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';

@@ -11,6 +11,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Undo2,
 } from "lucide-react";
 import {
   cn,
@@ -33,6 +34,9 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { writeHashKeys } from '../../lib/hashParams';
+import { DeviceMenuOnDemand } from "../devices/DeviceMenu";
+import { ActionMenu, type ActionMenuItem } from "../shared/ActionMenu";
+import { usePermissions } from "@/lib/permissions";
 import { DeviceCell } from '../shared/list';
 import { useListSelection } from '../shared/list/useListSelection';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
@@ -40,6 +44,8 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { useOrgStore } from '../../stores/orgStore';
 import { ThreatActionDialog, threatActionLabel, type ThreatActionRequest, type ThreatTarget } from './ThreatActionDialog';
+import ThreatPath from './ThreatPath';
+import { BULK_THREAT_ACTIONS, canTickThreat, offeredThreatActions, type BreezeThreatAction } from './threatActions';
 import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from './threatRequests';
 import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { SEVERITY_CHIP } from "../shared/chipTones";
@@ -63,9 +69,8 @@ type Pagination = {
   total: number;
   totalPages: number;
 };
-type ThreatAction = "quarantine" | "remove";
 /** The device has carried the request out once the status says so. */
-const isSettled = (action: ThreatAction, status: string): boolean =>
+const isSettled = (action: BreezeThreatAction, status: string): boolean =>
   status === "removed" || status === "restored" || (action === "quarantine" && status === "quarantined");
 const severityBadge: Record<string, string> = {
   critical: SEVERITY_CHIP.critical,
@@ -79,11 +84,16 @@ const statusBadge: Record<string, string> = {
   removed: "bg-success/15 text-success-ink border-success/30",
   restored: "bg-muted text-muted-foreground border-border",
 };
+const ACTION_ICON = { quarantine: ShieldAlert, remove: ShieldCheck, restore: Undo2 };
 const PAGE_SIZE = 50;
 type Summary = { total: number; active: number; quarantined: number; critical: number };
 const NO_THREATS: Threat[] = [];
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 const threatId = (threat: Threat) => threat.id;
+const MENU_TRIGGER =
+  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border bg-background transition hover:bg-muted pointer-coarse:h-11 pointer-coarse:w-11";
+/** `row`: asked from the menu of one threat, not for the ticked ones. */
+type Question = ThreatActionRequest & { row?: true };
 export default function VulnerabilitiesPage() {
   const { t } = useTranslation("security");
   const [readThreats, setThreats] = useState<Threat[]>(NO_THREATS);
@@ -127,7 +137,7 @@ export default function VulnerabilitiesPage() {
   );
   const isSelectable = useCallback(
     (row: Threat): true | { reason: string } =>
-      row.status === "active" ||
+      canTickThreat(row.status) ||
       { reason: t("threatActionDialog.onlyActive") },
     [t],
   );
@@ -139,7 +149,9 @@ export default function VulnerabilitiesPage() {
   });
   const ticked = selection.tickedRows();
   const { untickRows } = selection;
-  const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
+  const [question, setQuestion] = useState<Question | null>(null);
+  // What the routes that quarantine, remove and restore ask for.
+  const canAct = usePermissions().can("devices", "execute");
   // A question about rows that are no longer the list's goes with them.
   useIsomorphicLayoutEffect(() => setQuestion(null), [listKey, refused]);
   const [sending, setSending] = useState(false);
@@ -147,9 +159,12 @@ export default function VulnerabilitiesPage() {
   // A request from anywhere on the page blocks a second one for the same threat.
   const acting =
     sending || [...ticked.keys()].some((id) => inFlight.has(threatRequestKey(id)));
+  // The rows of another page stay until the asked one is read: nothing is done with them.
+  const [turning, setTurning] = useState(false);
+  const blocked = acting || turning;
   // Requests sent from this page that the device has not confirmed, by threat id.
   // It may also have refused or failed one: the list does not say. The server's answer has no such state, so a reload loses it.
-  const [sent, setSent] = useState<Record<string, ThreatAction>>({});
+  const [sent, setSent] = useState<Record<string, BreezeThreatAction>>({});
   const abortRef = useRef<AbortController | null>(null);
   const requestedPageRef = useRef(1);
   const failedRef = useRef<string | null>(null);
@@ -161,9 +176,11 @@ export default function VulnerabilitiesPage() {
         failedRef.current = null;
         setError(null);
         setLoading(false);
+        setTurning(false);
         return;
       }
       setLoading(true);
+      setTurning(shownRef.current.listKey === listKey && shownRef.current.page !== page);
       const controller = new AbortController();
       abortRef.current = controller;
       requestedPageRef.current = page;
@@ -187,7 +204,7 @@ export default function VulnerabilitiesPage() {
         setShownListKey(listKey);
         shownRef.current = { listKey, page };
         // A ticked threat that the device has dealt with meanwhile is let go.
-        untickRows(rows.filter((row) => row.status !== "active"));
+        untickRows(rows.filter((row) => !canTickThreat(row.status)));
         setThreats(rows);
         const statusById = new Map(
           rows.map((row) => [row.id, row.status]),
@@ -202,12 +219,14 @@ export default function VulnerabilitiesPage() {
         );
         if (json.pagination) setPagination(json.pagination);
         setSummary(json.summary ?? null);
+        setTurning(false);
       } catch (err) {
         if (controller.signal.aborted) return;
         console.error("[VulnerabilitiesPage] fetch error:", err);
         const failure = loadErrorFromThrown(err);
         // Null: the session ended, and the auth redirect takes over.
         if (failure === null) return;
+        setTurning(false);
         setError(failure);
         failedRef.current = asked;
         if (failure.kind === "forbidden") {
@@ -236,15 +255,15 @@ export default function VulnerabilitiesPage() {
   // the one for the filters and page of that moment.
   const fetchDataRef = useRef(fetchData);
   fetchDataRef.current = fetchData;
-  const ask = (action: ThreatAction) => {
-    if (acting || !listIsCurrent || ticked.size === 0) return;
+  const ask = (action: BreezeThreatAction) => {
+    if (blocked || !listIsCurrent || ticked.size === 0) return;
     setQuestion({
       action,
       targets: [...ticked.values()].map(({ row }) => ({ ...row, threatName: row.name })),
     });
   };
   // Sends exactly what the question named, whatever the list shows by now.
-  const handleBulkAction = async (action: ThreatAction, targets: ThreatTarget[]) => {
+  const handleBulkAction = async (action: BreezeThreatAction, targets: ThreatTarget[], row?: true) => {
     setActionError(undefined);
     setSending(true);
     const doneIds = new Set<string>();
@@ -290,8 +309,8 @@ export default function VulnerabilitiesPage() {
       if (sentCount > 0) {
         showToast({
           type: "success",
-          message:
-            action === "quarantine"
+          message: action === "restore" ? t("securityThreatDetail.restoreQueued")
+            : action === "quarantine"
               ? t("securityVulnerabilitiesPage.quarantineSentCount", {
                   count: sentCount,
                 })
@@ -304,10 +323,16 @@ export default function VulnerabilitiesPage() {
         // NOT `setError`: the refetch below opens with `setError(undefined)`, so
         // the failure would be gone before it ever painted. (#2472)
         setActionError(
-          t("securityVulnerabilitiesPage.requestsFailed", {
-            count: failedCount,
-            reason: failureReason,
-          }),
+          // A threat of its own menu need not be selected.
+          row
+            ? t("securityVulnerabilitiesPage.requestFailedFor", {
+                name: targets[0]?.threatName ?? "",
+                reason: failureReason,
+              })
+            : t("securityVulnerabilitiesPage.requestsFailed", {
+                count: failedCount,
+                reason: failureReason,
+              }),
         );
       }
       void fetchDataRef.current(requestedPageRef.current);
@@ -329,7 +354,50 @@ export default function VulnerabilitiesPage() {
   const stat = (value: number | undefined) => (listIsCurrent && value !== undefined ? formatNumber(value) : "—");
   const variant = (value: number | undefined, tone: "danger" | "warning" | "success") =>
     listIsCurrent && value !== undefined ? tone : "default";
+  // What a number counts, once that is not every threat.
+  const detailOf = (value: number | undefined) =>
+    !filtered ? undefined
+      : listIsCurrent && value === undefined ? t("securityVulnerabilitiesPage.notCountedForDevice")
+        : t("securityVulnerabilitiesPage.matchingFilters");
   // Cell pieces shared by the desktop table and the mobile cards.
+  const renderDevice = (threat: Threat, className?: string) => {
+    const name = deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName);
+    return (
+      <div className="flex items-center gap-2">
+        <DeviceCell device={{ id: threat.deviceId, name, hostname: threat.deviceName }} showOrg={false} className={className} />
+        <DeviceMenuOnDemand
+          deviceId={threat.deviceId}
+          name={name}
+          testId={`threat-device-menu-${threat.id}`}
+          nameOrganization={currentOrgId === null}
+          // A device that is gone, or was acted on, can take its threats along.
+          onRead={(device, _asked, _before, acted) => { if (!device || acted) void fetchDataRef.current(requestedPageRef.current); }}
+        />
+      </div>
+    );
+  };
+  const renderMenu = (threat: Threat) => {
+    const reason = sending || inFlight.has(threatRequestKey(threat.id)) ? t("threatActionDialog.threatInFlight") : null;
+    const item = (action: BreezeThreatAction): ActionMenuItem => ({
+      id: action,
+      label: threatActionLabel(t, action),
+      description: reason ?? undefined,
+      disabled: reason !== null || turning,
+      tone: action === "remove" ? "destructive" : "default",
+      onSelect: () => setQuestion({ action, targets: [{ ...threat, threatName: threat.name }], row: true }),
+    });
+    return (
+      <ActionMenu
+        label={t("common:list.row.menuLabel", { name: threat.name })}
+        testId={`threat-menu-${threat.id}`}
+        triggerClassName={MENU_TRIGGER}
+        items={[
+          { id: "open", label: t("securityVulnerabilitiesPage.openThreat"), href: threatHref(threat.id, window.location.hash) },
+          ...(canAct ? offeredThreatActions(threat.status).map(item) : []),
+        ]}
+      />
+    );
+  };
   const renderName = (threat: Threat) => (
     <a
       href={threatHref(threat.id, window.location.hash)}
@@ -369,7 +437,9 @@ export default function VulnerabilitiesPage() {
         >
           {sent[threat.id] === "quarantine"
             ? t("securityVulnerabilitiesPage.quarantineSent")
-            : t("securityVulnerabilitiesPage.removalSent")}
+            : sent[threat.id] === "restore"
+              ? t("securityVulnerabilitiesPage.restoreSent")
+              : t("securityVulnerabilitiesPage.removalSent")}
         </span>
       )}
     </>
@@ -392,23 +462,27 @@ export default function VulnerabilitiesPage() {
           icon={AlertTriangle}
           label={t("securityVulnerabilitiesPage.total")}
           value={stat(pagination.total)}
+          detail={detailOf(pagination.total)}
         />
         <SecurityStatCard
           icon={Shield}
           label={t("securityVulnerabilitiesPage.critical")}
           value={stat(summary?.critical)}
+          detail={detailOf(summary?.critical)}
           variant={variant(summary?.critical, "danger")}
         />
         <SecurityStatCard
           icon={ShieldAlert}
           label={t("securityVulnerabilitiesPage.active")}
           value={stat(summary?.active)}
+          detail={detailOf(summary?.active)}
           variant={variant(summary?.active, "warning")}
         />
         <SecurityStatCard
           icon={ShieldCheck}
           label={t("securityVulnerabilitiesPage.quarantined")}
           value={stat(summary?.quarantined)}
+          detail={detailOf(summary?.quarantined)}
           variant={variant(summary?.quarantined, "success")}
         />
       </div>
@@ -432,33 +506,30 @@ export default function VulnerabilitiesPage() {
         {selection.announcement}
       </p>
 
-      {selection.selectedCount > 0 && (
+      {canAct && selection.selectedCount > 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/40 px-4 py-3">
           <span data-testid="threats-selected-count" className="text-sm font-medium">
             {t("securityVulnerabilitiesPage.selectedCount", {
               count: selection.selectedCount,
             })}
           </span>
-          <button
-            type="button"
-            onClick={() => ask("quarantine")}
-            // Not `disabled`: the question returns the focus here.
-            aria-disabled={acting || !listIsCurrent}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-          >
-            <ShieldAlert className="h-4 w-4" />
-            {threatActionLabel(t, "quarantine")}
-          </button>
-          <button
-            type="button"
-            onClick={() => ask("remove")}
-            // Not `disabled`: the question returns the focus here.
-            aria-disabled={acting || !listIsCurrent}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            {threatActionLabel(t, "remove")}
-          </button>
+          {BULK_THREAT_ACTIONS.map((action) => {
+            const Icon = ACTION_ICON[action];
+            return (
+              <button
+                key={action}
+                type="button"
+                data-testid={`threats-bulk-${action}`}
+                onClick={() => ask(action)}
+                // Not `disabled`: the question returns the focus here.
+                aria-disabled={blocked || !listIsCurrent}
+                className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+              >
+                <Icon className="h-4 w-4" />
+                {threatActionLabel(t, action)}
+              </button>
+            );
+          })}
           <button
             type="button"
             onClick={selection.clear}
@@ -483,7 +554,7 @@ export default function VulnerabilitiesPage() {
           testId="security-vulnerabilities-error"
         />
       ) : threats.length === 0 && (loading || !listIsCurrent) ? (
-        <LoadingState layout="rows" columns={7} testId="security-vulnerabilities-loading" />
+        <LoadingState layout="rows" columns={8} testId="security-vulnerabilities-loading" />
       ) : threats.length === 0 ? (
         filtered ? (
           <NoMatchState object={t('common:stateParts.objects.threats')} size="sm" onClearFilters={filterState.clearFilters} testId="security-vulnerabilities-no-match" />
@@ -507,19 +578,21 @@ export default function VulnerabilitiesPage() {
           <table className="min-w-full divide-y bg-card">
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">
-                  <input
-                    type="checkbox"
-                    aria-label={t("securityVulnerabilitiesPage.selectAllThreats")}
-                    checked={allSelected}
-                    disabled={acting}
-                    ref={(el) => {
-                      if (el) el.indeterminate = someSelected;
-                    }}
-                    onChange={() => selection.togglePage(threats)}
-                    className="h-4 w-4 rounded border-border"
-                  />
-                </th>
+                {canAct && (
+                  <th className="px-4 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label={t("securityVulnerabilitiesPage.selectAllThreats")}
+                      checked={allSelected}
+                      disabled={blocked}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someSelected;
+                      }}
+                      onChange={() => selection.togglePage(threats)}
+                      className="h-4 w-4 rounded border-border"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3">
                   {t("securityVulnerabilitiesPage.device")}
                 </th>
@@ -538,28 +611,36 @@ export default function VulnerabilitiesPage() {
                 <th className="px-4 py-3">
                   {t("securityVulnerabilitiesPage.detected")}
                 </th>
+                <th className="sticky right-0 bg-muted px-4 py-3">
+                  <span className="sr-only">{t("common:labels.actions")}</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {threats.map((threat) => (
                   <tr key={threat.id} className="transition hover:bg-muted/40">
-                    <td className="px-4 py-3">
-                      <input
-                        type="checkbox"
-                        aria-label={t("securityVulnerabilitiesPage.selectThreat", {
-                          name: threat.name,
-                        })}
-                        checked={selection.isSelected(threat.id)}
-                        disabled={acting || selection.selectableReason(threat) !== null}
-                        title={selection.selectableReason(threat) ?? undefined}
-                        onChange={() => selection.toggleRow(threat)}
-                        className="h-4 w-4 rounded border-border"
-                      />
-                    </td>
+                    {canAct && (
+                      <td className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={t("securityVulnerabilitiesPage.selectThreat", {
+                            name: threat.name,
+                          })}
+                          checked={selection.isSelected(threat.id)}
+                          disabled={blocked || selection.selectableReason(threat) !== null}
+                          title={selection.selectableReason(threat) ?? undefined}
+                          onChange={() => selection.toggleRow(threat)}
+                          className="h-4 w-4 rounded border-border"
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-sm font-medium">
-                      <DeviceCell device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }} showOrg={false} />
+                      {renderDevice(threat)}
                     </td>
-                    <td className="px-4 py-3 text-sm">{renderName(threat)}</td>
+                    <td className="px-4 py-3 text-sm">
+                      {renderName(threat)}
+                      <ThreatPath path={threat.filePath} testId={`threat-path-${threat.id}`} className="mt-0.5" />
+                    </td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {threatCategoryLabel(threat.category, t)}
                     </td>
@@ -567,6 +648,9 @@ export default function VulnerabilitiesPage() {
                     <td className="px-4 py-3">{renderStatus(threat)}</td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {renderDetected(threat)}
+                    </td>
+                    <td className="sticky right-0 bg-card px-4 py-3 text-right">
+                      {renderMenu(threat)}
                     </td>
                   </tr>
                 ))}
@@ -584,29 +668,31 @@ export default function VulnerabilitiesPage() {
                 }
               >
                 <div className="flex items-start gap-3">
-                  <input
-                    type="checkbox"
-                    aria-label={t("securityVulnerabilitiesPage.selectThreat", {
-                      name: threat.name,
-                    })}
-                    checked={selection.isSelected(threat.id)}
-                    disabled={acting || selection.selectableReason(threat) !== null}
-                    title={selection.selectableReason(threat) ?? undefined}
-                    onChange={() => selection.toggleRow(threat)}
-                    className="mt-1 h-4 w-4 shrink-0 rounded border-border"
-                  />
+                  {canAct && (
+                    <input
+                      type="checkbox"
+                      aria-label={t("securityVulnerabilitiesPage.selectThreat", {
+                        name: threat.name,
+                      })}
+                      checked={selection.isSelected(threat.id)}
+                      disabled={blocked || selection.selectableReason(threat) !== null}
+                      title={selection.selectableReason(threat) ?? undefined}
+                      onChange={() => selection.toggleRow(threat)}
+                      className="mt-1 h-4 w-4 shrink-0 rounded border-border"
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
                       <span className="min-w-0 wrap-break-word text-sm font-semibold">
                         {renderName(threat)}
+                        <ThreatPath path={threat.filePath} testId={`threat-path-${threat.id}`} className="mt-0.5 font-normal" />
                       </span>
-                      {renderSeverity(threat)}
+                      <span className="flex shrink-0 items-center gap-2">
+                        {renderSeverity(threat)}
+                        {renderMenu(threat)}
+                      </span>
                     </div>
-                    <DeviceCell
-                      device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName), hostname: threat.deviceName }}
-                      showOrg={false}
-                      className="mt-0.5 [&_span]:text-xs [&_span]:font-normal"
-                    />
+                    {renderDevice(threat, "mt-0.5 [&_span]:text-xs [&_span]:font-normal")}
                   </div>
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">
@@ -649,8 +735,9 @@ export default function VulnerabilitiesPage() {
           onConfirm={() => {
             setQuestion(null);
             void handleBulkAction(
-              question.action as ThreatAction,
+              question.action as BreezeThreatAction,
               question.targets,
+              question.row,
             );
           }}
         />

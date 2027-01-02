@@ -1,6 +1,9 @@
-import { Fragment, useState, type Dispatch, type SetStateAction } from 'react';
+import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { formatDateOnly } from '@/lib/dateOnly';
+import type { ListRowSelection } from '../shared/list/parts';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
 
 /**
  * Preview table for the device custom-field VALUE importer (#3257 W09).
@@ -190,23 +193,15 @@ export function bulkSelectableValueRows(rows: readonly AnnotatedValueRow[]): Ann
   return rows.filter((r) => AUTO_RESOLVED.has(r.outcome));
 }
 
-/** The selection a fresh preview starts with: matched + link-match only. */
-export function defaultValueImportSelection(rows: readonly AnnotatedValueRow[]): Set<number> {
-  return new Set(bulkSelectableValueRows(rows).map((r) => r.index));
-}
+/** The id a row is ticked by. */
+export const valueRowId = (row: AnnotatedValueRow) => String(row.index);
 
-function formatDate(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
-}
+const formatDate = (iso: string | null): string => (iso ? formatDateOnly(iso) : '—');
 
 interface Props {
   rows: AnnotatedValueRow[];
-  /** Indexes the user has acknowledged for commit. Owned by the host. */
-  selected: ReadonlySet<number>;
-  /** A `useState` setter — every change derives from the previous selection. */
-  onSelectedChange: Dispatch<SetStateAction<Set<number>>>;
+  /** The rows the user has acknowledged for commit, by `valueRowId`. Owned by the host. */
+  selection: ListRowSelection<AnnotatedValueRow>;
   /** Row index → the candidate deviceId picked for an ambiguous/identity-conflict row. */
   picks: ReadonlyMap<number, string>;
   onPick: (rowIndex: number, deviceId: string) => void;
@@ -221,8 +216,7 @@ function candidateLabel(c: DeviceCandidate | undefined): string | null {
 
 export default function CustomFieldImportPreviewTable({
   rows,
-  selected,
-  onSelectedChange,
+  selection,
   picks,
   onPick,
   rowLabels,
@@ -237,28 +231,6 @@ export default function CustomFieldImportPreviewTable({
     return fromCandidate ?? rowLabels?.get(row.index) ?? id;
   }
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const bulkRows = bulkSelectableValueRows(rows);
-
-  function toggleRow(row: AnnotatedValueRow) {
-    onSelectedChange((prev) => {
-      const next = new Set(prev);
-      if (next.has(row.index)) next.delete(row.index);
-      else if (isValueRowSelectable(row, picks)) next.add(row.index);
-      return next;
-    });
-  }
-
-  function toggleAll() {
-    onSelectedChange((prev) => {
-      const next = new Set(prev);
-      if (bulkRows.every((r) => next.has(r.index))) {
-        for (const r of bulkRows) next.delete(r.index);
-      } else {
-        for (const r of bulkRows) next.add(r.index);
-      }
-      return next;
-    });
-  }
 
   function toggleExpand(index: number) {
     setExpanded((prev) => {
@@ -281,12 +253,12 @@ export default function CustomFieldImportPreviewTable({
         <thead>
           <tr className="border-b bg-muted/50 text-left text-xs text-muted-foreground">
             <th className="w-8 px-2 py-1.5">
-              <input
-                type="checkbox"
-                data-testid="cf-import-select-all"
-                aria-label={t('customFieldImportPreview.selectAll')}
-                checked={bulkRows.length > 0 && bulkRows.every((r) => selected.has(r.index))}
-                onChange={toggleAll}
+              <SelectPageBox
+                selection={selection}
+                testId="cf-import-select-all"
+                label={t('customFieldImportPreview.selectAll')}
+                hideLabel
+                disabled={bulkSelectableValueRows(rows).every((row) => selection.selectableReason(row) !== null)}
               />
             </th>
             <th className="px-2 py-1.5">{t('customFieldImportPreview.columns.device')}</th>
@@ -309,13 +281,7 @@ export default function CustomFieldImportPreviewTable({
                   className={`border-b border-border/50 last:border-0 ${!selectable ? 'opacity-70' : ''}`}
                 >
                   <td className="px-2 py-1.5 align-top">
-                    <input
-                      type="checkbox"
-                      data-testid={`cf-import-select-${row.index}`}
-                      checked={selected.has(row.index)}
-                      disabled={!selectable}
-                      onChange={() => toggleRow(row)}
-                    />
+                    <SelectRowBox row={row} id={valueRowId(row)} selection={selection} testId={`cf-import-select-${row.index}`} />
                   </td>
                   <td className="px-2 py-1.5 align-top text-muted-foreground">
                     {deviceLabel(row, pickedId) ?? t('customFieldImportPreview.unresolved')}

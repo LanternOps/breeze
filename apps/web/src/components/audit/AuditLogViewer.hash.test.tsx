@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -66,9 +67,9 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     fireEvent.focus(screen.getByPlaceholderText('Search users'));
     await screen.findByText(DANA.name);
     apply();
-    await screen.findByText('Person p1');
+    await tableScreen.findByText('Person p1');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    await screen.findByText('Person p2');
+    await tableScreen.findByText('Person p2');
 
     expect(window.location.search).toBe('');
     expect(window.location.hash).toBe('#range=7d&user=u1&action=script&q=disk%20%26%20fan&page=2');
@@ -77,8 +78,8 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     cleanup();
     fetchMock.mockClear();
     render(<AuditLogViewer />);
-    await screen.findByText('Person p2');
-    expect(screen.getByText('Person p1')).toBeInTheDocument();
+    await tableScreen.findByText('Person p2');
+    expect(tableScreen.getByText('Person p1')).toBeInTheDocument();
     expect(listQueries().map((query) => query.get('page'))).toEqual(['1', '2']);
     const query = lastQuery();
     expect(query.get('page')).toBe('2');
@@ -97,22 +98,22 @@ describe('the audit trail keeps its filters and length in the hash', () => {
   it('Back shows the view before', async () => {
     window.history.replaceState(null, '', '/audit#action=script');
     render(<AuditLogViewer />);
-    await screen.findByText('Person p1');
+    await tableScreen.findByText('Person p1');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    await screen.findByText('Person p2');
+    await tableScreen.findByText('Person p2');
     expect(window.location.hash).toBe('#action=script&page=2');
     fireEvent.click(screen.getByTestId('audit-clear-filters'));
     await waitFor(() => expect(screen.queryByText('Person p2')).toBeNull());
 
     await goBack('#action=script&page=2');
-    expect(await screen.findByText('Person p2')).toBeInTheDocument();
+    expect(await tableScreen.findByText('Person p2')).toBeInTheDocument();
     expect(lastQuery().get('action')).toBe('script');
   });
 
   it('Clear leaves no filter in the hash', async () => {
     window.history.replaceState(null, '', '/audit#range=custom&from=2026-10-01&to=2026-10-05&page=2');
     render(<AuditLogViewer />);
-    await screen.findByText('Person p2');
+    await tableScreen.findByText('Person p2');
     fireEvent.click(screen.getByTestId('audit-clear-filters'));
     await waitFor(() => expect(screen.queryByText('Person p2')).toBeNull());
     expect(window.location.hash).toBe('');
@@ -128,24 +129,24 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     render(<AuditLogViewer />);
     await waitFor(() => expect(listQueries()).toHaveLength(1));
     act(() => { window.location.hash = '#action=script'; });
-    await screen.findByText('Person p1');
+    await tableScreen.findByText('Person p1');
     await act(async () => finish(respond({ data: [entry('late')], pagination: { total: 60, totalPages: 3 } })));
     expect(screen.queryByText('Person late')).toBeNull();
-    expect(screen.getByText('Person p1')).toBeInTheDocument();
+    expect(tableScreen.getByText('Person p1')).toBeInTheDocument();
   });
 
   describe('on an organization record', () => {
     it('keeps filters and length in the address under names of its own, beside the open tab', async () => {
       window.history.replaceState(null, '', '/organizations/o1#activity&page=3&activity.action=device');
       const first = render(<AuditLogViewer orgId="o1" />);
-      await screen.findByText('Person p1');
+      await tableScreen.findByText('Person p1');
       expect(lastQuery().get('action')).toBe('device');
       fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-      await screen.findByText('Person p2');
+      await tableScreen.findByText('Person p2');
       expect(window.location.hash).toBe('#activity&page=3&activity.action=device&activity.page=2');
       first.unmount();
       render(<AuditLogViewer orgId="o1" />);
-      expect(await screen.findByText('Person p2')).toBeInTheDocument();
+      expect(await tableScreen.findByText('Person p2')).toBeInTheDocument();
       expect(lastQuery().get('action')).toBe('device');
     });
 
@@ -168,13 +169,13 @@ describe('the audit trail keeps its filters and length in the hash', () => {
       window.history.replaceState(null, '', '/organizations/o1#activity');
       const first = render(<AuditLogViewer orgId="o1" />);
       expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
-      await screen.findByText('Person p1');
+      await tableScreen.findByText('Person p1');
       expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
       expect(screen.getByRole('button', { name: /Export/ })).toBeInTheDocument();
       first.unmount();
       window.history.replaceState(null, '', '/audit');
       render(<AuditLogViewer />);
-      await screen.findByText('Person p1');
+      await tableScreen.findByText('Person p1');
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     });
   });

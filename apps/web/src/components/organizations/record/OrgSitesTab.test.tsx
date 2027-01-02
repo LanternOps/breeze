@@ -6,6 +6,7 @@ import OrgSitesTab from './OrgSitesTab';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { siteDevicesHref } from '@/components/contracts/deviceCoverageLinks';
 
 vi.mock('@/stores/auth', async () => {
   const actual = await vi.importActual<typeof import('@/stores/auth')>('@/stores/auth');
@@ -75,6 +76,23 @@ describe('OrgSitesTab', () => {
     expect(screen.getByTestId(`sites-list-action-delete-${id}`)).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('the device number of a site opens the devices of this site, for who may read devices', async () => {
+    const orgId = '11111111-1111-4111-8111-111111111111';
+    const id = 'aaaaaaaa-0000-4000-8000-000000000001';
+    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...SITE, id, orgId }] }));
+    const { unmount } = render(<OrgSitesTab orgId={orgId} orgName="Acme Dental" />);
+    await screen.findAllByText('Downtown Office');
+    const links = () => screen.queryAllByRole('link').map((a) => a.getAttribute('href')).filter((href) => href?.startsWith('/devices#'));
+    expect(links()).toEqual([]);
+    unmount();
+
+    granted.add('devices:read');
+    render(<OrgSitesTab orgId={orgId} orgName="Acme Dental" />);
+    await screen.findAllByText('Downtown Office');
+    expect(links().length).toBeGreaterThan(0);
+    expect(new Set(links())).toEqual(new Set([siteDevicesHref(orgId, id)]));
+  });
+
   it('the add flow POSTs a site scoped to the record org, then refreshes the list', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const u = String(url);
@@ -115,7 +133,7 @@ describe('OrgSitesTab', () => {
     await user.click(screen.getAllByTestId('sites-list-menu-site-1')[0]!);
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
 
-    expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1#details');
+    expect(navigateTo).toHaveBeenCalledWith('/sites/site-1#details');
     expect(screen.queryByLabelText(/site name/i)).toBeNull();
   });
 
@@ -152,7 +170,7 @@ describe('OrgSitesTab', () => {
     vi.mocked(navigateTo).mockClear();
     await user.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
     expect(navigateTo).toHaveBeenCalledTimes(1);
-    expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1');
+    expect(navigateTo).toHaveBeenCalledWith('/sites/site-1');
   });
 
   it('shows a real error state on a failed load, not "no sites" (#5075 W02 review)', async () => {

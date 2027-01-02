@@ -175,7 +175,7 @@ A ticket migration window lets a partner admin import ticket history from anothe
 
 | Event | Payload | Description |
 |-------|---------|-------------|
-| `migration.window_closed` | `windowId`, `partnerId`, `sourceLabel`, `openedAt`, `endsAt`, `closedAt`, `closedReason`, `ticketsImported`, `commentsImported`, `attachmentsImported` | A migration window closed. Sent once per organization in the window, with that organization's counts. `attachmentsImported` counts the files attached to imported comments. `closedReason` is `expired`, `closed_by_admin`, `principal_inactive` or `opener_inactive`. The event id is `<windowId>:<orgId>`, so a retried delivery is recognizable |
+| `migration.window_closed` | `windowId`, `partnerId`, `sourceLabel`, `openedAt`, `endsAt`, `closedAt`, `closedReason`, `ticketsImported`, `commentsImported`, `attachmentsImported` | A migration window closed. Sent once per organization in the window, with that organization's counts. `attachmentsImported` counts the files attached to imported comments. `closedReason` is `expired`, `closed_by_admin`, `principal_inactive` or `opener_inactive`. The event id is the same each time the summary is sent, so a repeated delivery is recognizable |
 
 ### Integration Events
 
@@ -630,6 +630,8 @@ This outline uses a low-code automation platform such as Rewst between Breeze an
 
 Every webhook maintains a paginated delivery history. Each delivery record captures the event type, payload, response details, and retry state. The list returns status and timing only; the event payload and the receiver's response body are not included. Reading the history requires `webhooks:read`.
 
+On **Settings → Integrations → Webhooks**, select a webhook to see its deliveries, newest first, 50 on a page. **Columns** chooses what the table shows. **Retry** stands beside each delivery and is available for failed ones, with `organizations:write`.
+
 From v0.124.0, delivered and failed records are kept for **90 days** by default and then removed by a nightly job; records that are still pending, scheduled or retrying are never removed. Self-hosters can change the window with the webhook delivery retention variables in [Environment Variables](/deploy/environment/). A webhook whose delivery ends `failed` after its last attempt, with no later success, opens a connection-health incident on **Settings → Integrations**. For a dead endpoint, that is about 21 hours after the first failed attempt, rather than minutes. Decrypt failures open an incident immediately. See [Connection Health Checks](/features/notifications/#connection-health-checks).
 
 ### Listing Deliveries
@@ -674,7 +676,7 @@ Response:
 }
 ```
 
-`errorMessage` is the short reason the last attempt failed, or `null`. An HTTP failure reads `HTTP 503: <summary of the response>`. A connection failure is named by its kind, for example `the connection was refused` or `the host name could not be resolved`, with no address or port. The delivery history in the web UI shows it in the Response column.
+`errorMessage` is the short reason the last attempt failed, or `null`. An HTTP failure reads `HTTP 503: <summary of the response>`. A connection failure is named by its kind, for example `the connection was refused` or `the host name could not be resolved`, with no address or port. The delivery history in the web UI shows it in the Response column. The web UI lists 50 deliveries per page, newest first, and names events as the webhook form does; the API name of an event is in its tooltip.
 
 ### Delivery Statistics
 

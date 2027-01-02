@@ -24,7 +24,7 @@ async function open(overrides = {}) {
   const monitor = { ...base, managedByMonitorId: null, ...overrides };
   fetchMock.mockResolvedValue(json({ data: monitor }));
   const onUpdated = vi.fn();
-  render(<MonitorDetailModal monitorId="m1" onClose={vi.fn()} onUpdated={onUpdated} />);
+  render(<MonitorDetailModal mayCheck monitorId="m1" onClose={vi.fn()} onUpdated={onUpdated} />);
   await screen.findByTestId(monitor.managedByMonitorId ? 'monitor-check-open-monitor' : 'monitor-check-not-converted');
   return onUpdated;
 }

@@ -220,12 +220,17 @@ describe('direct read', () => {
 
   it('with an empty SERVER_FEATURES nothing is read from Redis', async () => {
     const actual = await vi.importActual<typeof import('./serverFeatureNames')>('./serverFeatureNames');
-    expect(actual.SERVER_FEATURES).toEqual([]);
-    expect(actual.featureWorkerName()).toBeUndefined();
+    expect(actual.workerNameFor([])).toBeUndefined();
     await noteFeatureSupport();
     expect(await readFeatureSupport('policy_window')).toEqual({ ok: false, reason: 'old_process' });
     expect(await serverFeatureReady('software_list_answers')).toEqual({ ok: false, reason: 'old_process' });
     for (const read of [state.getRedis, state.getBullMQConnection, state.instances]) expect(read).not.toHaveBeenCalled();
+  });
+
+  it('this build names it', async () => {
+    const actual = await vi.importActual<typeof import('./serverFeatureNames')>('./serverFeatureNames');
+    expect(actual.SERVER_FEATURES).toContain('software_list_answers');
+    expect(actual.featureWorkerName()).toMatch(/^features:([a-z_]+,)*software_list_answers(,[a-z_]+)*$/);
   });
 
   it('a feature of this version is asked on its own queues', async () => {

@@ -10,6 +10,8 @@ const h = vi.hoisted(() => ({
   uuid: vi.fn(),
 }));
 
+// The device list has its own suite: DeploymentWizard.deviceList.test.tsx.
+vi.mock('../devices/list/DeviceListView', () => ({ DeviceListView: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
@@ -334,13 +336,16 @@ describe('DeploymentWizard fleet mode', () => {
           201,
         ),
       );
-    render(<DeploymentWizard />);
+    const unfinished = vi.fn();
+    render(<DeploymentWizard onUnfinishedChange={unfinished} />);
     await toReview();
     await screen.findByTestId('deployment-fleet-preview-org-o1');
     fireEvent.click(screen.getByTestId('deployment-create-button'));
 
     // An ActionError with code FLEET_DEPLOYMENT_NOT_CREATED shows the outcomes from its body and the retry button.
     expect(await screen.findByTestId('deployment-fleet-outcome-kind-o1')).toHaveTextContent('Not created');
+    // Nothing exists yet, so closing still loses it.
+    expect(unfinished).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByTestId('deployment-fleet-retry'));
     await waitFor(() => expect(h.create).toHaveBeenCalledTimes(2));
     expect(h.create.mock.calls[0][0]).toBe(REQUEST_ID);
@@ -348,6 +353,7 @@ describe('DeploymentWizard fleet mode', () => {
     expect(h.uuid).toHaveBeenCalledTimes(1);
     expect(await screen.findByTestId('deployment-fleet-outcome-kind-o1')).toHaveTextContent('Created');
     expect(screen.queryByTestId('deployment-fleet-retry')).not.toBeInTheDocument();
+    expect(unfinished).toHaveBeenLastCalledWith(false);
   });
 
   it('a retry after the start time has passed is still sent, and what the server says is shown', async () => {
@@ -445,7 +451,7 @@ describe('DeploymentWizard fleet mode', () => {
     h.scope = { ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null };
     view.rerender(<DeploymentWizard />);
     // The org-scoped targets step is back (hierarchy/advanced toggle), with no group selection carried over.
-    expect(await screen.findByText('Hierarchy')).toBeInTheDocument();
+    expect(await screen.findByText('Device list')).toBeInTheDocument();
     h.fleet = { eligible: true, active: true };
     h.scope = { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null };
     view.rerender(<DeploymentWizard />);

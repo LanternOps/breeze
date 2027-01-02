@@ -13,6 +13,10 @@ vi.mock('../services', () => ({}));
 const { resumeTicketingMock } = vi.hoisted(() => ({ resumeTicketingMock: vi.fn(async (_id: string, _audit?: () => void) => {}) }));
 vi.mock('../services/psaAlertTicketing/pause', () => ({ resumeTicketingConnection: resumeTicketingMock }));
 
+const { rateLimiterMock } = vi.hoisted(() => ({ rateLimiterMock: vi.fn() }));
+vi.mock('../services/rate-limit', () => ({ rateLimiter: rateLimiterMock }));
+vi.mock('../services/redis', () => ({ getRedis: () => ({}) }));
+
 const { createPSAProviderMock } = vi.hoisted(() => ({
   createPSAProviderMock: vi.fn(),
 }));
@@ -174,6 +178,11 @@ vi.mock('../middleware/auth', () => ({
 
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
+import { runPreContextChecks } from '../middleware/preContextChecks';
+
+beforeEach(() => {
+  rateLimiterMock.mockReset().mockResolvedValue({ allowed: true, remaining: 1, resetAt: new Date() });
+});
 
 describe('psa route security gates', () => {
   let app: Hono;
@@ -496,6 +505,224 @@ describe('psa routes', () => {
       expect((await res.json()).code).toBe('ORG_PROTECTED');
       expect(updateMock).not.toHaveBeenCalled();
     });
+  });
+
+  describe('POST /connections/:id/test limits', () => {
+    const CONNECTION = '3F2504E0-4f89-11d3-9a0c-0305e82c3301';
+    const test = (id = CONNECTION) => app.request(`/psa/connections/${id}/test`, { method: 'POST' });
+
+    it('allows 20 tests an hour per user and connection', async () => {
+      await test();
+      expect(rateLimiterMock).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(), 'rl:psa-connection-test:user-123:3f2504e04f8911d39a0c0305e82c3301', 20, 3600
+      );
+    });
+
+    it('counts every spelling of one id as the same connection', async () => {
+      await test(CONNECTION.toLowerCase());
+      await test(CONNECTION.replaceAll('-', ''));
+      await test(`%7B${CONNECTION}%7D`);
+      await test(CONNECTION.replace('3F', '%33F'));
+      expect(new Set(rateLimiterMock.mock.calls.map((call) => call[1])).size).toBe(1);
+    });
+
+    it('answers 429 before it reads the connection or calls the PSA', async () => {
+      rateLimiterMock.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date() });
+      const res = await test();
+      expect(res.status).toBe(429);
+      expect(selectMock).not.toHaveBeenCalled();
+      expect(createPSAProviderMock).not.toHaveBeenCalled();
+    });
+
+    it('knows the connection when authMiddleware runs the check, before the route is reached', async () => {
+      const setAuth = vi.mocked(authMiddleware).getMockImplementation()!;
+      vi.mocked(authMiddleware).mockImplementation((c: any, next: any) =>
+        setAuth(c, async () => {
+          c.res = (await runPreContextChecks(c)) ?? undefined;
+          if (!c.finalized) await next();
+        }));
+      await test();
+      expect(rateLimiterMock).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(), expect.stringContaining(':3f2504e04f8911d39a0c0305e82c3301'), 20, 3600
+      );
+    });
+
+    it('refuses a connection of a Breeze-managed org, as the sibling routes do', async () => {
+      selectMock
+        .mockReturnValueOnce(makeChain([connectionRow()]) as never)
+        .mockReturnValueOnce(makeChain([{ type: 'quick_support' }]) as never);
+      const res = await test();
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('ORG_PROTECTED');
+      expect(createPSAProviderMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('base URL parts', () => {
+    const REFUSED = [
+      ['a query', 'https://acme.example.com/jira?next=1'],
+      ['an empty query', 'https://acme.example.com/jira?'],
+      ['a fragment', 'https://acme.example.com/jira#top'],
+      ['an empty fragment', 'https://acme.example.com/jira#'],
+      ['a user name', 'https://user@acme.example.com/jira'],
+      ['a user name and password', 'https://user:pass@acme.example.com/jira'],
+    ] as const;
+    const stored = (baseUrl: string) => connectionRow({
+      credentials: `enc:${JSON.stringify({ baseUrl, username: 'admin@acme.com', apiToken: 'tok-123' })}`,
+    });
+    const send = (method: string, path: string, body: unknown) => app.request(`/psa/connections${path}`, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const create = (baseUrl: string) => send('POST', '', {
+      provider: 'jira', name: 'PSA', credentials: { baseUrl, username: 'admin@acme.com', apiToken: 'tok-123' },
+    });
+
+    it.each(REFUSED)('refuses %s on create', async (_label, baseUrl) => {
+      const res = await create(baseUrl);
+      expect(res.status).toBe(400);
+      const { error } = await res.json();
+      expect(error).toContain('credentials.baseUrl rejected');
+      expect(error).not.toContain('user:pass');
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('accepts a path on create', async () => {
+      insertMock.mockReturnValueOnce(makeChain([connectionRow()]) as never);
+      expect((await create('https://acme.example.com/jira')).status).toBe(201);
+    });
+
+    it.each(REFUSED)('refuses %s when an update writes credentials', async (_label, baseUrl) => {
+      selectMock.mockReturnValueOnce(makeChain([connectionRow()]) as never);
+      const res = await send('PATCH', '/conn-1', {
+        credentials: { baseUrl, username: 'admin@acme.com', apiToken: 'tok-123' },
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain('credentials.baseUrl rejected');
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('leaves a stored address alone when an update does not write credentials', async () => {
+      selectMock.mockReturnValueOnce(makeChain([stored(REFUSED[0][1])]) as never);
+      updateMock.mockReturnValueOnce(makeChain([connectionRow({ name: 'Renamed' })]) as never);
+      expect((await send('PATCH', '/conn-1', { name: 'Renamed' })).status).toBe(200);
+    });
+
+    it.each(REFUSED)('refuses to test a stored address with %s', async (_label, baseUrl) => {
+      selectMock.mockReturnValueOnce(makeChain([stored(baseUrl)]) as never);
+      const res = await app.request('/psa/connections/conn-1/test', { method: 'POST' });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain('credentials.baseUrl rejected');
+      expect(createPSAProviderMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /connections/:id/status body', () => {
+    const setStatus = (body: string) => app.request('/psa/connections/conn-1/status', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    });
+
+    it.each(['active', 'paused', 'error'])('accepts %s', async (status) => {
+      selectMock.mockReturnValueOnce(makeChain([connectionRow()]) as never);
+      const res = await setStatus(JSON.stringify({ status, message: 'x'.repeat(10_000) }));
+      expect(res.status).toBe(200);
+      // Nothing but the status is taken from the body.
+      expect(await res.json()).toEqual({ success: true, status });
+      expect(JSON.stringify(vi.mocked(writeRouteAudit).mock.calls)).not.toContain('xxx');
+    });
+
+    it.each([
+      '{"status":"verified"}', '{"status":""}', `{"status":"${'a'.repeat(5000)}"}`, '{"status":{"a":1}}', '{"status":null}', '{}', '[]', 'null', 'no json',
+    ])('refuses %.40s', async (body) => {
+      const res = await setStatus(body);
+      expect(res.status).toBe(400);
+      expect(selectMock).not.toHaveBeenCalled();
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('settings in answers', () => {
+    const SETTINGS = {
+      defaultQueue: 'OPS', defaultBoard: 'Service Board', defaultStatus: 2, autoSync: true, status: 'paused',
+      projectKey: 'BRZ', note: 'internal', webhookSecret: 'hook-secret',
+    };
+    const VISIBLE = { defaultQueue: 'OPS', defaultBoard: 'Service Board', defaultStatus: 2, autoSync: true };
+    const row = () => connectionRow({ settings: SETTINGS });
+
+    it('returns only the known keys from the list and the detail', async () => {
+      selectMock
+        .mockReturnValueOnce(makeChain([row()]) as never)
+        .mockReturnValueOnce(makeChain([{ count: 1 }]) as never)
+        .mockReturnValueOnce(makeChain([row()]) as never);
+      const list = await (await app.request('/psa/connections')).json();
+      expect(list.data[0].settings).toEqual(VISIBLE);
+      expect(list.data[0].status).toBe('paused');
+      const detail = await (await app.request('/psa/connections/conn-1')).json();
+      expect(detail.data.settings).toEqual(VISIBLE);
+    });
+
+    it('drops a known key that holds an object', async () => {
+      selectMock.mockReturnValueOnce(makeChain([connectionRow({ settings: { defaultQueue: { note: 'internal' } } })]) as never);
+      const detail = await (await app.request('/psa/connections/conn-1')).json();
+      expect(detail.data.settings).toEqual({});
+    });
+
+    it('keeps the other keys stored through an update', async () => {
+      selectMock.mockReturnValueOnce(makeChain([row()]) as never);
+      const set = vi.fn((_values: Record<string, unknown>) => makeChain([row()]));
+      updateMock.mockReturnValueOnce({ set } as never);
+      const res = await app.request('/psa/connections/conn-1', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: { defaultQueue: 'NEW' } }),
+      });
+      expect((await res.json()).settings).toEqual(VISIBLE);
+      expect(set.mock.calls[0]![0].settings).toEqual({ ...SETTINGS, defaultQueue: 'NEW' });
+    });
+  });
+
+  describe('settings.status in a request', () => {
+    // Only POST /connections/:id/status sets it, with its own checks and audit row.
+    it('is not stored by a create', async () => {
+      const values = vi.fn((_row: Record<string, unknown>) => ({ returning: vi.fn(async () => [connectionRow()]) }));
+      insertMock.mockReturnValueOnce({ values } as never);
+      const res = await app.request('/psa/connections', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: 'jira', name: 'PSA', settings: { defaultQueue: 'OPS', status: 'error' },
+          credentials: { baseUrl: 'https://acme.example.com', username: 'a@example.com', apiToken: 't' },
+        }),
+      });
+      expect(res.status).toBe(201);
+      expect(values.mock.calls[0]![0].settings).toEqual({ defaultQueue: 'OPS' });
+    });
+
+    it.each(['active', 'anything', null])('%j does not change the stored status in an update', async (status) => {
+      selectMock.mockReturnValueOnce(makeChain([connectionRow({ settings: { defaultQueue: 'OPS', status: 'paused' } })]) as never);
+      const set = vi.fn((_values: Record<string, unknown>) => makeChain([connectionRow()]));
+      updateMock.mockReturnValueOnce({ set } as never);
+      const res = await app.request('/psa/connections/conn-1', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: { defaultQueue: 'NEW', status } }),
+      });
+      expect(res.status).toBe(200);
+      expect(set.mock.calls[0]![0].settings).toEqual({ defaultQueue: 'NEW', status: 'paused' });
+    });
+  });
+
+  it.each([[['site-1']], [[]]])('withholds the credential prefill block from a caller limited to sites %j', async (allowedSiteIds) => {
+    // Update, delete and test refuse this caller (requireOrgWideIntegrationAccess).
+    const setAuth = vi.mocked(authMiddleware).getMockImplementation()!;
+    vi.mocked(authMiddleware).mockImplementation((c: any, next: any) =>
+      setAuth(c, () => { c.set('auth', { ...c.get('auth'), allowedSiteIds }); return next(); }));
+    selectMock.mockReturnValueOnce(makeChain([connectionRow()]) as never);
+
+    const res = await app.request('/psa/connections/conn-1');
+
+    expect(res.status).toBe(200);
+    const { data } = await res.json();
+    expect(data).not.toHaveProperty('credentials');
+    expect(data).not.toHaveProperty('credentialFields');
+    expect(data.hasCredentials).toBe(true);
   });
 
   it('derives paused status from settings.status', async () => {

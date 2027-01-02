@@ -47,12 +47,18 @@ concurrency:
 env:
   PNPM_VERSION: '10.34.5'
   GO_VERSION: '1.26.12'
+  # Some checkouts crawl: on 2026-12-28 several took 10 to 63 minutes instead of 13
+  # seconds. With these, git gives up after 120 s below 500 KB/s, and
+  # actions/checkout tries again on a new connection (three attempts).
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
 
 # SR-007: least-privilege default. CI runs on every PR (including forks) and
 # only needs to read the repo. Any job needing more must opt in per-job.
 permissions:
   contents: read
 
+# Every job sets `timeout-minutes`: without one a hung job may run for 360 minutes.
 jobs:
   # ─── Docs-only detection ─────────────────────────────────────────────
   # Classifies the PR diff so a docs-only PR (docs/**, apps/docs/**, *.md,
@@ -94,6 +100,7 @@ jobs:
   changes:
     name: Detect Code Changes
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
@@ -293,6 +300,7 @@ jobs:
   docs-check:
     name: Docs Check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.docs == 'true'
     steps:
@@ -337,6 +345,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     steps:
@@ -607,15 +616,13 @@ jobs:
   typecheck:
     name: Type Check
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     env:
-      # tsc on apps/api (dense Drizzle types) + astro check exceed Node's
-      # default heap. The old single api program needed ~9.9 GB and OOMed at
-      # 8 GB (2026-09-18); since #6270 it is split into two project-reference
-      # programs of ~7.2 GB each, which also passed at 8 GB. By 2026-12 the
-      # build peaked at ~12 GB of heap and ran out of memory at a 12 GB cap,
-      # so the cap is 14 GB (peak resident memory ~13.5 GB at this cap).
+      # astro check exceeds the default Node heap: it peaks at ~9 GB of resident
+      # memory. apps/api uses the native TypeScript 7 compiler, which has no
+      # Node heap and ignores this.
       NODE_OPTIONS: --max-old-space-size=14336
     steps:
       - name: Checkout
@@ -641,11 +648,16 @@ jobs:
 
       # Build mode checks apps/api src once (tsconfig.src.json, emits .d.ts
       # into apps/api/.tsbuild) and then the test files against those
-      # declarations (tsconfig.tests.json), instead of one program holding
-      # both (#6270). Together the two cover every file the old
-      # `tsc --noEmit -p apps/api/tsconfig.json` did.
+      # declarations, one part after another (tsconfig.tests.json lists the
+      # parts, #6270). Together they cover every file that
+      # `tsc --noEmit -p apps/api/tsconfig.json` does;
+      # apiTypecheckProjects.test.ts proves that no file is left out.
+      #
+      # The runtime half has a process of its own, so nothing of it is in memory
+      # while the tests are checked, and the parts are checked one at a time
+      # (--builders 1). --diagnostics shows the memory used by each part.
       - name: Run TypeScript type check
-        run: pnpm exec tsc --build apps/api/tsconfig.tests.json
+        run: pnpm --filter @breeze/api typecheck --diagnostics
 
       # packages/shared is consumed through source imports, so apps/api's tsc
       # only reaches the files it happens to import; its own test files were
@@ -866,7 +878,7 @@ jobs:
         if: matrix.shard == 2
         run: |
           docker run -d --name rustfs -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin \
-            rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+            rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' rustfs)
           for _ in $(seq 1 30); do curl -fsS "http://${ip}:9000/health" >/dev/null && break; sleep 2; done
           S3_ENDPOINT="http://${ip}:9000" S3_ACCESS_KEY=rustfsadmin S3_SECRET_KEY=rustfsadmin \
@@ -875,6 +887,7 @@ jobs:
   test-m365-graph-read-executor:
     name: Test M365 Graph Read Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-graph-read-executor,')
     steps:
@@ -905,6 +918,7 @@ jobs:
   test-m365-graph-actions-executor:
     name: Test M365 Graph Actions Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-graph-actions-executor,')
     steps:
@@ -935,6 +949,7 @@ jobs:
   test-m365-communications-executor:
     name: Test M365 Communications Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-m365-communications-executor,')
     services:
@@ -986,6 +1001,7 @@ jobs:
   check-migrations:
     name: Check Migrations
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.api == 'true'
     services:
@@ -1143,6 +1159,7 @@ jobs:
   check-migrations-nonsuperuser:
     name: Check Migrations (non-superuser)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true'
     services:
@@ -1234,22 +1251,22 @@ jobs:
         run: pnpm --filter @breeze/api run check:migrations:nonsuperuser
 
   test-web:
-    name: Test Web (shard ${{ matrix.shard }}/4)
+    name: Test Web (shard ${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-web,')
-    # ~1030 jsdom vitest files, 17 min unsharded — the longest job on an
-    # api-only queue entry once the iOS build is gated. Split like test-api;
-    # vitest partitions by file so `clearMocks`/`restoreMocks` in
+    # 3,119 jsdom vitest files (2026-12-28), about 65 min unsharded. Split like
+    # test-api; vitest partitions by file so `clearMocks`/`restoreMocks` in
     # vitest.config.ts keep each shard order-independent.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    # Room for a whole-shard retry (W1, #10744): "Run Web tests" measured
-    # 10.7 min median / 11.9 max, setup ≤ 1 min, across six CI runs
-    # 2026-10-29..30. Explicit so retry-shard's --budget-minutes (this minus a
-    # 5-min setup allowance) has a real ceiling to fit a retry inside.
+        shard: [1, 2, 3, 4, 5, 6]
+    # Room for a whole-shard retry (W1, #10744): "Run Web tests" took 8.8 to
+    # 14.9 min in the first run with six shards (2026-12-28), setup ≤ 1.5 min. With
+    # four, more than a third took over 17.5 min and had no time to retry.
+    # Explicit so retry-shard's --budget-minutes (this minus a 5-min setup
+    # allowance) has a real ceiling to fit a retry inside.
     timeout-minutes: 40
     # The flaky ledger is read from the BASE commit, never the PR head
     # (retry-shard + flaky-ledger.mjs, W1 #10744). Empty for other events →
@@ -1309,7 +1326,7 @@ jobs:
         # Source aliases in vitest.config.ts avoid a production Astro build.
         # build-web still runs prebuild (checksums/Monaco assets) and Astro.
         # Whole-shard retry once on visible test failures (W1, #10744).
-        run: node .github/scripts/retry-shard.mjs --runner vitest --label web-${{ matrix.shard }} --budget-minutes 35 -- pnpm --filter=@breeze/web test --run --shard=${{ matrix.shard }}/4
+        run: node .github/scripts/retry-shard.mjs --runner vitest --label web-${{ matrix.shard }} --budget-minutes 35 -- pnpm --filter=@breeze/web test --run --shard=${{ matrix.shard }}/6
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
@@ -1328,6 +1345,7 @@ jobs:
   test-mobile:
     name: Test Mobile
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-mobile,')
     steps:
@@ -1364,6 +1382,7 @@ jobs:
   mobile-native-changes:
     name: Detect Mobile Native Changes
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true'
     permissions:
@@ -1413,7 +1432,11 @@ jobs:
           # not have, and an unfetched base would read as "no mobile change" —
           # fail-open, the exact shape this step exists to remove. Fetch it here
           # so a genuine failure is loud instead.
-          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          for attempt in 1 2 3; do
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}" && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           echo "ref=${BASE_SHA}" >> "$GITHUB_OUTPUT"
           echo "Merge group entry: comparing against its own base ${BASE_SHA}."
 
@@ -1462,7 +1485,11 @@ jobs:
             echo "No base sha for ${GITHUB_EVENT_NAME}; treating the lockfile change as a mobile input."
             exit 0
           fi
-          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          for attempt in 1 2 3; do
+            git fetch --no-tags --depth=1 origin "${BASE_SHA}" && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           git show "${BASE_SHA}:pnpm-lock.yaml" > "${RUNNER_TEMP}/pnpm-lock.base.yaml"
           node .github/scripts/mobile-lockfile-closure.mjs "${RUNNER_TEMP}/pnpm-lock.base.yaml" pnpm-lock.yaml | tee -a "$GITHUB_OUTPUT"
 
@@ -1558,6 +1585,7 @@ jobs:
   test-portal:
     name: Test Portal
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.portal == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-portal,')
     steps:
@@ -1595,6 +1623,7 @@ jobs:
   test-viewer:
     name: Test Viewer
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-viewer,')
     steps:
@@ -1671,6 +1700,7 @@ jobs:
   test-shared:
     name: Test Shared
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-shared,')
     steps:
@@ -1701,6 +1731,7 @@ jobs:
   test-office-addin-core:
     name: Test Office Add-in Core
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-office-addin-core,')
     steps:
@@ -1737,6 +1768,7 @@ jobs:
   test-document-ui:
     name: Test Document UI
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-document-ui,')
     steps:
@@ -1774,6 +1806,7 @@ jobs:
   test-remote-desktop-ui:
     name: Test Remote Desktop UI
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-remote-desktop-ui,')
     steps:
@@ -1807,6 +1840,7 @@ jobs:
   test-excel-addin:
     name: Test Excel Add-in
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-excel-addin,')
     steps:
@@ -1837,6 +1871,7 @@ jobs:
   test-word-addin:
     name: Test Word Add-in
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-word-addin,')
     steps:
@@ -1870,6 +1905,7 @@ jobs:
   test-powerpoint-addin:
     name: Test PowerPoint Add-in
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-powerpoint-addin,')
     steps:
@@ -1912,6 +1948,7 @@ jobs:
   test-outlook-addin:
     name: Test Outlook Add-in
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.addins == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-outlook-addin,')
     steps:
@@ -1952,6 +1989,7 @@ jobs:
   release-ledger:
     name: Release Ledger
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     steps:
@@ -1986,6 +2024,7 @@ jobs:
   security-audit:
     name: Security Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     # The dependency audit compares head against the BASE commit and blocks
@@ -2109,7 +2148,11 @@ jobs:
       - name: Check built-in YARA pack version lock
         run: |
           set -euo pipefail
-          git fetch --quiet --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          for attempt in 1 2 3; do
+            git fetch --quiet --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main && break
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep $((attempt * 5))
+          done
           base="$RUNNER_TEMP/base-pack.lock"
           if git cat-file -e refs/remotes/origin/main:scripts/security/yara-pack/pack.lock 2>/dev/null; then
             git show refs/remotes/origin/main:scripts/security/yara-pack/pack.lock > "$base"
@@ -2168,6 +2211,7 @@ jobs:
   build-api:
     name: Build API
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-api,')
     steps:
@@ -2216,6 +2260,7 @@ jobs:
   build-m365-graph-read-executor:
     name: Build M365 Graph Read Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-graph-read-executor,')
     steps:
@@ -2252,6 +2297,7 @@ jobs:
   build-m365-graph-actions-executor:
     name: Build M365 Graph Actions Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-graph-actions-executor,')
     steps:
@@ -2290,6 +2336,7 @@ jobs:
   build-m365-communications-executor:
     name: Build M365 Communications Executor
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.m365 == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-m365-communications-executor,')
     steps:
@@ -2328,6 +2375,7 @@ jobs:
   build-web:
     name: Build Web
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.web == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-web,')
     steps:
@@ -2373,6 +2421,7 @@ jobs:
   build-portal:
     name: Build Portal
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, typecheck, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.portal == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-portal,')
     steps:
@@ -2414,6 +2463,7 @@ jobs:
   build-agent:
     name: Build Agent (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     needs: [lint, changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',build-agent,')
     strategy:
@@ -2550,6 +2600,7 @@ jobs:
   agent-windows-manifest-guard:
     name: Agent Windows manifest guard
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
     steps:
@@ -2793,7 +2844,7 @@ jobs:
     runs-on: windows-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -3125,7 +3176,9 @@ jobs:
       # run on Windows, so this step selects the seed tests. The checkpoint and
       # slice tests belong to them under other names. TestAutoNameWindowsMembership
       # compares folder names with the real Windows path functions. The bare drive
-      # tests (#13810) run with them: only here is `C:` a drive. seedinventory is
+      # tests (#13810) run with them: only here is `C:` a drive. The tests for
+      # reserved names need real files called nul or aux, also in literalpath and
+      # storagesession. seedinventory is
       # the file inventory and runs whole. The counts guard against a rename that would
       # leave the filter matching nothing.
       - name: Run Windows backup seeding tests
@@ -3137,13 +3190,15 @@ jobs:
           # The runs go side by side to save time.
           # The three of internal/backup share one pattern, and each -skip is the
           # -run of another, so that no test can fall between them.
-          $seeding = 'Seed|^TestCheckpoint|^TestSlice|^TestBareD|^TestDriveRoot|^TestAutoNameWindowsMembership$'
+          $seeding = 'Seed|^TestCheckpoint|^TestSlice|^TestBareD|^TestDriveRoot|^TestAutoNameWindowsMembership$|^TestReservedNames'
           $tests = @(
             @{ name = 'internal/backup, selected folders'; pkg = './internal/backup'; run = '^TestSeedRootFo'; skip = '^$'; min = 8 }
             @{ name = 'internal/backup, other selected items'; pkg = './internal/backup'; run = '^TestSeedRoot'; skip = '^TestSeedRootFo'; min = 13 }
-            @{ name = 'internal/backup, the rest'; pkg = './internal/backup'; run = $seeding; skip = '^TestSeedRoot'; min = 170 }
+            @{ name = 'internal/backup, the rest'; pkg = './internal/backup'; run = $seeding; skip = '^TestSeedRoot'; min = 175 }
             @{ name = 'cmd/breeze-backup'; pkg = './cmd/breeze-backup'; run = 'Seed'; skip = '^$'; min = 20 }
-            @{ name = 'seedinventory'; pkg = './internal/backup/seedinventory'; run = '.'; skip = '^$'; min = 38 }
+            @{ name = 'seedinventory'; pkg = './internal/backup/seedinventory'; run = '.'; skip = '^$'; min = 42 }
+            @{ name = 'literalpath'; pkg = './internal/backup/literalpath'; run = '.'; skip = '^$'; min = 3 }
+            @{ name = 'storagesession, reserved names'; pkg = './internal/backup/storagesession'; run = '^TestReservedNames'; skip = '^$'; min = 1 }
           )
           $results = @($tests | ForEach-Object -ThrottleLimit 4 -Parallel {
             # Collect every native exit code even under pwsh's Stop preference.
@@ -3184,6 +3239,33 @@ jobs:
           if ($skips -ne 0) { throw "$skips local store tests or subtests SKIPPED - the link and junction cases have no Windows coverage" }
           $junction = @($out | Select-String -Pattern '^--- PASS: TestLocalStoreRefusesJunction(InsideStore|Root) ').Count
           if ($junction -ne 2) { throw "expected 2 passing junction tests, got $junction" }
+
+      # Back up a file over 2 GiB to a local store, check it and restore it
+      # (about a minute), and stop an object that is larger than its entry.
+      # A vault copy that an earlier version cut at 2 GiB is replaced.
+      - name: Run Windows large file tests for the local backup store (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          # The two runs go side by side to save time.
+          $results = @('^TestLocalStore_', '^TestVaultSync_Replaces' | ForEach-Object -Parallel {
+            $PSNativeCommandUseErrorActionPreference = $false
+            $out = go test ./internal/backup -run $_ -v 2>&1
+            @{ run = $_; exit = $LASTEXITCODE; out = $out }
+          })
+          $out = @($results | ForEach-Object { $_.out })
+          $out | ForEach-Object { Write-Host $_ }
+          if ($results.Count -ne 2) { throw "only $($results.Count) of 2 test runs finished" }
+          $failed = @($results | Where-Object { $_.exit -ne 0 } | ForEach-Object { "$($_.run) (exit $($_.exit))" })
+          if ($failed.Count -ne 0) { throw "go test failed: $($failed -join ', ')" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test(LocalStore|VaultSync)').Count
+          if ($skips -ne 0) { throw "$skips large file tests or subtests SKIPPED" }
+          $vault = @($out | Select-String -Pattern '^--- PASS: TestVaultSync_ReplacesACopyCutAt2GiB ').Count
+          if ($vault -ne 1) { throw "the vault copy test over 2 GiB did not run" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: TestLocalStore_').Count
+          if ($passes -lt 3) { throw "expected at least 3 passing large file tests, got $passes" }
 
       # #9253: the YARA-X engine never started under a Windows service because
       # yaraxwasm hands os.Stderr (an invalid handle without a console) to the
@@ -4147,6 +4229,7 @@ jobs:
   lint-agent:
     name: Lint Agent (Go)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
     # CGO off (matches test-agent): the agent's only cgo files are the linux
@@ -4328,10 +4411,11 @@ jobs:
           echo "RACE_PACKAGES=${packages//$'\n'/ }" >> "${GITHUB_ENV}"
 
       # Go runs each package once per attempt, even when it is named twice.
+      # -timeout is per package: internal/backup takes 17-19 min here (2026-12-31).
       - name: go test -race
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 20m ${{ matrix.first }} ${RACE_PACKAGES}
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race-${{ matrix.shard }} --budget-minutes 60 -- go test -race -count=1 -timeout 30m ${{ matrix.first }} ${RACE_PACKAGES}
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
@@ -6043,6 +6127,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [path-read-contracts, changes, workspace-runtime, docs-check, lint, release-ledger, typecheck, check-migrations, test-api, test-m365-graph-read-executor, test-m365-graph-actions-executor, test-m365-communications-executor, test-web, test-mobile, mobile-native-changes, build-mobile-ios, test-portal, test-viewer, test-helper, test-shared, test-document-ui, test-remote-desktop-ui, test-office-addin-core, test-excel-addin, test-word-addin, test-powerpoint-addin, test-outlook-addin, security-audit, build-api, build-m365-graph-read-executor, build-m365-graph-actions-executor, build-m365-communications-executor, build-web, build-portal, build-agent, lint-agent, test-agent, agent-windows-manifest-guard, test-agent-windows, recovery-media-e2e, windows-runtime-smoke, integration-test, check-migrations-nonsuperuser, rust-check, build-smoke-images, smoke-test, guided-setup-smoke, auth-browser-transition-browser-contract, topology-browser-gate]
     if: ${{ !cancelled() }}
     steps:
@@ -6399,6 +6484,7 @@ jobs:
   main-red-alert:
     name: Main Red Alert
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [ci-success]
     # Fires on the emergency lane (manual dispatch on main after an admin bypass
     # merge) and on the nightly full run, the thin queue's backstop (W05,

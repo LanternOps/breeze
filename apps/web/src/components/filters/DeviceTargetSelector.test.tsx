@@ -337,6 +337,32 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
     expect(onChange).toHaveBeenLastCalledWith({ type: 'groups', groupIds: ['p-1'] });
   });
 
+  it('an organization target that names a deleted group shows it, and unticking it removes it (#14313)', async () => {
+    serveGroups([{ id: 'g-1', name: 'Front desk', type: 'static' }]);
+    const onChange = vi.fn();
+    const onUnavailable = vi.fn();
+    render(
+      <DeviceTargetSelector
+        value={{ type: 'groups', groupIds: ['g-1', 'deleted-group'] }}
+        onChange={onChange}
+        orgId="org-1"
+        onUnavailableGroupsChange={onUnavailable}
+      />,
+    );
+    const deleted = await screen.findByTestId('group-checkbox-deleted-group');
+    expect(screen.getByTestId('group-unavailable-deleted-group')).toHaveTextContent('deleted-group');
+    expect(screen.queryByTestId('group-unavailable-g-1')).not.toBeInTheDocument();
+    fireEvent.click(deleted);
+    expect(onChange).toHaveBeenLastCalledWith({ type: 'groups', groupIds: ['g-1'] });
+    // The callback stays about partner groups.
+    expect(onUnavailable).not.toHaveBeenCalled();
+  });
+
+  it('a list the caller provides is not judged for an organization target', () => {
+    render(<DeviceTargetSelector value={{ type: 'groups', groupIds: ['g-1'] }} onChange={vi.fn()} orgId="org-1" groups={[]} />);
+    expect(screen.queryByTestId('group-unavailable-g-1')).not.toBeInTheDocument();
+  });
+
   it('does not offer the organization groups while the partner list loads after the owner changes', async () => {
     let releasePartner: (response: Response) => void = () => {};
     fetchMock.mockImplementation((url: string) => {

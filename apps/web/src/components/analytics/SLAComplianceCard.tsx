@@ -2,6 +2,8 @@ import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatPercent } from '@/lib/i18n/format';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
+import { EntityLink } from '../shared/EntityLink';
 
 /**
  * What the definition leaves out of the measurement. `maintenance` mirrors the
@@ -19,6 +21,8 @@ type SLAComplianceCardProps = {
   target?: number;
   /** Name of the SLA definition this card reports on. */
   definitionName?: string;
+  /** Whose definition it is; pass it only while all organizations are in view. */
+  organization?: { id: string; name: string };
   exclusions?: SlaExclusions;
 };
 
@@ -26,9 +30,11 @@ export default function SLAComplianceCard({
   uptime,
   target = 99.9,
   definitionName,
+  organization,
   exclusions
 }: SLAComplianceCardProps) {
   const { t } = useTranslation('reports');
+  const opens = useOpensRecords();
   const status = uptime === null
     ? null
     : uptime >= target ? 'compliant' : uptime >= target - 0.2 ? 'at-risk' : 'breach';
@@ -66,10 +72,15 @@ export default function SLAComplianceCard({
       className="flex h-full flex-col justify-between rounded-lg border bg-card p-4 shadow-xs"
       data-testid="analytics-sla-card"
     >
-      <div className="flex items-start justify-between">
-        <div>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
           <p className="text-sm font-semibold">{t('analytics.slaComplianceCard.title')}</p>
           {definitionName && <p className="text-xs text-muted-foreground">{definitionName}</p>}
+          {organization && (
+            <div className="truncate text-xs">
+              <EntityLink kind="org" id={opens.org ? organization.id : ''} name={organization.name} tone="muted" />
+            </div>
+          )}
         </div>
         {statusMeta && Icon && (
           <div className={cn('flex items-center gap-1 text-xs font-medium', statusMeta.className)}>

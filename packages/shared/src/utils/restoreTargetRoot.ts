@@ -78,10 +78,18 @@ function stricter(a: RestoreTargetClass, b: RestoreTargetClass): RestoreTargetCl
 
 /**
  * Whether `targetPath` needs `allowOverwriteOriginals`: anything but an
- * ordinary folder by `classifyRestoreTarget`, read for any kind of device
- * (the route, the wizard and the AI tool check before the device is known).
+ * ordinary folder by `classifyRestoreTarget`, read for any kind of device.
+ *
+ * On a device known to run Linux (`osType` 'linux') the macOS reading is left
+ * out: `/Volumes/<name>` is an ordinary folder there (#12747). The Windows
+ * reading stays, so a `C:\` meant for another device is still asked about.
+ * Without `osType`, or for any other value, the strictest reading applies.
  */
-export function isVolumeRootRestoreTarget(targetPath: string): boolean {
+export function isVolumeRootRestoreTarget(targetPath: string, osType?: string | null): boolean {
+  if (osType === 'linux') {
+    return classifyRestoreTarget(targetPath, 'windows') !== 'not-root'
+      || classifyRestoreTarget(targetPath, 'posix') !== 'not-root';
+  }
   return classifyRestoreTarget(targetPath) !== 'not-root';
 }
 

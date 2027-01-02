@@ -106,3 +106,55 @@ describe('two schedule-policies runs at the same time (#14964)', () => {
     expect(await scansPerDevice([onTheHour, quarterPast])).toEqual([1, 1]);
   });
 });
+
+describe('a run after minutes that had none', () => {
+  const TEN_PAST = new Date('2026-12-20T02:10:10.000Z');
+  const minutes = Array.from({ length: 16 }, (_, n) => new Date(Math.floor(TEN_PAST.getTime() / 60_000 - n) * 60_000));
+  const catchUp = (failed: string[] = []) => sys(() => processSchedulePolicies(TEN_PAST, () => minutes, failed));
+
+  async function scheduled() {
+    const t = await alertTenant();
+    const device = await alertDevice(t);
+    await alertPolicy(orgOwned(t), {
+      security: { scheduledScans: true }, assignments: [{ level: 'organization', targetId: t.orgId }],
+    });
+    await getTestDb().execute(sql`UPDATE configuration_policies SET updated_at = '2026-12-01'`);
+    await getTestDb().execute(sql`UPDATE config_policy_feature_links SET updated_at = '2026-12-01'`);
+    await getTestDb().execute(sql`UPDATE config_policy_assignments SET created_at = '2026-12-01'`);
+    return device;
+  }
+
+  runDb('queues the missed occurrence once, under its own time', async () => {
+    const device = await scheduled();
+    expect(await catchUp()).toEqual({ scheduledPolicies: 1, scansQueued: 1 });
+    // Finished before the next run: its start says that the occurrence was served.
+    await getTestDb().execute(sql`UPDATE security_scans SET status = 'completed', completed_at = now()`);
+    expect(await catchUp()).toEqual({ scheduledPolicies: 0, scansQueued: 0 });
+    expect(await scansPerDevice([device])).toEqual([1]);
+    const [row] = Array.from(await getTestDb().execute<{ at: string }>(sql`
+      SELECT to_char(started_at, 'YYYY-MM-DD HH24:MI:SS') AS at FROM security_scans`));
+    expect(row!.at).toBe('2026-12-20 02:00:00');
+  });
+
+  runDb('a policy that fails is named, and the others are scheduled', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = await scheduled();
+    const healthy = await scheduled();
+    // Its rows are refused by the database.
+    await getTestDb().execute(sql`ALTER TABLE security_scans ADD CONSTRAINT tmp_refuse_one CHECK (device_id <> ${sql.raw(`'${broken}'`)}::uuid) NOT VALID`);
+    try {
+      const failed: string[] = [];
+      expect(await catchUp(failed)).toEqual({ scheduledPolicies: 1, scansQueued: 1 });
+      expect(failed).toHaveLength(1);
+      expect(await scansPerDevice([broken, healthy])).toEqual([0, 1]);
+    } finally {
+      await getTestDb().execute(sql`ALTER TABLE security_scans DROP CONSTRAINT tmp_refuse_one`);
+    }
+  });
+
+  runDb('queues nothing for a policy that changed after the occurrence', async () => {
+    await scheduled();
+    await getTestDb().execute(sql`UPDATE config_policy_feature_links SET updated_at = '2026-12-20 02:05:00'`);
+    expect(await catchUp()).toEqual({ scheduledPolicies: 0, scansQueued: 0 });
+  });
+});

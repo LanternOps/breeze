@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { moveMock, mintMock, ssoMintMock, ssoOptionsMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
+const { moveMock, mintMock, sendSmsMock, mfaOptionsMock, ssoMintMock, ssoOptionsMock, fetchMock, canMock, orgState } = vi.hoisted(() => ({
   moveMock: vi.fn(),
   mintMock: vi.fn(),
+  sendSmsMock: vi.fn(),
+  mfaOptionsMock: vi.fn(),
   ssoMintMock: vi.fn(),
   ssoOptionsMock: vi.fn(),
   fetchMock: vi.fn(),
@@ -19,7 +21,7 @@ const { moveMock, mintMock, ssoMintMock, ssoOptionsMock, fetchMock, canMock, org
     fetchOrganizations: vi.fn(async () => undefined),
   },
 }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock, apiGetMfaEnrollmentOptions: mfaOptionsMock }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: typeof orgState) => unknown) => selector(orgState),
 }));
@@ -34,6 +36,7 @@ vi.mock('../../services/deviceActions', () => ({
 }));
 vi.mock('../../lib/mfaStepUp', () => ({
   mintStepUpGrant: mintMock,
+  sendStepUpSmsCode: sendSmsMock,
   StepUpMintError: class StepUpMintError extends Error {
     constructor(readonly code: string, message: string) {
       super(message);
@@ -293,8 +296,97 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     expect(screen.queryByTestId('move-org-stepup-code')).not.toBeInTheDocument();
   });
 
+  describe('with a text-message code', () => {
+    const options = (sms: boolean) => ({
+      success: true, options: { allowedMethods: { totp: true, sms, passkey: true }, phoneConfigured: true },
+    });
+    const send = () => userEvent.click(screen.getByTestId('move-org-stepup-send-sms'));
+    const submit = () => userEvent.click(screen.getByTestId('move-org-submit'));
+    async function toStepUp(props = {}) {
+      moveMock.mockRejectedValueOnce(stepUpDenial);
+      renderDialog(props);
+      await chooseTarget();
+      await submit();
+    }
+    beforeEach(() => {
+      sendSmsMock.mockResolvedValue(undefined);
+      mfaOptionsMock.mockResolvedValue(options(true));
+      fetchMock.mockImplementation(async (path: string) => ({
+        ok: true,
+        json: async () => {
+          if (path === '/users/me') return { mfaEnabled: true, mfaMethod: 'sms' };
+          if (path === '/auth/passkeys') return { passkeys: [] };
+          if (path.startsWith('/orgs/sites?organizationId=o2')) return { data: [{ id: 's2', name: 'Site Two', orgId: 'o2' }] };
+          return {};
+        },
+      }));
+    });
+
+    it.each([
+      ['found by the dialog', {}],
+      ['known to the caller', { passkeyCount: 0, mfaMethod: 'sms' }],
+    ])('sends one on request and mints with it, the factors %s', async (_from, props) => {
+      await toStepUp(props);
+      await screen.findByTestId('move-org-stepup-send-sms');
+      expect(sendSmsMock).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('move-org-stepup-code')).toBeNull();
+      expect(screen.getByTestId('move-org-submit')).toBeDisabled();
+      await send();
+      await userEvent.type(await screen.findByLabelText('Text-message code'), '123456');
+      mintMock.mockResolvedValueOnce('sms-grant');
+      moveMock.mockResolvedValueOnce({ success: true, device: null });
+      await submit();
+      await waitFor(() => expect(moveMock).toHaveBeenCalledTimes(2));
+      expect(mintMock).toHaveBeenCalledWith({
+        operation: 'device_move_org', resource: RESOURCE, reauth: { method: 'sms', code: '123456' },
+      });
+      expect(moveMock.mock.calls[1][1]).toMatchObject({ stepUpGrant: 'sms-grant' });
+    });
+
+    it('does not talk about an authenticator app when the code is wrong', async () => {
+      await toStepUp();
+      await screen.findByTestId('move-org-stepup-send-sms');
+      await send();
+      await userEvent.type(await screen.findByTestId('move-org-stepup-code'), '111111');
+      mintMock.mockRejectedValueOnce(Object.assign(new Error('raw'), { responseCode: 'mfa_proof_invalid' }));
+      await submit();
+      expect(await screen.findByTestId('move-org-error')).toHaveTextContent('Verification was not accepted. Try again.');
+      expect(screen.getByTestId('move-org-stepup-code')).toBeInTheDocument();
+    });
+
+    it('asks for a new one after a move that used it failed', async () => {
+      await toStepUp();
+      await screen.findByTestId('move-org-stepup-send-sms');
+      await send();
+      await userEvent.type(await screen.findByTestId('move-org-stepup-code'), '123456');
+      mintMock.mockResolvedValueOnce('sms-grant');
+      moveMock.mockRejectedValueOnce(Object.assign(new Error('Server error'), { status: 500 }));
+      await submit();
+      await screen.findByTestId('move-org-error');
+      expect(screen.queryByTestId('move-org-stepup-code')).toBeNull();
+      await send();
+      expect(await screen.findByTestId('move-org-stepup-code')).toHaveValue('');
+    });
+
+    it('is the Breeze factor beside single sign-on', async () => {
+      ssoOptionsMock.mockResolvedValue([{ id: 'keycloak', name: 'Keycloak' }]);
+      await toStepUp();
+      await screen.findByTestId('move-org-stepup-sso');
+      expect(screen.queryByTestId('move-org-stepup-send-sms')).toBeNull();
+      await userEvent.selectOptions(screen.getByTestId('move-org-stepup-method'), '');
+      expect(screen.getByTestId('move-org-stepup-send-sms')).toBeInTheDocument();
+    });
+
+    it('is not offered when the policy does not allow SMS', async () => {
+      mfaOptionsMock.mockResolvedValue(options(false));
+      await toStepUp({ passkeyCount: 0, mfaMethod: 'sms' });
+      await screen.findByTestId('move-org-no-factor');
+      expect(screen.queryByTestId('move-org-submit')).toBeNull();
+    });
+  });
+
   it('a password-only account is only blocked after the server requests step-up', async () => {
-    renderDialog({ passkeyCount: 0, mfaMethod: 'sms' });
+    renderDialog({ passkeyCount: 0, mfaMethod: null });
     moveMock.mockRejectedValueOnce(stepUpDenial);
     await chooseTarget();
     await userEvent.click(screen.getByTestId('move-org-submit'));

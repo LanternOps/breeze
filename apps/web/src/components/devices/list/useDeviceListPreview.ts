@@ -1,9 +1,8 @@
 /**
  * Whether a page mounts the shared device list (`DeviceListView`) in place of
- * its own table. Always yes since the new device list became generally
- * available (#13852 W3a4; the `device_list_v2` preview key is gone). The pages
- * that still carry their old table behind this answer lose it, and this hook,
- * in W3b.
+ * its own table. Always yes. Only two pages still ask, and carry an old table
+ * behind the answer "no": `RemoteDeviceLauncherPage.tsx` and
+ * `QuarantinedDevices.tsx`. The hook goes when the last of them stops asking.
  */
 export function useDeviceListPreview(): { available: boolean; settled: boolean } {
   return { available: true, settled: true };

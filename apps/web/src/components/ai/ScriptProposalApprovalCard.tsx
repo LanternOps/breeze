@@ -6,52 +6,13 @@ import { useScriptProposal } from '@/hooks/useScriptProposal';
 import { overrideRunScriptProposal, requestScriptProposalChanges } from '@/lib/api/scriptProposals';
 import { ActionError } from '@/lib/runAction';
 import { configureMonacoLoader } from '@/lib/monacoLoader';
-import { formatRemaining, REVIEW_VERDICT_KEY } from './scriptProposalWords';
+import {
+  ProposalAcknowledgeRequirement, ProposalDevices, ProposalExpiry, ProposalField, ProposalFindings, ProposalLanguage, ProposalLinksInNewTab, ProposalNoReview,
+  ProposalRisk, ProposalRunFacts, ProposalRunState, ProposalSavedScript, ProposalScanHits, ProposalVerdict, readProposalReview, useProposalStatusLabel,
+} from '../scripts/ScriptProposalParts';
 import SaveProposalToLibraryDialog from './SaveProposalToLibraryDialog';
 
 const COLLAPSE_AFTER_LINES = 40;
-
-const RISK_CLASS: Record<string, string> = {
-  low: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
-  medium: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
-  high: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200',
-  critical: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
-};
-
-const VERIFICATION_KEY_BY_OUTCOME: Record<string, string> = {
-  pending: 'ai:scriptProposal.verificationPending',
-  verified: 'ai:scriptProposal.verified',
-  verification_failed: 'ai:scriptProposal.verificationFailed',
-  unknown: 'ai:scriptProposal.verificationUnknown',
-};
-
-/** Statuses a proposal only reaches once it has been dispatched to a device. */
-const RAN_STATUSES = new Set(['executed', 'verified', 'verification_failed', 'promoted']);
-
-/** The pre-run line for a proposal that has not run, by lifecycle status.
- *  Anything not listed (rejected, expired, superseded, ...) can no longer run. */
-const NOT_RUN_KEY_BY_STATUS: Record<string, string> = {
-  proposed: 'ai:scriptProposal.notRunAwaitingReview',
-  reviewed: 'ai:scriptProposal.notRunReviewed',
-  approved: 'ai:scriptProposal.notRunApproved',
-};
-
-/**
- * The run/verification line (#10399). The detail read reports outcome
- * `pending` for EVERY proposal that has not verified — including one that
- * never ran — so `pending` with no run and a pre-run status reads as "not run
- * yet", not "Verification pending" (a post-run state).
- */
-function runStateLine(
-  status: string,
-  executionCount: number,
-  outcome: string,
-): { outcome: string; key: string } {
-  if (outcome === 'pending' && executionCount === 0 && !RAN_STATUSES.has(status)) {
-    return { outcome: 'not_run', key: NOT_RUN_KEY_BY_STATUS[status] ?? 'ai:scriptProposal.notRun' };
-  }
-  return { outcome, key: VERIFICATION_KEY_BY_OUTCOME[outcome] ?? 'ai:scriptProposal.verificationUnknown' };
-}
 
 export interface ScriptProposalApprovalCardProps {
   proposalId: string;
@@ -66,38 +27,6 @@ export interface ScriptProposalApprovalCardProps {
   onChanged?: () => void;
   /** When set, the load-failure alert gets a dismiss button that calls this. */
   onDismissError?: () => void;
-}
-
-/** `cap('info') -> 'Info'` — matches the `severity<Cap>` i18n key suffix. */
-function cap(s: string): string {
-  return s.length === 0 ? s : s[0].toUpperCase() + s.slice(1);
-}
-
-/** Renders the author's Zod-union verification claim as one sentence. Falls
- *  back to the raw `kind` for a shape this hasn't been taught yet — never
- *  throws on an unrecognized union member. */
-function describeClaim(claim: unknown): string {
-  if (!claim || typeof claim !== 'object') return String(claim ?? '');
-  const obj = claim as Record<string, unknown>;
-  const kind = typeof obj.kind === 'string' ? obj.kind : 'unknown';
-  const name = typeof obj.name === 'string' ? obj.name : undefined;
-  const path = typeof obj.path === 'string' ? obj.path : undefined;
-  switch (kind) {
-    case 'service_running':
-      return name ? `Service "${name}" is running` : 'A service is running';
-    case 'process_running':
-      return name ? `Process "${name}" is running` : 'A process is running';
-    case 'file_exists':
-      return path ? `File "${path}" exists` : 'A file exists';
-    case 'registry_value':
-      return path ? `Registry value at "${path}" matches the expected value` : 'A registry value matches';
-    case 'exit_code':
-      return 'The script exits with code 0';
-    case 'none':
-      return 'No automated verification';
-    default:
-      return kind;
-  }
 }
 
 /**
@@ -153,7 +82,12 @@ function ReadOnlyScript({ language, content }: { language: string; content: stri
   );
 }
 
-export default function ScriptProposalApprovalCard({
+/** One card per proposal: what was read, typed or acknowledged for one is never shown with another. */
+export default function ScriptProposalApprovalCard(props: ScriptProposalApprovalCardProps) {
+  return <ProposalCard key={props.proposalId} {...props} />;
+}
+
+function ProposalCard({
   proposalId,
   onApprove,
   onReject,
@@ -163,6 +97,7 @@ export default function ScriptProposalApprovalCard({
 }: ScriptProposalApprovalCardProps) {
   const { t } = useTranslation(['ai', 'approvals', 'common']);
   const { data, loading, error, errorStatus, reload } = useScriptProposal(proposalId);
+  const statusLabel = useProposalStatusLabel();
   const [acked, setAcked] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -203,7 +138,7 @@ export default function ScriptProposalApprovalCard({
       // 401 lets the auth redirect handle it; any non-ActionError needs its
       // own surface because runAction only toasts the ones it produced.
       if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) setNoteError(String(err));
+      if (!(err instanceof ActionError)) setNoteError(t('threatActions:send.failed'));
     } finally {
       setSubmitting(false);
     }
@@ -226,13 +161,14 @@ export default function ScriptProposalApprovalCard({
         reload();
         return;
       }
-      setOverrideError(err instanceof Error ? err.message : String(err));
+      setOverrideError(t('threatActions:send.failed'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) return <div data-testid="script-proposal-loading">{t('common:states.loading')}</div>;
+  // Before the first read starts there is neither an answer nor an error.
+  if (loading || (!data && !error)) return <div data-testid="script-proposal-loading">{t('common:states.loading')}</div>;
   if (error || !data) {
     // Never surface the API's error code. 404 and 403 read the same on purpose:
     // the viewer is not told whether the proposal is missing or not theirs.
@@ -259,124 +195,55 @@ export default function ScriptProposalApprovalCard({
     );
   }
 
-  const tier = data.review?.riskTier ?? data.proposal.riskTier ?? 'medium';
-  const runState = runStateLine(data.proposal.status, data.executions.length, data.verification.outcome);
-  const verdict = data.review?.recommendedAction ?? null;
-  const verdictKey = verdict ? REVIEW_VERDICT_KEY[verdict] : undefined;
   // #10954: no verdict exists, so there is no risk tier or summary to show, and
   // the normal decision footer has no intent behind it.
-  const reviewFailure = data.reviewFailure ?? null;
+  const { failure: reviewFailure, review, riskTier } = readProposalReview(data);
   const reviewFailed = data.proposal.status === 'review_failed';
   const canOverrideRun = reviewFailed && data.viewer.canOverrideRun;
   const canOverrideSave = reviewFailed && data.viewer.canOverrideSave;
   const overrideBlockedByStrict = strictHits.length > 0 && (!allAcked || !data.viewer.canAcknowledge);
 
   return (
+    <ProposalLinksInNewTab>
     <section data-testid="script-proposal-card" className="rounded-lg border border-border p-4">
       {/* Risk band + reviewer summary */}
-      {reviewFailure ? (
-        <div
-          data-testid="script-proposal-review-failed-band"
-          className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200"
-        >
-          {reviewFailure.humanApproved ? t('ai:scriptProposal.overrideApproved') : t('ai:scriptProposal.reviewFailedTitle')}
-        </div>
-      ) : (
-        <div
-          data-testid={`script-proposal-risk-${tier}`}
-          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${RISK_CLASS[tier] ?? RISK_CLASS.medium}`}
-        >
-          {t(/* i18n-dynamic */ `approvals:risk.${tier}`)}
-        </div>
-      )}
-      {verdict && verdictKey && (
-        // #10399: the reviewer's recommendation in words. Without it a
-        // "changes" verdict was visible only by inference from the findings.
-        <p data-testid="script-proposal-review-verdict" data-verdict={verdict} className="mt-2 text-sm font-medium">
-          {t(/* i18n-dynamic */ verdictKey)}
-        </p>
-      )}
-      {data.review?.summary && !reviewFailure && (
-        <p data-testid="script-proposal-summary" className="mt-2 text-sm">
-          {data.review.summary}
-        </p>
-      )}
-
-      {/* Author's claims */}
-      <dl className="mt-3 grid gap-2 text-sm">
-        <div>
-          <dt className="text-xs text-muted-foreground">{t('ai:scriptProposal.goal')}</dt>
-          <dd data-testid="script-proposal-goal">{data.proposal.goal}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">{t('ai:scriptProposal.expectedEffect')}</dt>
-          <dd data-testid="script-proposal-expected-effect">{data.proposal.expectedEffect}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">{t('ai:scriptProposal.verificationClaim')}</dt>
-          <dd data-testid="script-proposal-verification">{describeClaim(data.proposal.verification)}</dd>
-        </div>
-        {data.proposal.rollbackNote && (
-          <div>
-            <dt className="text-xs text-muted-foreground">{t('ai:scriptProposal.rollback')}</dt>
-            <dd data-testid="script-proposal-rollback">{data.proposal.rollbackNote}</dd>
-          </div>
-        )}
-      </dl>
-
-      {/* Reviewer findings */}
-      {(data.review?.findings.length ?? 0) > 0 && (
-        <div className="mt-3">
-          <p className="text-xs text-muted-foreground">{t('ai:scriptProposal.findings')}</p>
-          <ul className="mt-1 space-y-1">
-            {data.review!.findings.map((f, i) => (
-              <li key={i} data-testid={`script-proposal-finding-${i}`} data-severity={f.severity} className="text-sm">
-                <span className="font-semibold">
-                  {t(/* i18n-dynamic */ `ai:scriptProposal.severity${cap(f.severity)}`)}
-                </span>{' '}
-                {f.text}
-                {typeof f.lineRef === 'number' ? ` (L${f.lineRef})` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Advisory chips — labelled advisory because NOTHING enforces
-          blastRadius; it is the reviewer's judgment, not a guardrail. */}
-      {(data.review?.blastRadius.length ?? 0) > 0 && (
-        <div data-testid="script-proposal-blast-radius" className="mt-3 flex flex-wrap items-center gap-1">
-          <span className="text-xs text-muted-foreground">{t('ai:scriptProposal.blastRadius')}</span>
-          {data.review!.blastRadius.map((b) => (
-            <span key={b} className="rounded bg-muted px-2 py-0.5 text-xs">
-              {b}
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="mt-2 flex flex-wrap items-center gap-1">
-        <span className="text-xs text-muted-foreground">{t('ai:scriptProposal.touches')}</span>
-        {data.proposal.touchClasses.map((c) => (
-          <span key={c} data-testid={`script-proposal-touch-${c}`} className="rounded bg-muted px-2 py-0.5 text-xs">
-            {c}
+      <div className="flex flex-wrap items-center gap-2">
+        {reviewFailure && (
+          <span
+            data-testid="script-proposal-review-failed-band"
+            className="inline-flex rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200"
+          >
+            {reviewFailure.humanApproved ? t('ai:scriptProposal.overrideApproved') : t('ai:scriptProposal.reviewFailedTitle')}
           </span>
-        ))}
+        )}
+        {riskTier && <ProposalRisk tier={riskTier} />}
+        {/* The band above says it already. */}
+        {!(reviewFailed && reviewFailure) && (
+          <span data-testid="script-proposal-status" className="rounded-full border px-2 py-0.5 text-xs font-medium">{statusLabel(data.proposal.status)}</span>
+        )}
+      </div>
+      <div className="mt-2 space-y-2">
+        <ProposalVerdict verdict={review?.recommendedAction} />
+        {review?.summary && <p data-testid="script-proposal-summary" className="text-sm">{review.summary}</p>}
+        {!review && !reviewFailure && <ProposalNoReview />}
       </div>
 
-      {/* Devices */}
-      <div className="mt-3">
-        <span className="text-xs text-muted-foreground">{t('ai:scriptProposal.devices')}</span>
-        <div data-testid="script-proposal-devices" className="mt-1 flex flex-wrap gap-1">
-          {data.devices.map((d) => (
-            <span key={d.id} data-testid={`script-proposal-device-${d.id}`} className="rounded bg-muted px-2 py-0.5 text-xs">
-              {d.hostname}
-            </span>
-          ))}
-        </div>
+      <dl className="mt-3 grid gap-2 text-sm">
+        <ProposalField label={t('ai:scriptProposal.goal')} testId="script-proposal-goal">{data.proposal.goal}</ProposalField>
+        <ProposalField label={t('ai:scriptProposal.expectedEffect')} testId="script-proposal-expected-effect">{data.proposal.expectedEffect}</ProposalField>
+        <ProposalRunFacts detail={data} />
+      </dl>
+      <ProposalScanHits proposal={data.proposal} />
+      <ProposalFindings review={data.review} />
+
+      <div className="mt-3 text-sm" data-testid="script-proposal-devices">
+        <h3 className="font-medium">{t('ai:scriptProposal.devices')}</h3>
+        <ProposalDevices devices={data.devices} />
       </div>
 
       {/* Body — read-only Monaco, collapsed past COLLAPSE_AFTER_LINES lines */}
       <div className="mt-3">
+        <ProposalLanguage language={data.proposal.language} />
         <div
           data-testid="script-proposal-body"
           data-collapsed={String(collapsed)}
@@ -400,11 +267,7 @@ export default function ScriptProposalApprovalCard({
       {strictHits.length > 0 && (
         <fieldset className="mt-3 rounded-md border border-border p-2" data-testid="script-proposal-acknowledgements">
           <legend className="px-1 text-xs font-medium">{t('ai:scriptProposal.acknowledgeTitle')}</legend>
-          {!data.viewer.canAcknowledge && (
-            <p data-testid="script-proposal-ack-requirement" className="text-xs text-amber-700 dark:text-amber-300">
-              {t('ai:scriptProposal.acknowledgeRequirement')}
-            </p>
-          )}
+          <ProposalAcknowledgeRequirement viewer={data.viewer} />
           {strictHits.map((hit, i) => (
             <label key={hit} className="flex items-start gap-2 text-sm">
               <input
@@ -430,16 +293,24 @@ export default function ScriptProposalApprovalCard({
         </fieldset>
       )}
 
-      <p data-testid="script-proposal-expiry" className="mt-3 text-xs text-muted-foreground">
-        {t('ai:scriptProposal.expiresIn', { duration: formatRemaining(data.proposal.expiresAt) })}
-      </p>
+      <p className="mt-3"><ProposalExpiry proposal={data.proposal} className="text-xs text-muted-foreground" /></p>
 
-      {/* Run / verification state — makes the reason Save-to-library is
-          absent visible instead of mysterious, and says plainly when the
-          proposal has not run at all (#10399). */}
-      <p data-testid="script-proposal-verification-state" data-outcome={runState.outcome} className="mt-1 text-xs text-muted-foreground">
-        {t(/* i18n-dynamic */ runState.key)}
-      </p>
+      {/* Says why Save to library is not there, and plainly when the script has not run (#10399). */}
+      <ProposalRunState detail={data} />
+      {data.proposal.promotedScriptId && <p className="mt-1 text-sm"><ProposalSavedScript scriptId={data.proposal.promotedScriptId} /></p>}
+
+      {/* The page reads what this card read: who got here may open it. */}
+      <a
+        data-testid="script-proposal-open-page"
+        href={`/ai-script-proposals/${proposalId}`}
+        // Beside the card: a note typed here is not lost.
+        target="_blank"
+        rel="noopener"
+        className="mt-1 inline-block text-sm font-medium text-primary hover:underline"
+      >
+        {t('ai:scriptProposal.openPage')}{' '}
+        <span className="sr-only">{t('ai:scriptProposal.opensInNewTab')}</span>
+      </a>
 
       {/* #10954: the failure, next to what a person may do about it. Not gated
           on readOnly: the deep link is exactly where such a proposal is opened,
@@ -608,5 +479,6 @@ export default function ScriptProposalApprovalCard({
         />
       )}
     </section>
+    </ProposalLinksInNewTab>
   );
 }

@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "No se pudo eliminar la asignación de inquilinos",
-      "loadStatus": "No se pudo cargar el estado de la organización.",
       "saveMapping": "No se pudo guardar la asignación de inquilinos",
       "copyConsent": "No se pudo copiar: seleccione URL manualmente",
       "enableAi": "No se pudo habilitar AI para Office",
@@ -284,6 +283,8 @@
     },
     "title": "Organizaciones clientes",
     "description": "Aprovisiona Breeze AI for Office por organización cliente: asigna el tenant de Entra, otorga el consentimiento del administrador, habilita la política e implementa el complemento.",
+    "object": "organizaciones",
+    "search": "Buscar por organización o ID del inquilino de Entra",
     "columns": {
       "aiEnabled": "AI habilitado",
       "entraTenant": "Inquilino de Entra",
@@ -435,7 +436,6 @@
     "errors": {
       "flag": "No se pudo marcar la sesión",
       "unflag": "No se pudo desmarcar la sesión",
-      "load": "No se pudieron cargar las sesiones.",
       "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas.",
       "users": "No se pudieron cargar los usuarios, por lo que aquí no se puede elegir ninguno.",
       "loadTranscript": "No se pudo cargar la transcripción de la sesión."
@@ -449,6 +449,8 @@
     "from": "De",
     "to": "A",
     "flaggedOnly": "Sólo marcado",
+    "label": "Sesiones de usuarios finales",
+    "object": "sesiones",
     "columns": {
       "started": "Iniciado",
       "title": "Título",
@@ -459,8 +461,6 @@
     "untitled": "Sin título",
     "flagged": "Marcado",
     "empty": "Ninguna sesión de cliente AI coincide con los filtros",
-    "pagination": "{{from}}–{{to}} de {{total}}",
-    "prev": "Anterior",
     "transcriptTitle": "Transcripción de la sesión",
     "untitledSession": "Sesión sin título",
     "flagReason": "Motivo de la bandera: {{reason}}",
@@ -492,7 +492,6 @@
     "org": "organización",
     "errors": {
       "delete": "No se pudo eliminar la plantilla",
-      "load": "No se pudieron cargar las plantillas.",
       "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas.",
       "update": "No se pudo actualizar la plantilla",
       "create": "No se pudo crear la plantilla"
@@ -505,6 +504,9 @@
     "title": "Plantillas de aviso",
     "description": "Se muestra en el selector de chat vacío del complemento. Las plantillas de \"Todas las organizaciones\" llegan a todas las organizaciones cliente; Plantillas de organización solo suyas.",
     "newTemplate": "Nueva plantilla",
+    "object": "plantillas",
+    "search": "Buscar por nombre, descripción, categoría u organización",
+    "none": "Aún no hay plantillas",
     "columns": {
       "scope": "Alcance",
       "apps": "Aplicaciones",
@@ -517,6 +519,8 @@
       "message": "¿Eliminar \"{{name}}\"? Desaparece inmediatamente del selector de plantillas del complemento."
     },
     "editTemplate": "Editar plantilla",
+    "viewTemplate": "Ver plantilla",
+    "linkFailed": "No se pudo abrir la plantilla de este enlace. Es posible que ya no exista o que no tenga acceso a ella.",
     "categoryPlaceholder": "p.ej. finanzas",
     "promptBody": "cuerpo rápido",
     "partnerWide": "Todas las organizaciones (en todo el socio)",
@@ -610,6 +614,8 @@
     "unavailable": "Esta propuesta ya no está disponible. Puede que ya se haya decidido, haya caducado o pertenezca a otra organización.",
     "loadFailed": "No se pudo cargar esta propuesta. Inténtalo de nuevo en un momento.",
     "title": "Script creado por IA",
+    "openPage": "Abrir la propuesta",
+    "opensInNewTab": "(se abre en una pestaña nueva)",
     "goal": "Objetivo",
     "expectedEffect": "Efecto esperado",
     "verificationClaim": "Cómo se verificará",
@@ -643,6 +649,7 @@
     "reviewVerdictApprove": "El revisor recomienda aprobar",
     "reviewVerdictChanges": "El revisor recomienda cambios",
     "reviewVerdictReject": "El revisor recomienda rechazar",
+    "reviewVerdictOther": "El revisor recomienda: {{verdict}}",
     "promoteDescription": "Descripción (opcional)",
     "ownerScopeOrganization": "Solo esta organización",
     "ownerScopePartner": "Todas las organizaciones de este partner",
@@ -980,6 +987,10 @@
       "needsYouApprovals_other": "{{count}} esperan tu aprobación",
       "threadPaused": "Wisp está en pausa. Reanúdalo desde el encabezado para seguir conversando.",
       "threadEnded": "Este permiso terminó. Inicia uno nuevo para hablar con Wisp.",
+      "endedConversations": "Tus conversaciones con este permiso",
+      "endedConversationsEmpty": "No tuviste ninguna conversación con Wisp con este permiso.",
+      "endedConversationsFailed": "No se pudieron cargar tus conversaciones",
+      "endedConversationsOlder": "Mostrar conversaciones anteriores",
       "threadOpening": "Abriendo la conversación…",
       "threadOpenFailed": "No se pudo abrir la conversación.",
       "threadMoved": "El panel lateral ya no muestra esta conversación.",
@@ -1356,6 +1367,13 @@
       "partnerEnforced_one": "{{display}} conversación en sus organizaciones debe eliminarse con este período; sus mensajes se eliminarán en la próxima ejecución nocturna.",
       "partnerEnforced_other": "{{display}} conversaciones en sus organizaciones deben eliminarse con este período; sus mensajes se eliminarán en la próxima ejecución nocturna."
     }
+  },
+  "conversationDrawer": {
+    "untitled": "Conversación sin título",
+    "loadFailed": "No se pudo cargar la conversación",
+    "notFound": "Esta conversación ya no está disponible para ti.",
+    "empty": "Esta conversación no tiene mensajes.",
+    "titlesFailed": "No se pudieron cargar algunos títulos de conversaciones. La lista muestra sus ID en su lugar."
   },
   "aiErrorBanner": {
     "timedOut": "Esta respuesta agotó el tiempo de espera",

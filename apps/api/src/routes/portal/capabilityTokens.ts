@@ -1,14 +1,12 @@
 /**
  * Purpose-bound portal capability tokens: invite and password reset (portal
- * registration W2, spec §6 invariant 7).
+ * registration W2, spec §6 invariant 7), and the self-registration link (W6).
  *
- * Before W2 the invite token stored only the portal user id and was read and
- * deleted in two separate steps, and the reset token stored `{userId}`. A
- * token is now bound to everything that must still hold when it is used —
+ * A token is bound to everything that must still hold when it is used —
  * `{ v: 2, purpose, portalUserId, orgId, email, authEpoch }` — and is:
- *   - consumed ATOMICALLY: a Lua GET+DEL on Redis, a get+delete in one
- *     synchronous tick in memory, so a double-click or a second tab gets
- *     nothing (exactly one activation);
+ *   - kept in `mail_links` (services/mailLinks) under its SHA-256, encrypted, and
+ *     used up ATOMICALLY, so a double-click or a second tab gets nothing
+ *     (exactly one activation);
  *   - re-validated against the row at consume (`validatePortalCapability`):
  *     the same org, the same address, the same durable `auth_epoch`, the right
  *     lifecycle state, an org whose access policy still allows password
@@ -17,44 +15,30 @@
  *     epoch and so invalidates every earlier token; resending to an
  *     already-invited row does not (both links stay valid until one is used).
  *
- * Storage keys and TTLs are unchanged (`PORTAL_REDIS_KEYS.inviteToken /
- * resetToken`, 7 d / 1 h), so a token issued by the previous release is still
- * found. Legacy handling (W2 plan decision D3, docs/superpowers/plans/portal/
- * 2026-11-08-portal-registration-options-w02-account-foundations.md): a legacy
- * `{portalUserId}` invite is accepted once for an `invited`, password-eligible,
- * browser-granted row in an active org, because invites live 7 days and
- * rejecting them would break every in-flight invite on deploy; a legacy
- * `{userId}` reset is always refused (1 h TTL, the user just asks again).
- * TODO(W3): remove the legacy-invite branch once every pre-W2 invite has
- * expired (7-day TTL after this deploys).
+ * TOKENS OF EARLIER VERSIONS are in Redis and keep working: a token that is not
+ * in `mail_links` is looked up there. See services/mailLinks/redisLinks.ts for
+ * when that part can go. Forms:
+ *   - `portal:invite:sealed:<sha256>`, `portal:reset:sealed:<sha256>`,
+ *     `portal:self-register:sealed:<sha256>`: sealed by the API
+ *     (services/serverSealedGrant.ts) and bound to their storage key;
+ *   - `portal:invite:<sha256>`, unsealed. Such invites are sealed once at API
+ *     start (services/cachedInviteSealing.ts); one is honoured only until that
+ *     step has finished or a fixed time after a sealing version first started,
+ *     whichever is first (services/cachedInviteSealingState.ts). An unsealed
+ *     reset is refused like an unknown token;
+ *   - a pre-W2 `{portalUserId}` invite, accepted once for an `invited`,
+ *     password-eligible, browser-granted row in an active org, and a pre-W2
+ *     `{userId}` reset, always refused.
+ * A process that keeps its portal state in memory (`PORTAL_USE_REDIS` false) never
+ * has any of these: they would not have survived its restart.
  *
- * Every stored value is additionally sealed by the API
- * (services/serverSealedGrant.ts, purposes `portal-password-reset` and
- * `portal-invite`) and bound to its own storage key, so a route only honours a
- * token the API issued for that token. An unsealed reset value — including
- * one issued before sealing — is refused like an unknown token; the user
- * requests a new link. Invites live 7 days, so the invites stored before
- * sealing are sealed once at API start (services/cachedInviteSealing.ts); an
- * unsealed invite is honoured only until that step has finished or a fixed
- * time after this version first started, whichever is first
- * (services/cachedInviteSealingState.ts). Every value
- * refused because the API did not seal it is audited
+ * Every value refused because the API did not write it is audited
  * (`portal.auth.capability.refused`, no account named).
- *
- * Sealed values are written under their own keys (`portal:invite:sealed:<sha256>`,
- * `portal:reset:sealed:<sha256>`; serverSealedGrant `sealedGrantKey`), which a
- * release before sealing never reads: during a rolling deploy or after a
- * rollback it finds no such token instead of consuming (GET+DEL) a value it
- * cannot parse. The readers here look under the earlier key first, then the
- * sealed one.
  *
  * W4 (Sign in with Microsoft, plan Task 7): an invite can also be accepted
  * through Microsoft. The OIDC start PEEKS the invite (no consume), its state
  * carries only the token's sha256, and the callback consumes by that hash and
  * validates with `{ requirePasswordMethod: false }`.
- *
- * The backend is Redis when `PORTAL_USE_REDIS`, otherwise the in-memory maps
- * in ./helpers — the same mutually exclusive switch as sessions.
  */
 import { createHash } from 'crypto';
 import { nanoid } from 'nanoid';
@@ -63,7 +47,8 @@ import { eq } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import { organizations, portalUsers } from '../../db/schema';
 import { getRedis } from '../../services/redis';
-import { openServerSealedGrant, sealedGrantKey, sealServerSealedGrant, takeStoredGrant, type ServerSealedGrantPurpose, type ServerSealedGrantRefusal } from '../../services/serverSealedGrant';
+import { createMailLink, peekMailLink, takeMailLink, type MailClaim, type MailLinkRead } from '../../services/mailLinks/store';
+import { openServerSealedGrant, sealServerSealedGrant, takeStoredGrant, type ServerSealedGrantPurpose, type ServerSealedGrantRefusal } from '../../services/serverSealedGrant';
 import { unsealedInvitesRefused } from '../../services/cachedInviteSealingState';
 import { createAuditLogAsync } from '../../services/auditService';
 import { ANONYMOUS_ACTOR_ID } from '../../services/auditEvents';
@@ -71,28 +56,8 @@ import { runOutsideAuditRequestTracking } from '../../services/auditRequestTrack
 import { getActiveOrgTenant } from '../../services/tenantStatus';
 import { isPasswordEligible } from '../../services/portalAccountState';
 import { portalUserHasIdentitySql } from '../../services/portalUserIdentities';
-import {
-  INVITE_TTL_MS,
-  INVITE_TTL_SECONDS,
-  PORTAL_INVITE_TOKEN_CAP,
-  PORTAL_REDIS_KEYS,
-  PORTAL_RESET_TOKEN_CAP,
-  PORTAL_USE_REDIS,
-  PORTAL_SELF_REGISTER_TOKEN_CAP,
-  RESET_TTL_MS,
-  RESET_TTL_SECONDS,
-  SELF_REGISTER_TTL_MS,
-  SELF_REGISTER_TTL_SECONDS,
-} from './schemas';
-import {
-  capMapByOldest,
-  luaGetDel,
-  normalizeEmail,
-  portalInviteTokens,
-  portalResetTokens,
-  portalSelfRegisterTokens,
-  type PortalTokenEntry,
-} from './helpers';
+import { PORTAL_REDIS_KEYS, PORTAL_USE_REDIS } from './schemas';
+import { luaGetDel, normalizeEmail } from './helpers';
 import { isPasswordSignInAllowedForOrg } from './browserSession';
 
 export type PortalCapabilityPurpose = 'invite' | 'reset';
@@ -166,16 +131,22 @@ export function isPortalInviteGrantKey(key: string): boolean {
   return PORTAL_INVITE_KEY.test(key);
 }
 
-/**
- * `key`: where a token is written (and what its seal is bound to); `legacyKey`:
- * where a release before sealing wrote it, still read first.
- */
-function storage(purpose: PortalCapabilityPurpose) {
-  const legacyKey = purpose === 'invite' ? PORTAL_REDIS_KEYS.inviteToken : PORTAL_REDIS_KEYS.resetToken;
-  const key = (tokenHash: string) => sealedGrantKey(legacyKey(tokenHash));
-  return purpose === 'invite'
-    ? { key, legacyKey, ttlSeconds: INVITE_TTL_SECONDS, ttlMs: INVITE_TTL_MS, map: portalInviteTokens, cap: PORTAL_INVITE_TOKEN_CAP }
-    : { key, legacyKey, ttlSeconds: RESET_TTL_SECONDS, ttlMs: RESET_TTL_MS, map: portalResetTokens, cap: PORTAL_RESET_TOKEN_CAP };
+/** Where an earlier version kept a token: this key first, then its sealed form (`takeStoredGrant`). */
+const redisKey = (purpose: PortalCapabilityPurpose, tokenHash: string): string =>
+  purpose === 'invite' ? PORTAL_REDIS_KEYS.inviteToken(tokenHash) : PORTAL_REDIS_KEYS.resetToken(tokenHash);
+
+const linkPurpose = (purpose: PortalCapabilityPurpose) =>
+  purpose === 'invite' ? 'portal_invite' as const : 'portal_password_reset' as const;
+
+/** Null when the link is not there: only then is an earlier version's store asked. */
+function fromLink(
+  purpose: PortalCapabilityPurpose,
+  link: MailLinkRead,
+  door: CapabilityDoor,
+  meta: CapabilityRequestMeta,
+): { capability: ConsumedCapability | null } | null {
+  if (link.status === 'missing') return null;
+  return { capability: link.status === 'ok' ? shapeCapability(purpose, link.claims) : refuseUnverified(purpose, 'signature', door, meta) };
 }
 
 /** The shared Lua GET+DEL (./helpers `luaGetDel`): exactly one concurrent consumer sees the value. */
@@ -183,43 +154,48 @@ async function consumeFromRedis(redis: Redis, key: string): Promise<string | nul
   return luaGetDel(redis, key);
 }
 
-function consumeFromMemory(map: Map<string, PortalTokenEntry>, tokenHash: string): string | null {
-  // get + delete in one synchronous tick: no await between them.
-  const entry = map.get(tokenHash);
-  map.delete(tokenHash);
-  if (!entry || entry.expiresAt.getTime() <= Date.now()) return null;
-  return entry.payload;
+const capabilityClaims = (p: Omit<PortalCapabilityPayload, 'v'>): PortalCapabilityPayload => ({
+  v: 2,
+  purpose: p.purpose,
+  portalUserId: p.portalUserId,
+  orgId: p.orgId,
+  email: normalizeEmail(p.email),
+  authEpoch: p.authEpoch,
+});
+
+/** What a portal password-reset link proves. */
+export const portalResetClaims = (p: Omit<PortalCapabilityPayload, 'v' | 'purpose'>): PortalCapabilityPayload =>
+  capabilityClaims({ ...p, purpose: 'reset' });
+
+const capabilitySubject = (p: Omit<PortalCapabilityPayload, 'v'>) => (p.purpose === 'invite'
+  ? { purpose: 'portal_invite' as const, portalUserId: p.portalUserId }
+  : { purpose: 'portal_password_reset' as const, address: p.email });
+
+/**
+ * Make a token the caller hands over itself, without a mail, and return it (the
+ * only copy; its sha256 is stored). Throws when it cannot be stored.
+ */
+export async function issuePortalCapabilityToken(p: Omit<PortalCapabilityPayload, 'v'>): Promise<string> {
+  const token = nanoid(48);
+  await createMailLink({ subject: capabilitySubject(p), claims: { ...capabilityClaims(p) }, token, delivery: 'caller' });
+  return token;
 }
 
 /**
- * Mint a token for `p` and store it. Returns the raw token (the only copy;
- * only its sha256 is stored), or null when Redis is required but unavailable,
- * so the caller never emails a link that cannot be redeemed.
+ * Make an invitation the caller mails now. It then settles `claim`
+ * (services/mailLinks). Runs in the caller's transaction when there is one: the
+ * invited login may not be committed yet. Once that has committed, the mail link
+ * pass sends a new one if the caller never settles. `mail`: what the mail says
+ * besides the link.
  */
-export async function issuePortalCapabilityToken(p: Omit<PortalCapabilityPayload, 'v'>): Promise<string | null> {
-  const s = storage(p.purpose);
-  const rawToken = nanoid(48);
-  const tokenHash = hashToken(rawToken);
-  const payload: PortalCapabilityPayload = {
-    v: 2,
-    purpose: p.purpose,
-    portalUserId: p.portalUserId,
-    orgId: p.orgId,
-    email: normalizeEmail(p.email),
-    authEpoch: p.authEpoch,
-  };
-  // The stored value is sealed by the API and bound to its own storage key, so
-  // only a token the API issued for this token is honoured.
-  const serialized = sealServerSealedGrant(sealPurpose(p.purpose), s.key(tokenHash), { ...payload }, { ttlSeconds: s.ttlSeconds });
-  if (PORTAL_USE_REDIS) {
-    const redis = getRedis();
-    if (!redis) return null;
-    await redis.setex(s.key(tokenHash), s.ttlSeconds, serialized);
-  } else {
-    s.map.set(tokenHash, { payload: serialized, expiresAt: new Date(Date.now() + s.ttlMs), createdAt: new Date() });
-    capMapByOldest(s.map, s.cap, (t) => t.createdAt.getTime());
-  }
-  return rawToken;
+export async function issuePortalInvite(
+  p: Omit<PortalCapabilityPayload, 'v' | 'purpose'>,
+  mail: Record<string, unknown>,
+): Promise<{ token: string; claim: MailClaim }> {
+  const token = nanoid(48);
+  const invite = { ...p, purpose: 'invite' as const };
+  const claim = await createMailLink({ subject: capabilitySubject(invite), claims: { ...capabilityClaims(invite) }, mail, token, delivery: 'mail' });
+  return { token, claim };
 }
 
 /** A stored payload that was found but refused. Logged (never the token) so a version skew is visible. */
@@ -237,10 +213,10 @@ export interface CapabilityRequestMeta {
 }
 
 /**
- * A value is stored under the token's key but the API did not seal it for
- * that key (or, for an invite once unsealed invites are no longer honoured,
- * it is not sealed at all). Refused like an unknown token, and audited. The
- * value names no account the row could trust, so the row carries none.
+ * Something is stored for the token but the API did not write it for that token
+ * (or, for an invite once unsealed invites are no longer honoured, it is not
+ * sealed at all). Refused like an unknown token, and audited. The value names no
+ * account the audit row could trust, so that row carries none.
  */
 function refuseUnverified(purpose: PortalCapabilityPurpose, refusal: string, door: CapabilityDoor, meta: CapabilityRequestMeta = {}): null {
   console.warn('[portal] capability token value refused: not sealed by the API for this token', { purpose, refusal, door });
@@ -281,6 +257,12 @@ function shapeCapability(purpose: PortalCapabilityPurpose, parsed: unknown, quie
   }
   const legacyId = purpose === 'invite' ? p.portalUserId : p.userId;
   return typeof legacyId === 'string' && legacyId.length > 0 ? { format: 'legacy', portalUserId: legacyId } : rejectPayload(purpose, 'shape', quiet);
+}
+
+/** The invite a stored invitation stands for, or null when it holds none. */
+export function shapePortalInvite(claims: Record<string, unknown> | null): Extract<ConsumedCapability, { format: 'v2' }> | null {
+  const shaped = shapeCapability('invite', claims);
+  return shaped?.format === 'v2' ? shaped : null;
 }
 
 /**
@@ -333,9 +315,8 @@ async function parseCapability(
 
 /**
  * Consume (burn) the token for `purpose` and parse it. Returns null for an
- * unknown, expired, already-used or malformed token, for a payload whose
- * purpose differs from the one requested (still burned), and when Redis is
- * required but unavailable (nothing is consumed; the routes answer 503 first).
+ * unknown, expired, already-used or malformed token, and for a payload whose
+ * purpose differs from the one requested (still burned).
  */
 export async function consumePortalCapabilityToken(
   purpose: PortalCapabilityPurpose,
@@ -348,8 +329,8 @@ export async function consumePortalCapabilityToken(
 /**
  * {@link consumePortalCapabilityToken} by the stored sha256 instead of the raw
  * token (W4: the OIDC invite callback holds only the hash its state carries).
- * The same atomic GET+DEL; a value that is not a lowercase sha256 hex digest
- * names no token and touches nothing.
+ * A value that is not a lowercase sha256 hex digest names no token and touches
+ * nothing.
  */
 export async function consumePortalCapabilityTokenByHash(
   purpose: PortalCapabilityPurpose,
@@ -357,16 +338,11 @@ export async function consumePortalCapabilityTokenByHash(
   meta: CapabilityRequestMeta = {},
 ): Promise<ConsumedCapability | null> {
   if (!SHA256_HEX.test(tokenHash)) return null;
-  const s = storage(purpose);
-  let found: { raw: string; key: string } | null;
-  if (PORTAL_USE_REDIS) {
-    const redis = getRedis();
-    if (!redis) return null;
-    found = await takeStoredGrant((key) => consumeFromRedis(redis, key), s.legacyKey(tokenHash));
-  } else {
-    const raw = consumeFromMemory(s.map, tokenHash);
-    found = raw ? { raw, key: s.key(tokenHash) } : null;
-  }
+  const link = fromLink(purpose, await takeMailLink(linkPurpose(purpose), tokenHash), 'consume', meta);
+  if (link) return link.capability;
+  const redis = PORTAL_USE_REDIS ? getRedis() : null;
+  if (!redis) return null;
+  const found = await takeStoredGrant((key) => consumeFromRedis(redis, key), redisKey(purpose, tokenHash));
   return parseCapability(purpose, found, 'consume', meta);
 }
 
@@ -374,9 +350,8 @@ export async function consumePortalCapabilityTokenByHash(
  * Read the token for `purpose` WITHOUT consuming it (W4): the Microsoft invite
  * start and the invite-methods lookup must leave the token for the callback
  * (or the password accept) that later consumes it. Null for an unknown,
- * expired or malformed token, and when Redis is required but unavailable.
- * A peek is never authority on its own: whatever it allows is re-checked at
- * consume.
+ * expired or malformed token. A peek is never authority on its own: whatever it
+ * allows is re-checked at consume.
  */
 export async function peekPortalCapabilityToken(
   purpose: PortalCapabilityPurpose,
@@ -398,16 +373,11 @@ export async function peekPortalCapabilityTokenByHash(
   meta: CapabilityRequestMeta = {},
 ): Promise<ConsumedCapability | null> {
   if (!SHA256_HEX.test(tokenHash)) return null;
-  const s = storage(purpose);
-  let found: { raw: string; key: string } | null;
-  if (PORTAL_USE_REDIS) {
-    const redis = getRedis();
-    if (!redis) return null;
-    found = await takeStoredGrant((key) => redis.get(key), s.legacyKey(tokenHash));
-  } else {
-    const entry = s.map.get(tokenHash);
-    found = entry && entry.expiresAt.getTime() > Date.now() ? { raw: entry.payload, key: s.key(tokenHash) } : null;
-  }
+  const link = fromLink(purpose, await peekMailLink(linkPurpose(purpose), tokenHash), 'peek', meta);
+  if (link) return link.capability;
+  const redis = PORTAL_USE_REDIS ? getRedis() : null;
+  if (!redis) return null;
+  const found = await takeStoredGrant((key) => redis.get(key), redisKey(purpose, tokenHash));
   return parseCapability(purpose, found, 'peek', meta);
 }
 
@@ -513,11 +483,9 @@ export async function validatePortalCapability(
  * fingerprint unchanged, mode not off) lives in
  * services/portalSelfRegistration/complete.ts, not here.
  *
- * The stored value is sealed by the API (serverSealedGrant, purpose
- * `portal-self-register`) and bound to its own storage key, like invites and
- * resets, so only a link the API issued for that token is honoured. Any other
- * value, including an unsealed one, is refused like an unknown token (the link
- * lives 30 minutes; the requester asks again).
+ * Kept in `mail_links` like invites and resets. A link of an earlier version is in
+ * Redis, sealed by the API (serverSealedGrant, purpose `portal-self-register`) and
+ * bound to its own storage key, and works for the rest of its 30 minutes.
  */
 export interface PortalSelfRegistrationPayload {
   v: 2;
@@ -532,17 +500,9 @@ export interface PortalSelfRegistrationPayload {
   policyFingerprint: string;
 }
 
-/**
- * Mint and store a self-registration link token. Returns the raw token (only
- * its sha256 is stored), or null when Redis is required but unavailable, so
- * the worker never emails a link that cannot be redeemed.
- */
-export async function issuePortalSelfRegistrationToken(
-  p: Omit<PortalSelfRegistrationPayload, 'v' | 'purpose'>,
-): Promise<string | null> {
-  const rawToken = nanoid(48);
-  const tokenHash = hashToken(rawToken);
-  const payload: PortalSelfRegistrationPayload = {
+/** What a self-registration link proves. The worker stores it with the token's hash. */
+export function portalSelfRegistrationClaims(p: Omit<PortalSelfRegistrationPayload, 'v' | 'purpose'>): PortalSelfRegistrationPayload {
+  return {
     v: 2,
     purpose: 'self_register',
     orgId: p.orgId,
@@ -551,21 +511,6 @@ export async function issuePortalSelfRegistrationToken(
     domain: p.domain.trim().toLowerCase(),
     policyFingerprint: p.policyFingerprint,
   };
-  const key = PORTAL_REDIS_KEYS.selfRegisterToken(tokenHash);
-  const serialized = sealServerSealedGrant('portal-self-register', key, { ...payload }, { ttlSeconds: SELF_REGISTER_TTL_SECONDS });
-  if (PORTAL_USE_REDIS) {
-    const redis = getRedis();
-    if (!redis) return null;
-    await redis.setex(key, SELF_REGISTER_TTL_SECONDS, serialized);
-  } else {
-    portalSelfRegisterTokens.set(tokenHash, {
-      payload: serialized,
-      expiresAt: new Date(Date.now() + SELF_REGISTER_TTL_MS),
-      createdAt: new Date(),
-    });
-    capMapByOldest(portalSelfRegisterTokens, PORTAL_SELF_REGISTER_TOKEN_CAP, (t) => t.createdAt.getTime());
-  }
-  return rawToken;
 }
 
 function rejectSelfRegistration(reason: ServerSealedGrantRefusal | 'version' | 'purpose' | 'shape'): null {
@@ -575,12 +520,7 @@ function rejectSelfRegistration(reason: ServerSealedGrantRefusal | 'version' | '
 
 const nonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
-function parseSelfRegistration(raw: string | null, storageKey: string): PortalSelfRegistrationPayload | null {
-  if (!raw) return null;
-  // Only a value the API sealed for this token's key opens.
-  const opened = openServerSealedGrant('portal-self-register', storageKey, raw);
-  if (!opened.ok) return rejectSelfRegistration(opened.reason);
-  const p = opened.claims;
+function shapeSelfRegistration(p: Record<string, unknown>): PortalSelfRegistrationPayload | null {
   if (p.v !== 2) return rejectSelfRegistration('version');
   if (p.purpose !== 'self_register') return rejectSelfRegistration('purpose');
   if (
@@ -605,25 +545,23 @@ function parseSelfRegistration(raw: string | null, storageKey: string): PortalSe
 
 /**
  * Consume (burn) a self-registration link token atomically: of any number of
- * concurrent callers exactly one gets the payload (Lua GET+DEL on Redis; a
- * get + delete in one synchronous tick in memory). Null for an unknown,
- * expired, already-used or malformed token (a malformed stored payload is
- * still burned), and when Redis is required but unavailable (nothing is
- * consumed; the route answers 503 first).
+ * concurrent callers exactly one gets the payload. Null for an unknown, expired,
+ * already-used or malformed token (a malformed stored payload is still burned).
  */
 export async function consumePortalSelfRegistrationToken(rawToken: string): Promise<PortalSelfRegistrationPayload | null> {
   if (!rawToken) return null;
   const tokenHash = hashToken(rawToken);
+  const link = await takeMailLink('portal_self_register', tokenHash);
+  if (link.status === 'ok') return shapeSelfRegistration(link.claims);
+  if (link.status === 'refused') return rejectSelfRegistration('signature');
+
+  const redis = PORTAL_USE_REDIS ? getRedis() : null;
+  if (!redis) return null;
   const key = PORTAL_REDIS_KEYS.selfRegisterToken(tokenHash);
-  let raw: string | null;
-  if (PORTAL_USE_REDIS) {
-    const redis = getRedis();
-    if (!redis) return null;
-    raw = await consumeFromRedis(redis, key);
-  } else {
-    raw = consumeFromMemory(portalSelfRegisterTokens, tokenHash);
-  }
-  return parseSelfRegistration(raw, key);
+  const raw = await consumeFromRedis(redis, key);
+  if (!raw) return null;
+  const opened = openServerSealedGrant('portal-self-register', key, raw);
+  return opened.ok ? shapeSelfRegistration(opened.claims) : rejectSelfRegistration(opened.reason);
 }
 
 export const __testOnly = { consumeFromRedis };

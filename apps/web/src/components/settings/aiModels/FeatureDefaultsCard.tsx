@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AiModelsSnapshotDto, AiOfferingDto, AiSurfaceDefaultsDto } from '@breeze/shared';
 import OrgNameList from './OrgNameList';
+import PermissionFieldset, { useMayChange } from '../PermissionFieldset';
 import { ROLE_LABEL_KEYS, SURFACE_LABEL_KEYS, unavailableIds, unavailableModelLabel } from './surfaceLabels';
 import { FallbackListEditor } from './FallbackListEditor';
 import { usePartnerSettingsDraftStore, type Slice } from '../partnerSettings/partnerSettingsDraftStore';
@@ -84,26 +85,15 @@ function normalize(draft: RowDraft, eligible: AiOfferingDto[], d: AiSurfaceDefau
   };
 }
 
-/**
- * The organizations behind `orgOverrideCount`, or null when the snapshot does
- * not say: it lists them per surface, not per role, and leaves out a default
- * whose connection is gone.
- */
-function overridingOrgIds(snapshot: AiModelsSnapshotDto, row: AiSurfaceDefaultsDto): string[] | null {
-  if (snapshot.defaults.some((d) => d !== row && d.surface === row.surface && d.orgOverrideCount > 0)) return null;
-  const ids = new Set(snapshot.offerings.flatMap((o) => o.defaultFor.flatMap((use) => (
-    use.surface === row.surface && use.level === 'org' && use.orgId !== null ? [use.orgId] : []))));
-  return ids.size === row.orgOverrideCount ? [...ids] : null;
-}
-
-function OrgOverrides({ id, count, orgIds }: { id: string; count: number; orgIds: string[] | null }) {
+/** The number of organizations with their own row; it opens their names when the server gives any. */
+function OrgOverrides({ id, count, orgs }: { id: string; count: number; orgs: AiSurfaceDefaultsDto['orgOverrides'] }) {
   const { t } = useTranslation('settings');
   const label = t('aiModels.defaults.orgOverrides', { count });
-  if (!orgIds) return <span data-testid={`ai-defaults-org-overrides-${id}`} className="text-xs text-muted-foreground">{label}</span>;
+  if (!orgs?.length) return <span data-testid={`ai-defaults-org-overrides-${id}`} className="text-xs text-muted-foreground">{label}</span>;
   return (
     <details data-testid={`ai-defaults-org-overrides-${id}`} className="text-xs">
       <summary className="cursor-pointer text-primary hover:underline">{label}</summary>
-      <OrgNameList orgIds={orgIds} linked />
+      <OrgNameList orgs={orgs} more={count - orgs.length} linked />
     </details>
   );
 }
@@ -117,6 +107,9 @@ export default function FeatureDefaultsCard({
   onSaved: () => void | Promise<void>;
 }) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('billing', 'manage', { partnerWide: true });
+  // The route asks for this right as well before it changes the script reviewer.
+  const mayDecideApprovals = useMayChange('approvals', 'decide');
   // The draft lives in the page-scoped store (W2): it survives a tab switch,
   // and the partner settings header Save sends it (aiFeatureDefaultsUnit.ts).
   const slice = usePartnerSettingsDraftStore((s) => s.slices.aiFeatureDefaults) as Slice<AiFeatureDefaultsValue>;
@@ -207,7 +200,7 @@ export default function FeatureDefaultsCard({
                   </span>
                 )}
                 {d.orgOverrideCount > 0 && (
-                  <OrgOverrides id={id} count={d.orgOverrideCount} orgIds={overridingOrgIds(snapshot, d)} />
+                  <OrgOverrides id={id} count={d.orgOverrideCount} orgs={d.orgOverrides} />
                 )}
               </div>
               {problem && (
@@ -219,6 +212,7 @@ export default function FeatureDefaultsCard({
                 <p className="text-xs text-muted-foreground">{t('aiModels.defaults.reviewerHelp')}</p>
               )}
 
+              <PermissionFieldset allowed={mayChange && (d.surface !== 'script_reviewer' || mayDecideApprovals)} className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-medium">
                   <span>{t('aiModels.defaults.default')}</span>
@@ -363,6 +357,7 @@ export default function FeatureDefaultsCard({
                   </label>
                 </div>
               )}
+              </PermissionFieldset>
             </li>
           );
         })}

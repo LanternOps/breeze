@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 vi.mock('./S1ThreatList', () => ({ default: () => <div data-testid="s1-list" /> }));
 vi.mock('./HuntressIncidentList', () => ({ default: () => <div data-testid="huntress-list" /> }));
 vi.mock('./OtherEdrDetectionList', () => ({ default: () => <div data-testid="other-edr-list" /> }));
@@ -19,6 +19,8 @@ function statusResponse(providers: unknown[]) {
 }
 
 beforeEach(() => {
+  // jsdom measures every width as 0, and the tab strip would fold its tabs away.
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
   fetchWithAuth.mockReset();
   window.location.hash = '';
 });
@@ -69,17 +71,14 @@ describe('EdrPage', () => {
 
   it('shows a retryable notice when the status call fails (500)', async () => {
     fetchWithAuth.mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Server Error', json: async () => ({}) } as Response);
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     render(<EdrPage />);
     expect(await screen.findByTestId('edr-other-status-error')).toBeInTheDocument();
-    expect(errSpy).toHaveBeenCalled();
     expect(screen.queryByTestId('edr-tab-other-edr')).not.toBeInTheDocument();
     fetchWithAuth.mockResolvedValueOnce(statusResponse([provider('bitdefender', 'Bitdefender GravityZone')]));
     fireEvent.click(screen.getByTestId('edr-other-status-retry'));
     expect(await screen.findByTestId('edr-tab-other-edr')).toBeInTheDocument();
     expect(fetchWithAuth).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId('edr-other-status-error')).not.toBeInTheDocument();
-    errSpy.mockRestore();
   });
 
   it('hides silently (no notice) on a 403', async () => {

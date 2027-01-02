@@ -1,7 +1,7 @@
 import { and, eq, ne, or, not, gt, gte, lt, lte, like, ilike, inArray, isNull, isNotNull, sql, SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { readPriorMs } from '../db/lockTimeout';
-import { sqlTextArray, sqlValue } from '../db/sqlValues';
+import { sqlTextArray, sqlUuidArray, sqlValue } from '../db/sqlValues';
 import { pgErrorCode } from '../utils/pgErrors';
 import { PG_UUID_REGEX } from '../utils/uuid';
 import { devices, deviceCustomFieldValues, deviceHardware, deviceHardwareHealth, deviceNetwork, deviceSoftware, deviceGroups, deviceGroupMemberships, deviceWarranty, softwareInventory } from '../db/schema';
@@ -93,7 +93,7 @@ export function escapeLikePattern(value: string): string {
 // | hostname                       | `routes/agents/heartbeat.ts` writes `data.hostname` unconditionally | refused        |
 // | displayName                    | not set by any agent-authenticated route today (admin-only field-set) — refused anyway: any future agent write path lands closed by default | refused |
 // | tags                           | no agent-authenticated route writes `devices.tags` today (admin `routes/tags.ts` / session `PATCH devices` only), but it is reachable through the general `devices:write` API-key surface a device-run script can hold | refused |
-// | deviceRole                     | agent-reported `data.deviceRole` is written by `heartbeat.ts` and by the in-place re-enrollment of both enrollment paths (`enrollmentDeviceWrite.ts` `reenrollDeviceSet`), both through `resolveAgentReportedDeviceRole` (`services/agentReportedDeviceRole.ts`): flips into or out of a privileged role are withheld, and only a role the agent set itself (`deviceRoleSource = 'auto'`) follows the report; non-privileged transitions are still agent-set. A new device's first role is its enrollment report | refused |
+// | deviceRole                     | agent-reported `data.deviceRole` is written by `heartbeat.ts` and by the in-place re-enrollment of both enrollment paths (`enrollmentDeviceWrite.ts` `reenrollDeviceSet`), both through `resolveAgentReportedDeviceRole` (`services/agentReportedDeviceRole.ts`): flips into or out of a privileged role are withheld, a report of `unknown` (or none) keeps a stored real role, and only a role the agent set itself (`deviceRoleSource = 'auto'`) follows the report; non-privileged transitions are still agent-set. A new device's first role is its enrollment report. Network discovery (`jobs/discoveryWorker.ts`) writes the role only onto a role it owns or `auto` + `unknown`, and never moves a device into or out of a privileged role | refused |
 // | deviceFunction                 | written only through `services/deviceFunction.ts`: the fleet-design apply (`routes/fleetDesign.ts`, `requireDevicesWrite` + `requireMfa()`), PUT `/devices/:id/function` (`devices:write` + MFA) and the AI `manage_device_function:set` (W13 #6783: supervised, MFA, AGENT_HUMAN_ONLY_ACTIONS) — admin-approved writes, never a device or agent write path | allowed (admin-gated, not agent-set) |
 // | custom.*                       | `routes/devices/customFieldValues.ts` (`devices:write` API key) and `services/customFields/scriptWriteBack.ts` (device-run script write-back) both write per-definition custom field values | refused |
 // | lastUser/helperVersion/agentVersion | free-text strings the agent reports every heartbeat            | refused           |
@@ -485,7 +485,7 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
     const known = pgEnumValuesForField(field);
     const message = known && unknownEnumValueMessage(field, known, operator, value);
     if (message) throw new FilterValueError(message);
-    return applyOperator(fieldInfo.computed, operator, value);
+    return applyOperator(dayCountSql(field, operator, fieldInfo.computed), operator, value);
   }
   // #14329: ILIKE has no operator for a text[] column (Postgres 42883).
   if (field === 'tags' && operator === 'contains') {
@@ -947,6 +947,17 @@ function unreadableColumnValueMessage(field: string, operator: FilterOperator, v
   return `${field} ${operator} takes ${VALUE_KIND_TEXT[kind]}; ${shownValue(scalars[at] ?? null)} is not one`;
 }
 
+/**
+ * A day count is a fraction (27 minutes are 0.019 days), so "is 3" would match
+ * almost nothing: for "is" and "is not" it counts whole days (#16141). The other
+ * operators keep the fraction: "over 7" holds from the first moment after 7 days.
+ */
+export function dayCountSql(field: string, operator: FilterOperator, days: SQL<unknown>): SQL<unknown> {
+  return (field === 'daysSinceLastSeen' || field === 'daysSinceEnrolled') && (operator === 'equals' || operator === 'notEquals')
+    ? sql`FLOOR(${days})`
+    : days;
+}
+
 // Build a SQL predicate applying an operator to a column expression. The
 // expression may be a plain device column or a correlated subquery (related
 // tables / latest-metric), so this stays purely about operator semantics.
@@ -1172,6 +1183,13 @@ function decommissionedScopeCondition(excludeDecommissioned: boolean | undefined
 // pin a worker (ReDoS). This caps the *execution time* of any filter query with a
 // transaction-local statement_timeout, which the length cap cannot do on its own.
 export const FILTER_QUERY_TIMEOUT_MS = 500;
+/**
+ * The same limit for one preview query that stands in for a query per org. Row
+ * security on some tables costs time per row and accessible org, so a cheap
+ * filter over hundreds of orgs can pass 500 ms, and asking each org in turn
+ * then takes seconds.
+ */
+export const ALL_ORGS_PREVIEW_TIMEOUT_MS = 2000;
 
 export type FilterQueryTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1212,8 +1230,8 @@ export class FilterQueryTimeoutError extends Error {
  * bound is the caller's to apply, so run the statements here. Catch
  * {@link FilterQueryTimeoutError} OUTSIDE this call, and do not start it beside
  * sibling statements in a `Promise.all` (it opens savepoints when a request
- * context is held; docs/agents/tenancy-rls.md). `timeoutMs` exists for tests
- * only; production callers take the default.
+ * context is held; docs/agents/tenancy-rls.md). `timeoutMs`
+ * defaults to {@link FILTER_QUERY_TIMEOUT_MS}.
  *
  * `run` may lower the limit further. The limit in force before the call is
  * back when it returns or throws.
@@ -1280,7 +1298,7 @@ export async function withFilterStatementTimeout<T>(
       // would mean matching the driver's message text, which is localized by
       // `lc_messages` and so would silently stop matching on a differently
       // configured deployment — worse than the imprecision. The imprecision is
-      // bounded and acceptable here: the window is 500ms wide, the caller's
+      // bounded and acceptable here: the window is 500ms wide (2 s for a preview over all orgs), the caller's
       // worst case is being told to narrow a filter that was actually
       // cancelled by an operator, and the event code's registry entry records
       // this caveat so triage does not read the warning as proof of a slow
@@ -1345,10 +1363,10 @@ export async function evaluateFilter(
  */
 export async function evaluateFilterInOrgs(
   filter: FilterConditionGroup,
-  options: Omit<EvaluateFilterOptions, 'orgId' | 'limit' | 'offset'> & { orgIds: readonly string[] }
-): Promise<FilterEvaluationResult> {
+  options: Omit<EvaluateFilterOptions, 'orgId' | 'limit' | 'offset'> & { orgIds: readonly string[]; timeoutMs?: number }
+): Promise<FilterEvaluationResult & { organizationCount: number }> {
   if (options.orgIds.length === 0) {
-    return { deviceIds: [], totalCount: 0, evaluatedAt: new Date() };
+    return { deviceIds: [], totalCount: 0, organizationCount: 0, evaluatedAt: new Date() };
   }
   const siteScope = siteScopeCondition(options.allowedSiteIds);
   const deviceScope = deviceIdScopeCondition(options.allowedDeviceIds);
@@ -1356,13 +1374,15 @@ export async function evaluateFilterInOrgs(
   const filterSQL = buildGroupSQL(filter);
   const results = await withFilterStatementTimeout(async (tx) =>
     tx
-      .select({ id: devices.id })
+      .select({ id: devices.id, orgId: devices.orgId })
       .from(devices)
-      .where(and(inArray(devices.orgId, [...options.orgIds]), eq(devices.isEphemeral, false), siteScope, deviceScope, statusScope, filterSQL))
+      .where(and(inArray(devices.orgId, [...options.orgIds]), eq(devices.isEphemeral, false), siteScope, deviceScope, statusScope, filterSQL)),
+    { timeoutMs: options.timeoutMs }
   );
   return {
     deviceIds: results.map(r => r.id),
     totalCount: results.length,
+    organizationCount: new Set(results.map(r => r.orgId)).size,
     evaluatedAt: new Date()
   };
 }
@@ -1417,6 +1437,79 @@ export async function evaluateFilterWithPreview(
     })),
     evaluatedAt: new Date()
   };
+}
+
+/**
+ * {@link evaluateFilterWithPreview} over several orgs, in one count and one
+ * sample query instead of a pair per org. Same scoping as
+ * {@link evaluateFilterInOrgs}: the caller passes only orgs it has already
+ * authorized, and RLS still applies. The sample is filled org by org in
+ * `orgIds` order, as asking each org in turn would.
+ *
+ * Returns null when {@link ALL_ORGS_PREVIEW_TIMEOUT_MS} cancels it: each org
+ * may still fit its own limit, so the caller asks them in turn.
+ */
+export async function evaluateFilterWithPreviewInOrgs(
+  filter: FilterConditionGroup,
+  options: Omit<EvaluateFilterOptions, 'orgId' | 'limit' | 'offset'> & { orgIds: readonly string[]; previewLimit?: number }
+): Promise<{ totalCount: number; organizationCount: number; devices: Array<FilterPreviewDevice & { orgId: string }> } | null> {
+  const { orgIds, previewLimit = 10 } = options;
+  const filterSQL = buildGroupSQL(filter);
+  const matching = (ids: readonly string[]) => and(
+    inArray(devices.orgId, [...ids]),
+    eq(devices.isEphemeral, false),
+    siteScopeCondition(options.allowedSiteIds),
+    deviceIdScopeCondition(options.allowedDeviceIds),
+    decommissionedScopeCondition(options.excludeDecommissioned),
+    filterSQL
+  );
+  try {
+    return await withFilterStatementTimeout(async (tx) => {
+      const counts = await tx
+        .select({ orgId: devices.orgId, count: sql<number>`count(*)`.mapWith(Number) })
+        .from(devices)
+        .where(matching(orgIds))
+        .groupBy(devices.orgId);
+      const countByOrg = new Map(counts.map((row) => [row.orgId, row.count]));
+
+      // The first orgs that together fill the sample.
+      const sampleOrgIds: string[] = [];
+      let filled = 0;
+      for (const orgId of orgIds) {
+        if (filled >= previewLimit) break;
+        const count = countByOrg.get(orgId);
+        if (!count) continue;
+        sampleOrgIds.push(orgId);
+        filled += count;
+      }
+
+      const sample = sampleOrgIds.length === 0 ? [] : await tx
+        .select({
+          id: devices.id,
+          hostname: devices.hostname,
+          displayName: devices.displayName,
+          osType: devices.osType,
+          status: devices.status,
+          lastSeenAt: devices.lastSeenAt,
+          orgId: devices.orgId
+        })
+        .from(devices)
+        .where(matching(sampleOrgIds))
+        // One org needs no order, and without it the read stops at the limit.
+        .orderBy(...(sampleOrgIds.length > 1 ? [sql`array_position(${sqlUuidArray(sampleOrgIds)}, ${devices.orgId})`] : []))
+        .limit(previewLimit);
+
+      return {
+        totalCount: counts.reduce((total, row) => total + row.count, 0),
+        organizationCount: counts.length,
+        devices: sample
+      };
+    }, { timeoutMs: ALL_ORGS_PREVIEW_TIMEOUT_MS });
+  } catch (error) {
+    if (!(error instanceof FilterQueryTimeoutError)) throw error;
+    console.warn(`[filterPreview] preview over ${orgIds.length} orgs timed out; asking each org`);
+    return null;
+  }
 }
 
 /**

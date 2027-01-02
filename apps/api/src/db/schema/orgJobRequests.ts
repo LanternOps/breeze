@@ -38,6 +38,8 @@ export const orgJobRequests = pgTable('org_job_requests', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   claimedAt: timestamp('claimed_at', { withTimezone: true }),
   claimedByJob: text('claimed_by_job'),
+  /** Last sign of life of the erasure that holds the claim (services/erasurePulse.ts). */
+  aliveAt: timestamp('alive_at', { withTimezone: true }),
   closedAt: timestamp('closed_at', { withTimezone: true }),
   outcome: text('outcome').$type<OrgJobRequestOutcome>(),
   outcomeReason: text('outcome_reason'),

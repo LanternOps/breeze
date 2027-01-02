@@ -113,13 +113,22 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
     expect(screen.queryByRole('button', { name: /reject/i })).toBeNull();
   });
 
-  it('disables Approve on the caller\'s own request (maker/checker) but still allows Reject', async () => {
-    mockApi();
+  it('lets the caller approve their own request (#15922)', async () => {
+    mockApi(() => json({ approved: true, queued: 1, actionIds: [OWN_PENDING.id], skippedIds: [] }));
     render(<CisRemediationsTab refreshKey={0} />);
     await screen.findByText('host-own');
 
-    expect(within(row('host-own')).getByRole('button', { name: /approve/i })).toBeDisabled();
+    const approve = within(row('host-own')).getByRole('button', { name: /approve/i });
+    expect(approve).toBeEnabled();
     expect(within(row('host-own')).getByRole('button', { name: /reject/i })).toBeEnabled();
+
+    fireEvent.click(approve);
+    fireEvent.click(await screen.findByTestId('cis-remediation-decision-confirm'));
+    await waitFor(() => expect(approveCalls()).toHaveLength(1));
+    expect(JSON.parse((approveCalls()[0]![1] as RequestInit).body as string)).toMatchObject({
+      actionIds: [OWN_PENDING.id],
+      approved: true,
+    });
   });
 
   it('approves through POST /cis/remediate/approve after confirmation, with the note, and refetches', async () => {

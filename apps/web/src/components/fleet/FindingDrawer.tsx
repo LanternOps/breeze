@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Wrench, XCircle } from 'lucide-react';
+import { ChevronRight, Loader2, Wrench, XCircle } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { handleActionError } from '@/lib/runAction';
@@ -13,13 +13,11 @@ import {
   RUN_STATUS_CHIP_CLASSES, RUN_STATUS_LABEL_KEYS, STATUS_CHIP_CLASSES, STATUS_LABEL_KEYS,
 } from './findingLabels';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { FindingEvidence } from './FindingEvidence';
 import { FindingMembersList } from './FindingMembersList';
 import { clearFindingMembersHash } from './findingMembers';
+import ReadFailed from '../shared/ReadFailed';
 import { Drawer } from '../shared/Drawer';
-
-/** Evidence blobs are producer-authored JSON of unbounded shape; render them
- *  preformatted and capped rather than trying to pretty-print every variant. */
-const EVIDENCE_MAX_CHARS = 4000;
 
 /** Spelled out in full: Tailwind only generates classes it finds literally. */
 const MEMBERS_SECTION =
@@ -36,16 +34,6 @@ function hasEvidence(evidence: unknown): boolean {
   return true;
 }
 
-function formatEvidence(evidence: unknown): string {
-  if (evidence == null) return '';
-  try {
-    const text = JSON.stringify(evidence, null, 2) ?? '';
-    return text.length > EVIDENCE_MAX_CHARS ? `${text.slice(0, EVIDENCE_MAX_CHARS)}\n…` : text;
-  } catch {
-    return String(evidence);
-  }
-}
-
 interface FindingDrawerProps {
   findingId: string;
   onClose: () => void;
@@ -56,10 +44,14 @@ interface FindingDrawerProps {
   /** Called with each loaded detail, so the feed learns which organization the
    *  open finding belongs to (a hash deep link carries only its id). */
   onLoaded?: (finding: FleetFindingDetail) => void;
+  /** Opens one of the finding's runs: what happened on each device. */
+  onOpenRun?: (runId: string) => void;
+  /** Counts up when a run may have changed: the history is then read again, nothing else. */
+  runsRevision?: number;
 }
 
 export default function FindingDrawer({
-  findingId, onClose, onStatusChange, onRemediate, onLoaded,
+  findingId, onClose, onStatusChange, onRemediate, onLoaded, onOpenRun, runsRevision = 0,
 }: FindingDrawerProps) {
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -112,6 +104,27 @@ export default function FindingDrawer({
 
     return () => { cancelled = true; };
   }, [findingId, stableT]);
+
+  // Only the history: a note being typed and the list of devices stay.
+  const [runsRetry, setRunsRetry] = useState(0);
+  const [runsFailedFor, setRunsFailedFor] = useState<string | null>(null);
+  const runsRead = `${runsRevision}.${runsRetry}`;
+  const shownRunsRead = useRef(runsRead);
+  useEffect(() => {
+    if (shownRunsRead.current === runsRead) return;
+    shownRunsRead.current = runsRead;
+    let cancelled = false;
+    getFinding(findingId).then(
+      ({ runs }) => {
+        if (cancelled) return;
+        setRunsFailedFor(null);
+        setLoaded((prev) => (prev?.forId === findingId ? { ...prev, detail: { ...prev.detail, runs } } : prev));
+      },
+      // The history as it was read before stays, and says that it is not the latest.
+      () => { if (!cancelled) setRunsFailedFor(findingId); },
+    );
+    return () => { cancelled = true; };
+  }, [findingId, runsRead]);
 
   // Another finding is another list: its members start on page one with the
   // default order, whatever the previous finding's list left in the URL.
@@ -170,9 +183,8 @@ export default function FindingDrawer({
       onClose={onClose}
       width="max-w-4xl"
       dataTestId="finding-drawer"
-      // The run-progress panel opens over this drawer while focus stays here
-      // (the remediation dialog hands it back to Remediate) and listens for
-      // Escape on `window`: Escape closes that panel first, then this drawer.
+      // The run-progress panel opens over this drawer, and takes the focus one
+      // frame later: Escape is that panel's first, then this drawer's.
       yieldEscapeToModalsAbove
       title={<span className="block truncate">{finding?.title ?? t('longTail.fleet.FindingDrawer.heading')}</span>}
     >
@@ -274,12 +286,7 @@ export default function FindingDrawer({
                   <h3 className="mb-2 text-sm font-semibold">
                     {t('longTail.fleet.FindingDrawer.evidenceHeading')}
                   </h3>
-                  <pre
-                    data-testid="finding-evidence"
-                    className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 text-xs whitespace-pre-wrap break-words text-muted-foreground"
-                  >
-                    {formatEvidence(finding.evidence)}
-                  </pre>
+                  <FindingEvidence kind={finding.kind} evidence={finding.evidence} members={finding.members} />
                 </section>
               )}
 
@@ -298,7 +305,15 @@ export default function FindingDrawer({
                 <h3 className="mb-2 text-sm font-semibold">
                   {t('longTail.fleet.FindingDrawer.runsHeading')}
                 </h3>
-                {finding.runs.length === 0 ? (
+                {runsFailedFor === finding.id && (
+                  <ReadFailed
+                    message={t('longTail.fleet.FindingDrawer.errors.runsFailed')}
+                    onRetry={() => setRunsRetry((n) => n + 1)}
+                    testId="finding-runs-stale"
+                    retryTestId="finding-runs-stale-retry"
+                  />
+                )}
+                {finding.runs.length === 0 ? runsFailedFor !== finding.id && (
                   <p className="text-sm text-muted-foreground" data-testid="finding-runs-empty">
                     {t('longTail.fleet.FindingDrawer.runsEmpty')}
                   </p>
@@ -308,8 +323,14 @@ export default function FindingDrawer({
                       <li
                         key={run.id}
                         data-testid={`finding-run-${run.id}`}
-                        className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs"
                       >
+                        <button
+                          type="button"
+                          onClick={() => onOpenRun?.(run.id)}
+                          aria-haspopup="dialog"
+                          data-testid={`finding-run-open-${run.id}`}
+                          className="flex w-full flex-wrap items-center gap-2 rounded-md border p-2 text-left text-xs transition-colors hover:bg-muted/50"
+                        >
                         <span
                           className={cn(
                             'rounded-full px-2 py-0.5 font-medium',
@@ -332,6 +353,8 @@ export default function FindingDrawer({
                         <span className="ml-auto text-muted-foreground">
                           {formatRelativeTime(new Date(run.completedAt ?? run.createdAt))}
                         </span>
+                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        </button>
                       </li>
                     ))}
                   </ul>

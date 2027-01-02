@@ -2,7 +2,8 @@
  * "Delegate to Operator" action (W08 of #5205, #5246). Renders nothing unless
  * the `aiOperatorTasks` runtime flag is on (`useAiOperatorTasksGate`) — this
  * gates a write action that starts autonomous remediation on a customer
- * machine, and the gate defaults closed (see featuresStore.ts).
+ * machine, and the gate defaults closed (see featuresStore.ts). It also renders
+ * nothing without ai_agents.write, which the API requires for it (#14340).
  *
  * Opens a ConfirmDialog collecting a required service name, then POSTs a
  * fixed `service_recovery` recipe task and navigates to the new task's
@@ -19,6 +20,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { randomUuid } from '@/lib/randomUuid';
+import { usePermissions } from '@/lib/permissions';
 
 const SERVICE_NAME_MAX_LENGTH = 255;
 
@@ -46,6 +48,7 @@ export function DelegateToOperatorButton({
 }: DelegateToOperatorButtonProps) {
   const { t } = useTranslation('aiOperator');
   const { enabled, loaded } = useAiOperatorTasksGate();
+  const { can } = usePermissions();
 
   const [open, setOpen] = useState(false);
   const [serviceName, setServiceName] = useState(defaultServiceName ?? '');
@@ -69,8 +72,6 @@ export function DelegateToOperatorButton({
     // react-hooks/exhaustive-deps here — the rule is not registered in this
     // repo's config, so disabling it IS itself a lint error.)
   }, [open]);
-
-  if (!loaded || !enabled) return null;
 
   const trimmedServiceName = serviceName.trim();
   const showError = touched && trimmedServiceName.length === 0;
@@ -125,6 +126,9 @@ export function DelegateToOperatorButton({
       }
     })();
   }, [trimmedServiceName, orgId, deviceId, source, t]);
+
+  // Below every hook: the flags and the permissions can arrive after the first render.
+  if (!loaded || !enabled || !can('ai_agents', 'write')) return null;
 
   return (
     <>

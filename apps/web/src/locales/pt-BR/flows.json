@@ -4,7 +4,7 @@
   "empty": {
     "title": "Ainda não há fluxos",
     "body": "Um fluxo é uma lista salva de etapas que o Breeze segue da mesma forma em cada execução. Ele pode começar em um agendamento, em um evento, a partir de um webhook ou quando você o inicia. Use um fluxo quando o trabalho tem várias etapas, precisa de uma aprovação ou chama outras ferramentas. Ele não usa IA, a menos que uma etapa peça. Para executar um script em um agendamento, um job é mais simples.",
-    "how": "Crie um com Nova automação, peça ao Breeze AI para elaborá-lo ou mova um job existente da página Jobs.",
+    "how": "Crie um com Novo fluxo, peça ao Breeze AI para elaborá-lo ou mova um job existente da página Jobs.",
     "jobsLink": "Ir para Jobs"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Fluxos",
     "open": "Abrir",
+    "viewRuns": "Ver execuções",
     "deleteDraft": "Excluir rascunho",
     "deleteDraftMessage_one": "Excluir {{count}} rascunho? Esta ação não pode ser desfeita.",
     "deleteDraftMessage_other": "Excluir {{count}} rascunhos? Esta ação não pode ser desfeita.",
     "enableTitle": "Ativar fluxos",
     "enableReadFailed": "Não foi possível carregar o fluxo, por isso ele não foi ativado.",
+    "runReadFailed": "Não foi possível carregar o fluxo, por isso ele não foi iniciado.",
     "enableWaiting_one": "{{waiting}} dos {{total}} fluxos selecionados tem uma etapa que precisa de aprovação. Ele esperará por uma pessoa nessa etapa em cada execução. Para aprovar etapas com antecedência, ative o fluxo separadamente.",
     "enableWaiting_other": "{{waiting}} dos {{total}} fluxos selecionados têm uma etapa que precisa de aprovação. Eles esperarão por uma pessoa nessa etapa em cada execução. Para aprovar etapas com antecedência, ative cada fluxo separadamente.",
     "enableNoneWaiting": "Nenhum dos {{total}} fluxos selecionados tem uma etapa que precise de aprovação.",
@@ -69,12 +71,19 @@
     "schedule": "Agendamento",
     "event": "Evento",
     "webhook": "Webhook",
-    "manual": "Manual"
+    "manual": "Manual",
+    "unknown": "Um início que esta versão não reconhece"
   },
   "detail": {
     "back": "Voltar aos fluxos",
     "trigger": "Gatilho",
     "inputs": "Entradas",
+    "inputType": {
+      "string": "Texto",
+      "number": "Número",
+      "boolean": "Sim ou não",
+      "uuid": "Identificador"
+    },
     "steps": "Etapas",
     "version": "Revisão {{version}}",
     "quietPeriod": "Período de silêncio: {{duration}}",
@@ -96,6 +105,7 @@
     "slug": "Identificador"
   },
   "step": {
+    "numbered": "Etapa {{n}}: {{what}}",
     "tool": "Ferramenta",
     "tier": "Nível {{tier}}",
     "approval": "Aprovação",
@@ -123,7 +133,7 @@
     },
     "notify": {
       "channel": "Canal: {{channel}}",
-      "openDelivery": "Abrir as configurações de entrega"
+      "chooseScope": "(escolha {{scope}} no cabeçalho para abrir)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,7 +257,7 @@
     "invalidUuid": "{{name}} deve ser um ID válido.",
     "inputsInvalid": "Algumas entradas não são válidas:",
     "notEnabled": "Este fluxo não está ativado, então não pode ser executado.",
-    "delegationScopeRestricted": "Seu acesso é limitado a alguns sites, então você não pode executar um fluxo que atua em toda a organização.",
+    "delegationScopeRestricted": "Seu acesso é limitado a alguns sites, então você não pode executar, interromper nem desativar um fluxo que atua em toda a organização.",
     "interactiveUserRequired": "Apenas uma pessoa conectada pode iniciar uma execução manual. Entre no aplicativo web e tente novamente.",
     "orgForbidden": "Você não tem acesso a essa organização.",
     "notManual": "Este fluxo não é executado manualmente. Ele começa pelo seu gatilho."
@@ -311,9 +321,30 @@
   "runDetail": {
     "title": "Execução do fluxo",
     "object": "execução do fluxo",
-    "back": "Voltar às execuções",
     "awaitingApproval": "Esta execução está em pausa até que alguém aprove uma etapa.",
     "openApprovals": "Abrir aprovações",
+    "openRequest": "Abrir a solicitação",
+    "openRequestOfItem": "Abrir a solicitação de {{step}}, elemento {{index}}",
+    "cancel": {
+      "title": "Cancelar esta execução de {{flow}}?",
+      "message": "A execução de {{org}} será interrompida e não poderá ser retomada. O que as etapas fizeram não é desfeito.",
+      "done": "Já encerradas",
+      "underWay": "Em andamento",
+      "notStarted": "Ainda não iniciadas",
+      "none": "Nenhuma",
+      "mayFinish": "O que esta etapa está fazendo agora ainda pode terminar.",
+      "requestWithdrawn": "Se a solicitação de aprovação ainda estiver aberta, ela é retirada. Uma ação já aprovada ainda pode terminar.",
+      "keep": "Manter a execução",
+      "meanwhile": "Uma etapa pode começar ou terminar antes que a execução pare.",
+      "requested": "Cancelamento solicitado. A execução ainda não foi cancelada."
+    },
+    "again": {
+      "button": "Iniciar de novo",
+      "hint": "Inicia uma nova execução do fluxo como ele está agora. Esta execução fica como está.",
+      "hintInputs": "As entradas são informadas de novo.",
+      "readFailed": "Não foi possível verificar se este fluxo pode ser iniciado de novo.",
+      "orgUnavailable": "A organização da execução anterior não está disponível. Escolha a organização da nova execução."
+    },
     "error": {
       "step_failed": "Uma etapa falhou.",
       "rejected": "Um aprovador rejeitou uma etapa.",
@@ -363,11 +394,26 @@
       },
       "input": "Entrada",
       "output": "Saída",
+      "records": {
+        "script": "Script executado:",
+        "devices": {
+          "all": "Dispositivos:",
+          "sent": "Enviado para:",
+          "failed": "Não foi possível enviar para:",
+          "skipped": "Ignorados, offline:",
+          "leftOut": "Deixados de fora, janela de manutenção:",
+          "sentOrLeftOut": "Enviado para, ou deixados de fora por uma janela de manutenção:"
+        },
+        "more": "e mais {{number}}, veja os dados abaixo",
+        "none": "Nenhum"
+      },
       "truncated": "A saída foi encurtada por ser grande demais.",
       "notReached": "Não alcançada",
       "pending": "Pendente",
       "item": "Elemento {{index}}",
-      "approver": "Aprovador: {{id}}",
+      "approver": "Aprovada por {{name}}",
+      "approverSelf": "Aprovada por você",
+      "approverUnknown": "Aprovada por outro usuário (nome não disponível)",
       "attempt": "Tentativa {{n}}",
       "show": "Mostrar detalhes",
       "hide": "Ocultar detalhes",
@@ -376,14 +422,13 @@
       "pruned": "Os detalhes foram removidos pela política de retenção.",
       "redacted": "Os detalhes da etapa não estão disponíveis com o seu acesso.",
       "aiUsage": "IA: {{input}} tokens de entrada, {{output}} de saída, {{cost}}",
+      "costBelow": "menos de {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Execução não encontrada.",
     "alreadyTerminal": "Esta execução já foi concluída.",
     "loadFailed": "Não foi possível carregar esta execução.",
-    "retry": "Tentar novamente",
     "version": "Revisão {{version}} (publicação {{seq}})",
-    "org": "Organização: {{org}}",
     "waitingUntil": "Aguardando até {{time}}",
     "queuedNote": "Na fila. Aguardando um espaço de execução livre.",
     "paused": "Atualizações ao vivo pausadas.",
@@ -401,7 +446,8 @@
     "runCancelled": "Execução cancelada",
     "draftSaved": "Rascunho salvo",
     "draftDeleted": "Rascunho excluído",
-    "saved": "Fluxo salvo"
+    "saved": "Fluxo salvo",
+    "cancelRequested": "Cancelamento solicitado"
   },
   "disable": {
     "title_one": "Desativar fluxo",
@@ -865,11 +911,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "Nova automação",
+    "titleNew": "Novo fluxo",
     "titleEdit": "Editar {{name}}",
     "subtitle": "Crie o fluxo com o formulário ou edite o documento dele diretamente. As duas abas editam o mesmo documento.",
     "backToFlow": "Voltar ao fluxo",
     "tabs": {
+      "label": "Visualizações do fluxo",
       "form": "Formulário",
       "document": "Documento"
     },
@@ -886,9 +933,12 @@
     "notFormShaped": "O formulário não consegue mostrar tudo o que há neste documento, então ele fica somente leitura aqui. Edite o documento.",
     "openDocument": "Abrir o documento",
     "validateFailed": "Não foi possível verificar o documento: {{message}}",
+    "validateNoReason": "o servidor não informou o motivo",
     "conflict": "Outra pessoa salvou este fluxo enquanto você o editava. Suas alterações continuam aqui. Recarregue para obter a versão mais recente; recarregar descarta suas alterações.",
     "reload": "Recarregar",
     "saveInvalid": "O fluxo não foi salvo porque o documento tem erros. Corrija os problemas listados e salve novamente.",
+    "parameterNames": "O nome de um parâmetro foi recusado, por isso nada foi feito. Corrija primeiro o nome marcado.",
+    "parameterNamesDocument": "O nome de um parâmetro na aba Formulário foi recusado. Corrija-o lá primeiro; até isso acontecer, este documento não pode ser alterado.",
     "notDraft": "Este fluxo está ativado, então não pode ser salvo. Desative-o primeiro.",
     "webhookNext": "Salvo. Fluxos de webhook são ativados na página do fluxo: crie lá o segredo do webhook, entregue-o ao remetente e depois ative o fluxo.",
     "webhookTabLink": "Abrir a aba Webhook",
@@ -939,7 +989,12 @@
         "choose": "Escolha em quais dispositivos as ações são executadas. Todos os dispositivos é apenas o ponto de partida.",
         "keep": "Usar todos os dispositivos",
         "partnerWide": "Um fluxo para todas as organizações pode ter como alvo todos os dispositivos, um grupo de dispositivos para todas as organizações ou um filtro. Não pode ter como alvo dispositivos específicos nem grupos de uma única organização.",
-        "groupUnavailable": "Um grupo de dispositivos escolhido não está disponível para este fluxo. Desmarque-o para removê-lo."
+        "groupUnavailable": "Um grupo de dispositivos escolhido não está disponível para este fluxo. Desmarque-o para removê-lo.",
+        "namesFailed": "Não foi possível ler os nomes.",
+        "hiddenDevices_one": "{{count}} dispositivo foi removido ou não está visível para você.",
+        "hiddenDevices_other": "{{count}} dispositivos foram removidos ou não estão visíveis para você.",
+        "hiddenGroups_one": "{{count}} grupo de dispositivos foi removido ou não está visível para você.",
+        "hiddenGroups_other": "{{count}} grupos de dispositivos foram removidos ou não estão visíveis para você."
       },
       "actions": {
         "title": "Ações",
@@ -957,6 +1012,15 @@
         "parameterName": "Nome do parâmetro",
         "parameterValue": "Valor do parâmetro",
         "parameterAdd": "Adicionar um parâmetro",
+        "parameterNameTaken": "Outro parâmetro já tem este nome.",
+        "parameterNameSame": "No dispositivo, este nome é igual a {{name}}. Escolha outro.",
+        "parameterNameInvalid": "Comece com uma letra ou um sublinhado. Depois use apenas letras, dígitos, sublinhados e hifens.",
+        "parameterExtra": "Não é um dos parâmetros próprios do script.",
+        "parameterUnused": "Este fluxo também contém o valor {{value}}. Ele não é usado.",
+        "parameterUnusedSecret": "Este fluxo também contém um valor próprio. Ele não é mostrado aqui nem usado.",
+        "parameterDefault": "Padrão: {{value}}",
+        "parameterEmpty": "Um valor vazio é enviado no lugar do padrão.",
+        "parameterUnset": "Sem valor",
         "severityInfo": "Informação",
         "severityWarning": "Aviso",
         "severityCritical": "Crítico",

@@ -30,6 +30,13 @@ import type { BreezeEvent } from './eventBus';
 let registered = false;
 
 /**
+ * For subscribers that can start work on a device: automations, event flows, the
+ * AI agents for tickets and anomalies, and the DNS alerts, whose new alert starts
+ * automations. See `maxEventAgeMs`.
+ */
+const DEVICE_ACTION_MAX_EVENT_AGE_MS = 60 * 60 * 1000;
+
+/**
  * Register all durable event subscribers. Synchronous and idempotent —
  * a second call is a no-op (registerEventSubscriber itself throws on a
  * duplicate id, so this guard is what lets a hot-reload or a second import
@@ -95,6 +102,7 @@ export function registerAllEventSubscribers(deps: WebhookFanoutDeps): void {
       return handleAnomalyIncidentOpenedEvent(event);
     },
     retry: { attempts: 5, backoffMs: 10_000 },
+    maxEventAgeMs: DEVICE_ACTION_MAX_EVENT_AGE_MS,
   });
 
   registerEventSubscriber({
@@ -159,6 +167,7 @@ export function registerAllEventSubscribers(deps: WebhookFanoutDeps): void {
       return handleTicketCreatedEvent(event);
     },
     retry: { attempts: 5, backoffMs: 10_000 },
+    maxEventAgeMs: DEVICE_ACTION_MAX_EVENT_AGE_MS,
   });
 
   registerEventSubscriber({
@@ -190,6 +199,7 @@ export function registerAllEventSubscribers(deps: WebhookFanoutDeps): void {
       return handleAutomationEvent(event);
     },
     retry: { attempts: 5, backoffMs: 10_000 },
+    maxEventAgeMs: DEVICE_ACTION_MAX_EVENT_AGE_MS,
   });
 
   registerEventSubscriber({
@@ -241,6 +251,7 @@ export function registerAllEventSubscribers(deps: WebhookFanoutDeps): void {
       return flowEventTriggerSubscriber.handler(event);
     },
     retry: { attempts: 5, backoffMs: 30_000 },
+    maxEventAgeMs: DEVICE_ACTION_MAX_EVENT_AGE_MS,
   });
 
   registerEventSubscriber({
@@ -281,6 +292,7 @@ export function registerAllEventSubscribers(deps: WebhookFanoutDeps): void {
     eventTypes: ['dns.threat.blocked'],
     handler: handleDnsThreatBlockedEvent,
     retry: { attempts: 3, backoffMs: 30_000 },
+    maxEventAgeMs: DEVICE_ACTION_MAX_EVENT_AGE_MS,
   });
 
   registerEventSubscriber({

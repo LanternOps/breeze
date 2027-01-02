@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { createPSAProvider } from './index';
-import { PsaConfigError, mergeProviderCredentials, validateProviderCredentials } from './credentials';
+import {
+  PsaConfigError,
+  mergeProviderCredentials,
+  validateProviderCredentials,
+  validatePsaCredentialBaseUrl
+} from './credentials';
 
 describe('createPSAProvider credential validation', () => {
   it('throws PsaConfigError for providers without an adapter (dead DB enum values)', () => {
@@ -21,6 +26,13 @@ describe('createPSAProvider credential validation', () => {
 
     expect(() => createPSAProvider('autotask', { baseUrl: 'https://at.example.com', username: 'u' }))
       .toThrowError(/secret, integrationCode/);
+  });
+
+  it('constructs from a stored base URL with every part', () => {
+    // The parts are checked on create, update and test.
+    const credentials = { baseUrl: 'https://user:pass@z.example.com/?a=1#b', email: 'a@b.c', apiToken: 'k' };
+    expect(validatePsaCredentialBaseUrl(credentials)).toContain('credentials.baseUrl rejected');
+    expect(() => createPSAProvider('zendesk', credentials)).not.toThrow();
   });
 
   it('treats empty/whitespace values as missing', () => {

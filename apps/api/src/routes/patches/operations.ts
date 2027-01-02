@@ -7,6 +7,7 @@ import { queueCommandForExecution } from '../../services/commandQueue';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { queuePatchRollbacks } from '../../services/patchRollback';
 import {
+  deviceCommands,
   patches,
   patchJobs,
   patchJobResults,
@@ -252,6 +253,25 @@ operationsRoutes.get(
   }
 );
 
+/**
+ * Since when the devices have had their install of this job, for those still at
+ * work on it. Their rows say `queued` until the device answers, like the rows of
+ * a device that is offline and still has to receive it.
+ */
+async function installsAtWork(jobId: string, deviceIds: string[]): Promise<Map<string, Date>> {
+  if (deviceIds.length === 0) return new Map();
+  const commands = await db
+    .select({ deviceId: deviceCommands.deviceId, executedAt: deviceCommands.executedAt })
+    .from(deviceCommands)
+    .where(and(
+      inArray(deviceCommands.deviceId, [...new Set(deviceIds)]),
+      eq(deviceCommands.type, 'install_patches'),
+      eq(deviceCommands.status, 'sent'),
+      sql`${deviceCommands.payload}->>'patchJobId' = ${jobId}`,
+    ));
+  return new Map(commands.flatMap(({ deviceId, executedAt }) => (executedAt ? [[deviceId, executedAt] as const] : [])));
+}
+
 // GET /patches/jobs/:id - Patch job detail with per-device results
 operationsRoutes.get(
   '/jobs/:id',
@@ -331,9 +351,13 @@ operationsRoutes.get(
     // Site-restricted callers only see per-device results and target devices
     // in their allowed sites (the job row itself is org-scoped; results are not).
     const permissions = c.get('permissions') as UserPermissions | undefined;
+    const atWorkSince = await installsAtWork(job.id, results.filter((r) => r.status === 'queued').map((r) => r.deviceId));
     const visibleResults = results
       .filter((r) => canAccessDeviceSite({ siteId: r.deviceSiteId }, permissions))
-      .map(({ deviceSiteId: _deviceSiteId, ...rest }) => rest);
+      .map(({ deviceSiteId: _deviceSiteId, ...rest }) => {
+        const since = rest.status === 'queued' ? atWorkSince.get(rest.deviceId) : undefined;
+        return since ? { ...rest, status: 'running' as const, startedAt: since } : rest;
+      });
     const [visibleJob] = await narrowJobTargetsToSites([job], permissions);
     // Same visibility rule as the jobs list: a site-restricted caller does not
     // see a job that touches none of their devices.

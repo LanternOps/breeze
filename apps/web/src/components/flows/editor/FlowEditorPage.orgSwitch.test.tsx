@@ -154,6 +154,7 @@ describe('a new flow opened for one organization, and the header goes to another
     render(<FlowEditorPage />);
     await fill();
     fireEvent.click(screen.getByTestId('flow-form-target-pick-all'));
+    fireEvent.click(screen.getByTestId('flow-form-add-notify')); // the flow uses the channels
     await header(B);
     expect(await screen.findByTestId('new-record-lists-failed')).toHaveTextContent('Acme');
     save();
@@ -217,6 +218,73 @@ describe('a new flow opened with all organizations in view', () => {
     expect(document_().steps[0].input.target === undefined).toBe(unset);
     fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
     expect((await screen.findByTestId('flow-form-target')).querySelector('[data-testid="flow-form-target-unset"]') !== null).toBe(unset);
+  });
+});
+
+describe('a flow for all organizations, and the right to make one', () => {
+  const partner = async () => {
+    right(true);
+    render(<FlowEditorPage />);
+    await fill('Everywhere');
+    fireEvent.click(screen.getByTestId('flow-editor-owner-partner'));
+    fireEvent.click(screen.getByTestId('flow-form-target-pick-all'));
+  };
+
+  it('a right that is lost asks which organization it is for: the one in view is not taken', async () => {
+    await partner();
+    act(() => right(false));
+    expect(screen.queryByTestId('flow-editor-owner-partner')).toBeNull();
+    expect(screen.getByTestId('flow-editor-org')).toHaveValue('');
+    save();
+    expect(await screen.findByTestId('flow-editor-org-unset')).toBeInTheDocument();
+    expect(created()).toHaveLength(0);
+    fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: A } });
+    save();
+    await waitFor(() => expect(created()).toHaveLength(1));
+    expect(created()[0]).toMatchObject({ orgId: A });
+  });
+
+  it('the groups of the partner go with it, and do not come back with the right', async () => {
+    await partner();
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    const doc = document_();
+    doc.steps[0].input.target = { type: 'groups', groupIds: [SHARED] };
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
+    act(() => right(false));
+    expect(document_().steps[0].input).not.toHaveProperty('target');
+    expect(document_().name).toBe('Nightly');
+    act(() => right(true));
+    expect(screen.getByTestId('flow-editor-owner-partner')).not.toBeChecked();
+    expect(screen.getByTestId('flow-editor-org')).toHaveValue('');
+  });
+
+  it('while the right is not known nothing is dropped, and nothing is saved to the one in view', async () => {
+    await partner();
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    const doc = document_();
+    doc.steps[0].input.target = { type: 'groups', groupIds: [SHARED] };
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
+    act(() => useAuthStore.setState({ user: {} as never }));
+    save();
+    expect(await screen.findByTestId('flow-editor-org-unset')).toBeInTheDocument();
+    expect(created()).toHaveLength(0);
+    expect(document_()).toEqual(doc);
+    act(() => right(true));
+    expect(screen.getByTestId('flow-editor-owner-partner')).toBeChecked();
+    expect(document_()).toEqual(doc);
+  });
+
+  it('an organization chosen while the right is not known does not get the groups of the partner', async () => {
+    await partner();
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    const doc = document_();
+    doc.steps[0].input.target = { type: 'groups', groupIds: [SHARED] };
+    fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
+    act(() => useAuthStore.setState({ user: {} as never }));
+    fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: A } });
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
+    expect(screen.getByTestId('flow-editor-org')).toHaveValue(A);
+    expect(document_().steps[0].input).not.toHaveProperty('target');
   });
 });
 

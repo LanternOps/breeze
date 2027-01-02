@@ -180,6 +180,10 @@
         "label": "Se rechazó la corrección de hora",
         "hint": "El desfase del reloj es demasiado grande para que Windows lo corrija; vuelve a sincronizarlo o corrígelo manualmente."
       },
+      "clock_offset": {
+        "label": "El reloj del dispositivo está mal",
+        "hint": "El reloj difiere del servidor de Breeze en {offset} (+ está adelantado, - está atrasado). Revisa la fecha y la hora en {device} y vuelve a sincronizar."
+      },
       "timezone_mismatch": {
         "label": "La zona horaria difiere de la esperada",
         "hint": "La zona horaria es {actual}; se esperaba {expected} (según {site or policy})."
@@ -232,6 +236,7 @@
       "offline": "En cola sin conexión — vence después de 1 hora",
       "delivered": "Entregado — pendiente de ejecución",
       "noExpected": "Omitido — no hay zona horaria esperada",
+      "otherOrganization": "No enviado: el dispositivo ya no está en la organización de este informe.",
       "outcomes": "Resultados de los comandos",
       "checking": "Verificando la zona horaria esperada actual"
     },
@@ -608,6 +613,8 @@
   },
   "deviceAlertHistory": {
     "anyStatus": "Todos los estados excepto descartadas",
+    "anySeverity": "Todas las gravedades",
+    "severityNotAllowed": "El enlace pide una sola gravedad. Tu rol no puede filtrar por gravedad, por lo que se muestran todas.",
     "failedToFetchAlertHistory": "No se pudo recuperar el historial de alertas",
     "from": "Desde",
     "loadingAlertHistory": "Cargando historial de alertas...",
@@ -756,7 +763,6 @@
     "impact": "Impacto",
     "enabled": "Activado",
     "disabled": "Desactivado",
-    "text": "—",
     "bootHistory": "Historial de arranque",
     "timestamp": "Marca de tiempo",
     "totalTime": "Tiempo total",
@@ -791,21 +797,16 @@
   },
   "deviceCompare": {
     "failedToLoadDeviceDetails": "No se pudieron cargar los detalles del dispositivo",
-    "loadingDevices": "Cargando dispositivos...",
     "deviceComparison": "Comparación de dispositivos",
     "exportPdf": "Exportar PDF",
     "pdfWindowBlocked": "El navegador bloqueó la ventana con el PDF. Permita las ventanas emergentes de este sitio y exporte de nuevo.",
     "exportCsv": "Exportar CSV",
     "linkCopied": "Enlace copiado",
     "shareLink": "Compartir enlace",
-    "failedToLoadDevices2": "No se pudieron cargar los dispositivos.",
     "retry": "Reintentar",
     "selectDevices24": "Seleccionar dispositivos (2-4)",
     "chooseTheDevicesYouWantTo": "Elija los dispositivos que desea comparar. Las URL que se pueden compartir se actualizan automáticamente.",
-    "searchByHostname": "Buscar por nombre de host",
-    "noDevicesMatchYourSearch": "Ningún dispositivo coincide con su búsqueda.",
     "limitReached": "Límite alcanzado",
-    "add": "Agregar",
     "selectedDevices": "Dispositivos seleccionados",
     "clearAll": "Borrar todo",
     "selectAtLeastTwoDevicesTo": "Seleccione al menos dos dispositivos para comenzar a comparar.",
@@ -899,6 +900,8 @@
     "refresh": "Actualizar",
     "howThisDeviceFaresAcrossEvery": "Cómo le va a este dispositivo en cada regla de cumplimiento de la Política de configuración que se le asigna.",
     "check": "Comprobar",
+    "policy": "Política",
+    "policyNotNamed": "No se pudo indicar aquí la política de esta comprobación.",
     "status": "Estado",
     "remediation": "Remediación",
     "lastChecked": "Última comprobación",
@@ -964,7 +967,7 @@
     "scriptExecutionHistory": "Historial de ejecución de scripts",
     "management": "Gestión",
     "agentSettingsAndDeviceManagement": "Configuración de agentes y administración de dispositivos",
-    "config": "Configuración",
+    "config": "Políticas aplicadas",
     "resolvedConfigurationFromAllAssignedPolicies": "Configuración resuelta de todas las políticas asignadas.",
     "security": "Seguridad",
     "playbooks": "Playbooks",
@@ -1022,6 +1025,15 @@
     "scopeCue": {
       "viewing": "Estás viendo un dispositivo de {{org}}",
       "switch": "Cambiar a {{org}}"
+    },
+    "cancelRestart": {
+      "action": "Cancelar reinicio",
+      "keep": "Mantenerlo",
+      "title": "¿Cancelar el reinicio programado?",
+      "message": "El reinicio de {{device}} a las {{time}} no se realizará. Las actualizaciones que necesitan un reinicio lo siguen esperando, y Breeze puede programar otro más tarde, por ejemplo después de la próxima ejecución de parches.",
+      "sent": "Se indicó a {{device}} que cancele su reinicio. El aviso desaparece con su próximo informe.",
+      "offline": "El dispositivo no está en línea, así que su reinicio no se puede cancelar ahora.",
+      "error": "No se pudo cancelar el reinicio"
     }
   },
   "deviceEdrPanel": {
@@ -1069,7 +1081,7 @@
     "level": "Nivel",
     "policy2": "Política",
     "features": "Características",
-    "inheritedFrom": "Basada en {{name}}",
+    "inheritedFrom": "Basada en <policy/>",
     "patchApproval": {
       "label": "Aprobación",
       "byRing": "definida por el anillo de actualización vinculado",
@@ -1083,7 +1095,7 @@
     "viaLevel": "mediante {{level}}",
     "managedByYourMsp": "Administrada por su MSP",
     "precedenceLegend": "Prevalece la más específica, por función: Dispositivo › Grupo de dispositivos › Sitio › Organización › Todas las organizaciones. Una política más cercana reemplaza la función completa; no se combinan.",
-    "lostClause": "Reemplazada para {{features}} por {{winner}}: {{reason}}.",
+    "lostClause": "Reemplazada para {{features}} por <policy/>: {{reason}}.",
     "lostReasons": {
       "more_specific_level": "está configurada en un nivel más específico",
       "lower_priority_number": "mismo nivel, número de prioridad menor",
@@ -1091,7 +1103,7 @@
     },
     "restriction": {
       "restrictedBy": "{{feature}} está restringido por",
-      "throughGroup": "a través del grupo \"{{group}}\".",
+      "throughGroup": "a través del grupo \"<group/>\".",
       "explain": "El grupo se basa en datos que informa el propio dispositivo, así que esta política solo puede hacer más estrictos los ajustes. El dispositivo recibe el valor más estricto de cada ajuste:",
       "promptUnreadable": "No se pudieron leer los ajustes del aviso de sesión, así que las sesiones remotas no se iniciarán hasta que se vuelva a guardar la política.",
       "restrictionUnreadable": "No se pudieron leer los ajustes de la política que restringe, así que el dispositivo no recibe destinos adicionales mientras está aislado.",
@@ -1111,6 +1123,7 @@
         "enableProxy": "Proxy de red",
         "clipboardHostToViewer": "Portapapeles desde el dispositivo",
         "clipboardViewerToHost": "Portapapeles hacia el dispositivo",
+        "blankWallpaper": "Oscurecer el fondo de pantalla",
         "sessionPromptMode": "Aviso de sesión",
         "consentUnavailableBehavior": "Cuando nadie responde",
         "requireSignedReleaseToken": "Se requiere token de liberación firmado",
@@ -1142,7 +1155,7 @@
       "peripheralExplainAdmission": "El dispositivo todavía no fue admitido en este grupo, así que hasta entonces la política del grupo solo se aplica a las clases de dispositivo en las que es al menos tan estricta como la regla que el dispositivo recibe de otro modo. La regla del dispositivo por clase:",
       "peripheralExplain": "Este grupo no se usa para ejecutar nada en sus dispositivos, así que su política solo se aplica a las clases de dispositivo en las que es al menos tan estricta como la regla que el dispositivo recibe de otro modo. La regla del dispositivo por clase:",
       "afterAdmission": "Cuando el dispositivo sea admitido en el grupo, esta política se aplicará por completo.",
-      "peripheralRule": "{{action}}, de {{policy}}",
+      "peripheralRule": "{{action}}, de <policy/>",
       "peripheralFromRestriction": "más estricta, así que se aplica la política del grupo",
       "peripheralNoRule": "Ninguna clase de dispositivo tiene una regla, así que los periféricos están permitidos.",
       "peripheralClassesUnreadable": "No se pudo leer la regla del dispositivo por clase de dispositivo. Su pestaña Periféricos muestra las reglas que recibe."
@@ -1535,6 +1548,12 @@
     "reportUsageMore": "y {{count}} más",
     "reportUsageNextRun": "Aún puede eliminarlo. Cada uno fallará en su próxima ejecución hasta que se elija otro grupo.",
     "reportUsageUnavailable": "No se pudo comprobar qué informes usan este grupo.",
+    "policiesUsingGroup": "Políticas asignadas a este grupo ({{count}}):",
+    "automationsUsingGroup": "Automatizaciones que usan este grupo ({{count}}):",
+    "groupRulesUsingGroup": "Otros grupos con una regla que usa este grupo ({{count}}):",
+    "usagePolicyRemoved": "Al eliminar el grupo, se quita de estas políticas.",
+    "usageKeepsGroup": "Las automatizaciones y las reglas de grupo seguirán apuntando al grupo eliminado hasta que las cambie.",
+    "usageUnavailable": "No se pudo comprobar qué políticas, automatizaciones y grupos usan este grupo.",
     "failedToRunScriptOnGroups": "No se pudo ejecutar el script en grupos",
     "bulkScriptNoDevices": "Los grupos seleccionados no tienen dispositivos en los que pueda ejecutar un script.",
     "bulkScriptTooManyDevices": "Los grupos seleccionados contienen {{count}} dispositivos; un script puede ejecutarse en un máximo de {{max}} a la vez. Seleccione menos grupos.",
@@ -2014,14 +2033,7 @@
     "role": "Rol",
     "roleHost": "Anfitrión",
     "roleGuest": "Invitado",
-    "os": "OS",
-    "status": "Estado",
-    "agent": "Agente",
-    "lastSeen": "visto por última vez",
     "thisDevice": "(este dispositivo)",
-    "fillSuccess": "fill-success",
-    "fillMutedForeground": "fill-muted-foreground",
-    "online": "En línea",
     "confirmDissolve": {
       "title": "¿Quitar este vínculo?",
       "message": "Esto desagrupa los {{count}} dispositivos vinculados. Cada uno sigue siendo un endpoint totalmente gestionado, con su propio inventario e historial; solo se quita la agrupación. Puedes volver a vincularlos más adelante desde la lista de dispositivos.",
@@ -2277,11 +2289,10 @@
     "assignPolicy": "Asignar una política de configuración"
   },
   "deviceNetworkConnections": {
-    "allProtocols": "Todos los protocolos",
-    "allStates": "Todos los estados",
     "empty": "No se informaron conexiones de red activas.",
-    "emptyFiltered": "Ninguna conexión coincide con sus filtros.",
-    "loading": "Cargando conexiones de red...",
+    "object": "conexiones",
+    "oneValue": "Esta lista solo se puede filtrar por un protocolo y un estado a la vez.",
+    "reported": "Informado el {{time}}",
     "searchPlaceholder": "Buscar por proceso, dirección o puerto...",
     "table": {
       "local": "Local",
@@ -2296,6 +2307,10 @@
   "devicePatchStatusTab": {
     "released": "Publicado el {{date}}",
     "compliance": {
+      "excluded_one": "{{count}} excluido",
+      "excluded_other": "{{count}} excluidos",
+      "excludedHidden_one": "{{count}} excluido (oculto)",
+      "excludedHidden_other": "{{count}} excluidos (ocultos)",
       "compliant": "{{percent}}% compatible",
       "description": "Actualizaciones pendientes vs instaladas",
       "installed": "{{count}} instalado",
@@ -2316,6 +2331,7 @@
       "message_other": "¿Poner en cola la instalación de {{count}} parches en este dispositivo? Es posible que sea necesario reiniciar."
     },
     "controls": {
+      "hideExcluded": "Ocultar excluidos",
       "description": "Exploraciones e instalaciones en cola para este dispositivo",
       "installOsPatches": "Aplicar parches OS pendientes ({{count}})",
       "installThirdPartyPatches": "Aplicar parches de terceros ({{count}})",
@@ -2436,6 +2452,7 @@
       "pending": "Aprobación pendiente",
       "needsApprovalRingTitle": "El anillo de actualización {{ring}} no aprueba este parche automáticamente. Apruébelo manualmente para instalarlo.",
       "needsApprovalNoRingTitle": "La directiva de parches de este dispositivo no tiene un anillo de actualización vinculado, así que este parche solo se instala tras una aprobación manual.",
+      "approveNamed": "Aprobar {{patch}}",
       "needsApprovalDeviceReportTitle": "Esperando a que este dispositivo vuelva a informar esta actualización: su categoría aún no se conoce, así que las reglas de categoría y la aprobación automática no se aplican. Tras una aprobación manual, Instalar en este dispositivo la instala ahora. Las instalaciones programadas la omiten si el anillo de actualizaciones del dispositivo tiene listas de categorías, o si las actualizaciones de características están bloqueadas o fijadas (bloqueadas es el valor predeterminado, también para un dispositivo sin anillo) y es una actualización de Windows cuyo título este dispositivo no ha informado o que nombra una versión de Windows. La primera ejecución programada después del siguiente escaneo del dispositivo la incluye si la categoría informada está permitida.",
       "unnamedRing": "el anillo de actualización vinculado",
       "ringLine": "Las aprobaciones siguen el anillo de actualización: {{ring}}",
@@ -2448,7 +2465,17 @@
       "decisionDeferredUntil": "Diferido hasta {{date}}",
       "decisionDeferredUntilTitle": "Alguien difirió este parche. Ninguna ejecución programada lo instala antes del {{date}}; después vuelven a contar las reglas del anillo de actualización.",
       "decisionDeferredNoDate": "Diferido hasta que alguien decida",
-      "decisionDeferredNoDateTitle": "Alguien difirió este parche sin fecha, así que las ejecuciones programadas lo omiten hasta que se apruebe o se rechace."
+      "decisionDeferredNoDateTitle": "Alguien difirió este parche sin fecha, así que las ejecuciones programadas lo omiten hasta que se apruebe o se rechace.",
+      "advisory": "Aviso de Breeze",
+      "advisoryUntil": "Aviso de Breeze hasta {{date}}",
+      "excludedAdvisoryTitle": "Breeze desaconseja esta versión, por lo que las instalaciones programadas la omiten hasta que el aviso venza o la versión se libere.",
+      "heldWhy": {
+        "removesApp": "Eliminó la aplicación en dispositivos",
+        "failsToInstall": "Falló la instalación en dispositivos",
+        "manual": "Retenida manualmente",
+        "advisoryRemovesApp": "Se informó que elimina la aplicación",
+        "advisoryFailsToInstall": "Se informó que falla al instalarse"
+      }
     },
     "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual.",
     "heldInstall": {
@@ -2461,8 +2488,11 @@
       "why": {
         "removesApp": "eliminó la aplicación en dispositivos",
         "failsToInstall": "falló su instalación en dispositivos",
-        "manual": "se retuvo manualmente"
-      }
+        "manual": "se retuvo manualmente",
+        "advisoryRemovesApp": "un aviso de Breeze informa que elimina la aplicación",
+        "advisoryFailsToInstall": "un aviso de Breeze informa que falla al instalarse"
+      },
+      "leftOut": "Estas se omiten porque el agente de este dispositivo es demasiado antiguo para comprobar sus versiones retenidas. Actualice el agente para instalarlas:"
     }
   },
   "devicePerformanceGraphs": {
@@ -2478,6 +2508,7 @@
       "writeOps": "Operaciones de escritura"
     },
     "loading": "Cargando gráficos de rendimiento...",
+    "loadError": "No se pudieron cargar los datos de rendimiento.",
     "metrics": {
       "cpu": "CPU",
       "disk": "Disco",
@@ -2489,12 +2520,26 @@
     },
     "networkBandwidth": "Ancho de banda de red",
     "title": "Gráficos de rendimiento",
-    "noSamples": "Sin muestras en las últimas {{range}}",
+    "noSamples": {
+      "24h": "Sin muestras en las últimas 24 horas",
+      "7d": "Sin muestras en los últimos 7 días",
+      "30d": "Sin muestras en los últimos 30 días"
+    },
+    "range": {
+      "24h": "24 h",
+      "7d": "7 días",
+      "30d": "30 días"
+    },
     "offlineSince": "Dispositivo sin conexión · visto por última vez {{ago}}"
   },
   "deviceStorageCard": {
     "title": "Almacenamiento",
     "rangeAll": "Todo",
+    "range": {
+      "30d": "30 días",
+      "90d": "90 días",
+      "1y": "1 año"
+    },
     "rangeAria": "Rango del historial de almacenamiento",
     "usedFree": "{{used}} usados · {{free}} libres",
     "usedFreeAsOf": "{{used}} usados · {{free}} libres · al {{date}}",
@@ -2716,39 +2761,14 @@
     "youngDeviceTooltip_other": "Este dispositivo se registró hace {{count}} días, por lo que las ventanas de {{days}} días solo abarcan su vida hasta ahora."
   },
   "deviceScriptHistory": {
-    "copyToClipboard": "Copiar al portapapeles",
-    "detailsTitle": "Detalles de ejecución",
     "empty": "No se informaron ejecuciones de scripts.",
-    "emptyOutputBadge": "(vacío)",
-    "loading": "Cargando historial de secuencias de comandos...",
-    "metadata": {
-      "completedAt": "Completado en",
-      "duration": "Duración",
-      "exitCode": "Código de salida",
-      "runAs": "Contexto de ejecución",
-      "startedAt": "Comenzó en"
-    },
     "newestShown": "Se muestran las {{count}} ejecuciones de scripts más recientes; las anteriores no aparecen aquí.",
     "runsOf": "Ejecuciones de {{name}}",
-    "noOutput": "Sin salida",
-    "output": "Salida",
-    "queuedExpires": "Vence {{when}}",
     "refreshing": "Actualizando...",
-    "runAgain": "Ejecutar de nuevo",
     "runCount_one": "{{count}} ejecución",
     "runCount_other": "{{count}} ejecuciones",
-    "running": "En ejecución...",
-    "scriptFallback": "Script",
-    "stderr": "Error estándar (stderr)",
-    "stdout": "Salida estándar (salida estándar)",
     "table": {
-      "completed": "Terminado",
-      "duration": "Duración",
-      "lastOutput": "Última salida",
-      "lastRun": "Última ejecución",
-      "script": "Script",
-      "started": "Iniciado",
-      "status": "Estado"
+      "lastRun": "Última ejecución"
     },
     "title": "Historial de ejecución de scripts",
     "unnamedScript": "Script sin nombre",
@@ -2869,6 +2889,11 @@
       "noReason": "El dispositivo no informó un motivo.",
       "running": "Desinstalando…",
       "succeeded": "Desinstalado"
+    },
+    "heldUpdate": {
+      "title": "¿Actualizar un paquete con una versión retenida?",
+      "confirm": "Actualizar de todos modos",
+      "question": "La actualización instala la versión que ofrece el gestor de paquetes, que puede ser una retenida. ¿Actualizar de todos modos en este dispositivo?"
     }
   },
   "deviceUserIdleStat": {
@@ -3174,6 +3199,7 @@
       "bulkWakeAllBlockedByPolicy": "No se envió ningún wake: {{count}} bloqueados por la política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} no se pudieron verificar, inténtalo de nuevo",
       "bulkWakeAllLookupFailed": "No se envió ningún wake: {{count}} no se pudieron verificar, inténtalo de nuevo",
+      "scriptDeliveryUnknownOne": "La conexión se interrumpió mientras se enviaba el script a {{hostname}}. No se sabe si se ejecuta ahí y no se vuelve a enviar",
       "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará si el dispositivo se reconecta antes de que caduque la ejecución",
       "matchingOrgUnknown": "No se pudo determinar la organización de los dispositivos coincidentes. Marque los dispositivos de la página.",
       "matchingBusy": "Otra acción todavía está en curso. Inténtelo de nuevo cuando termine."
@@ -3516,6 +3542,7 @@
       "approvedAnnouncement": "Activo aprobado",
       "dismissedAnnouncement": "Activo descartado"
     },
+    "backToAssets": "Volver a Dispositivos y activos",
     "backToDevices": "Volver a dispositivos",
     "confirmUnlink": "¿Desvincular este dispositivo?",
     "confirmUnlinkMessage": "El activo detectado y el dispositivo administrado se mostrarán como elementos separados. La vinculación automática permanecerá desactivada para este activo hasta que lo vuelva a vincular.",
@@ -3564,14 +3591,13 @@
       "pollingInterval": "Intervalo de consulta",
       "snmpTransport": "Transporte SNMP"
     },
-    "goBack": "Volver",
     "live": {
       "webUiOpened": "La interfaz web se abrió en una pestaña nueva",
       "refreshed": "Detalles del activo actualizados"
     },
-    "loading": "Cargando activo de red...",
     "manuallySet": "Establecer manualmente",
     "manuallySetWithDetected": "Configurado manualmente · escaneo detectado {{type}}",
+    "object": "activo de red",
     "networkDevice": "Activo de red",
     "notConfigured": "No configurado",
     "notLinked": "Aún no está vinculado a un dispositivo administrado.",
@@ -4007,6 +4033,7 @@
       }
     },
     "thresholds": {
+      "useCheck": "Una comprobación de red puede generar una alerta cuando el activo deja de responder.",
       "emptyTitle": "No hay alertas de umbral SNMP configuradas",
       "emptyDescription": "Los valores consultados de este activo todavía no generarán ninguna alerta."
     },
@@ -4150,7 +4177,7 @@
     "csvMetric": "Métrica",
     "csvFresh": "Escaneos vigentes (en los últimos {{days}} días)",
     "loading": "Cargando postura de la flota…",
-    "retry": "Reintentar",
+    "loadFailed": "No se pudo cargar el informe de postura",
     "totalDevices": "Dispositivos inscritos",
     "detected": "Producto de la competencia detectado",
     "cleanFresh": "Escaneado, nada detectado",
@@ -4225,6 +4252,7 @@
       "definitions": "Definiciones de campos",
       "values": "Valores de dispositivos"
     },
+    "definitionsLocked": "Aquí solo pueden crear campos las personas cuyo acceso no está limitado a algunos sitios. Usted puede importar valores para los dispositivos de sus sitios. Los valores de un campo que no existe se omiten.",
     "backToDefinitions": "Volver a las definiciones de campos"
   },
   "customFieldDefinitionImport": {
@@ -4319,11 +4347,12 @@
     "notAttempted": "{{count}} fila no se intentó porque una parte anterior falló — corrija el error a continuación y vuelva a ejecutar la importación para las filas restantes",
     "notAttempted_other": "{{count}} filas no se intentaron porque una parte anterior falló — corrija el error a continuación y vuelva a ejecutar la importación para las filas restantes",
     "errorRow": "Fila {{index}}",
-    "previewStale": "La asignación cambió desde esta vista previa — vuelva a generar la vista previa antes de importar"
+    "previewStale": "La asignación o una opción cambió desde esta vista previa — vuelva a generar la vista previa antes de importar"
   },
   "customFieldImportPreview": {
     "selectAll": "Seleccionar todo",
     "unresolved": "Sin resolver",
+    "alreadySent": "Ya se envió. Vuelva a generar la vista previa para importar esta fila otra vez.",
     "columns": {
       "device": "Dispositivo",
       "status": "Estado",
@@ -4389,6 +4418,8 @@
     "addTitle": "Agregar activo manual",
     "editTitle": "Editar activo manual",
     "cancel": "Cancelar",
+    "viewTitle": "Activo manual",
+    "close": "Cerrar",
     "create": "Crear",
     "save": "Guardar",
     "unlink": "Desvincular",
@@ -4532,16 +4563,16 @@
     "refresh": "Actualizar",
     "batchGone_one": "{{count}} de los dispositivos elegidos ya no espera asignación.",
     "batchGone_other": "{{count}} de los dispositivos elegidos ya no esperan asignación.",
-    "bulkAssign": "Asignar seleccionados ({{count}})",
+    "onlyOfKey": "Solo se muestran los dispositivos inscritos con la clave «{{name}}».",
+    "showAll": "Mostrar todos los dispositivos",
     "reportedCaption": "El nombre de host, el sistema operativo, el número de serie, la dirección MAC y el modelo los informa cada dispositivo y no están verificados.",
     "loading": "Cargando dispositivos…",
     "loadFailed": "No se pudieron cargar los dispositivos sin asignar.",
     "empty": "No hay dispositivos esperando asignación.",
+    "noneOfKey": "Ningún dispositivo inscrito con la clave «{{name}}» espera asignación.",
     "emptyNext": "Un dispositivo aparece aquí cuando se inscribe con una clave de implementación. Cree una clave, inclúyala en una imagen de equipo y asigne después los dispositivos que lleguen.",
     "emptyNextTechnician": "Un dispositivo aparece aquí cuando se inscribe con una de las claves de implementación de su partner. Un administrador completo del partner gestiona las claves.",
     "openDeployKeys": "Abrir claves de implementación",
-    "selectAll": "Seleccionar todos los dispositivos",
-    "selectRow": "Seleccionar {{hostname}}",
     "never": "Nunca",
     "assign": "Asignar",
     "columns": {
@@ -4573,6 +4604,11 @@
     "loadFailed": "No se pudieron cargar las claves de implementación.",
     "onlyNamed": "Solo se muestran las claves con el nombre «{{name}}».",
     "showAll": "Mostrar todas las claves",
+    "cut": "Hay más claves que las {{shown}} que aparecen aquí. Están todas las que aún funcionan; solo faltan las más antiguas revocadas o vencidas. El orden y la búsqueda solo consideran las claves de esta lista.",
+    "object": "claves de implementación",
+    "search": "Buscar por nombre o etiqueta de imagen",
+    "showParked_one": "Mostrar el {{count}} dispositivo en espera inscrito con «{{name}}»",
+    "showParked_other": "Mostrar los {{count}} dispositivos en espera inscritos con «{{name}}»",
     "rotatedSuccessor": "Sucesora de rotación",
     "neverUsed": "Nunca usada",
     "anySource": "Cualquier red",
@@ -4589,8 +4625,7 @@
       "uses": "Inscripciones",
       "parked": "En espera",
       "lastUsed": "Último uso",
-      "sources": "Redes de origen",
-      "actions": "Acciones"
+      "sources": "Redes de origen"
     },
     "actions": {
       "mint": "Nueva clave de implementación",
@@ -5328,12 +5363,6 @@
     "showMembers": "Mostrar miembros",
     "hideMembers": "Ocultar miembros",
     "membersLabel": "Miembros del grupo",
-    "device": "Dispositivo",
-    "organizationColumn": "Organización",
-    "status": "Estado",
-    "loading": "Cargando miembros…",
-    "membersError": "No se pudieron cargar los miembros del grupo.",
-    "retry": "Reintentar",
     "emptyMembers": "No hay dispositivos en este grupo."
   },
   "bulkGroupMembership": {
@@ -5902,9 +5931,9 @@
     "listShowsGroup": "La lista muestra un grupo. Para crear un grupo nuevo a partir de él, primero edita la regla del grupo.",
     "waitForList": "Espere a que la lista muestre este filtro y luego guárdelo en un grupo.",
     "notSaved": {
-      "search": "Texto de búsqueda",
+      "maintenance": "Mantenimiento: el grupo también puede contener dispositivos que esta lista muestra en mantenimiento",
+      "acknowledgedAlerts": "Alertas críticas reconocidas: el grupo solo cuenta las activas",
       "vpn": "Filtro de VPN",
-      "deviceClass": "Clase de dispositivo",
       "sort": "Orden de clasificación",
       "columns": "Selección de columnas",
       "pageSize": "Tamaño de página"
@@ -5928,7 +5957,11 @@
     "updateConfirm": "Actualizar grupo",
     "updated": "Se actualizó la regla de «{{name}}»",
     "updateFailed": "No se pudo actualizar el grupo",
-    "saveAsGroupPageFields": "Este filtro usa campos que solo esta lista puede leer, por lo que no puede ser un grupo de dispositivos"
+    "saveAsGroupPageFields": "Este filtro usa campos que solo esta lista puede leer, por lo que no puede ser un grupo de dispositivos",
+    "saveAsGroupPageFilter": "El filtro propio de esta página «{{name}}» no se puede guardar en un grupo.",
+    "saveAsGroupSearch": "Quite el texto de búsqueda para guardar este filtro como grupo.",
+    "saveAsGroupClass": "Un grupo solo contiene dispositivos con agente. Cambie la clase de dispositivo de «{{name}}» a Agente o Todo para guardar este filtro como grupo.",
+    "updateGroupPageFilter": "Esta página también filtra por «{{name}}». Guarde un grupo nuevo o actualice la regla del grupo en la página Dispositivos."
   },
   "deviceListV2": {
     "label": "Dispositivos",
@@ -5974,7 +6007,8 @@
       "network": "No se pudo cargar la lista de dispositivos. Compruebe su conexión y vuelva a intentarlo."
     },
     "columns": {
-      "organizationHidden": "Oculta porque hay una organización seleccionada"
+      "organizationHidden": "Oculta porque hay una organización seleccionada",
+      "factsLimit": "Esta lista ya carga la mayor cantidad posible de datos adicionales."
     },
     "classes": {
       "sortNotForClass": "Esta columna no se puede ordenar mientras se muestra esta clase de dispositivo."

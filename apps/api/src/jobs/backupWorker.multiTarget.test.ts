@@ -240,8 +240,10 @@ function wireDb() {
 
   mockDb.update.mockImplementation((() => ({
     set: (payload: Record<string, unknown>) => ({
-      where: async (clause: unknown) => {
+      where: (clause: unknown) => {
         updateLog.push({ payload, ids: whereValues(clause) });
+        // Awaitable as-is; `.returning()` is the claim of the dispatch.
+        return Object.assign(Promise.resolve([]), { returning: async () => [{ id: 'job-1' }] });
       },
     }),
   })) as never);

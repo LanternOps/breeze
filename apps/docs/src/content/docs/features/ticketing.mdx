@@ -240,7 +240,7 @@ You can edit or delete your **own** comments; technicians with ticket management
 
 ## Checklists
 
-A ticket can carry a **Checklist** of steps to tick off as the work is done. Steps are internal -- never shown to the customer -- and each can carry a note. Resolving a ticket with unticked steps asks you to confirm first. In the queue, a ticket with a checklist shows its progress as **n/m steps** (v0.124.0+).
+A ticket can carry a **Checklist** of steps to tick off as the work is done. Steps are internal -- never shown to the customer -- and each can carry a note. On a ticket without a checklist, **Add checklist** starts one by hand; no template is needed. Once a checklist template exists, the card shows on every ticket and offers **Apply template**. Resolving a ticket with unticked steps asks you to confirm first. In the queue, a ticket with a checklist shows its progress as **n/m steps** (v0.124.0+).
 
 ### Checklist templates
 
@@ -285,11 +285,17 @@ The queue is built to be worked without a mouse:
 
 ## Bulk Actions
 
-Select tickets with the checkboxes in the list and an action bar slides up from the bottom of the pane. From there you can:
+Select tickets with the checkboxes in the list and an action bar slides up from the bottom of the pane. Under **Change…**, choose the field to change, then its new value, and press **Apply**. Each press of **Apply** changes one field:
 
-- **Bulk assign** -- hand a batch of tickets to a technician, or unassign them.
-- **Bulk status** -- move a batch to New, Open, Pending, On hold, or Closed.
-- **Bulk delete** -- soft-delete every selected ticket at once (Partner Admins and Org Admins only; see [Deleting and Restoring Tickets](#deleting-and-restoring-tickets)). A confirm dialog shows the count before anything is deleted.
+- **Assignee** -- hand a batch of tickets to a technician, or unassign them.
+- **Status** -- move a batch to New, Open, Pending, On hold, or Closed.
+- **Priority** -- on tickets that are still open and have no first response, the response and resolution targets are worked out again, unless they were set by hand.
+- **Category** -- choose one of your active categories, or **No category**. The targets follow the same rule as for the priority.
+- **Type** -- Incident, Service request, Problem, or Change request. The response and resolution targets do not change.
+
+**Delete**, on the same bar, soft-deletes every selected ticket at once (Partner Admins and Org Admins only; see [Deleting and Restoring Tickets](#deleting-and-restoring-tickets)). A confirm dialog shows the count before anything is deleted.
+
+Every bulk change asks before it is sent, naming the number of tickets and the new value. Tickets that have the value already, as far as the list shows, are not counted and stay as they are; the question says how many. Merged tickets are left out of a bulk deletion, because a merged ticket cannot be restored. The message after a change names the field and says how many tickets were not changed, and why.
 
 You can act on up to 100 tickets at once. Resolving is intentionally excluded from bulk actions: every resolution needs a per-ticket resolution note, so tickets are resolved individually from the workbench.
 
@@ -391,7 +397,7 @@ Emails that Breeze can't automatically turn into a ticket land in a **review que
 
 ### Unknown sender handling
 
-A sender is "unknown" when it isn't a portal user, a mapped customer domain, or a reply to an existing ticket. Customer domains are managed under **Organizations → [organization] → Settings → Domains**; **Settings → Ticketing → Inbound email** shows a read-only summary of them (see [Customer domain verification](/features/portal-domain-verification/)). Choose what happens to that mail under **Settings → Ticketing → Inbound email**, in the **Unknown senders** section:
+A sender is "unknown" when it isn't a portal user, a mapped customer domain, a known contact, or a reply to an existing ticket. A contact counts when its email address belongs to contacts of exactly one organization, that organization is active, and the mail proves its From address; the ticket is then filed there. An address known in two organizations stays unknown. Portal users and customer domains are looked at first. Customer domains are managed under **Organizations → [organization] → Settings → Domains**; **Settings → Ticketing → Inbound email** shows a read-only summary of them (see [Customer domain verification](/features/portal-domain-verification/)). Choose what happens to that mail under **Settings → Ticketing → Inbound email**, in the **Unknown senders** section:
 
 | Option | Behavior |
 |---|---|
@@ -689,6 +695,8 @@ The Parts card on the ticket rail lets you record physical or consumable items u
 
 Open **Service & Billing → Timesheets** (`/timesheet`) to see a week-at-a-glance view of all your time entries, grouped by day with billable totals. Billable amounts -- here and in the ticket's Time & Billing rail -- are totalled **per currency**; if a technician's week spans organizations that bill in different currencies, you see one total per currency rather than a single combined figure. Use the week navigation buttons to move backwards and forwards. Technicians with a wildcard-permission admin role can switch to any other technician's timesheet via the dropdown.
 
+The **Not approved** tab lists the finished entries that nobody has approved yet, from every week and every organization, newest first. Admins see those of all technicians, can narrow the list to one technician, and can approve the entries they tick; everyone else sees their own. An entry that was changed, approved or deleted since you read it is left out of the approval, and the message names it. **Open in week** shows an entry on its technician's weekly timesheet, where it can be edited.
+
 Admins can select one or more completed entries and click **Approve selected** to mark them approved. Approved entries become immutable for non-admins. When an admin saves a change to an approved entry, its approval is removed, and the message says that the entry has to be approved again.
 
 Entries that were logged from a remote session carry a provenance badge on the row. The [suggested time entries](#suggested-time-entries) list itself -- the unlogged sessions waiting to be confirmed -- is a Breeze mobile app screen; the web timesheet does not show it.
@@ -703,4 +711,6 @@ Under **Settings → Ticketing**, the Billables Export card lets you download a 
 
 ## Tickets on a Device
 
-Every device page has a **Tickets** tab listing the tickets attached to that device, with status, priority, and SLA chips. It is the fastest way to check whether the machine you are about to work on already has open issues.
+Every device page has a **Tickets** tab listing the tickets attached to that device, newest first, with number, subject, status, priority, assignee, SLA and last update. It is the fastest way to check whether the machine you are about to work on already has open issues.
+
+Search by number or subject, or choose a status, all open or all closed tickets. The filter stays in the page address, so a reload or a shared link shows the same tickets. **Show more** adds older ones. The row menu offers **Assign to me** and **Delete ticket** to people with the permission for them, as on the Tickets page.

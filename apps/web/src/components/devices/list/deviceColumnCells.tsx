@@ -14,6 +14,7 @@ import type {
 } from '@breeze/shared';
 
 import { ENTITY_LINK_CLASS, EntityLink } from '@/components/shared/EntityLink';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
 import { MissingValue } from '@/components/shared/states/MissingValue';
 import { deviceDisplayLabel, deviceSecondaryHostname } from '@/lib/deviceDisplayLabel';
 import { shownDeviceStatus } from '@/lib/maintenanceResource';
@@ -182,10 +183,16 @@ export function typeCell(env: CellEnv, row: DeviceRow): ReactNode {
   return <span className="whitespace-nowrap text-muted-foreground">{getDeviceRoleLabel(row.assetType)}</span>;
 }
 
+/** The name as a link to its record, or as text for a person who may not open it. */
+function OwnerName({ kind, id, name }: { kind: 'org' | 'site'; id: string; name: string }) {
+  const opens = useOpensRecords();
+  return <EntityLink kind={kind} id={opens[kind] ? id : ''} name={name} tone="muted" tabIndex={-1} />;
+}
+
 export function organizationCell(row: DeviceRow): ReactNode {
   return (
     <span className="block min-w-0 max-w-[min(20rem,25vw)] truncate text-muted-foreground" title={row.orgName}>
-      <EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" tabIndex={-1} />
+      <OwnerName kind="org" id={row.orgId} name={row.orgName} />
     </span>
   );
 }
@@ -194,7 +201,7 @@ export function siteCell(env: CellEnv, row: DeviceRow): ReactNode {
   if (!row.siteId || !row.siteName) return missing(row);
   return (
     <span className="block max-w-[160px] truncate text-muted-foreground" title={row.siteName}>
-      <EntityLink kind="site" id={row.siteId} name={row.siteName} tone="muted" tabIndex={-1} />
+      <OwnerName kind="site" id={row.siteId} name={row.siteName} />
     </span>
   );
 }

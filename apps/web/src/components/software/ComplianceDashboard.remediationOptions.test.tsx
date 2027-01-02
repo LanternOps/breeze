@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Auto-uninstall needs devices.execute; this person has it.
 vi.mock("../../stores/auth", () => {
   const state = {
-    user: { permissions: [{ resource: "devices", action: "execute" }] },
+    user: { permissions: [{ resource: "devices", action: "write" }, { resource: "devices", action: "execute" }] },
   };
   return {
     fetchWithAuth: vi.fn(),
@@ -39,6 +39,7 @@ vi.mock("../../stores/orgStore", () => {
 });
 
 import ComplianceDashboard from "./ComplianceDashboard";
+import { findPolicy, pressPolicyAction } from "./policyListTestkit";
 import { fetchWithAuth } from "../../stores/auth";
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -78,8 +79,8 @@ function serve(stored: ReturnType<typeof policy>) {
 async function openEditor(stored: ReturnType<typeof policy>) {
   serve(stored);
   render(<ComplianceDashboard />);
-  await screen.findByText("Default Blocklist");
-  fireEvent.click(screen.getByTitle("Edit"));
+  await findPolicy("Default Blocklist");
+  pressPolicyAction("edit", "pol-1");
   await screen.findByText("Edit Software Policy");
 }
 
@@ -183,7 +184,7 @@ describe("ComplianceDashboard: remediation options (#14840)", () => {
 
   it("a policy created with enforcement off stores the 24 hours for when it is turned on", async () => {
     serve(policy(null));
-    render(<ComplianceDashboard prefill={{ name: "Zoom", vendor: "Zoom Inc", mode: "blocklist" }} />);
+    render(<ComplianceDashboard prefill={{ titles: [{ name: "Zoom", vendor: "Zoom Inc" }], mode: "blocklist" }} />);
     await screen.findByText("Create Software Policy");
     expect(await save("POST")).toEqual({ gracePeriod: 24 });
   });
@@ -195,7 +196,7 @@ describe("ComplianceDashboard: remediation options (#14840)", () => {
 
   it("a policy created in the editor still gets an explicit 24 hours", async () => {
     serve(policy(null));
-    render(<ComplianceDashboard prefill={{ name: "Zoom", vendor: "Zoom Inc", mode: "blocklist" }} />);
+    render(<ComplianceDashboard prefill={{ titles: [{ name: "Zoom", vendor: "Zoom Inc" }], mode: "blocklist" }} />);
     await screen.findByText("Create Software Policy");
     fireEvent.click(screen.getByLabelText("Enforce (auto-remediate)"));
     expect(grace()).toHaveValue(24);

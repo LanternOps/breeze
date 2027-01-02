@@ -23,6 +23,7 @@ vi.mock('../../lib/featureFlags', async (importOriginal) => ({
   ENABLE_EDR_INTEGRATIONS: true,
 }));
 
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import AdminAuditPage from './AdminAuditPage';
 import AntivirusPage from './AntivirusPage';
@@ -34,7 +35,8 @@ import HuntressIncidentList from './HuntressIncidentList';
 import PasswordPolicyPage from './PasswordPolicyPage';
 import RecommendationsPage from './RecommendationsPage';
 import RecoveryKeysPanel from './RecoveryKeysPanel';
-import S1ThreatList from './S1ThreatList';
+import S1ThreatListOfPage from './S1ThreatList';
+import { useS1Quarantine } from './edr/useS1Quarantine';
 import SecurityPolicyEditor from './SecurityPolicyEditor';
 import SecurityScanManager from './SecurityScanManager';
 import ThreatDetail from './ThreatDetail';
@@ -43,6 +45,11 @@ import VulnerabilitiesPage from './VulnerabilitiesPage';
 import DetectionRulesPage from './detectionRules/DetectionRulesPage';
 import { summary } from '../devices/list/deviceListTestKit';
 import { securityStatusFixture } from './securityTestFixtures';
+
+/** The list with what the page keeps for it. */
+function S1ThreatList() {
+  return <S1ThreatListOfPage quarantine={useS1Quarantine()} />;
+}
 
 /**
  * A permission denial resolves (does NOT reject) with a non-ok 403 Response.
@@ -211,6 +218,8 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
   });
 
   it('VulnerabilitiesPage: a failed bulk action stays on screen through the refetch', async () => {
+    // Threats are ticked by people who may run commands on devices.
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }] } } as never);
     // The bug: the catch called setError(), then the unconditional fetchData()
     // opened with setError(undefined) — React batched both and the user saw
     // NOTHING while the threat stayed listed as active.

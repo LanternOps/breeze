@@ -85,6 +85,22 @@ describe('the address of a threat', () => {
     expect((await screen.findAllByText('On page 2')).length).toBeGreaterThan(0);
   });
 
+  it('Back from page 2 of the threats shows page 1', async () => {
+    const paged: Handler = (url) => {
+      const page = Number(new URL(url, 'http://x').searchParams.get('page') ?? 1);
+      return answer({ data: [{ ...threat, name: `On page ${page}` }], pagination: { page, limit: 100, total: 135, totalPages: 2 } });
+    };
+    serve(fetchWithAuth, { '/security/threats': paged });
+    window.location.hash = '#threats';
+    render(<SecurityScansPage />);
+    fireEvent.click(await screen.findByTestId('security-threat-list-pager-next'));
+    await screen.findAllByText('On page 2');
+    act(() => window.history.back());
+    expect((await screen.findAllByText('On page 1')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('On page 2')).toBeNull();
+    expect(window.location.hash).toBe('#threats');
+  });
+
   it('says so when the threat is gone', async () => {
     serve(fetchWithAuth, { [DETAILS]: () => answer({ error: 'Threat not found' }, 404), '/security/threats': list });
     window.location.hash = `#threats&threat=${ID}`;

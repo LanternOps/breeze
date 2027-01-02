@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BusinessHoursCard from './BusinessHoursCard';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
 
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -79,7 +79,7 @@ describe('BusinessHoursCard', () => {
     expect(screen.getByTestId(`business-hours-all-orgs-${CAL_ALL}`).textContent).toBe('All orgs');
     expect(screen.getByTestId(`business-hours-default-${CAL_ALL}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`business-hours-all-orgs-${CAL_ORG}`)).not.toBeInTheDocument();
-    expect(screen.getByTestId(`business-hours-select-${CAL_ORG}`).textContent).toContain('Acme Corp');
+    expect(screen.getByTestId(`business-hours-row-${CAL_ORG}`).textContent).toContain('Acme Corp');
     expect(screen.getByTestId(`business-hours-archived-${CAL_OLD}`)).toBeInTheDocument();
     expect(screen.getByTestId('business-hours-new-tickets-banner').textContent).toMatch(/new tickets only/i);
   });
@@ -233,6 +233,27 @@ describe('BusinessHoursCard', () => {
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('2') })));
       await waitFor(() => expect(calls('GET', PREVIEW_URL)).toHaveLength(2));
       expect(screen.getByTestId('business-hours-apply-confirm')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['some tickets were held', () => json({ data: { updated: 10, skippedLocked: 2 } }), 'warning'],
+      ['the hours changed meanwhile', () => json({ error: 'changed', code: 'REVISION_CHANGED' }, 409), 'error'],
+    ])('when %s, it stays open to say so, and can be closed though the new counts do not come', async (_why, answer, type) => {
+      handlers[`GET ${PREVIEW_URL}`] = () => preview('rev-1');
+      handlers[`POST ${APPLY_URL}`] = answer;
+      await renderCard();
+      fireEvent.click(screen.getByTestId(`business-hours-select-${CAL_ALL}`));
+      fireEvent.click(screen.getByTestId('business-hours-apply-open'));
+      await screen.findByTestId('business-hours-apply-eligible');
+      const answered = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => (String(input) === PREVIEW_URL ? new Promise(() => {}) : answered(input, init)));
+      fireEvent.click(screen.getByTestId('business-hours-apply-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type })));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(screen.getByTestId('business-hours-apply-confirm'));
+      expect(calls('POST', APPLY_URL)).toHaveLength(1);
+      fireEvent.keyDown(dialog, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 
     it('on REVISION_CHANGED tells the user and reloads the preview', async () => {

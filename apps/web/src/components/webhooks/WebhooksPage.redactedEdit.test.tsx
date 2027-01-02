@@ -46,7 +46,7 @@ function webhook(overrides: Record<string, unknown> = {}) {
 async function editAndSave(row: Record<string, unknown>) {
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') return json(row);
-    if (url.startsWith('/webhooks/wh-1/deliveries')) return json({ data: [] });
+    if (url.startsWith('/webhooks/wh-1/deliveries')) return json({ data: [], pagination: { total: 0 } });
     if (url.startsWith('/webhooks')) return json({ data: [row] });
     return json({}, 404);
   });

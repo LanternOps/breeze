@@ -189,11 +189,15 @@ describe('device status statements on real PostgreSQL', () => {
 
   // An agent can announce `update_status` before its open's online write runs
   // (that write waits for the lease answer): the open must not undo it.
-  runDb('the open keeps updating; every other status an open can change ends online, as before', async () => {
-    for (const [status, expected] of [
-      ['updating', 'updating'], ['offline', 'online'], ['online', 'online'], ['maintenance', 'online'], ['pending', 'online'],
+  // Only a recent one (#14284): while heartbeats fail, nothing else ends it.
+  runDb('the open keeps a recent updating; every other status an open can change ends online', async () => {
+    const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+    for (const [status, expected, updateAttemptLastAt] of [
+      ['updating', 'updating', minutesAgo(0)], ['updating', 'updating', minutesAgo(14)], ['updating', 'online', minutesAgo(16)],
+      ['updating', 'online', null],
+      ['offline', 'online', minutesAgo(0)], ['online', 'online', null], ['maintenance', 'online', null], ['pending', 'online', null],
     ] as const) {
-      const device = await deviceFixture({ status });
+      const device = await deviceFixture({ status, updateAttemptLastAt });
       const before = (await row(device)).lastSeenAt!;
       await connect(A, device);
       const after = await row(device);
@@ -273,6 +277,22 @@ describe('device status statements on real PostgreSQL', () => {
     expect((await row(device)).status).toBe('offline');
     const effects = await getTestDb().select().from(offlineTransitionEffects).where(eq(offlineTransitionEffects.deviceId, device.deviceId));
     expect(effects.length).toBeGreaterThan(0);
+  });
+
+  // #14284: the wait for Redis must be over before the agent can be back.
+  runDb('Redis not answering at close: the offline write does not wait for the command timeout, and a reconnect after it is online again', async () => {
+    const device = await deviceFixture();
+    const s = await connect(A, device);
+    vi.spyOn(redisA.getRedis()!, 'eval').mockImplementation((() => new Promise(() => {})) as never);
+    const started = Date.now();
+    await s.close();
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect((await row(device)).status).toBe('offline');
+    const effects = await getTestDb().select().from(offlineTransitionEffects).where(eq(offlineTransitionEffects.deviceId, device.deviceId));
+    expect(effects.length).toBeGreaterThan(0);
+
+    await connect(A, device);
+    expect((await row(device)).status).toBe('online');
   });
 
   runDb('a close after the lease expired still writes offline (a half-open drop with one process)', async () => {

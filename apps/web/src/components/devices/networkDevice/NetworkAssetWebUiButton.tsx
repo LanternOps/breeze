@@ -131,8 +131,9 @@ export function NetworkAssetWebUiButton({ assetId, offered = true, webPages, han
 
   if (!offered && phase === 'idle' && !liveMessage) return null;
   return (
-    // The row itself opens the record on a click.
-    <div ref={root} className="inline-block cursor-auto" onClick={stop}>
+    // The row itself opens the record on a click. The label stays on one line in a narrow table,
+    // on this button and on the panel's own (both say `aria-expanded`); the panel's text wraps.
+    <div ref={root} className="inline-block shrink-0 cursor-auto [&_button[aria-expanded]]:whitespace-nowrap" onClick={stop}>
       {phase !== 'open' && (offered || loading) && (
         <button
           ref={button}

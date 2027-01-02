@@ -12,19 +12,20 @@ import {
   createSite,
 } from '../../__tests__/integration/db-utils';
 import { getTestDb } from '../../__tests__/integration/setup';
-import { exportCurrentTimeCsv } from './exports';
+import { exportCurrentTimeCsv, exportHistoryTimeCsv } from './exports';
 import {
   FLEET_TIME_SORT_KEYS,
   listFleetTimeStatus,
   type FleetTimeFilters,
+  type FleetTimeListFilters,
 } from './fleet';
 import { listFleetTimeDomains } from './fleetDomains';
-import { getDeviceTimeStatusView } from './view';
+import { getDeviceTimeStatusViews } from './view';
 
 // The real view, counted.
 vi.mock('./view', async (original) => {
   const real = await original<typeof import('./view')>();
-  return { ...real, getDeviceTimeStatusView: vi.fn(real.getDeviceTimeStatusView) };
+  return { ...real, getDeviceTimeStatusViews: vi.fn(real.getDeviceTimeStatusViews) };
 });
 
 interface Seed {
@@ -122,7 +123,7 @@ async function fixture() {
   return { a, b, near, other, context, auth, orgContext, siteAuth };
 }
 
-const hosts = async (filters: FleetTimeFilters, auth: AuthContext) => {
+const hosts = async (filters: FleetTimeListFilters, auth: AuthContext) => {
   const { data, total } = await listFleetTimeStatus(filters, auth);
   return { total, hosts: data.map((row) => row.hostname) };
 };
@@ -158,6 +159,44 @@ it('searches, sorts and pages inside the organization and the sites of the perso
   await withDbAccessContext(f.context, async () => {
     expect((await hosts({ search: 'front' }, f.auth)).total).toBe(3);
     expect((await hosts({ search: 'front', orgId: f.a.id }, f.auth)).total).toBe(2);
+  });
+});
+
+it('takes several devices inside the organization and the sites of the person, with search, order and paging', async () => {
+  const f = await fixture();
+  const all = await getTestDb().select({ id: devices.id, hostname: devices.hostname }).from(devices);
+  const ids = (...names: string[]) => names.map((name) => all.find((row) => row.hostname === name)!.id);
+  const nobody = randomUUID();
+  // Two that the person may see, one of another site, one of another organization, one that is nowhere.
+  const ticked = [...ids('pc-10', 'pc-2', 'pc-far', 'pc-b'), nobody];
+  await withDbAccessContext(f.orgContext, async () => {
+    const result = await listFleetTimeStatus({ deviceIds: ticked }, f.siteAuth);
+    expect(result.data.map((row) => row.hostname)).toEqual(['pc-10', 'pc-2']);
+    expect(result.total).toBe(2);
+    // Nothing in the answer says which ids were left out.
+    const text = JSON.stringify(result);
+    for (const id of [...ids('pc-far', 'pc-b'), nobody]) expect(text).not.toContain(id);
+    // The time source of the domain stays the one of the whole list.
+    expect(result.domains).toMatchObject([{ pdcEnrolled: true, pdc: { hostname: 'pc-old' } }]);
+
+    const page = (more: FleetTimeListFilters) =>
+      hosts({ search: 'PC-', sort: 'device', sortDir: 'desc', limit: 2, ...more, deviceIds: [...ticked, ...ids('pc-3', 'pc-silent')] }, f.siteAuth);
+    expect(await page({})).toEqual({ total: 4, hosts: ['pc-silent', 'pc-10'] });
+    expect(await page({ page: 2 })).toEqual({ total: 4, hosts: ['pc-3', 'pc-2'] });
+    expect(await page({ search: 'front' })).toEqual({ total: 1, hosts: ['pc-2'] });
+    // Health and findings are decided outside the database; the ids narrow them too.
+    expect(await page({ sort: 'health' })).toEqual({ total: 4, hosts: ['pc-3', 'pc-10'] });
+    expect(await hosts({ health: 'unknown', deviceIds: ids('pc-2', 'pc-silent') }, f.siteAuth)).toEqual({ total: 1, hosts: ['pc-silent'] });
+    for (const sort of [undefined, 'health'] as const)
+      expect(await hosts({ sort, finding: 'sync_stale', deviceIds: ids('pc-10', 'pc-2', 'pc-far') }, f.siteAuth)).toEqual({ total: 1, hosts: ['pc-10'] });
+    expect((await hosts({ finding: 'sync_stale', deviceIds: ids('pc-2') }, f.siteAuth)).total).toBe(0);
+    // Only devices that the person may not see: an empty list.
+    expect(await listFleetTimeStatus({ deviceIds: [...ids('pc-far', 'pc-b'), nobody] }, f.siteAuth))
+      .toEqual({ data: [], total: 0, page: 1, limit: 50, domains: [] });
+  });
+  await withDbAccessContext(f.context, async () => {
+    expect((await hosts({ deviceIds: ticked }, f.auth)).total).toBe(4);
+    expect((await hosts({ deviceIds: ticked, orgId: f.b.id }, f.auth)).hosts).toEqual(['pc-b']);
   });
 });
 
@@ -258,12 +297,12 @@ it('reads the view of a device once for the choice by finding, and again only fo
   await addDevices(f.b.id, f.other.id, ['x-1', 'x-2', 'x-3', 'x-4'].map((hostname) => ({ hostname, status: { unavailable: true } })));
   await addDevices(f.b.id, f.other.id, ['x-5', 'x-6'].map((hostname) => ({ hostname, status: { findings: ['sync_stale'] } })));
   await withDbAccessContext(f.context, async () => {
-    const view = vi.mocked(getDeviceTimeStatusView);
+    const view = vi.mocked(getDeviceTimeStatusViews);
     for (const [finding, matches] of [['sync_stale', 2], ['source_local_clock', 0]] as const) {
       view.mockClear();
       const { total } = await hosts({ search: 'x-', sort: 'health', finding, limit: 1 }, f.auth);
       expect(total).toBe(matches);
-      expect(view.mock.calls.length, finding).toBe(6 + Math.min(matches, 1));
+      expect(view.mock.calls.flatMap(([ids]) => ids).length, finding).toBe(6 + Math.min(matches, 1));
     }
   });
 });
@@ -293,6 +332,29 @@ it('exports the devices of the list in its order', async () => {
       const exported = csv.trim().split('\r\n').slice(2).map((line) => JSON.parse(`[${line}]`)[1]);
       expect(exported).toEqual((await hosts(filters, f.siteAuth)).hosts);
     }
+  });
+});
+
+it('exports the display name and marks a removed device, in both files and only inside the site limit', async () => {
+  const f = await fixture();
+  const day = new Date().toISOString().slice(0, 10);
+  await withDbAccessContext(f.orgContext, async () => {
+    const read = async (file: AsyncGenerator<string>) => {
+      let csv = '';
+      for await (const chunk of file) csv += chunk;
+      const lines = csv.trim().split('\r\n').slice(2).map((line) => JSON.parse(`[${line}]`) as string[]);
+      return lines.map((line) => [line[1], ...line.slice(-2)]);
+    };
+    const filters = { search: 'pc-', sort: 'device' } as const;
+    const expected = [
+      ['pc-2', 'Front desk 100%', 'false'],
+      ['pc-3', '', 'false'],
+      ['pc-10', '', 'false'],
+      ['pc-old', '', 'true'],
+      ['pc-silent', '', 'false'],
+    ];
+    expect(await read(exportCurrentTimeCsv(filters, f.siteAuth))).toEqual(expected);
+    expect(await read(exportHistoryTimeCsv(filters, { from: day, to: day }, f.siteAuth))).toEqual(expected);
   });
 });
 

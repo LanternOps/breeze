@@ -1,8 +1,9 @@
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { captureException } from './sentry';
 import { matchesRuleName } from './softwareRuleNameMatch';
 import { compareSoftwareVersions } from './softwarePolicyVersionCompare';
+import { softwareRuleIdentity } from './softwarePolicyRuleLists';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
 import { PamActuationNotFoundError, requestPamCleanup } from './pamActuationLifecycle';
 import {
@@ -16,6 +17,7 @@ import {
   type SoftwarePolicyRulesDefinition,
   type SoftwarePolicyViolation,
 } from '../db/schema';
+import type { SoftwareRuleList } from '@breeze/shared';
 
 export { compareSoftwareVersions } from './softwarePolicyVersionCompare';
 
@@ -67,6 +69,12 @@ export type SoftwareComplianceUpsertInput = {
   status: SoftwarePolicyComplianceStatus;
   violations: SoftwarePolicyViolation[];
   checkedAt?: Date;
+  /**
+   * When the caller read which devices the policy decides; `checkedAt` when
+   * left out. The policy is in force on the device since then if the row is new
+   * or was out of force before then (#15435).
+   */
+  decidedAt?: Date;
   /**
    * OPTIONAL ON PURPOSE, for all three of these. `undefined` means "this pass
    * has nothing to say about that column" and the generated statement must not
@@ -124,6 +132,34 @@ function violationFingerprint(violation: SoftwarePolicyViolation): string {
   return `${type}:rule:${ruleName}:${minVersion}:${maxVersion}`;
 }
 
+/** Whether the stored findings name the same things as these, whatever their order and `detectedAt`. */
+export function sameFindings(previous: unknown, next: SoftwarePolicyViolation[]): boolean {
+  if (!Array.isArray(previous)) return false;
+  const before = new Set(previous.map((raw) => (typeof raw?.type === 'string' ? violationFingerprint(raw) : '')));
+  const after = new Set(next.map(violationFingerprint));
+  return before.size === after.size && [...after].every((key) => before.has(key));
+}
+
+/** The later of two stored times. A damaged one is none. */
+function laterStart(a: string | undefined, b: string | undefined): string | undefined {
+  const [first, second] = [a, b].map((value) => (typeof value === 'string' ? Date.parse(value) : Number.NaN)) as [number, number];
+  if (Number.isNaN(second)) return Number.isNaN(first) ? undefined : a;
+  return first >= second ? a : b;
+}
+
+/** `waitsSince` where the wait started later than the rule that makes the finding now, else nothing. */
+function withWaitStart<V extends { rule?: { since?: string }; waitsSince?: string }>(violation: V, start: string | undefined): V {
+  const since = violation.rule?.since;
+  const latest = laterStart(violation.waitsSince, start);
+  if (latest === undefined || Date.parse(latest) <= Date.parse(since ?? '')) return violation;
+  return { ...violation, waitsSince: latest };
+}
+
+/**
+ * The findings of a pass with what the stored ones know: when each title was
+ * found, and the start of a newer denial that is gone by now (`waitsSince`), so
+ * that taking a denial away never shortens the wait it started (#15435).
+ */
 export function withStableViolationTimestamps(
   nextViolations: SoftwarePolicyViolation[],
   previousViolations: unknown
@@ -133,11 +169,15 @@ export function withStableViolationTimestamps(
   }
 
   const previousByKey = new Map<string, string>();
+  const waitByKey = new Map<string, string | undefined>();
   for (const raw of previousViolations) {
     if (!raw || typeof raw !== 'object') continue;
     const candidate = raw as SoftwarePolicyViolation;
     const key = violationFingerprint(candidate);
     if (!key) continue;
+    if (candidate.type === 'unauthorized') {
+      waitByKey.set(key, laterStart(waitByKey.get(key), laterStart(candidate.rule?.since, candidate.waitsSince)));
+    }
     const detectedAt = candidate.detectedAt;
     if (typeof detectedAt !== 'string') continue;
     const normalized = new Date(detectedAt);
@@ -151,9 +191,10 @@ export function withStableViolationTimestamps(
   return nextViolations.map((violation) => {
     const key = violationFingerprint(violation);
     const previousDetectedAt = previousByKey.get(key);
-    if (!previousDetectedAt) return violation;
+    const waiting = withWaitStart(violation, waitByKey.get(key));
+    if (!previousDetectedAt) return waiting;
     return {
-      ...violation,
+      ...waiting,
       detectedAt: previousDetectedAt,
     };
   });
@@ -252,14 +293,26 @@ export function evaluateSoftwarePolicyArming(
   return { armed: true };
 }
 
+/** The list whose rules deny a title: `software` of a blocklist, `denied` of an allowlist. */
+type DenyingList = 'software' | 'denied';
+
+type DenialLists = Pick<SoftwarePolicyRulesDefinition, 'software' | 'denied'>;
+
+/** Null for an audit policy, which denies nothing. */
+function denyingListOf(mode: string | null | undefined): DenyingList | null {
+  if (mode === 'blocklist') return 'software';
+  return mode === 'allowlist' ? 'denied' : null;
+}
+
 /**
  * Per-rule uninstall arming (#8959 W4a). `evaluateSoftwarePolicyArming` keeps
  * its policy-level answer; this answers for one rule. A rule is armed when the
  * policy is active, not audit, enforced, and either the policy's automatic
- * uninstall is on or the rule is a blocklist rule with `autoRemove` ("keep
- * removing"). `enforceMode` stays the policy's off switch for every rule. A
- * rule naming the Breeze agent or Breeze Assist is never armed: the command
- * queue refuses those uninstalls.
+ * uninstall is on or the rule is a denial with `autoRemove` ("keep removing").
+ * `list` is the list that holds the rule: `software` denies on a blocklist, and
+ * `denied` on an allowlist. `enforceMode` stays the policy's off switch for
+ * every rule. A rule naming the Breeze agent or Breeze Assist is never armed:
+ * the command queue refuses those uninstalls.
  */
 export type SoftwareRuleUnarmedReason = SoftwarePolicyUnarmedReason | 'policy_inactive' | 'protected_title';
 
@@ -268,63 +321,164 @@ export type SoftwareRuleArmingInput = SoftwarePolicyArmingInput & { isActive?: b
 export function evaluateRuleArming(
   policy: SoftwareRuleArmingInput,
   rule: Pick<SoftwarePolicyRuleDefinition, 'name' | 'autoRemove'>,
+  list: SoftwareRuleList = 'software',
 ): { armed: true } | { armed: false; reason: SoftwareRuleUnarmedReason } {
   if (policy.isActive === false) return { armed: false, reason: 'policy_inactive' };
   if (isProtectedSoftwareTitle(rule.name)) return { armed: false, reason: 'protected_title' };
   const policyArming = evaluateSoftwarePolicyArming(policy, 'uninstall');
   if (policyArming.armed) return { armed: true };
   if (policyArming.reason !== 'auto_uninstall_off') return { armed: false, reason: policyArming.reason };
-  if (policy.mode === 'blocklist' && rule.autoRemove === true) return { armed: true };
+  if (list === denyingListOf(policy.mode) && rule.autoRemove === true) return { armed: true };
   return { armed: false, reason: 'auto_uninstall_off' };
+}
+
+/** For the evaluator: whether a denial of this policy is armed, by itself or through the whole policy. */
+export function isArmedDenial(policy: SoftwareRuleArmingInput): (rule: SoftwarePolicyRuleDefinition) => boolean {
+  const list = denyingListOf(policy.mode);
+  return (rule) => list !== null && evaluateRuleArming(policy, rule, list).armed;
+}
+
+/** The denials of a policy that remove by themselves, or through the whole policy. */
+function armedDenials(
+  policy: SoftwareRuleArmingInput,
+  rules: DenialLists,
+): { list: DenyingList; rules: SoftwarePolicyRuleDefinition[] } | null {
+  const list = denyingListOf(policy.mode);
+  return list && { list, rules: (rules[list] ?? []).filter(isArmedDenial(policy)) };
 }
 
 /**
  * True when automatic uninstall is off on the policy but at least one of its
  * rules is armed by `autoRemove`: the policy then removes those titles only.
  */
-export function hasArmedRemovalRule(
-  policy: SoftwareRuleArmingInput,
-  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
-): boolean {
-  return (rules.software ?? []).some((rule) => rule.autoRemove === true && evaluateRuleArming(policy, rule).armed);
+export function hasArmedRemovalRule(policy: SoftwareRuleArmingInput, rules: DenialLists): boolean {
+  return (armedDenials(policy, rules)?.rules ?? []).some((rule) => rule.autoRemove === true);
 }
+
+/**
+ * The denial that an uninstall acts for: its list, and the fields that decide
+ * what it matches. Findings and commands store the fields, never their
+ * `softwareRuleIdentity`: its text may change between versions, so it is made
+ * on both sides at the moment of comparing.
+ */
+export type RemovalRule = { list: DenyingList } & Pick<
+  SoftwarePolicyRuleDefinition, 'name' | 'vendor' | 'minVersion' | 'maxVersion' | 'catalogId' | 'literalName'>;
+
+type FoundSoftware = { name?: string; version?: string | null; vendor?: string | null; catalogId?: string | null };
+
+const installedRow = (name: string, software: FoundSoftware | undefined): SoftwareInventoryRow => ({
+  name,
+  version: software?.version ?? null,
+  vendor: software?.vendor ?? null,
+  catalogId: software?.catalogId ?? null,
+});
 
 type UninstallViolationLike = {
   type?: string;
-  software?: { name?: string; version?: string | null; vendor?: string | null };
+  software?: FoundSoftware;
+  rule?: Partial<Omit<RemovalRule, 'list'>> & { list?: string };
 };
 
 /**
- * The `unauthorized` violations an automatic uninstall may act on, re-matched
- * against the LIVE rules rather than the rule copy stored on the violation
- * (rule names are not unique, and a rule may have been edited since the check):
- * every one when the policy itself is armed, else those that some armed
- * `autoRemove` rule matches. A violation whose software is a protected title is
- * never returned, whatever matched it (a wildcard rule can match the agent).
+ * The denial that made an `unauthorized` finding. Null: no rule names the title
+ * (a strict allowlist). Undefined: the finding does not say, because an audit
+ * policy made it or because it was stored before findings carried their rule
+ * and the installed catalog item. It then removes nothing by itself: the next
+ * compliance pass writes it again.
+ */
+export function removalRuleOfFinding(finding: UninstallViolationLike): RemovalRule | null | undefined {
+  if (finding.software?.catalogId === undefined) return undefined;
+  if (!finding.rule) return null;
+  return readRemovalRule(finding.rule) ?? undefined;
+}
+
+/** The rule of a stored finding or command; null when it names no denial. */
+export function readRemovalRule(stored: unknown): RemovalRule | null {
+  if (!stored || typeof stored !== 'object') return null;
+  const { list, name, vendor, minVersion, maxVersion, catalogId, literalName } = stored as Partial<RemovalRule>;
+  if ((list !== 'software' && list !== 'denied') || typeof name !== 'string' || !name.trim()) return null;
+  return {
+    list,
+    name,
+    ...(vendor ? { vendor } : {}),
+    ...(minVersion ? { minVersion } : {}),
+    ...(maxVersion ? { maxVersion } : {}),
+    ...(catalogId ? { catalogId } : {}),
+    ...(literalName === true ? { literalName } : {}),
+  };
+}
+
+/**
+ * Whether the denial that ordered an uninstall still orders it: a rule of the
+ * same list and identity is in the live rules, is armed (itself or through the
+ * whole policy), and matches the software with its vendor, version and catalog
+ * item. Another rule that covers the title does not count, because its own
+ * finding starts its own waiting time.
+ */
+export function armedRemovalCheck(
+  policy: SoftwareRuleArmingInput,
+  rules: DenialLists,
+): (rule: RemovalRule, software: FoundSoftware | undefined) => boolean {
+  const armed = armedDenials(policy, rules);
+  const byIdentity = new Map((armed?.rules ?? []).map((rule) => [softwareRuleIdentity(rule), rule]));
+  return (rule, software) => {
+    const name = software?.name?.trim();
+    if (!name || isProtectedSoftwareTitle(name) || rule.list !== armed?.list) return false;
+    const live = byIdentity.get(softwareRuleIdentity(rule));
+    return live !== undefined && matchesSoftwareRule(installedRow(name, software), live);
+  };
+}
+
+/**
+ * The `unauthorized` findings an automatic uninstall may act on. One that a
+ * denial made needs that very rule, live and armed (`armedRemovalCheck`). One
+ * on a title that a strict allowlist does not name needs the whole policy, and
+ * a list that is still strict and still does not name the title. One that does
+ * not say which rule made it is left to the next compliance pass. A
+ * protected title is never returned, whatever matched it (a wildcard rule can
+ * match the agent).
  */
 export function matchArmedUninstallViolations<V extends UninstallViolationLike>(
   policy: SoftwareRuleArmingInput,
-  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
+  rules: DenialLists & Pick<SoftwarePolicyRulesDefinition, 'allowUnknown'>,
   violations: readonly V[],
 ): V[] {
   if (policy.isActive === false) return [];
-  const policyArmed = evaluateSoftwarePolicyArming(policy, 'uninstall').armed;
-  const armedRules = policyArmed
-    ? []
-    : (rules.software ?? []).filter((rule) => rule.autoRemove === true && evaluateRuleArming(policy, rule).armed);
-  if (!policyArmed && armedRules.length === 0) return [];
+  const removesUnnamed = policy.mode === 'allowlist' && rules.allowUnknown !== true
+    && evaluateSoftwarePolicyArming(policy, 'uninstall').armed;
+  const naming = [...(rules.software ?? []), ...(rules.denied ?? [])];
+  const stillRemoves = armedRemovalCheck(policy, rules);
   return violations.filter((violation) => {
     if (violation.type !== 'unauthorized') return false;
     const name = violation.software?.name?.trim();
     if (!name || isProtectedSoftwareTitle(name)) return false;
-    if (policyArmed) return true;
-    const installed: SoftwareInventoryRow = {
-      name,
-      version: violation.software?.version ?? null,
-      vendor: violation.software?.vendor ?? null,
-      catalogId: null,
-    };
-    return armedRules.some((rule) => matchesSoftwareRule(installed, rule));
+    const rule = removalRuleOfFinding(violation);
+    if (rule === undefined) return false;
+    if (rule !== null) return stillRemoves(rule, violation.software);
+    const installed = installedRow(name, violation.software);
+    return removesUnnamed && !naming.some((live) => matchesSoftwareRule(installed, live));
+  });
+}
+
+/**
+ * Findings with the start of the denials that cover each title NOW. A stored
+ * finding knows the rules of the pass that wrote it; since then its denial may
+ * have been taken away and given again, or a newer one added. A job and the
+ * check at delivery judge the wait (services/softwareRemovalWait.ts) on these.
+ */
+export function withLiveDenialStart<V extends UninstallViolationLike & { rule?: { since?: string }; waitsSince?: string }>(
+  policy: SoftwareRuleArmingInput,
+  rules: DenialLists,
+  violations: readonly V[],
+): V[] {
+  const armed = armedDenials(policy, rules)?.rules ?? [];
+  return violations.map((violation) => {
+    const installed = installedRow(violation.software?.name?.trim() ?? '', violation.software);
+    const live = decidingDenial(armed.filter((rule) => matchesSoftwareRule(installed, rule)), () => true);
+    if (!live?.since) return violation;
+    // A damaged start stays, and counts as now.
+    if (Number.isNaN(Date.parse(live.since))) return { ...violation, waitsSince: live.since };
+    return withWaitStart(violation, live.since);
   });
 }
 
@@ -384,15 +538,10 @@ export const SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS = {
 export type SoftwarePolicyInstallAuditAction =
   (typeof SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS)[keyof typeof SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS];
 
-export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRulesDefinition {
-  if (!rules || typeof rules !== 'object') {
-    return { software: [], allowUnknown: false };
-  }
-
-  const raw = rules as Record<string, unknown>;
-  const rawSoftware = Array.isArray(raw.software) ? raw.software : [];
-
-  const software = rawSoftware
+/** The rules of one list, rebuilt from the known keys. An entry without a name is no rule. */
+function normalizeRuleList(raw: unknown): SoftwarePolicyRuleDefinition[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
     .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
     .map((entry) => {
       const name = readOptionalString(entry.name);
@@ -406,6 +555,7 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
       const maxVersion = readOptionalString(entry.maxVersion);
       const catalogId = readOptionalString(entry.catalogId);
       const reason = readOptionalString(entry.reason);
+      const since = readOptionalString(entry.since);
 
       if (vendor) rule.vendor = vendor;
       if (minVersion) rule.minVersion = minVersion;
@@ -415,12 +565,25 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
       if (entry.literalName === true) rule.literalName = true;
       // Allowlist-only keys (#7947)
       if (entry.permittedOnly === true) rule.permittedOnly = true;
-      // Blocklist-only keys (#8959)
+      // Blocklist-only keys (#8959), also on a denial of an allowlist
       if (entry.autoRemove === true) rule.autoRemove = true;
+      // Set by the server on a denial (softwarePolicyRuleLists.stampDenialsSince)
+      if (since) rule.since = since;
 
       return rule;
     })
     .filter((entry): entry is SoftwarePolicyRuleDefinition => entry !== null);
+}
+
+export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRulesDefinition {
+  if (!rules || typeof rules !== 'object') {
+    return { software: [], allowUnknown: false };
+  }
+
+  const raw = rules as Record<string, unknown>;
+  const software = normalizeRuleList(raw.software);
+  const approved = normalizeRuleList(raw.approved);
+  const denied = normalizeRuleList(raw.denied);
 
   const rawExecutable = Array.isArray(raw.executable) ? raw.executable : [];
   const executable = rawExecutable
@@ -450,6 +613,8 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
     software,
     allowUnknown: raw.allowUnknown === true,
   };
+  if (approved.length > 0) result.approved = approved;
+  if (denied.length > 0) result.denied = denied;
   if (executable.length > 0) {
     result.executable = executable;
   }
@@ -495,12 +660,12 @@ export function matchesSoftwareRule(
  * pass decides again.
  */
 export function titleHasVersionRule(
-  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
+  rules: DenialLists,
   title: { name?: string },
 ): boolean {
   const name = title.name?.trim();
   if (!name) return false;
-  return (rules.software ?? []).some((rule) =>
+  return [...(rules.software ?? []), ...(rules.denied ?? [])].some((rule) =>
     Boolean(rule.minVersion || rule.maxVersion)
     && matchesSoftwareRule(
       { name, version: null, vendor: null, catalogId: null },
@@ -516,33 +681,91 @@ export function evaluateSoftwareInventory(
   return evaluateSoftwareInventoryDetailed(mode, rules, inventory).violations;
 }
 
+/** When a denial started. One without a start is the oldest; a damaged start is the latest, so it never shortens a wait. */
+function denialStart(rule: SoftwarePolicyRuleDefinition): number {
+  if (!rule.since) return Number.NEGATIVE_INFINITY;
+  const time = Date.parse(rule.since);
+  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
+}
+
+/** Of the denials that match one title, the one its finding names: the latest armed one, else the first. */
+function decidingDenial(
+  matching: SoftwarePolicyRuleDefinition[],
+  isArmed: ((rule: SoftwarePolicyRuleDefinition) => boolean) | undefined,
+): SoftwarePolicyRuleDefinition | undefined {
+  if (!isArmed || matching.length < 2) return matching[0];
+  const armed = matching.filter(isArmed);
+  if (armed.length === 0) return matching[0];
+  return armed.reduce((latest, rule) => (denialStart(rule) > denialStart(latest) ? rule : latest));
+}
+
 /**
- * evaluateSoftwareInventory plus the names of the rules some inventory row
- * matched (#6958 PR E: the service_running bridge needs "inventory matched"
- * per rule, which the violation list only implies for allowlist rules).
+ * evaluateSoftwareInventory plus the rules that some inventory row matched
+ * (#6958 PR E: the service_running bridge needs "inventory matched" per rule,
+ * which the violation list only implies for allowlist rules). They are the rule
+ * objects of `rules`, never names: two rules can share a name, and a permitted
+ * one must not count as the match of a required one.
+ *
+ * On an allowlist a title that `denied` matches is a critical finding, whatever
+ * else matches it and also with `allowUnknown`. `approved` is not read.
+ *
+ * `isArmed` (`isArmedDenial(policy)`) decides which of several matching denials
+ * the finding names. An uninstall needs the rule that its finding names, so
+ * pass it wherever the findings are stored or lead to an uninstall.
  */
 export function evaluateSoftwareInventoryDetailed(
   mode: typeof softwarePolicies.$inferSelect.mode,
   rules: SoftwarePolicyRulesDefinition,
-  inventory: SoftwareInventoryRow[]
-): { violations: SoftwarePolicyViolation[]; matchedRuleNames: Set<string> } {
+  inventory: SoftwareInventoryRow[],
+  options: { isArmed?: (rule: SoftwarePolicyRuleDefinition) => boolean } = {},
+): { violations: SoftwarePolicyViolation[]; matchedRules: ReadonlySet<SoftwarePolicyRuleDefinition> } {
   const violations: SoftwarePolicyViolation[] = [];
-  const matchedRuleNames = new Set<string>();
+  const matchedRules = new Set<SoftwarePolicyRuleDefinition>();
   const detectedAt = new Date().toISOString();
   const softwareRules = rules.software ?? [];
   const allowUnknown = rules.allowUnknown === true;
+  const found = (installed: SoftwareInventoryRow) => ({
+    name: installed.name,
+    version: installed.version,
+    vendor: installed.vendor,
+    catalogId: installed.catalogId ?? null,
+  });
+  const denialOf = (installed: SoftwareInventoryRow, denials: SoftwarePolicyRuleDefinition[]) => {
+    const matching = denials.filter((rule) => matchesSoftwareRule(installed, rule));
+    for (const rule of matching) matchedRules.add(rule);
+    return decidingDenial(matching, options.isArmed);
+  };
+  // Every field of softwareRuleIdentity, so that the uninstall can find the rule again.
+  const storedDenial = (rule: SoftwarePolicyRuleDefinition, list: DenyingList) => ({
+    name: rule.name,
+    list,
+    vendor: rule.vendor,
+    minVersion: rule.minVersion,
+    maxVersion: rule.maxVersion,
+    catalogId: rule.catalogId,
+    literalName: rule.literalName,
+    since: rule.since,
+    reason: rule.reason,
+  });
 
   if (mode === 'allowlist') {
     for (const installed of inventory) {
+      const denial = denialOf(installed, rules.denied ?? []);
+      if (denial) {
+        violations.push({
+          type: 'unauthorized',
+          software: found(installed),
+          rule: storedDenial(denial, 'denied'),
+          severity: 'critical',
+          detectedAt,
+        });
+        continue;
+      }
       const allowed = softwareRules.some((rule) => matchesSoftwareRule(installed, rule));
       if (!allowed && !allowUnknown) {
         violations.push({
           type: 'unauthorized',
-          software: {
-            name: installed.name,
-            version: installed.version,
-            vendor: installed.vendor,
-          },
+          software: found(installed),
           severity: 'medium',
           detectedAt,
         });
@@ -550,11 +773,11 @@ export function evaluateSoftwareInventoryDetailed(
     }
 
     for (const rule of softwareRules) {
-      const found = inventory.some((installed) => matchesSoftwareRule(installed, rule));
-      if (found) matchedRuleNames.add(rule.name);
+      const matched = inventory.some((installed) => matchesSoftwareRule(installed, rule));
+      if (matched) matchedRules.add(rule);
       // #7947: a permitted title is authorized where installed (the loop
       // above) and asked for nowhere, so its absence is not a violation.
-      if (!found && rule.permittedOnly !== true) {
+      if (!matched && rule.permittedOnly !== true) {
         violations.push({
           type: 'missing',
           rule: {
@@ -573,45 +796,44 @@ export function evaluateSoftwareInventoryDetailed(
       }
     }
 
-    return { violations, matchedRuleNames };
+    return { violations, matchedRules };
   }
 
-  // Audit mode uses blocklist-style detection but does not auto-remediate.
+  // Audit mode uses blocklist-style detection but does not auto-remediate. Its
+  // findings name no list: they come from no denial, so none can remove.
   for (const installed of inventory) {
-    const matchedRule = softwareRules.find((rule) => matchesSoftwareRule(installed, rule));
+    const matchedRule = denialOf(installed, softwareRules);
     if (!matchedRule) continue;
-    matchedRuleNames.add(matchedRule.name);
 
     violations.push({
       type: 'unauthorized',
-      software: {
-        name: installed.name,
-        version: installed.version,
-        vendor: installed.vendor,
-      },
-      rule: {
-        name: matchedRule.name,
-        minVersion: matchedRule.minVersion,
-        maxVersion: matchedRule.maxVersion,
-        reason: matchedRule.reason,
-      },
+      software: found(installed),
+      rule: mode === 'blocklist'
+        ? storedDenial(matchedRule, 'software')
+        : {
+            name: matchedRule.name,
+            minVersion: matchedRule.minVersion,
+            maxVersion: matchedRule.maxVersion,
+            reason: matchedRule.reason,
+          },
       severity: mode === 'blocklist' ? 'critical' : 'medium',
       detectedAt,
     });
   }
 
-  return { violations, matchedRuleNames };
+  return { violations, matchedRules };
 }
 
 export function evaluateSoftwarePolicyAgainstInventory(
   policy: Pick<typeof softwarePolicies.$inferSelect, 'mode' | 'rules'>,
-  inventory: SoftwareInventoryRow[]
+  inventory: SoftwareInventoryRow[],
+  options: { isArmed?: (rule: SoftwarePolicyRuleDefinition) => boolean } = {},
 ): {
   status: Exclude<SoftwarePolicyComplianceStatus, 'unknown'>;
   violations: SoftwarePolicyViolation[];
 } {
   const rules = normalizeSoftwarePolicyRules(policy.rules);
-  const violations = evaluateSoftwareInventory(policy.mode, rules, inventory);
+  const { violations } = evaluateSoftwareInventoryDetailed(policy.mode, rules, inventory, options);
   return {
     status: violations.length > 0 ? 'violation' : 'compliant',
     violations,
@@ -677,7 +899,7 @@ export async function evaluateSoftwarePolicyForDevice(
     .from(softwareInventory)
     .where(eq(softwareInventory.deviceId, deviceId));
 
-  return evaluateSoftwarePolicyAgainstInventory(policy, inventory);
+  return evaluateSoftwarePolicyAgainstInventory(policy, inventory, { isArmed: isArmedDenial(policy) });
 }
 
 /**
@@ -712,6 +934,8 @@ export async function upsertSoftwareComplianceStatuses(
     && input.policyId.length > 0
   ));
   if (normalized.length === 0) return;
+
+  const backInForce = sql`${softwareComplianceStatus.outOfForceAt} < excluded.in_force_since`;
 
   // Group by WHICH optional columns each input actually carries.
   //
@@ -752,6 +976,7 @@ export async function upsertSoftwareComplianceStatuses(
             status: input.status,
             violations: input.violations,
             lastChecked: input.checkedAt ?? new Date(),
+            inForceSince: input.decidedAt ?? input.checkedAt ?? new Date(),
           };
           for (const key of optionalKeys) {
             row[key] = input[key];
@@ -764,6 +989,9 @@ export async function upsertSoftwareComplianceStatuses(
             status: sql`excluded.status`,
             violations: sql`excluded.violations`,
             lastChecked: sql`excluded.last_checked`,
+            // forceAfterPass (softwareRemovalWait.ts), on the row as it is now.
+            inForceSince: sql`CASE WHEN ${backInForce} THEN excluded.in_force_since ELSE ${softwareComplianceStatus.inForceSince} END`,
+            outOfForceAt: sql`CASE WHEN ${backInForce} THEN NULL ELSE ${softwareComplianceStatus.outOfForceAt} END`,
             ...Object.fromEntries(
               optionalKeys.map((key) => [key, COMPLIANCE_UPSERT_OPTIONAL_COLUMNS[key]()])
             ),
@@ -771,6 +999,106 @@ export async function upsertSoftwareComplianceStatuses(
         });
     }
   }
+}
+
+/**
+ * Before a compliance pass writes its rows (#15435): locks them, and marks the
+ * rows of the devices that the policy no longer decides as out of force. A pass
+ * over some of the devices (`markOthers` false) cannot tell, and marks none.
+ *
+ * A pass, a scan, a save that switches the policy off, a delete, "remediate
+ * now" and the generator of managed policies each write many rows of one policy.
+ * They lock them in id order in one statement before the first write (here,
+ * markOutOfForce, services/softwareComplianceRowLock.ts), so they wait for each
+ * other. So does a cancel of a policy's or a removal's commands. Any other
+ * cancel and the reaper of stale commands settle one row for each command, in
+ * the order of the commands.
+ *
+ * The policy comes before its rows. A pass and "remediate now" write audits or
+ * rows that refer to the policy after they locked rows, so they take the policy
+ * FOR KEY SHARE first. "Keep removing" holds the policy FOR UPDATE and then does
+ * wait for rows, when it goes on to a removal (settleAutomaticAttempts,
+ * services/softwareRemoval/run.ts). With this order it waits for those two at
+ * the policy, before it holds anything they need. The job holds the policy FOR
+ * SHARE before its row. The other writers that wait for rows while they hold
+ * the policy (the saves, a delete, the generator, Approve and Clear in the
+ * inventory, "stop removing") lock it FOR NO KEY UPDATE, which does not stop a
+ * reference.
+ */
+export async function settlePolicyForce(input: {
+  policyId: string;
+  decidedDeviceIds: readonly string[];
+  decidedAt: Date;
+  markOthers: boolean;
+}): Promise<void> {
+  // A pass goes on without a policy that is gone, as its writes then decide.
+  await db.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.id, input.policyId)).for('key share');
+  const decided = new Set(input.decidedDeviceIds);
+  const rows = await db
+    .select({
+      id: softwareComplianceStatus.id,
+      deviceId: softwareComplianceStatus.deviceId,
+      inForceSince: softwareComplianceStatus.inForceSince,
+      outOfForceAt: softwareComplianceStatus.outOfForceAt,
+    })
+    .from(softwareComplianceStatus)
+    .where(and(
+      eq(softwareComplianceStatus.policyId, input.policyId),
+      input.markOthers ? undefined : inArray(softwareComplianceStatus.deviceId, [...decided]),
+    ))
+    .orderBy(asc(softwareComplianceStatus.id))
+    .for('update');
+  if (!input.markOthers) return;
+  // A later pass may have brought a device in that this one did not see yet.
+  const gone = rows
+    .filter((row) => !row.outOfForceAt && !decided.has(row.deviceId) && !(row.inForceSince && row.inForceSince > input.decidedAt))
+    .map((row) => row.id);
+  for (const chunk of chunkArray(gone)) {
+    await db
+      .update(softwareComplianceStatus)
+      .set({ outOfForceAt: input.decidedAt })
+      .where(inArray(softwareComplianceStatus.id, chunk));
+  }
+}
+
+/** Locks the rows that match, in id order, and marks them as of now. */
+async function markOutOfForce(executor: Pick<SoftwarePolicyTx, 'select' | 'update'>, where: SQL | undefined): Promise<void> {
+  await executor
+    .select({ id: softwareComplianceStatus.id })
+    .from(softwareComplianceStatus)
+    .where(where)
+    .orderBy(asc(softwareComplianceStatus.id))
+    .for('update');
+  await executor.update(softwareComplianceStatus).set({ outOfForceAt: new Date() }).where(where);
+}
+
+/**
+ * A save switched the policy off or on: it is out of force on every device, and
+ * comes into force with the next pass. A row that has a mark gets the new time
+ * too: a delayed pass that read its devices after the old mark would clear that
+ * one. Switching on marks again, so the time in between counts for nothing also
+ * when no mark was made or a pass has cleared it.
+ *
+ * Call it in the save's transaction, after the uninstalls are cancelled. It
+ * waits for rows, so the save must not hold the policy FOR UPDATE
+ * (settlePolicyForce).
+ */
+export async function markPolicyOutOfForce(tx: Pick<SoftwarePolicyTx, 'select' | 'update'>, policyId: string): Promise<void> {
+  await markOutOfForce(tx, eq(softwareComplianceStatus.policyId, policyId));
+}
+
+/**
+ * The scan asks this: marks the rows without a mark of each policy that is off,
+ * whoever switched it off.
+ */
+export async function markInactivePoliciesOutOfForce(): Promise<void> {
+  await markOutOfForce(db, and(
+    isNull(softwareComplianceStatus.outOfForceAt),
+    inArray(
+      softwareComplianceStatus.policyId,
+      db.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.isActive, false)),
+    ),
+  ));
 }
 
 export async function upsertSoftwareComplianceStatus(params: {

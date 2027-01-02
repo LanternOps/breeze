@@ -1,9 +1,10 @@
-import { and, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { remoteSessions, tunnelSessions, devices } from '../db/schema';
+import { remoteSessions, tunnelSessions, devices, users } from '../db/schema';
 import { revokeViewerSession } from './viewerTokenRevocation';
 import { dispatchCommandToAgent } from './agentCommandRelay';
 import { closeLocalTerminalSession, closeLocalTunnelSession } from './remoteSessionSocketLocal';
+import { SIGNED_OUT_ERROR_MESSAGE } from './remoteSessionSignIn';
 import { captureException } from './sentry';
 import type { RemoteSessionEndReason } from '@breeze/shared';
 import {
@@ -324,6 +325,29 @@ export async function terminateUserRemoteSessions(userId: string): Promise<numbe
 }
 
 /**
+ * End the desktops of a user that were opened from a sign-in the person has
+ * ended themselves (users.signed_out_auth_epoch, see deliberateSignOut.ts). The
+ * same rule as the lease renewal, for sessions that recorded their sign-in. A
+ * session opened after signing in again goes on.
+ *
+ * @returns as {@link terminateUserRemoteSessions}.
+ */
+export async function terminateSignedOutDesktops(userId: string): Promise<number> {
+  return disconnectAndTeardown(
+    and(
+      eq(remoteSessions.userId, userId),
+      eq(remoteSessions.type, 'desktop'),
+      sql`${remoteSessions.authEpochSnapshot} <= (
+        SELECT ${users.signedOutAuthEpoch} FROM ${users} WHERE ${users.id} = ${userId}
+      )`,
+    )!,
+    `user ${userId} after a sign-out`,
+    'access_revoked',
+    SIGNED_OUT_ERROR_MESSAGE,
+  );
+}
+
+/**
  * Force-terminate every live remote session targeting a device. Called when a
  * device is quarantined (mTLS cert expiry / compromise) or decommissioned so an
  * isolated/offboarded device cannot keep a live remote-control session open.
@@ -381,6 +405,7 @@ async function disconnectAndTeardown(
   scopePredicate: SQL,
   label: string,
   endReason: RemoteSessionEndReason,
+  errorMessage?: string,
 ): Promise<number> {
   let disconnected: TerminalSessionRow[];
 
@@ -389,7 +414,12 @@ async function disconnectAndTeardown(
       withSystemDbAccessContext(async () => {
         const rows = await runTerminalWrite(() => db
           .update(remoteSessions)
-          .set(terminalIntentSet({ status: 'disconnected', endedAt: new Date(), endReason }, 'pending'))
+          .set(terminalIntentSet({
+            status: 'disconnected',
+            endedAt: new Date(),
+            endReason,
+            ...(errorMessage === undefined ? {} : { errorMessage }),
+          }, 'pending'))
           .where(
             and(
               scopePredicate,

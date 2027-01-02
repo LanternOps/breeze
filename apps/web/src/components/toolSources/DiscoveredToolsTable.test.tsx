@@ -15,7 +15,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const patchSourceTool = vi.hoisted(() => vi.fn());
 const bulkTools = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ patchSourceTool, bulkTools }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { DiscoveredToolsTable } from './DiscoveredToolsTable';
 import { ActionError } from '../../lib/runAction';
@@ -260,5 +260,42 @@ describe('DiscoveredToolsTable — openapi columns (#5217)', () => {
     expect(screen.queryByText('Method')).toBeNull();
     expect(screen.queryByTestId('tool-row-t-1-method')).toBeNull();
     expect(screen.queryByTestId('tool-row-t-1-path')).toBeNull();
+  });
+
+  describe('sorting and pages', () => {
+    beforeEach(() => window.history.replaceState({}, '', '/settings/tool-sources/s-1'));
+    const shown = () => screen.getAllByTestId(/^tool-row-[^-]+$/).map((row) => row.getAttribute('data-testid')!.replace('tool-row-', ''));
+
+    it('sorts by name, tier and whether a tool is on, and keeps the order in the address', async () => {
+      const user = userEvent.setup();
+      renderTable([
+        tool({ id: 'b', qualifiedName: 'x__bravo', tier: 1, enabled: false }),
+        tool({ id: 'a', qualifiedName: 'x__alpha', tier: 3, enabled: true }),
+        tool({ id: 'c', qualifiedName: 'x__charlie', tier: 2, enabled: false }),
+      ]);
+      await user.click(screen.getByTestId('tools-sort-name'));
+      expect(shown()).toEqual(['a', 'b', 'c']);
+      expect(window.location.hash).toBe('#sort=name');
+      await user.click(screen.getByTestId('tools-sort-tier'));
+      expect(shown()).toEqual(['b', 'c', 'a']);
+      // The tools that are on stand first.
+      await user.click(screen.getByTestId('tools-sort-enabled'));
+      expect(shown()).toEqual(['a', 'b', 'c']);
+      // The cards of a narrow page have no headers.
+      await user.selectOptions(screen.getByTestId('tools-sort'), 'name:desc');
+      expect(shown()).toEqual(['c', 'b', 'a']);
+    });
+
+    it('has pages, and the box above the list selects the page on screen only', async () => {
+      const user = userEvent.setup();
+      renderTable(Array.from({ length: 60 }, (_, i) => tool({ id: `t${i}`, qualifiedName: `x__${i}` })));
+      expect(shown()).toHaveLength(50);
+      await user.click(screen.getByTestId('tools-pager-next'));
+      expect(shown()).toHaveLength(10);
+      await user.click(screen.getByTestId('tools-select-all'));
+      expect(screen.getByTestId('tool-row-t59-select')).toBeChecked();
+      await user.click(screen.getByTestId('tools-pager-prev'));
+      expect(screen.getByTestId('tool-row-t0-select')).not.toBeChecked();
+    });
   });
 });

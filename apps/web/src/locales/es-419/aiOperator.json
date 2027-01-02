@@ -13,7 +13,8 @@
     "expired": "Vencida"
   },
   "operatorTaskDetail": {
-    "loading": "Cargando tarea...",
+    "object": "tarea de IA",
+    "back": "Volver a las tareas de IA",
     "agent": "Atendida por {{name}}",
     "requestedBy": "Solicitado por",
     "wispFor": "Wisp para {{name}}",
@@ -35,6 +36,7 @@
       "label": "Estado"
     },
     "phase": {
+      "label": "Fase",
       "investigate": "Investigar",
       "plan": "Planificar",
       "execute": "Ejecutar",
@@ -107,7 +109,6 @@
       "numbered": "Ejecución {{number}}"
     },
     "notFound": {
-      "title": "Tarea no encontrada",
       "description": "Esta tarea no existe o no tienes acceso a ella."
     },
     "errors": {
@@ -173,6 +174,9 @@
     "empty": "Aún no hay tareas de IA.",
     "emptyHint": "Las tareas que inicie desde la Biblioteca, un ticket, un contacto o una alerta aparecen aquí.",
     "allStates": "Todos los estados",
+    "waitingAny": "En espera o no",
+    "waitingPerson": "Esperando a una persona",
+    "search": "Buscar tareas por propósito u objetivo",
     "loadMore": "Cargar más",
     "loadMoreFailed": "No se pudieron cargar más tareas.",
     "refreshFailed": "No se pudieron actualizar las tareas. La lista las muestra tal como estaban el {{time}}."
@@ -407,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Vistas de la tarea",
     "tabs": {
       "steps": "Pasos",
       "plan": "Plan de cambios",

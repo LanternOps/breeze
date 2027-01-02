@@ -13,6 +13,10 @@ import '../../lib/i18n';
 /** Where the memory, CPU and disk values come from. */
 export type SpecsSource = 'loading' | 'measured' | 'suggested';
 
+/** An emptied field stays empty: it is no number, and the wizard asks for one. */
+const typed = (value: string) => (value.trim() === '' ? Number.NaN : Number(value));
+const shown = (value: number) => (Number.isNaN(value) ? '' : value);
+
 type VMRestoreSpecsStepProps = {
   memoryMB: number;
   cpuCount: number;
@@ -68,8 +72,8 @@ export default function VMRestoreSpecsStep({
             type="number"
             min={512}
             step={512}
-            value={memoryMB}
-            onChange={(e) => onMemoryChange(Number(e.target.value) || 4096)}
+            value={shown(memoryMB)}
+            onChange={(e) => onMemoryChange(typed(e.target.value))}
             disabled={source === 'loading'}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
           />
@@ -81,8 +85,8 @@ export default function VMRestoreSpecsStep({
             type="number"
             min={1}
             max={64}
-            value={cpuCount}
-            onChange={(e) => onCpuChange(Number(e.target.value) || 2)}
+            value={shown(cpuCount)}
+            onChange={(e) => onCpuChange(typed(e.target.value))}
             disabled={source === 'loading'}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
           />
@@ -93,8 +97,8 @@ export default function VMRestoreSpecsStep({
             id="vm-disk"
             type="number"
             min={10}
-            value={diskGB}
-            onChange={(e) => onDiskChange(Number(e.target.value) || 80)}
+            value={shown(diskGB)}
+            onChange={(e) => onDiskChange(typed(e.target.value))}
             disabled={source === 'loading'}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
           />

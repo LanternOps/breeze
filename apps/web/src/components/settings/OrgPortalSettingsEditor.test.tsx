@@ -6,6 +6,7 @@ import OrgPortalSettingsEditor from './OrgPortalSettingsEditor';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn()
 }));
 

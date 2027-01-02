@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/literalpath"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -29,7 +30,7 @@ type SourceBaseline struct {
 
 // StatBaseline returns path's baseline. path must be a regular file.
 func StatBaseline(path string) (SourceBaseline, error) {
-	info, err := os.Stat(path)
+	info, err := literalpath.Stat(path)
 	if err != nil {
 		return SourceBaseline{}, err
 	}
@@ -46,7 +47,7 @@ func (b SourceBaseline) matches(info os.FileInfo) bool {
 // checkSourceUnchanged stats localPath and compares it with base; when is
 // "before" or "after" the upload, for the error.
 func checkSourceUnchanged(localPath, when string, base SourceBaseline) error {
-	info, err := os.Stat(localPath)
+	info, err := literalpath.Stat(localPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%w: %s no longer exists %s the upload", ErrSourceChanged, localPath, when)
 	}

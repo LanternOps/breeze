@@ -9,6 +9,7 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { loginPathWithNext } from '../../lib/authScope';
+import { formatDate as formatDateCentral } from '@/lib/dateTimeFormat';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -65,9 +66,7 @@ function formatDate(dateStr: string | null): string {
   if (!dateStr) return '\u2014';
   // A bare YYYY-MM-DD is a calendar date: parseDateOnly keeps it on its own day
   // west of UTC (new Date() would read it as UTC midnight and render the day before).
-  const d = parseDateOnly(dateStr);
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return formatDateCentral(parseDateOnly(dateStr), { year: 'numeric', month: 'short', day: 'numeric', fallback: dateStr });
 }
 
 // Stored `device_warranty.data_source` tokens → locale keys (#9862). The column

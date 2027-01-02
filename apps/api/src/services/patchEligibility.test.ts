@@ -1497,7 +1497,7 @@ describe('evaluatePatchInstallEligibility — version holds (#14133)', () => {
     mockEvaluatorReads([zoom()], approved(P1));
     const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
     expect(res.eligible).toEqual([]);
-    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: EXPIRES.toISOString() }]);
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: EXPIRES.toISOString(), hold: { reasonCode: 'removes_app', origin: 'auto' } }]);
     expect(loadHeldMock).toHaveBeenCalledWith(ORG, [{ provider: 'winget', packageId: 'Zoom.Zoom' }], { includeAutomatic: true });
   });
 
@@ -1520,7 +1520,7 @@ describe('evaluatePatchInstallEligibility — version holds (#14133)', () => {
     loadHeldMock.mockResolvedValue(holds([{ version: '6.4.1', origin: 'partner_manual' }]));
     mockEvaluatorReads([zoom({ offeredVersion: null })], approved(P1));
     const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
-    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null }]);
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null, hold: { reasonCode: 'manual', origin: 'manual' } }]);
   });
 
   it('holdFailingVersions: false asks for manual holds only (an auto hold is ignored, a manual one obeyed)', async () => {
@@ -1531,7 +1531,7 @@ describe('evaluatePatchInstallEligibility — version holds (#14133)', () => {
     loadHeldMock.mockResolvedValue(holds([{ version: '6.4.1', origin: 'partner_manual' }]));
     mockEvaluatorReads([zoom()], approved(P1));
     const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ holdFailingVersions: false }) });
-    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null }]);
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null, hold: { reasonCode: 'manual', origin: 'manual' } }]);
   });
 
   it('a released hold (not returned by the resolver) leaves the patch eligible', async () => {
@@ -1554,7 +1554,7 @@ describe('evaluatePatchInstallEligibility — version holds (#14133)', () => {
       deviceId: DEV, orgId: ORG,
       config: ringConfig({ ringAppRules: [{ source: 'third_party', packageId: 'Zoom.Zoom', action: 'pin', pinnedVersion: '9.0' }] }),
     });
-    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null }]);
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null, hold: { reasonCode: 'manual', origin: 'manual' } }]);
   });
 
   it('a resolver failure throws, like every other read', async () => {

@@ -81,13 +81,14 @@ beforeEach(() => {
 
 describe('closeUnexecutedConfigPolicyRun', () => {
   it('closes a run whose device rows are all still pending, and closes those rows with it', async () => {
-    expect(await closeUnexecutedConfigPolicyRun(INPUT)).toBe(true);
+    expect(await closeUnexecutedConfigPolicyRun(INPUT)).toMatchObject({ deviceIds: [] });
 
     const [runUpdate] = updatesOf('automation_runs');
     const runWhere = dialect.sqlToQuery(runUpdate!.where as SQL).sql;
     // A device row past `pending` (or any action row) still keeps the run open…
     expect(runWhere).toContain('NOT EXISTS (SELECT 1 FROM automation_action_results aar WHERE aar.run_id = "automation_runs"."id")');
-    expect(runWhere).toMatch(/NOT EXISTS \(SELECT 1 FROM automation_run_device_results rdr WHERE rdr\.run_id = "automation_runs"\."id" AND rdr\.status <> 'pending'\)/);
+    // (one it only left out, for a maintenance window, does not count)
+    expect(runWhere).toMatch(/NOT EXISTS \(SELECT 1 FROM automation_run_device_results d WHERE d\.run_id = "automation_runs"\."id" AND \(d\.status <> 'pending' AND NOT \(d\.status = 'skipped' AND d\.error = \$\d+\)\)\)/);
 
     // …and the pending device rows are closed with the run, in the same transaction, run row locked first.
     const deviceUpdates = updatesOf('automation_run_device_results');
@@ -116,7 +117,7 @@ describe('closeUnexecutedConfigPolicyRun', () => {
 
   it('touches no device row when the run is not closed', async () => {
     state.runClosed = false;
-    expect(await closeUnexecutedConfigPolicyRun(INPUT)).toBe(false);
+    expect(await closeUnexecutedConfigPolicyRun(INPUT)).toBeNull();
     expect(updatesOf('automation_run_device_results')).toEqual([]);
   });
 });

@@ -183,14 +183,17 @@ export default function QueryBuilder({ value, onChange, onQueryResult, deviceIds
 
       if (!response.ok) {
         const detail = (await response.json().catch(() => null)) as { error?: unknown } | null;
-        throw new Error(typeof detail?.error === 'string' ? detail.error : `${response.status} ${response.statusText}`);
+        setError(typeof detail?.error === 'string' ? detail.error : t('analytics.queryBuilder.errors.failedToExecuteQuery'));
+        return;
       }
 
       const result = await response.json();
       const series: Array<Record<string, unknown>> = Array.isArray(result.series) ? result.series : [];
       onQueryResult?.({ query: state, interval, series: interval === 'day' ? toDateOnlyBuckets(series) : series });
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('analytics.queryBuilder.errors.failedToExecuteQuery'));
+      // The browser's own words ("Failed to fetch") are for the console.
+      console.error('[QueryBuilder] the query failed', err);
+      setError(t('analytics.queryBuilder.errors.failedToExecuteQuery'));
     } finally {
       setExecuting(false);
     }

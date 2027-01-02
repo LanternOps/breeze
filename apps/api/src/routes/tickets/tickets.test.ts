@@ -17,6 +17,7 @@ const { checklistCountsMock, serviceMocks, ticketTriageMocks, dbSelectMock, dbGr
       unlinkAlertFromTicket: vi.fn(),
       updateTicketFields: vi.fn(),
       getAssigneeForValidation: vi.fn(),
+      assertCategoryInPartner: vi.fn(),
       editTicketComment: vi.fn(),
       deleteTicketComment: vi.fn(),
       softDeleteTicket: vi.fn(),
@@ -173,6 +174,7 @@ vi.mock('../../middleware/auth', async () => ({
 
 vi.mock('../../db', () => ({
   withDbTransaction: requesterTransactionMock,
+  withDbTransactionAndItsCommitWork: (fn: () => unknown) => fn(),
   // Passthroughs for the service's system-scope validation reads (RLS concern,
   // invisible to these mocked-db tests).
   runOutsideDbContext: (fn: () => unknown) => fn(),
@@ -306,6 +308,7 @@ import { ticketsRoutes } from './index';
 // Real class (the service mock spreads importActual), so handleServiceError's
 // instanceof check in the route works against errors thrown by the mocks.
 import { TicketServiceError } from '../../services/ticketService';
+import { TicketMergedError } from '../../services/ticketMerge/errors';
 import { evaluateTicketTriage, getTicketTriageSuggestion } from '../../services/ticketTriage';
 import { emitTicketTriageFeedback } from '../../services/mlFeedbackEmitters';
 
@@ -2099,10 +2102,11 @@ describe('POST /tickets/bulk', () => {
   it('a mixed-org bulk action writes one audit row per org, each with only that org\'s ids and counts', async () => {
     const T3 = 'cccccccc-1111-4222-8333-444455556666';
     const T4 = 'dddddddd-1111-4222-8333-444455556666';
+    // The route reads them by id, not in the order sent.
     dbSelectMock
       .mockResolvedValueOnce([{ ...STUB_TICKET, id: T1, orgId: 'org-a' }])
-      .mockResolvedValueOnce([]) // T3: out of scope or missing
       .mockResolvedValueOnce([{ ...STUB_TICKET, id: T2, orgId: 'org-b' }])
+      .mockResolvedValueOnce([]) // T3: out of scope or missing
       .mockResolvedValueOnce([{ ...STUB_TICKET, id: T4, orgId: 'org-a' }]);
     serviceMocks.changeTicketStatus
       .mockResolvedValueOnce({ ...STUB_TICKET, status: 'pending' })
@@ -2217,6 +2221,130 @@ describe('POST /tickets/bulk', () => {
     const res = await post({ ticketIds: [T1], action: 'assign' });
     expect(res.status).toBe(400);
     expect(serviceMocks.assignTicket).not.toHaveBeenCalled();
+  });
+
+  describe('priority, category and type', () => {
+    const CATEGORY = 'cccccccc-9999-4222-8333-444455556666';
+    const TICKET = { ...STUB_TICKET, priority: 'normal', categoryId: null, ticketType: 'incident' };
+    const FIELDS = [
+      ['priority', { priority: 'urgent' }],
+      ['category', { categoryId: CATEGORY }],
+      ['type', { ticketType: 'problem' }],
+    ] as const;
+
+    beforeEach(() => {
+      dbSelectMock.mockReset();
+      dbSelectMock.mockResolvedValue([TICKET]);
+      serviceMocks.updateTicketFields.mockReset();
+      serviceMocks.updateTicketFields.mockResolvedValue(TICKET);
+      serviceMocks.assertCategoryInPartner.mockReset();
+      serviceMocks.assertCategoryInPartner.mockResolvedValue({ id: CATEGORY, partnerId: 'p-1' });
+    });
+
+    it.each(FIELDS)('%s: changes the one field of each ticket as PATCH does, and writes one audit row', async (action, field) => {
+      const res = await post({ ticketIds: [T1, T2], action, ...field });
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toEqual({ updated: 2, skipped: 0, failed: 0, skippedReasons: {}, total: 2 });
+      expect(serviceMocks.updateTicketFields.mock.calls).toEqual([T1, T2].map((id) => [
+        id, field, { kind: 'user', userId: 'u-1', name: 'Tess Tech', email: 'tess@msp.example' },
+      ]));
+      expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
+      expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: `ticket.bulk_${action}`,
+        resourceId: T1,
+        details: { ticketIds: [T1, T2], updated: 2, skipped: 0, failed: 0, skippedReasons: {} },
+      }));
+    });
+
+    it.each(FIELDS)('%s: a ticket that has the value already is skipped as UNCHANGED and not written', async (action, field) => {
+      dbSelectMock.mockResolvedValueOnce([{ ...TICKET, ...field }]);
+      const res = await post({ ticketIds: [T1, T2], action, ...field });
+      expect((await res.json()).data).toEqual({ updated: 1, skipped: 1, failed: 0, skippedReasons: { UNCHANGED: 1 }, total: 2 });
+      expect(serviceMocks.updateTicketFields.mock.calls.map(([id]) => id)).toEqual([T2]);
+      expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        resourceId: T2,
+        details: expect.objectContaining({ ticketIds: [T1, T2], updated: 1, skipped: 1, skippedReasons: { UNCHANGED: 1 } }),
+      }));
+    });
+
+    it('no category: takes the category away, and a ticket without one is UNCHANGED', async () => {
+      dbSelectMock.mockResolvedValueOnce([{ ...TICKET, categoryId: CATEGORY }]);
+      const res = await post({ ticketIds: [T1, T2], action: 'category', categoryId: null });
+      expect((await res.json()).data).toMatchObject({ updated: 1, skipped: 1, skippedReasons: { UNCHANGED: 1 } });
+      expect(serviceMocks.updateTicketFields.mock.calls.map(([id, fields]) => [id, fields])).toEqual([[T1, { categoryId: null }]]);
+      expect(serviceMocks.assertCategoryInPartner).not.toHaveBeenCalled();
+    });
+
+    it('assigning a person a ticket has already is still sent: UNCHANGED is for the field actions only', async () => {
+      dbSelectMock.mockResolvedValue([{ ...TICKET, assignedTo: ASSIGNEE_ID }]);
+      const res = await post({ ticketIds: [T1], action: 'assign', assigneeId: ASSIGNEE_ID });
+      expect((await res.json()).data).toMatchObject({ updated: 1, skipped: 0 });
+    });
+
+    it('counts a refusal of the service as skipped with its code, a merged ticket too, and anything else as failed', async () => {
+      const T3 = 'cccccccc-1111-4222-8333-444455556666';
+      const T4 = 'dddddddd-1111-4222-8333-444455556666';
+      serviceMocks.updateTicketFields
+        .mockRejectedValueOnce(new TicketServiceError('Category must belong to the same partner as the ticket', 400, 'CATEGORY_WRONG_PARTNER'))
+        .mockRejectedValueOnce(new TicketMergedError(T2, 'survivor-1'))
+        .mockRejectedValueOnce(new Error('connection reset'));
+      const res = await post({ ticketIds: [T1, T2, T3, T4], action: 'category', categoryId: CATEGORY });
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toEqual({
+        updated: 1, skipped: 2, failed: 1, skippedReasons: { CATEGORY_WRONG_PARTNER: 1, TICKET_MERGED: 1 }, total: 4,
+      });
+    });
+
+    it('an id out of scope is skipped and never written', async () => {
+      dbSelectMock.mockResolvedValue([]);
+      const res = await post({ ticketIds: [T1], action: 'priority', priority: 'low' });
+      expect((await res.json()).data).toMatchObject({ updated: 0, skippedReasons: { OUT_OF_SCOPE: 1 } });
+      expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+    });
+
+    const notFound = () => new TicketServiceError('Category not found', 404, 'CATEGORY_NOT_FOUND');
+    const wrongPartner = () => new TicketServiceError('Category must belong to the same partner as the ticket', 400, 'CATEGORY_WRONG_PARTNER');
+
+    it.each([
+      ['does not exist', notFound, 'CATEGORY_NOT_FOUND'],
+      ["is another partner's", wrongPartner, 'CATEGORY_WRONG_PARTNER'],
+    ])('a category that %s is a 400 before any ticket is read', async (_case, error, code) => {
+      serviceMocks.assertCategoryInPartner.mockRejectedValue(error());
+      const res = await post({ ticketIds: [T1, T2], action: 'category', categoryId: CATEGORY });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code });
+      expect(serviceMocks.assertCategoryInPartner).toHaveBeenCalledWith(CATEGORY, 'p-1');
+      expect(dbSelectMock).not.toHaveBeenCalled();
+      expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['organization', 'system'])('%s scope: an unknown category is a 400, one of another partner is refused ticket by ticket', async (scope) => {
+      Object.assign(authRef.current, { scope, partnerId: null, orgId: scope === 'organization' ? 'org-1' : null });
+      serviceMocks.assertCategoryInPartner.mockRejectedValueOnce(notFound());
+      expect((await post({ ticketIds: [T1], action: 'category', categoryId: CATEGORY })).status).toBe(400);
+      expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+
+      // No partner to compare with: the category exists, so each ticket decides.
+      serviceMocks.assertCategoryInPartner.mockRejectedValueOnce(new TicketServiceError('Ticket partner could not be resolved', 500, 'TICKET_PARTNER_UNRESOLVABLE'));
+      serviceMocks.updateTicketFields.mockRejectedValueOnce(wrongPartner());
+      const res = await post({ ticketIds: [T1, T2], action: 'category', categoryId: CATEGORY });
+      expect(res.status).toBe(200);
+      expect((await res.json()).data).toMatchObject({ updated: 1, skipped: 1, skippedReasons: { CATEGORY_WRONG_PARTNER: 1 } });
+    });
+
+    it('a category that could not be read is an error, not a refusal', async () => {
+      serviceMocks.assertCategoryInPartner.mockRejectedValue(new Error('connection reset'));
+      const res = await post({ ticketIds: [T1], action: 'category', categoryId: CATEGORY });
+      expect(res.status).toBe(500);
+      expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+    });
+
+    it.each(['priority', 'category', 'type'])('400s when action=%s comes without its field', async (action) => {
+      const res = await post({ ticketIds: [T1], action });
+      expect(res.status).toBe(400);
+      expect(serviceMocks.updateTicketFields).not.toHaveBeenCalled();
+    });
   });
 });
 

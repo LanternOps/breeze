@@ -74,7 +74,7 @@ it('a reader sees every site, opens it, and is offered no Delete', async () => {
   if (menu) fireEvent.click(menu);
   expect(screen.queryByTestId('sites-list-action-delete-site-1')).toBeNull();
   fireEvent.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
-  await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1'));
+  await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/sites/site-1'));
 });
 
 describe('a document in the list', () => {

@@ -9,6 +9,11 @@ import { navigateTo } from '@/lib/navigation';
 import { type ElevationRequest, requestTarget } from './types';
 import { DialogHeader, ErrorAlert, btnGhostClass, inputClass } from './ui';
 
+/** What the server says of a revoked elevation: `cleanup_pending` until the device confirmed the end. */
+export interface RevokeAnswer {
+  enforcementStatus?: string;
+}
+
 export default function PamRevokeModal({
   request,
   onClose,
@@ -16,7 +21,8 @@ export default function PamRevokeModal({
 }: {
   request: ElevationRequest;
   onClose: () => void;
-  onActioned: () => void;
+  /** Without an answer when the elevation had ended already. */
+  onActioned: (answer?: RevokeAnswer) => void;
 }) {
   const { t } = useTranslation('security');
   const [reason, setReason] = useState('');
@@ -32,7 +38,7 @@ export default function PamRevokeModal({
     setError(null);
 
     try {
-      await runAction({
+      const answer = await runAction<RevokeAnswer>({
         request: () =>
           fetchWithAuth(`/pam/elevation-requests/${request.id}/revoke`, {
             method: 'POST',
@@ -44,7 +50,7 @@ export default function PamRevokeModal({
         successMessage: t('pamPamRevokeModal.toasts.revoked', { defaultValue: 'Elevation revoked' }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      onActioned();
+      onActioned(answer);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -81,7 +87,7 @@ export default function PamRevokeModal({
               target: requestTarget(request),
               device: deviceLabelWithHostname(request.deviceDisplayName, request.deviceHostname, request.deviceId),
             }}
-            defaults="Ends the elevation window for <target>{{target}}</target> on <device>{{device}}</device> immediately."
+            defaults="Revokes the elevation for <target>{{target}}</target> on <device>{{device}}</device>. The access ends once the device confirms it."
             components={{
               target: <span className="font-medium text-foreground" />,
               device: <span className="font-medium text-foreground" />,

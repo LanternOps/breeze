@@ -205,6 +205,12 @@ export interface AiSurfaceDefaultsDto {
   partner: AiAssignmentRowDto | null;
   /** Count of org overrides for this (surface, role) (link to orgs, not edited here). */
   orgOverrideCount: number;
+  /**
+   * The organizations behind `orgOverrideCount`, sorted by name: only those the
+   * caller can see, and at most 200, so the list can be shorter than the count.
+   * Absent on a server from before the field.
+   */
+  orgOverrides?: Array<{ id: string; name: string }>;
 }
 
 export interface AiModelsSnapshotDto {

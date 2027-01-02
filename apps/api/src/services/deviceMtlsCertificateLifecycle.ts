@@ -39,6 +39,7 @@ import { and, eq, inArray, ne } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deviceMtlsCertificates } from '../db/schema';
 import { createInstrumentedQueue } from './bullmqQueue';
+import { enqueueOrReplaceStale } from './bullmqUtils';
 import { captureException } from './sentry';
 import {
   CloudflareMtlsService,
@@ -90,7 +91,9 @@ function getMtlsCertificateRevocationQueue(): Queue<MtlsCertificateRevocationJob
       {
         defaultJobOptions: {
           removeOnComplete: true,
-          removeOnFail: { count: 200 },
+          // The row is the record of a failure, not the job: a kept job would
+          // hold its id against the next sweep.
+          removeOnFail: true,
         },
       },
     );
@@ -107,7 +110,8 @@ export function __resetMtlsCertificateRevocationQueueForTests(): void {
  * jobId is derived from the history-row UUID (hyphens only — BullMQ jobIds
  * must never contain a colon, repo-wide rule) so a duplicate enqueue for the
  * same row while a job is still waiting/active/delayed is deduped by BullMQ
- * itself rather than double-processed.
+ * itself rather than double-processed. A job that has ended under that id is
+ * replaced: the row says that the work is still open.
  *
  * `delayMs` lets a caller that just computed a backoff (e.g.
  * `revokeCertificateNowOrEnqueue` after an inline provider failure) hand the
@@ -116,13 +120,13 @@ export function __resetMtlsCertificateRevocationQueueForTests(): void {
  * sweep) omit it — `add()`'s default `delay` is 0.
  */
 export async function enqueueCertificateRevocationJob(certificateId: string, delayMs?: number): Promise<void> {
-  await getMtlsCertificateRevocationQueue().add(
+  await enqueueOrReplaceStale(
+    getMtlsCertificateRevocationQueue() as Queue,
     'revoke',
+    `mtls-revoke-${certificateId}`,
     { certificateId },
-    {
-      jobId: `mtls-revoke-${certificateId}`,
-      ...(delayMs !== undefined ? { delay: Math.max(0, delayMs) } : {}),
-    },
+    delayMs !== undefined ? { delay: Math.max(0, delayMs) } : {},
+    '[deviceMtlsCertificateLifecycle]',
   );
 }
 

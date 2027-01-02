@@ -129,21 +129,19 @@ describe('FindingDrawer on the shared Drawer', () => {
       return (
         <>
           <FindingDrawer findingId={FINDING_ID} onClose={onDrawerClose} />
-          {runOpen && (
-            <aside role="dialog" aria-modal="true" aria-label="Run progress" data-testid="run-aside">
-              <RunProgressPanel runId="run-1" onClose={() => setRunOpen(false)} />
-            </aside>
-          )}
+          {runOpen && <RunProgressPanel runId="run-1" onClose={() => setRunOpen(false)} />}
         </>
       );
     }
     render(<Harness />);
-    // Focus stays in the drawer when the panel opens over it (the remediation
-    // dialog hands it back to Remediate).
     const remediate = await loaded();
-    remediate.focus();
+    const panel = screen.getByTestId('run-progress');
+    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
+    // Pressed in the drawer before the panel has the focus: the drawer leaves it alone.
     fireEvent.keyDown(remediate, { key: 'Escape' });
-    expect(screen.queryByTestId('run-aside')).toBeNull();
+    expect(onDrawerClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByTestId('run-progress')).toBeNull();
     expect(onDrawerClose).not.toHaveBeenCalled();
 
     fireEvent.keyDown(remediate, { key: 'Escape' });

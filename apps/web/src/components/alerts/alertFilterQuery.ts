@@ -79,10 +79,12 @@ const isDeviceGroup = (entry: unknown): boolean => Array.isArray((entry as Parti
 // ---- severity strip ----
 
 const HOLDS_ONE = () => true;
+/** The statuses of the strip's numbers. */
+const OPEN: FilterCondition = { field: 'status', operator: 'in', value: ['active', 'acknowledged'] };
 /** The strip counts the open alerts of a severity: these are the conditions that show exactly them. */
 const countedBy = (severity: string): FilterCondition[] => [
   { field: 'severity', operator: 'equals', value: severity },
-  { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+  OPEN,
 ];
 
 /** Whether the filter's severity and status are those of the strip's number for `severity`. */
@@ -102,6 +104,28 @@ export function normalizeAlertFilter(filter: FilterConditionGroup | null): Filte
   if (!filter?.conditions.some(isText)) return filter;
   return { ...filter, conditions: filter.conditions.map((entry) => (isText(entry) ? { ...entry, value: false } : entry)) as Entry[] };
 }
+
+// ---- alerts on offline devices ----
+
+/** The alerts that get no new readings because their device is offline. */
+export const STALE_ONLY: FilterCondition = { field: 'stale', operator: 'equals', value: 'true' };
+const STALE_VALUES = ['true', 'false'];
+
+/** Whether every row the filter leaves is a stale alert. */
+export const showsStaleOnly = (filter: FilterConditionGroup | null): boolean => holds(filter, STALE_ONLY, HOLDS_ONE);
+
+const hasStatus = (filter: FilterConditionGroup | null): boolean => alertConditionsOf(filter).some((c) => c.field === 'status');
+
+/** Whether the filter's status leaves in all of the strip's number of stale alerts. Only an open alert is stale, so no status does too. */
+export const showsStaleCounted = (filter: FilterConditionGroup | null): boolean =>
+  showsStaleOnly(filter) && (!hasStatus(filter) || holds(filter, OPEN, HOLDS_ONE));
+
+/** The filter after a press on that number: a status that hides some of them gives way to the open ones. */
+export const toggleStaleCounted = (filter: FilterConditionGroup | null): FilterConditionGroup | null => {
+  if (showsStaleCounted(filter)) return withCondition(filter, STALE_ONLY, HOLDS_ONE, false);
+  const stale = withCondition(filter, STALE_ONLY, HOLDS_ONE);
+  return hasStatus(filter) ? withCondition(stale, OPEN, HOLDS_ONE) : stale;
+};
 
 // ---- time range ----
 
@@ -145,6 +169,8 @@ function isSendable(condition: FilterCondition, onlyOrgId: string | null): boole
       return condition.operator === 'equals' && UUID.test(String(condition.value)) && (onlyOrgId === null || condition.value === onlyOrgId);
     case 'aiNoise':
       return condition.operator === 'equals' && (condition.value === false || condition.value === 'false');
+    case 'stale':
+      return condition.operator === 'equals' && STALE_VALUES.includes(condition.value as string);
     case 'triggeredAt':
       return condition.operator === 'withinLast' && rangeStart(condition.value, Date.now()) !== null;
     default:
@@ -193,7 +219,7 @@ export function alertFilterSupports(t: Translate, { canReadDevices, onlyOrgId = 
   };
 }
 
-export type AlertFilterParams = Partial<Record<'status' | 'severity' | 'orgId' | 'deviceId' | 'startDate' | 'deviceFilter' | 'hideAiNoise', string>>;
+export type AlertFilterParams = Partial<Record<'status' | 'severity' | 'orgId' | 'deviceId' | 'startDate' | 'deviceFilter' | 'hideAiNoise' | 'stale', string>>;
 
 /**
  * The filter as parameters of GET /alerts, for one `alertFilterSupports`
@@ -207,6 +233,7 @@ export function alertFilterParams(filter: FilterConditionGroup | null, now: numb
     else if (field === 'orgId' || field === 'deviceId') params[field] = String(value);
     else if (field === 'triggeredAt') params.startDate = rangeStart(value, now)?.toISOString();
     else if (field === 'aiNoise') params.hideAiNoise = 'true';
+    else if (field === 'stale') params.stale = String(value);
   }
   const part = devicePartOf(filter);
   if (part) params.deviceFilter = JSON.stringify(part);

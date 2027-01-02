@@ -53,7 +53,7 @@ const STATUS_BUCKET_LABEL: Record<BackupStatusBucketId, string> = {
 const RECENCY_BUCKET_LABEL: Record<BackupRecency, string> = {
   never: 'Never',
   under_24h: 'Under 24 hours',
-  under_48h: 'Under 48 hours',
+  under_48h: '24 to 48 hours',
   over_48h: 'Over 48 hours',
 };
 

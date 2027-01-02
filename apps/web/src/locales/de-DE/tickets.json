@@ -82,19 +82,16 @@
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
     "empty": "Keine Tickets für dieses Gerät.",
     "newestShown": "Die neuesten {{shown}} von {{count}} Tickets werden angezeigt.",
-    "status": {
-      "new": "Neu",
-      "open": "Offen",
-      "pending": "Ausstehend",
-      "on_hold": "In der Warteschleife",
-      "resolved": "Gelöst",
-      "closed": "Geschlossen"
-    },
-    "priority": {
-      "urgent": "Dringend",
-      "high": "Hoch",
-      "normal": "Normal",
-      "low": "Niedrig"
+    "newestMatching": "Die neuesten {{shown}} von {{count}} passenden Tickets werden angezeigt.",
+    "olderFailed": "Die älteren Tickets konnten nicht geladen werden.",
+    "refreshFailed": "Die Liste konnte nicht aktualisiert werden.",
+    "incomplete": "Während die Liste gelesen wurde, haben sich Tickets geändert. Sie ist möglicherweise unvollständig.",
+    "showMore": "Mehr anzeigen",
+    "searchLabel": "Tickets dieses Geräts suchen",
+    "statusFilter": {
+      "any": "Jeder Status",
+      "allOpen": "Alle offenen",
+      "allClosed": "Alle geschlossenen"
     }
   },
   "ticketQueueList": {
@@ -531,12 +528,12 @@
       "viewClosed": "Geschlossene Tickets anzeigen"
     },
     "bulk": {
-      "assignToAria": "Massenzuweisung an",
-      "assignTo": "Zuordnen zu…",
+      "fieldAria": "Zu änderndes Feld",
+      "field": "Ändern…",
+      "valueAria": "Neuer Wert: {{field}}",
+      "value": "Auswählen…",
       "unassign": "Zuweisung aufheben",
-      "setStatusAria": "Bulk-Set-Status",
-      "setStatus": "Status setzen…",
-      "chooseFirst": "Wählen Sie zuerst eine Person oder einen Status.",
+      "chooseFirst": "Wählen Sie zuerst ein Feld und seinen neuen Wert.",
       "tooMany": "Es können höchstens {{max}} Tickets auf einmal geändert werden.",
       "running": "Die letzte Änderung läuft noch.",
       "loading": "Die Liste wird noch geladen.",
@@ -550,6 +547,11 @@
       "reasonCount_other": "{{count}} {{reason}}",
       "partialToast": "{{updated}} {{verb}}, {{skipped}} übersprungen{{failedSuffix}}{{reasonsSuffix}}",
       "successToast": "{{updated}} {{verb}}",
+      "fieldOutcome": "{{field}}: {{outcome}}",
+      "allUnchanged_one": "Das Ticket hat diesen Wert bereits. Es wurde nichts geändert.",
+      "allUnchanged_other": "Die {{count}} Tickets haben diesen Wert bereits. Es wurde nichts geändert.",
+      "allMerged": "Es wurde nichts gelöscht: Ein zusammengeführtes Ticket lässt sich nicht wiederherstellen und wird daher ausgelassen.",
+      "categoryRefused": "Diese Kategorie kann nicht mehr verwendet werden. Es wurde kein Ticket geändert. Laden Sie die Seite neu und wählen Sie eine andere Kategorie.",
       "failedSuffix": ", {{failed}} fehlgeschlagen",
       "reasonsSuffix": "— {{reasons}}",
       "reason": {
@@ -557,23 +559,48 @@
         "invalidTransition": "Ungültige Statusänderung",
         "assigneeNotFound": "Bevollmächtigter nicht gefunden",
         "assigneeWrongPartner": "Der Beauftragte gehört einem anderen Partner",
+        "categoryNotFound": "Kategorie nicht gefunden",
+        "categoryWrongPartner": "Kategorie gehört zu einem anderen Partner",
         "concurrentModification": "von jemand anderem geändert",
         "ticketPartnerUnresolvable": "Ticketpartner unlösbar",
+        "ticketMerged": "in ein anderes Ticket zusammengeführt",
+        "unchanged": "hatten diesen Wert bereits",
+        "assigneeNotEligible": "Person darf das Ticket nicht bearbeiten",
         "other": "andere Fehler"
       }
     },
-    "bulkCloseDialog": {
-      "title_one": "{{count}} Ticket schließen?",
-      "title_other": "{{count}} Tickets schließen?",
-      "message_one": "{{count}} davon hat offene Checklistenschritte.",
-      "message_other": "{{count}} davon haben offene Checklistenschritte.",
-      "confirm": "Trotzdem schließen"
+    "bulkQuestion": {
+      "close_one": "{{count}} Ticket schließen?",
+      "close_other": "{{count}} Tickets schließen?",
+      "status_one": "Status von {{count}} Ticket auf „{{status}}“ setzen?",
+      "status_other": "Status von {{count}} Tickets auf „{{status}}“ setzen?",
+      "assign_one": "{{count}} Ticket an {{name}} zuweisen?",
+      "assign_other": "{{count}} Tickets an {{name}} zuweisen?",
+      "unassign_one": "Zuweisung von {{count}} Ticket aufheben?",
+      "unassign_other": "Zuweisung von {{count}} Tickets aufheben?",
+      "priority_one": "Priorität von {{count}} Ticket auf „{{priority}}“ setzen?",
+      "priority_other": "Priorität von {{count}} Tickets auf „{{priority}}“ setzen?",
+      "category_one": "Kategorie von {{count}} Ticket auf „{{category}}“ setzen?",
+      "category_other": "Kategorie von {{count}} Tickets auf „{{category}}“ setzen?",
+      "noCategory_one": "Kategorie von {{count}} Ticket entfernen?",
+      "noCategory_other": "Kategorie von {{count}} Tickets entfernen?",
+      "type_one": "Typ von {{count}} Ticket auf „{{type}}“ setzen?",
+      "type_other": "Typ von {{count}} Tickets auf „{{type}}“ setzen?",
+      "targetsAgain": "Bei Tickets, die noch offen sind und keine erste Antwort haben, werden die Ziele für Antwort und Lösung neu berechnet, sofern sie nicht von Hand gesetzt wurden.",
+      "targetsStay": "Die Ziele für Antwort und Lösung ändern sich nicht.",
+      "openSteps_one": "{{count}} davon hat offene Checklistenschritte.",
+      "openSteps_other": "{{count}} davon haben offene Checklistenschritte.",
+      "unchanged_one": "{{count}} weiteres Ticket hat diesen Wert bereits und bleibt, wie es ist.",
+      "unchanged_other": "{{count}} weitere Tickets haben diesen Wert bereits und bleiben, wie sie sind.",
+      "closeAnyway": "Trotzdem schließen"
     },
     "bulkDeleteDialog": {
       "title": "{{count}}-Ticket löschen?",
       "title_one": "{{count}}-Ticket löschen?",
       "title_other": "{{count}} Tickets löschen?",
       "message": "Dadurch werden sie aus allen Warteschlangen ausgeblendet. Ein Administrator kann sie aus dem Archiv wiederherstellen.",
+      "merged_one": "{{count}} zusammengeführtes Ticket wird ausgelassen, weil es sich nicht wiederherstellen lässt.",
+      "merged_other": "{{count}} zusammengeführte Tickets werden ausgelassen, weil sie sich nicht wiederherstellen lassen.",
       "confirm": "Tickets löschen"
     },
     "rowDeleteDialog": {

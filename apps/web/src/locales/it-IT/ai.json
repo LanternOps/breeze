@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Impossibile rimuovere la mappatura tenant",
-      "loadStatus": "Impossibile caricare lo stato dell'organizzazione.",
       "saveMapping": "Impossibile salvare la mappatura tenant",
       "copyConsent": "Impossibile copiare — seleziona manualmente l'URL",
       "enableAi": "Impossibile abilitare AI per Office",
@@ -284,6 +283,8 @@
     },
     "title": "Organizzazioni clienti",
     "description": "Provisiona Breeze AI for Office per ogni organizzazione cliente: mappa il tenant Entra, concedi il consenso amministratore, abilita il criterio e distribuisci l'add-in.",
+    "object": "organizzazioni",
+    "search": "Cerca per organizzazione o ID tenant Entra",
     "columns": {
       "aiEnabled": "AI abilitata",
       "entraTenant": "Tenant Entra",
@@ -435,7 +436,6 @@
     "errors": {
       "flag": "Impossibile segnalare la sessione",
       "unflag": "Impossibile rimuovere la segnalazione dalla sessione",
-      "load": "Impossibile caricare le sessioni.",
       "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
       "users": "Impossibile caricare gli utenti: qui non è quindi possibile sceglierne uno.",
       "loadTranscript": "Impossibile caricare la trascrizione della sessione."
@@ -449,6 +449,8 @@
     "from": "Da",
     "to": "A",
     "flaggedOnly": "Solo segnalate",
+    "label": "Sessioni degli utenti finali",
+    "object": "sessioni",
     "columns": {
       "started": "Inizio",
       "title": "Titolo",
@@ -459,8 +461,6 @@
     "untitled": "Senza titolo",
     "flagged": "Segnalata",
     "empty": "Nessuna sessione AI cliente corrisponde ai filtri",
-    "pagination": "{{from}}–{{to}} di {{total}}",
-    "prev": "Prec",
     "transcriptTitle": "Trascrizione sessione",
     "untitledSession": "Sessione senza titolo",
     "flagReason": "Motivo segnalazione: {{reason}}",
@@ -492,7 +492,6 @@
     "org": "Org",
     "errors": {
       "delete": "Impossibile eliminare il template",
-      "load": "Impossibile caricare i template.",
       "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
       "update": "Impossibile aggiornare il template",
       "create": "Impossibile creare il template"
@@ -505,6 +504,9 @@
     "title": "Template prompt",
     "description": "Mostrati nel selettore chat vuota dell'add-in. I template \"All orgs\" raggiungono tutte le organizzazioni clienti; i template org solo la propria.",
     "newTemplate": "Nuovo template",
+    "object": "template",
+    "search": "Cerca per nome, descrizione, categoria o organizzazione",
+    "none": "Ancora nessun template",
     "columns": {
       "scope": "Ambito",
       "apps": "App",
@@ -517,6 +519,8 @@
       "message": "Eliminare \"{{name}}\"? Scomparirà immediatamente dal selettore template dell'add-in."
     },
     "editTemplate": "Modifica template",
+    "viewTemplate": "Visualizza template",
+    "linkFailed": "Impossibile aprire il template di questo link. Potrebbe non esistere più oppure non hai accesso.",
     "categoryPlaceholder": "ad es. finanza",
     "promptBody": "Corpo del prompt",
     "partnerWide": "Tutte le organizzazioni (partner-wide)",
@@ -610,6 +614,8 @@
     "unavailable": "Questa proposta non è più disponibile. Potrebbe essere stata decisa, essere scaduta o appartenere a un’altra organizzazione.",
     "loadFailed": "Impossibile caricare questa proposta. Riprova tra un momento.",
     "title": "Script creato dall'IA",
+    "openPage": "Apri la proposta",
+    "opensInNewTab": "(si apre in una nuova scheda)",
     "goal": "Obiettivo",
     "expectedEffect": "Effetto previsto",
     "verificationClaim": "Come verrà verificato",
@@ -643,6 +649,7 @@
     "reviewVerdictApprove": "Il revisore consiglia di approvare",
     "reviewVerdictChanges": "Il revisore consiglia modifiche",
     "reviewVerdictReject": "Il revisore consiglia di rifiutare",
+    "reviewVerdictOther": "Il revisore consiglia: {{verdict}}",
     "promoteDescription": "Descrizione (facoltativa)",
     "ownerScopeOrganization": "Solo questa organizzazione",
     "ownerScopePartner": "Tutte le organizzazioni di questo partner",
@@ -980,6 +987,10 @@
       "needsYouApprovals_other": "{{count}} in attesa della tua approvazione",
       "threadPaused": "Wisp è in pausa. Riprendilo dall’intestazione per continuare a parlare.",
       "threadEnded": "Questa autorizzazione è terminata. Avviane una nuova per parlare con Wisp.",
+      "endedConversations": "Le tue conversazioni con questa autorizzazione",
+      "endedConversationsEmpty": "Non hai avuto conversazioni con Wisp con questa autorizzazione.",
+      "endedConversationsFailed": "Impossibile caricare le tue conversazioni",
+      "endedConversationsOlder": "Mostra conversazioni precedenti",
       "threadOpening": "Apertura della conversazione…",
       "threadOpenFailed": "Impossibile aprire la conversazione.",
       "threadMoved": "Il pannello laterale non mostra più questa conversazione.",
@@ -1356,6 +1367,13 @@
       "partnerEnforced_one": "{{display}} conversazione nelle tue organizzazioni è da rimuovere con questo periodo; i suoi messaggi verranno rimossi nella prossima esecuzione notturna.",
       "partnerEnforced_other": "{{display}} conversazioni nelle tue organizzazioni sono da rimuovere con questo periodo; i loro messaggi verranno rimossi nella prossima esecuzione notturna."
     }
+  },
+  "conversationDrawer": {
+    "untitled": "Conversazione senza titolo",
+    "loadFailed": "Impossibile caricare la conversazione",
+    "notFound": "Questa conversazione non è più disponibile per te.",
+    "empty": "Questa conversazione non contiene messaggi.",
+    "titlesFailed": "Non è stato possibile caricare alcuni titoli delle conversazioni. L'elenco mostra invece i loro ID."
   },
   "aiErrorBanner": {
     "timedOut": "Questa risposta è scaduta",

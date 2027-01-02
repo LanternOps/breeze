@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Mandantenzuordnung konnte nicht entfernt werden",
-      "loadStatus": "Organisationsstatus konnte nicht geladen werden.",
       "saveMapping": "Mandantenzuordnung konnte nicht gespeichert werden",
       "copyConsent": "Kopieren nicht möglich – URL manuell auswählen",
       "enableAi": "AI for Office konnte nicht aktiviert werden",
@@ -284,6 +283,8 @@
     },
     "title": "Kundenorganisationen",
     "description": "Breeze AI for Office pro Kundenorganisation bereitstellen: Entra-Mandanten zuordnen, Administratorzustimmung erteilen, Richtlinie aktivieren, Add-in verteilen.",
+    "object": "Organisationen",
+    "search": "Nach Organisation oder Entra-Mandanten-ID suchen",
     "columns": {
       "aiEnabled": "KI aktiviert",
       "entraTenant": "Entra-Mandant",
@@ -435,7 +436,6 @@
     "errors": {
       "flag": "Sitzung konnte nicht markiert werden",
       "unflag": "Sitzungsmarkierung konnte nicht aufgehoben werden",
-      "load": "Sitzungen konnten nicht geladen werden.",
       "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
       "users": "Die Benutzer konnten nicht geladen werden, daher kann hier kein Benutzer gewählt werden.",
       "loadTranscript": "Sitzungstranskript konnte nicht geladen werden."
@@ -449,6 +449,8 @@
     "from": "Von",
     "to": "Bis",
     "flaggedOnly": "Nur markierte",
+    "label": "Sitzungen der Endbenutzer",
+    "object": "Sitzungen",
     "columns": {
       "started": "Gestartet",
       "title": "Titel",
@@ -459,8 +461,6 @@
     "untitled": "Unbenannt",
     "flagged": "Markiert",
     "empty": "Keine Kunden-KI-Sitzungen entsprechen den Filtern",
-    "pagination": "{{from}}–{{to}} von {{total}}",
-    "prev": "Zurück",
     "transcriptTitle": "Sitzungstranskript",
     "untitledSession": "Unbenannte Sitzung",
     "flagReason": "Grund für Markierung: {{reason}}",
@@ -492,7 +492,6 @@
     "org": "Organisation",
     "errors": {
       "delete": "Vorlage konnte nicht gelöscht werden",
-      "load": "Vorlagen konnten nicht geladen werden.",
       "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
       "update": "Vorlage konnte nicht aktualisiert werden",
       "create": "Vorlage konnte nicht erstellt werden"
@@ -505,6 +504,9 @@
     "title": "Prompt-Vorlagen",
     "description": "Wird in der Auswahl des leeren Add-In-Chats angezeigt. Vorlagen für „Alle Organisationen“ erreichen jede Kundenorganisation; Organisationsvorlagen nur die jeweilige Organisation.",
     "newTemplate": "Neue Vorlage",
+    "object": "Vorlagen",
+    "search": "Nach Name, Beschreibung, Kategorie oder Organisation suchen",
+    "none": "Noch keine Vorlagen",
     "columns": {
       "scope": "Geltungsbereich",
       "apps": "Apps",
@@ -517,6 +519,8 @@
       "message": "„{{name}}“ löschen? Die Vorlage wird sofort aus der Vorlagenauswahl des Add-Ins entfernt."
     },
     "editTemplate": "Vorlage bearbeiten",
+    "viewTemplate": "Vorlage ansehen",
+    "linkFailed": "Die Vorlage aus diesem Link konnte nicht geöffnet werden. Möglicherweise gibt es sie nicht mehr oder Sie haben keinen Zugriff darauf.",
     "categoryPlaceholder": "z. B. Finanzen",
     "promptBody": "Prompt-Inhalt",
     "partnerWide": "Alle Organisationen (partnerweit)",
@@ -610,6 +614,8 @@
     "unavailable": "Dieser Vorschlag ist nicht mehr verfügbar. Er wurde möglicherweise entschieden, ist abgelaufen oder gehört zu einer anderen Organisation.",
     "loadFailed": "Dieser Vorschlag konnte nicht geladen werden. Versuchen Sie es gleich noch einmal.",
     "title": "KI-erstelltes Skript",
+    "openPage": "Vorschlag öffnen",
+    "opensInNewTab": "(öffnet in einem neuen Tab)",
     "goal": "Ziel",
     "expectedEffect": "Erwartete Wirkung",
     "verificationClaim": "Wie dies überprüft wird",
@@ -643,6 +649,7 @@
     "reviewVerdictApprove": "Prüfer empfiehlt Genehmigung",
     "reviewVerdictChanges": "Prüfer empfiehlt Änderungen",
     "reviewVerdictReject": "Prüfer empfiehlt Ablehnung",
+    "reviewVerdictOther": "Prüfer empfiehlt: {{verdict}}",
     "promoteDescription": "Beschreibung (optional)",
     "ownerScopeOrganization": "Nur diese Organisation",
     "ownerScopePartner": "Alle Organisationen dieses Partners",
@@ -980,6 +987,10 @@
       "needsYouApprovals_other": "{{count}} warten auf Ihre Genehmigung",
       "threadPaused": "Wisp ist pausiert. Setzen Sie es oben in der Kopfzeile fort, um weiterzusprechen.",
       "threadEnded": "Diese Berechtigung ist beendet. Starten Sie eine neue, um mit Wisp zu sprechen.",
+      "endedConversations": "Ihre Unterhaltungen unter dieser Berechtigung",
+      "endedConversationsEmpty": "Unter dieser Berechtigung haben Sie sich nicht mit Wisp unterhalten.",
+      "endedConversationsFailed": "Ihre Unterhaltungen konnten nicht geladen werden",
+      "endedConversationsOlder": "Ältere Unterhaltungen anzeigen",
       "threadOpening": "Unterhaltung wird geöffnet…",
       "threadOpenFailed": "Die Unterhaltung konnte nicht geöffnet werden.",
       "threadMoved": "Die Seitenleiste zeigt diese Unterhaltung nicht mehr.",
@@ -1356,6 +1367,13 @@
       "partnerEnforced_one": "{{display}} Unterhaltung in Ihren Organisationen steht unter diesem Zeitraum zur Entfernung an; ihre Nachrichten werden beim nächsten nächtlichen Lauf entfernt.",
       "partnerEnforced_other": "{{display}} Unterhaltungen in Ihren Organisationen stehen unter diesem Zeitraum zur Entfernung an; ihre Nachrichten werden beim nächsten nächtlichen Lauf entfernt."
     }
+  },
+  "conversationDrawer": {
+    "untitled": "Unterhaltung ohne Titel",
+    "loadFailed": "Die Unterhaltung konnte nicht geladen werden",
+    "notFound": "Diese Unterhaltung ist für Sie nicht mehr verfügbar.",
+    "empty": "Diese Unterhaltung enthält keine Nachrichten.",
+    "titlesFailed": "Einige Unterhaltungstitel konnten nicht geladen werden. Die Liste zeigt stattdessen ihre IDs."
   },
   "aiErrorBanner": {
     "timedOut": "Diese Antwort hat das Zeitlimit überschritten",

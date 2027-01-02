@@ -1,7 +1,7 @@
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppDispatch, useAppSelector } from '../../store';
-import { logout } from '../../store/authSlice';
+import { logoutAsync } from '../../store/authSlice';
 import { getServerUrl } from '../../services/serverConfig';
 import { palette, radii, spacing, type, useApprovalTheme } from '../../theme';
 import { buildMfaEnrollmentUrl } from './mfaEnrollmentHandoff';
@@ -10,6 +10,7 @@ export function MfaEnrollmentRequiredScreen() {
   const theme = useApprovalTheme('dark');
   const dispatch = useAppDispatch();
   const handoff = useAppSelector((state) => state.auth.mfaEnrollmentRequired);
+  const isLoading = useAppSelector((state) => state.auth.isLoading);
   if (!handoff) return null;
 
   async function openWebEnrollment() {
@@ -30,7 +31,7 @@ export function MfaEnrollmentRequiredScreen() {
         <Pressable testID="mfa-enrollment-open-web" onPress={() => { void openWebEnrollment(); }} style={[styles.primary, { backgroundColor: theme.brand }]}>
           <Text style={[type.bodyMd, { color: palette.dark.textHi }]}>Open web setup</Text>
         </Pressable>
-        <Pressable testID="mfa-enrollment-sign-out" onPress={() => dispatch(logout())} style={[styles.secondary, { borderColor: theme.border }]}>
+        <Pressable testID="mfa-enrollment-sign-out" disabled={isLoading} onPress={() => { void dispatch(logoutAsync({ deliberate: false })); }} style={[styles.secondary, { borderColor: theme.border }]}>
           <Text style={[type.bodyMd, { color: theme.textHi }]}>Sign out</Text>
         </Pressable>
         <Text style={[type.meta, { color: theme.textLo, textAlign: 'center' }]}>If setup is unavailable, contact your administrator.</Text>

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { ActionError } from "@/lib/runAction";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
+import { useAuthStore } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
 import { useUnsavedForm } from "../../settings/unsavedForms";
 import { showToast } from "../../shared/Toast";
@@ -11,28 +12,40 @@ import { createRuleSet, type CreateRuleSetInput, type YaraRuleSetSummary } from 
 
 /**
  * "New rule set". The "All orgs" owner is offered only to partner-scope users
- * (Partner-Wide First); the server re-checks `canManagePartnerWidePolicies`
+ * who may manage what is partner-wide (Partner-Wide First); the server re-checks `canManagePartnerWidePolicies`
  * and a denial is toasted by runAction. A partner-scope user creating an org
  * set names the org explicitly — the route has no ambient org for them.
  */
 export default function CreateRuleSetForm({
   onCancel,
   onCreated,
+  onLateCreated,
 }: {
   onCancel: () => void;
   onCreated: (set: YaraRuleSetSummary) => void;
+  /** The set was made after the person had left this form: nothing may take them away from where they are. */
+  onLateCreated: () => void;
 }) {
   const { t } = useTranslation("security");
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const organizations = useOrgStore((s) => s.organizations);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const mayOwnPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [ownerScope, setOwnerScope] = useState<"organization" | "partner">(
+  const [chosenScope, setOwnerScope] = useState<"organization" | "partner">(
     isPartnerScope ? defaultOwnerScope : "organization",
   );
+  const ownerScope = mayOwnPartnerWide ? chosenScope : "organization";
   const [orgId, setOrgId] = useState<string>(currentOrgId ?? "");
   const [saving, setSaving] = useState(false);
+  const isOpen = useRef(true);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
 
   useUnsavedForm(name.trim() !== "" || description.trim() !== "");
 
@@ -50,7 +63,8 @@ export default function CreateRuleSetForm({
     setSaving(true);
     try {
       const res = await createRuleSet(input);
-      onCreated(res.data);
+      if (isOpen.current) onCreated(res.data);
+      else onLateCreated();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: "error", message: t("common:states.error") });
@@ -76,6 +90,7 @@ export default function CreateRuleSetForm({
             data-testid="rule-set-create-name"
             value={name}
             maxLength={255}
+            readOnly={saving}
             onChange={(e) => setName(e.target.value)}
             className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
           />
@@ -86,6 +101,7 @@ export default function CreateRuleSetForm({
             data-testid="rule-set-create-description"
             value={description}
             maxLength={2000}
+            readOnly={saving}
             onChange={(e) => setDescription(e.target.value)}
             className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
           />
@@ -93,10 +109,11 @@ export default function CreateRuleSetForm({
       </div>
 
       {isPartnerScope && (
-        <fieldset className="space-y-2 rounded-md border p-3" data-testid="rule-set-create-owner">
+        <fieldset disabled={saving} className="space-y-2 rounded-md border p-3" data-testid="rule-set-create-owner">
           <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
             {t("detectionRules.create.owner")}
           </legend>
+          {mayOwnPartnerWide && <>
           <label className="flex items-center gap-2 text-sm">
             <input
               type="radio"
@@ -117,6 +134,7 @@ export default function CreateRuleSetForm({
             />
             {t("detectionRules.create.ownerOrganization")}
           </label>
+          </>}
           {needsOrg && (
             <select
               data-testid="rule-set-create-org"

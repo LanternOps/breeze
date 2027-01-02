@@ -1,10 +1,10 @@
 // What the findings list's filter means to GET /fleet/findings: which filters
 // it can be asked for, the request of one that it can, and the page's hash:
 //
-//   #<finding id>[&filters=<filter>][&members.<key>=…]
+//   #<finding id>[&run=<run id>][&filters=<filter>][&members.<key>=…]
 //
-// `filters` is the shared filter bar's key and `members.*` belong to the device
-// list inside the drawer. The endpoint joins its parameters with AND and takes
+// `filters` is the shared filter bar's key, `members.*` belong to the device
+// list inside the drawer and `run` is the remediation run open over it. The endpoint joins its parameters with AND and takes
 // one value of each, except of the status. It has no search.
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { writeHashKeys } from '@/lib/hashParams';
@@ -123,6 +123,26 @@ export function hashWithFinding(hash: string, id: string): string {
   if (findingIdFromHash(hash) === id) return hash;
   const rest = hashWithoutFinding(hash).slice(1);
   return `#${encodeURIComponent(id)}${rest ? `&${rest}` : ''}`;
+}
+
+const isRunKey = (segment: string): boolean => segment.startsWith('run=');
+
+/** The open remediation run, or null. */
+export function runIdFromHash(hash: string): string | null {
+  const id = segments(hash).find(isRunKey)?.slice('run='.length);
+  if (!id) return null;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
+}
+
+/** The hash with this run open, or none; every other key stays. */
+export function hashWithRun(hash: string, runId: string | null): string {
+  const rest = segments(hash).filter((s) => !isRunKey(s));
+  if (runId) rest.splice(rest.findIndex(isId) + 1, 0, `run=${encodeURIComponent(runId)}`);
+  return rest.length > 0 ? `#${rest.join('&')}` : '';
 }
 
 /**

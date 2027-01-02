@@ -138,7 +138,19 @@ type DeviceInput = {
   };
 };
 
-type DeviceSnapshotRecord = typeof securityPostureSnapshots.$inferSelect;
+type DeviceSnapshotRecord = Pick<
+  typeof securityPostureSnapshots.$inferSelect,
+  | 'overallScore'
+  | 'riskLevel'
+  | 'patchComplianceScore'
+  | 'encryptionScore'
+  | 'avHealthScore'
+  | 'firewallScore'
+  | 'openPortsScore'
+  | 'passwordPolicyScore'
+  | 'osCurrencyScore'
+  | 'adminExposureScore'
+>;
 
 function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -698,12 +710,8 @@ async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
 }
 
 async function getLatestDeviceSnapshotsForOrg(orgId: string): Promise<Map<string, DeviceSnapshotRecord>> {
-  const rankedSnapshots = db
+  const latest = db
     .select({
-      id: securityPostureSnapshots.id,
-      orgId: securityPostureSnapshots.orgId,
-      deviceId: securityPostureSnapshots.deviceId,
-      capturedAt: securityPostureSnapshots.capturedAt,
       overallScore: securityPostureSnapshots.overallScore,
       riskLevel: securityPostureSnapshots.riskLevel,
       patchComplianceScore: securityPostureSnapshots.patchComplianceScore,
@@ -713,42 +721,35 @@ async function getLatestDeviceSnapshotsForOrg(orgId: string): Promise<Map<string
       openPortsScore: securityPostureSnapshots.openPortsScore,
       passwordPolicyScore: securityPostureSnapshots.passwordPolicyScore,
       osCurrencyScore: securityPostureSnapshots.osCurrencyScore,
-      adminExposureScore: securityPostureSnapshots.adminExposureScore,
-      factorDetails: securityPostureSnapshots.factorDetails,
-      recommendations: securityPostureSnapshots.recommendations,
-      rn: sql<number>`row_number() over (partition by ${securityPostureSnapshots.deviceId} order by ${securityPostureSnapshots.capturedAt} desc)`.as('rn')
+      adminExposureScore: securityPostureSnapshots.adminExposureScore
     })
     .from(securityPostureSnapshots)
-    .where(eq(securityPostureSnapshots.orgId, orgId))
-    .as('ranked_security_posture_snapshots');
+    // Tie org_id to the device, not to the constant: with stale statistics the
+    // constant can make Postgres walk the org's whole history for each device.
+    .where(and(eq(securityPostureSnapshots.orgId, devices.orgId), eq(securityPostureSnapshots.deviceId, devices.id)))
+    .orderBy(desc(securityPostureSnapshots.capturedAt))
+    .limit(1)
+    .as('latest_posture_snapshot');
 
   const rows = await db
     .select({
-      id: rankedSnapshots.id,
-      orgId: rankedSnapshots.orgId,
-      deviceId: rankedSnapshots.deviceId,
-      capturedAt: rankedSnapshots.capturedAt,
-      overallScore: rankedSnapshots.overallScore,
-      riskLevel: rankedSnapshots.riskLevel,
-      patchComplianceScore: rankedSnapshots.patchComplianceScore,
-      encryptionScore: rankedSnapshots.encryptionScore,
-      avHealthScore: rankedSnapshots.avHealthScore,
-      firewallScore: rankedSnapshots.firewallScore,
-      openPortsScore: rankedSnapshots.openPortsScore,
-      passwordPolicyScore: rankedSnapshots.passwordPolicyScore,
-      osCurrencyScore: rankedSnapshots.osCurrencyScore,
-      adminExposureScore: rankedSnapshots.adminExposureScore,
-      factorDetails: rankedSnapshots.factorDetails,
-      recommendations: rankedSnapshots.recommendations
+      deviceId: devices.id,
+      overallScore: latest.overallScore,
+      riskLevel: latest.riskLevel,
+      patchComplianceScore: latest.patchComplianceScore,
+      encryptionScore: latest.encryptionScore,
+      avHealthScore: latest.avHealthScore,
+      firewallScore: latest.firewallScore,
+      openPortsScore: latest.openPortsScore,
+      passwordPolicyScore: latest.passwordPolicyScore,
+      osCurrencyScore: latest.osCurrencyScore,
+      adminExposureScore: latest.adminExposureScore
     })
-    .from(rankedSnapshots)
-    .where(eq(rankedSnapshots.rn, 1));
+    .from(devices)
+    .innerJoinLateral(latest, sql`true`)
+    .where(eq(devices.orgId, orgId));
 
-  const latest = new Map<string, DeviceSnapshotRecord>();
-  for (const row of rows) {
-    latest.set(row.deviceId, row as DeviceSnapshotRecord);
-  }
-  return latest;
+  return new Map(rows.map(({ deviceId, ...snapshot }) => [deviceId, snapshot]));
 }
 
 function changedTopFactors(previous: DeviceSnapshotRecord, next: SecurityPostureItem): boolean {
@@ -983,17 +984,17 @@ export async function listLatestSecurityPosture(filter: SecurityPostureFilter): 
   if (siteIds && siteIds.length === 0) return [];
 
   const maxLimit = Math.min(Math.max(Number(filter.limit ?? 500), 1), 2000);
-  const scopeConditions: SQL[] = [];
+  const conditions: SQL[] = [];
   if (filter.orgId) {
-    scopeConditions.push(eq(securityPostureSnapshots.orgId, filter.orgId));
+    conditions.push(eq(devices.orgId, filter.orgId));
   } else if (filter.orgIds && filter.orgIds.length > 0) {
-    scopeConditions.push(inArray(securityPostureSnapshots.orgId, filter.orgIds));
+    conditions.push(inArray(devices.orgId, filter.orgIds));
   }
   if (filter.deviceIds) {
-    scopeConditions.push(inArray(securityPostureSnapshots.deviceId, [...filter.deviceIds]));
+    conditions.push(inArray(devices.id, [...filter.deviceIds]));
   }
 
-  const rankedSnapshots = db
+  const latest = db
     .select({
       id: securityPostureSnapshots.id,
       orgId: securityPostureSnapshots.orgId,
@@ -1010,58 +1011,60 @@ export async function listLatestSecurityPosture(filter: SecurityPostureFilter): 
       osCurrencyScore: securityPostureSnapshots.osCurrencyScore,
       adminExposureScore: securityPostureSnapshots.adminExposureScore,
       factorDetails: securityPostureSnapshots.factorDetails,
-      recommendations: securityPostureSnapshots.recommendations,
-      rn: sql<number>`row_number() over (partition by ${securityPostureSnapshots.deviceId} order by ${securityPostureSnapshots.capturedAt} desc)`.as('rn')
+      recommendations: securityPostureSnapshots.recommendations
     })
     .from(securityPostureSnapshots)
-    .where(scopeConditions.length > 0 ? and(...scopeConditions) : undefined)
-    .as('ranked_security_posture_snapshots');
+    // Tie org_id to the device, not to the filter value: with stale statistics
+    // a constant can make Postgres walk the org's whole history for each device.
+    .where(and(eq(securityPostureSnapshots.orgId, devices.orgId), eq(securityPostureSnapshots.deviceId, devices.id)))
+    .orderBy(desc(securityPostureSnapshots.capturedAt))
+    .limit(1)
+    .as('latest_posture_snapshot');
 
-  const latestConditions: SQL[] = [eq(rankedSnapshots.rn, 1)];
   if (typeof filter.minScore === 'number') {
-    latestConditions.push(gte(rankedSnapshots.overallScore, filter.minScore));
+    conditions.push(gte(latest.overallScore, filter.minScore));
   }
   if (typeof filter.maxScore === 'number') {
-    latestConditions.push(lte(rankedSnapshots.overallScore, filter.maxScore));
+    conditions.push(lte(latest.overallScore, filter.maxScore));
   }
   if (filter.riskLevel) {
-    latestConditions.push(eq(rankedSnapshots.riskLevel, filter.riskLevel));
+    conditions.push(eq(latest.riskLevel, filter.riskLevel));
   }
   if (filter.search) {
-    latestConditions.push(ilike(devices.hostname, `%${filter.search}%`));
+    conditions.push(ilike(devices.hostname, `%${filter.search}%`));
   }
   if (siteIds) {
-    latestConditions.push(inArray(devices.siteId, [...siteIds]));
+    conditions.push(inArray(devices.siteId, [...siteIds]));
   }
 
   const rows = await db
     .select({
-      id: rankedSnapshots.id,
-      orgId: rankedSnapshots.orgId,
-      deviceId: rankedSnapshots.deviceId,
-      capturedAt: rankedSnapshots.capturedAt,
-      overallScore: rankedSnapshots.overallScore,
-      riskLevel: rankedSnapshots.riskLevel,
-      patchComplianceScore: rankedSnapshots.patchComplianceScore,
-      encryptionScore: rankedSnapshots.encryptionScore,
-      avHealthScore: rankedSnapshots.avHealthScore,
-      firewallScore: rankedSnapshots.firewallScore,
-      openPortsScore: rankedSnapshots.openPortsScore,
-      passwordPolicyScore: rankedSnapshots.passwordPolicyScore,
-      osCurrencyScore: rankedSnapshots.osCurrencyScore,
-      adminExposureScore: rankedSnapshots.adminExposureScore,
-      factorDetails: rankedSnapshots.factorDetails,
-      recommendations: rankedSnapshots.recommendations,
+      id: latest.id,
+      orgId: latest.orgId,
+      deviceId: latest.deviceId,
+      capturedAt: latest.capturedAt,
+      overallScore: latest.overallScore,
+      riskLevel: latest.riskLevel,
+      patchComplianceScore: latest.patchComplianceScore,
+      encryptionScore: latest.encryptionScore,
+      avHealthScore: latest.avHealthScore,
+      firewallScore: latest.firewallScore,
+      openPortsScore: latest.openPortsScore,
+      passwordPolicyScore: latest.passwordPolicyScore,
+      osCurrencyScore: latest.osCurrencyScore,
+      adminExposureScore: latest.adminExposureScore,
+      factorDetails: latest.factorDetails,
+      recommendations: latest.recommendations,
       idForDevice: devices.id,
       orgIdForDevice: devices.orgId,
       hostname: devices.hostname,
       osType: devices.osType,
       status: devices.status
     })
-    .from(rankedSnapshots)
-    .innerJoin(devices, eq(devices.id, rankedSnapshots.deviceId))
-    .where(and(...latestConditions))
-    .orderBy(asc(rankedSnapshots.overallScore), desc(rankedSnapshots.capturedAt))
+    .from(devices)
+    .innerJoinLateral(latest, sql`true`)
+    .where(and(...conditions))
+    .orderBy(asc(latest.overallScore), desc(latest.capturedAt), asc(devices.id))
     .limit(maxLimit);
 
   if (rows.length === 0) return [];
@@ -1122,56 +1125,56 @@ export async function getSecurityPostureCounts(filter: SecurityPostureFilter): P
   const siteIds = normalizeSiteAllowlist(filter.siteIds);
   if (siteIds && siteIds.length === 0) return EMPTY_SECURITY_POSTURE_COUNTS;
 
-  const scopeConditions: SQL[] = [];
+  const conditions: SQL[] = [];
   if (filter.orgId) {
-    scopeConditions.push(eq(securityPostureSnapshots.orgId, filter.orgId));
+    conditions.push(eq(devices.orgId, filter.orgId));
   } else if (filter.orgIds && filter.orgIds.length > 0) {
-    scopeConditions.push(inArray(securityPostureSnapshots.orgId, filter.orgIds));
+    conditions.push(inArray(devices.orgId, filter.orgIds));
   }
   if (filter.deviceIds) {
-    scopeConditions.push(inArray(securityPostureSnapshots.deviceId, [...filter.deviceIds]));
+    conditions.push(inArray(devices.id, [...filter.deviceIds]));
   }
 
-  const rankedSnapshots = db
+  const latest = db
     .select({
-      deviceId: securityPostureSnapshots.deviceId,
       overallScore: securityPostureSnapshots.overallScore,
-      riskLevel: securityPostureSnapshots.riskLevel,
-      rn: sql<number>`row_number() over (partition by ${securityPostureSnapshots.deviceId} order by ${securityPostureSnapshots.capturedAt} desc)`.as('rn')
+      riskLevel: securityPostureSnapshots.riskLevel
     })
     .from(securityPostureSnapshots)
-    .where(scopeConditions.length > 0 ? and(...scopeConditions) : undefined)
-    .as('ranked_security_posture_counts');
+    // org_id is tied to the device: see listLatestSecurityPosture.
+    .where(and(eq(securityPostureSnapshots.orgId, devices.orgId), eq(securityPostureSnapshots.deviceId, devices.id)))
+    .orderBy(desc(securityPostureSnapshots.capturedAt))
+    .limit(1)
+    .as('latest_posture_snapshot');
 
-  const latestConditions: SQL[] = [eq(rankedSnapshots.rn, 1)];
   if (typeof filter.minScore === 'number') {
-    latestConditions.push(gte(rankedSnapshots.overallScore, filter.minScore));
+    conditions.push(gte(latest.overallScore, filter.minScore));
   }
   if (typeof filter.maxScore === 'number') {
-    latestConditions.push(lte(rankedSnapshots.overallScore, filter.maxScore));
+    conditions.push(lte(latest.overallScore, filter.maxScore));
   }
   if (filter.riskLevel) {
-    latestConditions.push(eq(rankedSnapshots.riskLevel, filter.riskLevel));
+    conditions.push(eq(latest.riskLevel, filter.riskLevel));
   }
   if (filter.search) {
-    latestConditions.push(ilike(devices.hostname, `%${filter.search}%`));
+    conditions.push(ilike(devices.hostname, `%${filter.search}%`));
   }
   if (siteIds) {
-    latestConditions.push(inArray(devices.siteId, [...siteIds]));
+    conditions.push(inArray(devices.siteId, [...siteIds]));
   }
 
   const [row] = await db
     .select({
       total: sql<number>`count(*)`,
-      avgScore: sql<number>`avg(${rankedSnapshots.overallScore})`,
-      low: sql<number>`count(*) filter (where ${rankedSnapshots.riskLevel} = 'low')`,
-      medium: sql<number>`count(*) filter (where ${rankedSnapshots.riskLevel} = 'medium')`,
-      high: sql<number>`count(*) filter (where ${rankedSnapshots.riskLevel} = 'high')`,
-      critical: sql<number>`count(*) filter (where ${rankedSnapshots.riskLevel} = 'critical')`,
+      avgScore: sql<number>`avg(${latest.overallScore})`,
+      low: sql<number>`count(*) filter (where ${latest.riskLevel} = 'low')`,
+      medium: sql<number>`count(*) filter (where ${latest.riskLevel} = 'medium')`,
+      high: sql<number>`count(*) filter (where ${latest.riskLevel} = 'high')`,
+      critical: sql<number>`count(*) filter (where ${latest.riskLevel} = 'critical')`,
     })
-    .from(rankedSnapshots)
-    .innerJoin(devices, eq(devices.id, rankedSnapshots.deviceId))
-    .where(and(...latestConditions));
+    .from(devices)
+    .innerJoinLateral(latest, sql`true`)
+    .where(and(...conditions));
 
   if (!row || Number(row.total) === 0) return EMPTY_SECURITY_POSTURE_COUNTS;
 
@@ -1188,34 +1191,30 @@ export async function getSecurityPostureCounts(filter: SecurityPostureFilter): P
 /**
  * Latest persisted overall posture score per device for a set of orgs — one
  * batched query, no limit, scores only (no factor hydration). Same
- * latest-snapshot-per-device ranking as `listLatestSecurityPosture`; used by
+ * latest snapshot per device as `listLatestSecurityPosture`; used by
  * the partner dashboard rollup (#11039). Callers pass already-authorized
  * orgIds plus the exact device ids they display, so hidden (ephemeral, parked,
- * decommissioned) devices never skew the score and the window only ranks
- * snapshots of those devices.
+ * decommissioned) devices never skew the score and only snapshots of those
+ * devices are read.
  */
 export async function listLatestPostureScoresByOrgs(
   orgIds: readonly string[],
   deviceIds: readonly string[]
 ): Promise<Array<{ orgId: string; deviceId: string; overallScore: number }>> {
   if (orgIds.length === 0 || deviceIds.length === 0) return [];
-  const ranked = db
-    .select({
-      orgId: securityPostureSnapshots.orgId,
-      deviceId: securityPostureSnapshots.deviceId,
-      overallScore: securityPostureSnapshots.overallScore,
-      rn: sql<number>`row_number() over (partition by ${securityPostureSnapshots.deviceId} order by ${securityPostureSnapshots.capturedAt} desc)`.as('rn')
-    })
+  const latest = db
+    .select({ overallScore: securityPostureSnapshots.overallScore })
     .from(securityPostureSnapshots)
-    .where(and(
-      inArray(securityPostureSnapshots.orgId, [...orgIds]),
-      inArray(securityPostureSnapshots.deviceId, [...deviceIds])
-    ))
-    .as('ranked_partner_posture_scores');
+    // org_id is tied to the device: see listLatestSecurityPosture.
+    .where(and(eq(securityPostureSnapshots.orgId, devices.orgId), eq(securityPostureSnapshots.deviceId, devices.id)))
+    .orderBy(desc(securityPostureSnapshots.capturedAt))
+    .limit(1)
+    .as('latest_posture_snapshot');
   const rows = await db
-    .select({ orgId: ranked.orgId, deviceId: ranked.deviceId, overallScore: ranked.overallScore })
-    .from(ranked)
-    .where(eq(ranked.rn, 1));
+    .select({ orgId: devices.orgId, deviceId: devices.id, overallScore: latest.overallScore })
+    .from(devices)
+    .innerJoinLateral(latest, sql`true`)
+    .where(and(inArray(devices.orgId, [...orgIds]), inArray(devices.id, [...deviceIds])));
   return rows.map((r) => ({ orgId: r.orgId, deviceId: r.deviceId, overallScore: Number(r.overallScore) }));
 }
 

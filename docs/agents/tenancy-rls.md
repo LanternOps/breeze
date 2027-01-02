@@ -84,7 +84,7 @@ A core table in the database-restamp or delete list also stays in `CORE_DEVICE_O
 - `excludedSensitive` — credential, private-key, or verifier material.
 - `excludedOpen` — **any `json`/`jsonb`/`bytea` column.** Open containers may embed credentials or capabilities, so a jsonb column cannot go in `included` even when its contents look harmless. A scope or grant list *is* a capability list (`m365_connections.observed_grants`, `observed_delegated_scopes`).
 
-A table with no `org_id` needs no entry. Both suites need a live database, so neither can fail in **Test API** — same blind spot as the org cascade list below.
+A table with no `org_id` needs no entry. If its only link to an organization is an `ON DELETE SET NULL` key, erasure leaves its rows behind with the link cleared: delete them in the transaction that deletes the parent (`services/ticketMailErasure.ts` does it for ticket mail) and record the table in `ORG_ERASURE_DETACHED_TABLES`; `orgCascadeFkOnDelete.integration.test.ts` fails until you do. Both suites need a live database, so neither can fail in **Test API** — same blind spot as the org cascade list below.
 
 Why this list exists: missing a cascade list is a **latent GDPR org-erasure bug** — the org delete either strands rows under a dead tenant or aborts on an FK violation. It has shipped or blocked CI five times (#1359, #1351, #1365, #2179, #2514). Code review has caught it **0/5**; the contract tests caught it **5/5**. Treat it as a mechanical grep (`grep -rn '<table>' apps/api/src/services/tenantCascade.ts`), not a judgement call.
 

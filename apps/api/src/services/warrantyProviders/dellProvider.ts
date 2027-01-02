@@ -1,4 +1,5 @@
 import type { WarrantyProvider, WarrantyLookupResult, WarrantyEntitlement } from './types';
+import { isCredentialStatus, mayAskVendor, recordCredentialsAccepted, recordCredentialsRejected } from './credentialState';
 
 /** Coerce a vendor date to YYYY-MM-DD for the `date` columns, or null. */
 function toDateOnly(value: string | undefined | null): string | null {
@@ -45,6 +46,7 @@ async function fetchNewToken(): Promise<string> {
   });
 
   if (!response.ok) {
+    if (isCredentialStatus(response.status)) await recordCredentialsRejected('dell', response.status);
     throw new Error(`Dell OAuth failed: ${response.status} ${response.statusText}`);
   }
 
@@ -57,16 +59,29 @@ async function fetchNewToken(): Promise<string> {
   return cachedToken.token;
 }
 
+function fetchEntitlements(tags: string, token: string): Promise<Response> {
+  return fetch(
+    `https://apigtwb2c.us.dell.com/PROD/sbil/eapi/v5/asset-entitlements?servicetags=${encodeURIComponent(tags)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+}
+
+const hasCredentials = () => Boolean(process.env.DELL_CLIENT_ID && process.env.DELL_CLIENT_SECRET);
+
 export const dellProvider: WarrantyProvider = {
   name: 'dell',
+  credentials: {
+    label: 'Dell',
+    settings: 'DELL_CLIENT_ID, DELL_CLIENT_SECRET',
+    present: hasCredentials,
+    required: () => true,
+  },
 
   supports(manufacturer: string): boolean {
     return manufacturer.toLowerCase().includes('dell');
   },
 
-  isConfigured(): boolean {
-    return Boolean(process.env.DELL_CLIENT_ID && process.env.DELL_CLIENT_SECRET);
-  },
+  isConfigured: hasCredentials,
 
   async lookup(serialNumbers: string[]): Promise<Map<string, WarrantyLookupResult>> {
     const results = new Map<string, WarrantyLookupResult>();
@@ -77,19 +92,24 @@ export const dellProvider: WarrantyProvider = {
       batches.push(serialNumbers.slice(i, i + 100));
     }
 
-    const token = await getAccessToken();
+    if (!(await mayAskVendor('dell'))) {
+      throw new Error('Dell rejected the API credentials; lookups are paused');
+    }
+    let token = await getAccessToken();
 
     for (const batch of batches) {
       try {
         const tags = batch.join(',');
-        const response = await fetch(
-          `https://apigtwb2c.us.dell.com/PROD/sbil/eapi/v5/asset-entitlements?servicetags=${encodeURIComponent(tags)}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-          }
-        );
+        let response = await fetchEntitlements(tags, token);
+        if (response.status === 401) {
+          // The token can have ended early. Only a fresh one tells.
+          if (cachedToken?.token === token) cachedToken = null;
+          token = await getAccessToken();
+          response = await fetchEntitlements(tags, token);
+        }
 
         if (!response.ok) {
+          if (isCredentialStatus(response.status)) await recordCredentialsRejected('dell', response.status);
           const errorText = await response.text();
           for (const sn of batch) {
             results.set(sn, {
@@ -103,6 +123,7 @@ export const dellProvider: WarrantyProvider = {
           continue;
         }
 
+        await recordCredentialsAccepted('dell');
         const data = await response.json() as Array<{
           serviceTag: string;
           shipDate?: string;

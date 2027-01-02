@@ -27,6 +27,7 @@ import {
   fetchRegularMsi,
   startRegularMsiCacheWarmer,
 } from './installerBuilder';
+import { FETCH_BACKOFF_FIRST_MS, FETCH_BACKOFF_MAX_MS } from './fetchBackoff';
 import { fetchVerifiedGithubReleaseArtifact } from './releaseArtifactManifest';
 
 const TICK_MS = 5 * 60 * 1000 - 30_000;
@@ -151,6 +152,11 @@ function track<T>(promise: Promise<T>) {
 }
 
 /** Fires one warmer tick. The refresh is published synchronously. */
+/** Past the longest pause after a failed fetch (#13959). */
+function afterPause(): void {
+  vi.setSystemTime(Date.now() + FETCH_BACKOFF_MAX_MS);
+}
+
 function tick(): void {
   vi.advanceTimersByTime(TICK_MS);
 }
@@ -388,10 +394,13 @@ describe('GitHub MSI: verification on every tick, body only on a changed identit
     publish({ bytes: installer(2), body: installer(3) });
     tick();
     await expect(fetchRegularMsi()).rejects.toThrow(/digest mismatch/);
+    afterPause();
     upstream.msi = installer(2, SIZE - 1);
     await expect(fetchRegularMsi()).rejects.toThrow(/size mismatch/);
+    afterPause();
     upstream.msi = Buffer.concat([installer(2), Buffer.from('x')]);
     await expect(fetchRegularMsi()).rejects.toThrow(/exceeded its signed size/);
+    afterPause();
 
     // Once the origin serves the signed bytes they are accepted.
     upstream.msi = installer(2);
@@ -525,6 +534,7 @@ describe('GitHub MSI refresh concurrency', () => {
     // The old copy went with the failed refresh: even a manifest that names
     // the old identity again makes the next request download and verify.
     publish({ bytes: installer(1) });
+    afterPause();
     const after = await fetchRegularMsi();
     expect(after).toEqual(installer(1));
     expect(downloads()).toBe(3);
@@ -627,7 +637,7 @@ describe('GitHub MSI refresh concurrency', () => {
     expect(manifestFetches()).toBe(3);
   });
 
-  it('a failed refresh lets the very next request retry', async () => {
+  it('after a failed refresh, requests fail at once with its error until the pause is over (#13959)', async () => {
     githubEnv();
     publish({ bytes: installer(1) });
     startRegularMsiCacheWarmer();
@@ -640,8 +650,28 @@ describe('GitHub MSI refresh concurrency', () => {
     await until(() => failing.done);
     expect(failing.error).toBeInstanceOf(Error);
 
+    await expect(fetchRegularMsi()).rejects.toBe(failing.error);
+    vi.setSystemTime(Date.now() + FETCH_BACKOFF_FIRST_MS - 1);
+    await expect(fetchRegularMsi()).rejects.toBe(failing.error);
+    expect(manifestFetches()).toBe(2);
+
+    vi.setSystemTime(Date.now() + 1);
     await expect(fetchRegularMsi()).resolves.toEqual(installer(1));
     expect(manifestFetches()).toBe(3);
+  });
+
+  it('the warmer does not wait for the pause, and its success ends it (#13959)', async () => {
+    githubEnv();
+    publish({ bytes: installer(1) });
+    const manifestGate = hold('manifest');
+    startRegularMsiCacheWarmer();
+    const failing = track(fetchRegularMsi());
+    manifestGate.release(new Response('boom', { status: 500 }));
+    await until(() => failing.done);
+    await expect(fetchRegularMsi()).rejects.toBe(failing.error);
+
+    tick();
+    await expect(fetchRegularMsi()).resolves.toEqual(installer(1));
   });
 
   it('holds no reference to the old buffer while a replacement downloads', async () => {

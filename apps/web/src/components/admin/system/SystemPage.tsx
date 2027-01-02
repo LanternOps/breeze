@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Activity, Hourglass, Plug } from 'lucide-react';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../../lib/i18n';
 import ConnectionsTab from './ConnectionsTab';
 import DeprecationsTab from './DeprecationsTab';
 import HealthTab from './HealthTab';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/OverflowTabs';
 
 /**
  * /admin/system (spec 2026-09-23-system-connections-page-design.md §4, D7).
@@ -16,6 +18,12 @@ import HealthTab from './HealthTab';
 export type SystemTab = 'connections' | 'deprecations' | 'health';
 
 const TABS: readonly SystemTab[] = ['connections', 'deprecations', 'health'];
+const TAB_ID_PREFIX = 'system-tab-';
+const TAB_ICONS = {
+  connections: <Plug className="h-4 w-4" aria-hidden />,
+  deprecations: <Hourglass className="h-4 w-4" aria-hidden />,
+  health: <Activity className="h-4 w-4" aria-hidden />,
+} satisfies Record<SystemTab, ReactNode>;
 
 export function parseSystemTab(value: string | null | undefined): SystemTab {
   if (value === 'deprecations' || value === 'health') return value;
@@ -52,29 +60,16 @@ export default function SystemPage({ initialTab = 'connections' }: { initialTab?
         <p className="text-sm text-muted-foreground mt-1 max-w-3xl">{t('admin.systemPage.description')}</p>
       </div>
 
-      <div role="tablist" aria-label={t('admin.systemPage.tabs.label')} className="flex gap-1 border-b">
-        {TABS.map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`system-tab-${id}`}
-            aria-selected={tab === id}
-            aria-controls={`system-panel-${id}`}
-            data-testid={`system-tab-${id}`}
-            onClick={() => select(id)}
-            className={`px-4 py-2 text-sm -mb-px border-b-2 ${
-              tab === id
-                ? 'border-primary font-medium text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {tabLabel(id)}
-          </button>
-        ))}
-      </div>
+      <OverflowTabs
+        tabs={TABS.map((id) => ({ id, label: tabLabel(id), icon: TAB_ICONS[id] }))}
+        activeTab={tab}
+        onTabChange={(id) => select(parseSystemTab(id))}
+        testIdPrefix={TAB_ID_PREFIX}
+        ariaLabel={t('admin.systemPage.tabs.label')}
+        mobileMode="scroll"
+      />
 
-      <div role="tabpanel" id={`system-panel-${tab}`} aria-labelledby={`system-tab-${tab}`}>
+      <div role="tabpanel" id={overflowPanelId(tab, TAB_ID_PREFIX)} aria-labelledby={overflowTabId(tab, TAB_ID_PREFIX)}>
         {tab === 'connections' ? <ConnectionsTab /> : tab === 'health' ? <HealthTab /> : <DeprecationsTab />}
       </div>
     </div>

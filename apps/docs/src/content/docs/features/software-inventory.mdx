@@ -219,6 +219,19 @@ When a new version is added, the parent catalog item's `latestVersion` field is 
   The `sha256` field must be exactly 64 hexadecimal characters when provided. The agent can use this checksum to verify download integrity before proceeding with installation.
 </Aside>
 
+### Deleting a Version
+
+**DELETE** `/software/catalog/:id/versions/:versionId`
+
+In the Software Library, open the package and select **Delete** in the row of the version. The version is removed together with its uploaded installer, and this cannot be undone. Like setting the latest version, it needs the permission to run actions on devices.
+
+Two versions are kept, and the request answers `409`:
+
+- **The latest version** (`VERSION_IS_LATEST`). Set another version as latest first.
+- **A version that a deployment used** (`VERSION_HAS_DEPLOYMENTS`), so the deployment history stays complete. The message names up to five of those deployments. Deployments of organizations you cannot see are only counted.
+
+The operation is audit-logged with the `software.catalog.version.delete` action.
+
 ---
 
 ## Software Deployments
@@ -344,7 +357,7 @@ Cancelling ends the devices that are still pending, and only those:
 
 - Every device result with status `pending` is set to `cancelled`. A result with any other status stays as it is.
 - An install that has not been sent to such a device is not sent.
-- An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`.
+- An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`. An install whose sending fails is not sent again.
 
 The confirmation in the console says how many devices are still pending. When none is, there is nothing left to cancel.
 
@@ -527,7 +540,7 @@ Results are sorted alphabetically by software name.
 
 **Fleet → Software Inventory** page (`/software-inventory`) lists every distinct application seen anywhere in the fleet, aggregated across devices -- the console's fleet-wide view of the same `software_inventory` data described above, not a per-device list.
 
-Each row shows the software's name and vendor, how many devices have it installed, up to three installed versions with a per-version device count, and a **Policy Status** badge (**Allowed**, **Blocked**, **Audit**, or **No policy** -- see [Software Policies](/features/software-policies/) for what a policy's mode and enforcement setting mean). Selecting the name or the device-count badge opens a drawer listing the individual devices.
+Each row shows the software's name and vendor, how many devices have it installed, up to three installed versions with a per-version device count (**+N more** shows the rest), and a **Policy Status** badge (**Allowed**, **Blocked**, **Audit**, or **No policy** -- see [Software Policies](/features/software-policies/) for what a policy's mode and enforcement setting mean). Selecting the name or the device-count badge opens a drawer listing the individual devices, and selecting a version opens it for the devices with that version.
 
 Search by software name, or press **No Policy**, **Allowed**, **Blocked** or **Audit** to see only the titles with that status. To see several statuses at once, choose them in the **Policy Status** filter. The address keeps the search, the filter, the sort order and the page, so you can share it as a link. They also stay while you look at another tab of the Software page. **Clear filters** removes the search and the filter, and keeps the site.
 
@@ -539,6 +552,16 @@ The **Actions** menu on each row is a shortcut into policy management without le
 | **Deny** | Same, but adds it to the organization's **Default Blocklist** policy. |
 | **Clear status** | Only shown once a row is Allowed or Blocked. Removes the entry from both default policies, returning it to **No policy**. |
 | **Create policy** | Switches to the **Policies** tab with the software's name, vendor, and blocklist mode pre-filled, for building a full custom policy instead of using the quick defaults above. |
+| **Add to existing policy** | Asks for a software policy and opens it on the **Policies** tab with the software added. Nothing changes until you save the policy. |
+
+To put several titles in one policy, tick their rows and choose **Create policy** or **Add to existing policy** in the bar above the list. The form shows one rule for each title, so you can remove titles, change the mode and, for a new policy, choose where it applies before you save.
+
+- Both take up to 100 ticked titles. They are not offered for **Select all matching**.
+- A title that the chosen policy already has is not added again, and the form names it.
+- In an allowlist policy, an added title is marked **Permitted, not required**, as **Approve** does it.
+- **Add to existing policy** needs one organization in the header. It offers the active policies of that organization and, for partner users, the partner-wide ones. A policy that a configuration policy writes is left out.
+
+When you tick several titles and choose **Approve** or **Deny**, a question first names the titles, each with its publisher, and says what the action does. The action takes every version of a title and holds for the whole organization. A title that reports no publisher takes every title of that name, whoever publishes it, so the question also comes when you approve or deny only one such title. Afterwards, the titles that could not be changed stay ticked.
 
 <Aside type="tip">
   Approve, Deny, and Clear write to the same auto-managed **Default Allowlist** / **Default Blocklist** policies every organization gets on first use -- they are ordinary software policies, editable or deletable from the **Policies** tab like any other. See [Software Policies](/features/software-policies/) for how policy mode, enforcement, and configuration-policy linking work.
@@ -546,7 +569,7 @@ The **Actions** menu on each row is a shortcut into policy management without le
 
 The first Approve or Deny assigns the **Default Allowlist Config** or **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it, the software is still added to the list, and the message says the configuration policy was not assigned.
 
-Approve, Deny, and Clear need the `devices.write` permission; without it they are not offered.
+Approve, Deny, and Clear need the `devices.write` permission; without it they are not offered. They hold for a whole organization, so a user who is limited to some of its sites is not offered them either, and the page says why.
 
 When a default list is active, enforced and set to uninstall automatically, an action that makes it uninstall more also needs the `devices:execute` permission, and MFA when your MFA policy requires it:
 
@@ -659,6 +682,7 @@ All software endpoints require authentication and are scoped to `organization`, 
 | `DELETE` | `/software/catalog/:id` | Delete a catalog item and all its versions. |
 | `GET` | `/software/catalog/:id/versions` | List all versions for a catalog item, newest first. |
 | `POST` | `/software/catalog/:id/versions` | Add a new version to a catalog item. |
+| `DELETE` | `/software/catalog/:id/versions/:versionId` | Delete a version that is not the latest and that no deployment used. |
 
 ### Deployment Endpoints
 

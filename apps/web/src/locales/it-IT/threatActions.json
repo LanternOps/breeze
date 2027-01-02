@@ -1,0 +1,52 @@
+{
+  "notForSource": "Breeze non può farlo per i rilevamenti di {{source}}",
+  "notForBreeze": "Non è possibile per i rilevamenti delle scansioni di Breeze",
+  "openInVendor": "Apri in {{source}}",
+  "noneLeft": "Questa azione non è più possibile per nessuna di queste minacce",
+  "send": {
+    "failed": "La richiesta non è riuscita",
+    "noAnswer": "Non è arrivata alcuna risposta",
+    "unclear": "{{reason}} – la richiesta potrebbe essere stata inviata",
+    "notStarted": "Impossibile inviare la richiesta. Riprova tra poco.",
+    "unmatched": "Breeze non ha trovato questa minaccia nell'account SentinelOne connesso",
+    "changed": "È cambiata dopo la domanda. Controllala di nuovo."
+  },
+  "held": {
+    "sent": "Già inviata. Se sul dispositivo non cambia nulla, ricarica la pagina per inviarla di nuovo.",
+    "unclear": "Non è arrivata una risposta chiara a questa richiesta, quindi potrebbe essere stata inviata. Controlla il dispositivo, poi ricarica la pagina per inviarla di nuovo."
+  },
+  "result": {
+    "sent_one": "{{action}}: richiesta inviata per {{count}} minaccia",
+    "sent_other": "{{action}}: richiesta inviata per {{count}} minacce",
+    "some": "{{action}}: richiesta accettata per {{sent}} su {{total}} minacce",
+    "none_one": "{{action}}: richiesta non confermata per {{count}} minaccia",
+    "none_other": "{{action}}: richiesta non confermata per {{count}} minacce",
+    "showAll": "Mostra tutto"
+  },
+  "question": {
+    "kill": {
+      "titleMany_one": "Terminare {{count}} minaccia?",
+      "titleMany_other": "Terminare {{count}} minacce?",
+      "messageMany": "SentinelOne interrompe i processi in esecuzione di queste minacce. Il lavoro non salvato in quei processi va perso."
+    },
+    "rollback": {
+      "titleMany_one": "Ripristinare lo stato precedente per {{count}} minaccia?",
+      "titleMany_other": "Ripristinare lo stato precedente per {{count}} minacce?",
+      "messageMany": "SentinelOne ripristina copie precedenti dei file che queste minacce hanno modificato. Le modifiche apportate da allora a quei file possono andare perse."
+    },
+    "restore": {
+      "titleMany_one": "Ripristinare {{count}} file?",
+      "titleMany_other": "Ripristinare {{count}} file?",
+      "messageMany": "Breeze chiede a ogni dispositivo di rimettere il proprio file dove è stato trovato. Un file rimesso al suo posto può essere aperto ed eseguito lì di nuovo, anche se è dannoso. Un file che non può essere rimesso al suo posto resta in quarantena."
+    },
+    "quarantine": {
+      "byBreeze_one": "Breeze: {{count}} minaccia. Il dispositivo sposta il file in quarantena quando riceve la richiesta.",
+      "byBreeze_other": "Breeze: {{count}} minacce. Ogni dispositivo sposta il proprio file in quarantena quando riceve la richiesta.",
+      "byS1_one": "SentinelOne: {{count}} minaccia. SentinelOne sposta il file in quarantena.",
+      "byS1_other": "SentinelOne: {{count}} minacce. SentinelOne sposta i file in quarantena.",
+      "effect": "Lì nessuno può aprire i file, e i programmi che ne hanno bisogno smettono di funzionare."
+    },
+    "leftOut": "Riguarda {{count}} delle {{selected}} minacce selezionate. Le altre restano escluse."
+  },
+  "openVendor": "Apri dal fornitore"
+}

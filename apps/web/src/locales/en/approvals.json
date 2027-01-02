@@ -3,6 +3,7 @@
   "description": "Review AI actions and other high-impact requests waiting for your decision.",
   "loading": "Loading approvals…",
   "loadError": "Approvals could not be loaded. Try again.",
+  "refreshFailed": "The list could not be refreshed. It was last read {{when}}.",
   "retry": "Retry",
   "empty": {
     "title": "No approvals waiting",
@@ -52,17 +53,23 @@
   "filters": {
     "orgLabel": "Organization",
     "allOrganizations": "All organizations ({{count}})",
+    "allOrganizationsLoaded": "All organizations ({{formatted}} loaded)",
     "orgOption": "{{name}} ({{count}} pending)",
+    "orgOptionLoaded": "{{name}} ({{formatted}} loaded)",
+    "everyOrganization": "Requests of all organizations are listed, not only those of {{name}}.",
+    "onlyOrganization": "Show only {{name}}",
     "searchLabel": "Search",
     "searchPlaceholder": "Search by action, machine, or agent…",
     "sortLabel": "Sort by",
     "sortExpiringSoonest": "Expiring soonest",
     "sortNewest": "Newest",
     "showingLoaded": "Showing {{shown}} of {{loaded}} loaded",
+    "loadedOnly": "Only the {{loaded}} loaded requests are searched. More are waiting.",
     "clearFilters": "Clear filters",
     "noMatches": {
       "title": "No approvals match your filters",
-      "description": "Try a different organization or search term, or clear your filters."
+      "description": "Try a different organization or search term, or clear your filters.",
+      "descriptionLoaded": "None of the {{loaded}} loaded requests matches. More are waiting: load more to look at them too."
     }
   },
   "risk": {
@@ -165,6 +172,7 @@
     "retry": "Retry",
     "decisionReasonLabel": "Reason from approver",
     "empty": "Nothing has finished recently.",
+    "newestOnly": "Only the newest {{formatted}} are listed.",
     "status": {
       "failed": "Failed",
       "rejected": "Denied",

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
@@ -33,6 +33,18 @@ describeFailedReads(fetchWithAuth, [
   { name: 'Activity', el: () => <PeripheralActivityLog />, url: ACTIVITY, id: 'peripheral-activity', full: activity(1, 'WS-1'), shown: 'WS-1', empty: /No peripheral activity/ },
 ]);
 
+describe('a read that took too long', () => {
+  it.each([
+    ['policies', <PeripheralPoliciesList key="p" />, POLICIES, 'peripheral-policies-error', 'Failed to fetch policies'],
+    ['activity', <PeripheralActivityLog key="a" />, ACTIVITY, 'peripheral-activity-error', 'Failed to fetch activity'],
+  ])('%s: says what was read', async (_name, page, url, id, title) => {
+    serve(fetchWithAuth, { [url]: () => answer({}, 504) });
+    render(page);
+    expect(await screen.findByTestId(id)).toHaveTextContent(title);
+    expect(screen.getByTestId(id)).toHaveTextContent('Try again in a moment.');
+  });
+});
+
 describe('Policies: none and none that match', () => {
   it('offers to create the first policy when there is none', async () => {
     serve(fetchWithAuth, { [POLICIES]: policies() });
@@ -46,10 +58,11 @@ describe('Policies: none and none that match', () => {
   it('says that the filter matches nothing, and clears it', async () => {
     serve(fetchWithAuth, { [POLICIES]: (url) => policies(...(url.includes('deviceClass') ? [] : ['Block sticks']))(url) });
     render(<PeripheralPoliciesList />);
-    await screen.findByText('Block sticks');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Device class' }), { target: { value: 'bluetooth' } });
+    await screen.findAllByText('Block sticks');
+    fireEvent.click(screen.getByTestId('peripheral-policies-filter-add'));
+    fireEvent.click(within(await screen.findByTestId('peripheral-policies-filter-fields')).getByRole('button', { name: 'Device class' }));
     fireEvent.click(await screen.findByTestId('peripheral-policies-no-match-clear-filters'));
-    expect(await screen.findByText('Block sticks')).toBeInTheDocument();
+    expect((await screen.findAllByText('Block sticks')).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('peripheral-policies-none')).toBeNull();
   });
 });
@@ -68,8 +81,8 @@ describe('Activity', () => {
   it('the rows of page 1 do not stay when page 2 cannot be read', async () => {
     serve(fetchWithAuth, { [ACTIVITY]: (url) => (url.includes('offset=50') ? FAULTS[0]![1](url) : activity(80, 'WS-1')(url)) });
     render(<PeripheralActivityLog />);
-    await screen.findByText('WS-1');
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findAllByText('WS-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(await screen.findByTestId('peripheral-activity-error')).toBeInTheDocument();
     expect(screen.queryByText('WS-1')).toBeNull();
   });

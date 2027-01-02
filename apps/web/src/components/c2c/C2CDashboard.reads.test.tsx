@@ -14,7 +14,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 import C2CDashboard from './C2CDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
-import { answer, CONFIG, CONNECTION, deferred, item, itemParams, JOB, openTab, type Deferred } from './c2cTestApi';
+import { answer, CONFIG, CONNECTION, deferred, item, itemParams, JOB, openTab, type Deferred, findCell, getCell } from './c2cTestApi';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 type Handler = (url: string) => Response | Promise<Response>;
@@ -24,6 +24,7 @@ const calls = (path: string) => fetchMock.mock.calls.map(([url]) => String(url))
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState(null, '', '/c2c');
   scope.orgId = 'org-1';
   useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
   handlers = {
@@ -41,9 +42,9 @@ beforeEach(() => {
 
 async function openItems() {
   render(<C2CDashboard />);
-  await screen.findByText('Head office mail');
+  await findCell('Head office mail');
   openTab('items');
-  await screen.findByText('Item a');
+  await findCell('Item a');
 }
 const searchBox = () => screen.getByPlaceholderText('Search items...') as HTMLInputElement;
 
@@ -61,11 +62,11 @@ describe('Cloud Backup: the page stays while you search', () => {
     expect(searchBox()).toBe(box);
     expect(document.activeElement).toBe(box);
     expect(box.value).toBe('inv');
-    expect(screen.getByText('Item a')).toBeTruthy();
+    expect(getCell('Item a')).toBeTruthy();
     expect(screen.getByTestId('c2c-items-list').getAttribute('aria-busy')).toBe('true');
 
     await act(async () => slow.resolve(answer({ data: [item('b')], total: 1 })));
-    expect(screen.getByText('Item b')).toBeTruthy();
+    expect(getCell('Item b')).toBeTruthy();
     expect(document.activeElement).toBe(box);
     expect(screen.getByTestId('c2c-items-list').getAttribute('aria-busy')).toBe('false');
   });
@@ -94,38 +95,38 @@ describe('Cloud Backup: the page stays while you search', () => {
 
     await act(async () => answers.file!.resolve(answer({ data: [item('newer')], total: 1 })));
     await act(async () => answers.email!.resolve(answer({ data: [item('older')], total: 1 })));
-    expect(screen.getByText('Item newer')).toBeTruthy();
+    expect(getCell('Item newer')).toBeTruthy();
     expect(screen.queryByText('Item older')).toBeNull();
   });
 
   it('starts at the first page when a filter is chosen again that was left on a later page', async () => {
     handlers.items = (url) => answer({ data: [item(`${itemParams(url).get('itemType') ?? 'all'}-${itemParams(url).get('offset') ?? 0}`)], total: 150 });
     render(<C2CDashboard />);
-    await screen.findByText('Head office mail');
+    await findCell('Head office mail');
     openTab('items');
-    await screen.findByText('Item all-0');
+    await findCell('Item all-0');
     const type = screen.getByDisplayValue('All types');
     fireEvent.change(type, { target: { value: 'email' } });
-    await screen.findByText('Item email-0');
+    await findCell('Item email-0');
     fireEvent.click(screen.getByTestId('c2c-items-pager-page-3'));
-    await screen.findByText('Item email-100');
+    await findCell('Item email-100');
     fireEvent.change(type, { target: { value: 'file' } });
-    await screen.findByText('Item file-0');
+    await findCell('Item file-0');
     fireEvent.change(type, { target: { value: 'email' } });
-    await screen.findByText('Item email-0');
+    await findCell('Item email-0');
     expect(screen.queryByText('Item email-100')).toBeNull();
   });
 
   it('says that the user filter needs the whole address', async () => {
     await openItems();
     const box = screen.getByPlaceholderText('Whole email address of the user');
-    const hint = document.getElementById(box.getAttribute('aria-describedby')!);
+    const hint = document.getElementById(box.closest('[aria-describedby]')!.getAttribute('aria-describedby')!);
     expect(hint?.textContent).toBe('The user filter finds only the whole address, not a part of it.');
   });
 
   it('reads for the organization the page shows, and starts anew for another one', async () => {
     const view = render(<C2CDashboard />);
-    await screen.findByText('Head office mail');
+    await findCell('Head office mail');
     for (const [, options] of fetchMock.mock.calls) expect(options).toMatchObject({ orgIdOverride: 'org-1' });
 
     fetchMock.mockClear();
@@ -133,7 +134,7 @@ describe('Cloud Backup: the page stays while you search', () => {
     scope.orgId = 'org-2';
     view.rerender(<C2CDashboard />);
     expect(screen.queryByText('Head office mail')).toBeNull();
-    await screen.findByText('Branch mail');
+    await findCell('Branch mail');
     for (const [, options] of fetchMock.mock.calls) expect(options).toMatchObject({ orgIdOverride: 'org-2' });
   });
 });
@@ -143,9 +144,9 @@ describe('Cloud Backup: rows of an earlier search', () => {
     const page = Array.from({ length: 50 }, (_, i) => item(`p${i}`));
     handlers.items = (url) => (itemParams(url).get('offset') ? answer({ error: 'away' }, 500) : answer({ data: page, total: 120 }));
     render(<C2CDashboard />);
-    await screen.findByText('Head office mail');
+    await findCell('Head office mail');
     openTab('items');
-    await screen.findByText('Item p0');
+    await findCell('Item p0');
     const pager = () => screen.getByTestId('c2c-items-pager-range');
     const next = () => fireEvent.click(screen.getByTestId('c2c-items-pager-next'));
     expect(pager().textContent).toMatch(/1\D+50\D+120/);
@@ -216,7 +217,7 @@ describe('Cloud Backup: a read that failed', () => {
     openTab(tab);
     handlers[tab] = good;
     fireEvent.click(screen.getByTestId(`c2c-${tab}-error-retry`));
-    expect(await screen.findByText(row)).toBeTruthy();
+    expect(await findCell(row)).toBeTruthy();
     expect(screen.queryByTestId(`c2c-${tab}-error`)).toBeNull();
   });
 
@@ -225,19 +226,19 @@ describe('Cloud Backup: a read that failed', () => {
     handlers.items = () => answer({ error: 'The database is away' }, 500);
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     const error = await screen.findByTestId('c2c-items-error');
-    const row = screen.getByText('Item a');
+    const row = getCell('Item a');
     expect(error.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     handlers.items = () => answer({ data: [item('b')], total: 1 });
     fireEvent.click(screen.getByTestId('c2c-items-error-retry'));
-    await screen.findByText('Item b');
+    await findCell('Item b');
     expect(screen.queryByTestId('c2c-items-error')).toBeNull();
   });
 
   it('shows no empty text beside the error when the earlier answer was empty', async () => {
     handlers.items = () => answer({ data: [], total: 0 });
     render(<C2CDashboard />);
-    await screen.findByText('Head office mail');
+    await findCell('Head office mail');
     openTab('items');
     await screen.findByText(/No items found/);
     handlers.items = () => answer(null, 502);
@@ -268,31 +269,34 @@ describe('Cloud Backup: where a list ends', () => {
       return answer({ data: [item(`at-${offset}`)], total: 120, limit: 50, offset });
     };
     render(<C2CDashboard />);
-    await screen.findByText('Head office mail');
+    await findCell('Head office mail');
     openTab('items');
-    await screen.findByText('Item at-0');
+    await findCell('Item at-0');
     expect(screen.getByTestId('c2c-items-pager-range').textContent).toBe('1–50 of 120');
 
     fireEvent.click(screen.getByTestId('c2c-items-pager-next'));
-    await screen.findByText('Item at-50');
+    await findCell('Item at-50');
     expect(screen.getByTestId('c2c-items-pager-range').textContent).toBe('51–100 of 120');
 
     fireEvent.change(screen.getByDisplayValue('All types'), { target: { value: 'file' } });
-    await screen.findByText('Item at-0');
+    await findCell('Item at-0');
     expect(itemParams(calls('/c2c/items').at(-1)!).get('offset')).toBeNull();
   });
 
   it('says that the jobs end at their limit, only when they do', async () => {
     handlers.jobs = () => answer({ data: Array.from({ length: 100 }, (_, i) => ({ ...JOB, id: `job-${i}` })) });
     const view = render(<C2CDashboard />);
-    await screen.findByText('Head office mail');
+    await findCell('Head office mail');
     openTab('jobs');
     expect((await screen.findByTestId('c2c-jobs-limit')).textContent).toBe('This list shows at most the newest 100 jobs. There can be older ones.');
+    // The missing older jobs would make any other order wrong.
+    expect(within(screen.getByRole('table')).queryAllByRole('button')).toEqual([]);
     view.unmount();
 
+    window.history.replaceState(null, '', '/c2c');
     handlers.jobs = () => answer({ data: [JOB] });
     render(<C2CDashboard />);
-    await screen.findByText('Head office mail');
+    await findCell('Head office mail');
     openTab('jobs');
     const table = await screen.findByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(2);

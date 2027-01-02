@@ -1,14 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FilterConditionGroup } from '@breeze/shared';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { useOrgStore } from '../../../stores/orgStore';
 import { AuthSessionExpiredError, useAuthStore } from '../../../stores/auth';
 import { HttpError } from '../../../lib/httpError';
 import { loadErrorFromStatus, loadErrorFromThrown } from '../states/loadError';
 import { showToast } from '../Toast';
-import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
+import { ObjectList, type ListSelectionStore, type ListToolbarApi, type ObjectListProps } from './ObjectList';
 import { encodeListFilter, parseListHash } from './useListHashState';
+import type { BodyRowSelection } from './parts';
 import type { FilterSupport } from '../filter/types';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
 
@@ -700,6 +701,17 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(screen.queryByTestId('fruit-list-bulk-more')).toBeNull();
   });
 
+  it('docks its bulk bar to the window on a phone, or keeps it inside the list when the host asks with bulkBarInList', async () => {
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })] });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    expect(screen.getByTestId('fruit-list-bulk')).toHaveClass('fixed');
+    rerender(<ObjectList {...props} bulkBarInList />);
+    expect(screen.getByTestId('fruit-list-bulk')).toHaveClass('sticky');
+    expect(screen.getByTestId('fruit-list-bulk')).not.toHaveClass('fixed');
+  });
+
   it('offers all matching after a full page, captures the effective query, and counts exclusions', async () => {
     const { source, calls } = serverSource();
     const peel = action({ id: 'Peel' });
@@ -806,6 +818,28 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(within(table()).getByTestId('fruit-list-table-select-f1')).toBeChecked();
   });
 
+  it('on a phone the whole page is ticked above the cards, which offers all matching', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Export' })] });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    const cards = within(screen.getByTestId('fruit-list-cards'));
+    fireEvent.click(cards.getByRole('checkbox', { name: 'Select all on this page' }));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('50 selected');
+    expect(screen.getByTestId('fruit-list-table-select-page')).toBeChecked();
+    fireEvent.click(screen.getByTestId('fruit-list-cards-card-select-f1'));
+    expect((cards.getByRole('checkbox', { name: 'Select all on this page' }) as HTMLInputElement).indeterminate).toBe(true);
+    fireEvent.click(screen.getByTestId('fruit-list-cards-card-select-f1'));
+    expect(screen.getByTestId('fruit-list-select-all-matching')).toBeInTheDocument();
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a list without row selection has no box for the page on its cards', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, rowSelection: false });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(within(screen.getByTestId('fruit-list-cards')).queryByRole('checkbox')).toBeNull();
+  });
+
   it('a filter change clears the selection and announces it', async () => {
     const { source, calls } = serverSource();
     let api: ListToolbarApi | null = null;
@@ -832,6 +866,44 @@ describe('ObjectList: selection and the bulk bar', () => {
     await settle(calls[1]!, { rows: fruits(50, 50), total: null });
     fireEvent.click(screen.getByTestId('fruit-list-table-select-f60'));
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('2 selected');
+  });
+
+  it('with allMatching={false} a fully ticked page offers no "select all matching"', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], allMatching: false });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('50 selected');
+    expect(screen.getByTestId('fruit-list-bulk-action-Peel')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-list-page-selected')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-select-all-matching')).toBeNull();
+  });
+
+  it.each([{}, { allMatching: true }])('without the prop the offer is still there (%j)', async (overrides) => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], ...overrides });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-select-all-matching')).toHaveAccessibleName('Select all 3,214 matching');
+  });
+
+  it('with allMatching={false} ticks stay when the page changes, and the action gets exactly those rows', async () => {
+    const { source, calls } = serverSource();
+    const peel = action({ id: 'Peel' });
+    renderList({ source, actions: [peel], allMatching: false });
+    await settle(calls[0]!, { rows: fruits(50), total: 100 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    fireEvent.click(screen.getByTestId('fruit-list-pager-next'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('50 selected');
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('100 selected');
+    expect(screen.queryByTestId('fruit-list-select-all-matching')).toBeNull();
+    fireEvent.click(screen.getByTestId('fruit-list-bulk-action-Peel'));
+    await waitFor(() => expect(peel.run).toHaveBeenCalledTimes(1));
+    const targets = vi.mocked(peel.run).mock.calls[0]![0];
+    expect(targets.mode).toBe('ids');
+    expect(targets).toMatchObject({ ids: fruits(100).map((row) => row.id) });
   });
 
   it('each row carries its menu and its inline primary action; an action without its permission is absent', async () => {
@@ -1096,6 +1168,93 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
   });
 });
 
+describe('ObjectList: columns for one visit (visitColumns, #15690)', () => {
+  const security = { id: 'security', label: 'Security' };
+  const VISIT_COLUMNS: ListColumn<Fruit>[] = [
+    ...COLUMNS,
+    { id: 'firewall', label: 'Firewall', cell: (row) => `fw ${row.id}`, chooserGroup: security },
+    { id: 'encryption', label: 'Encryption', cell: (row) => `enc ${row.id}`, chooserGroup: security },
+  ];
+  const headers = () => within(table()).getAllByRole('columnheader').map((th) => th.textContent?.trim());
+  const STORED = 'breeze.list.u1.fruit';
+
+  it('columns of the visit are drawn, asked for and exported, and nothing is saved', async () => {
+    const { source, calls, last } = serverSource();
+    renderList({ source, columns: VISIT_COLUMNS, visitColumns: ['firewall'] });
+    // The export of a shared list writes the columns the source was last asked for.
+    expect(last().query.columns).toEqual(['name', 'kind', 'firewall']);
+    await settle(last(), { rows: fruits(2), total: 2 });
+    expect(headers()).toEqual(['', 'Name', 'Kind', 'Firewall']);
+    expect(within(table()).getByText('fw f0')).toBeInTheDocument();
+    expect(calls).toHaveLength(1);
+    expect(window.localStorage.getItem(STORED)).toBeNull();
+
+    // Unticked in the chooser: gone for this visit, still not saved.
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    expect(screen.queryByTestId('fruit-list-columns-move-up-firewall')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide Firewall' }));
+    expect(headers()).toEqual(['', 'Name', 'Kind']);
+    expect(within(screen.getByTestId('fruit-list-columns-group-security')).getByRole('checkbox', { name: 'Show Firewall' })).toHaveFocus();
+    expect(calls.at(-1)!.query.columns).toEqual(['name', 'kind']);
+    expect(window.localStorage.getItem(STORED)).toBeNull();
+  });
+
+  it("Reset clears the visit's choice too", async () => {
+    const { source, last } = serverSource();
+    renderList({ source, columns: VISIT_COLUMNS, visitColumns: ['firewall'] });
+    await settle(last(), { rows: fruits(2), total: 2 });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Encryption' }));
+    expect(headers()).toEqual(['', 'Name', 'Kind', 'Encryption', 'Firewall']);
+    fireEvent.click(screen.getByTestId('fruit-list-columns-reset'));
+    expect(headers()).toEqual(['', 'Name', 'Kind']);
+  });
+
+  it('one that is not available yet is not drawn or asked for, and is once it becomes available', async () => {
+    const { source, calls, last } = serverSource();
+    const waiting = VISIT_COLUMNS.map((c) => (c.id === 'firewall' ? { ...c, available: () => ({ reason: 'Not offered yet' }) } : c));
+    const { rerender, props } = renderList({ source, columns: waiting, visitColumns: ['firewall'] });
+    expect(last().query.columns).toEqual(['name', 'kind']);
+    await settle(last(), { rows: fruits(2), total: 2 });
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    const group = screen.getByTestId('fruit-list-columns-group-security');
+    expect(within(group).getByTestId('fruit-list-columns-option-firewall')).toHaveTextContent('Not offered yet');
+    rerender(<ObjectList {...props} columns={VISIT_COLUMNS} />);
+    expect(headers()).toEqual(['', 'Name', 'Kind', 'Firewall']);
+    expect(calls.at(-1)!.query.columns).toEqual(['name', 'kind', 'firewall']);
+    expect(window.localStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('one the list learns of after its first render is shown then', async () => {
+    const { source, last } = serverSource();
+    const { rerender, props } = renderList({ source, visitColumns: ['firewall'] });
+    await settle(last(), { rows: fruits(2), total: 2 });
+    expect(headers()).toEqual(['', 'Name', 'Kind']);
+    rerender(<ObjectList {...props} columns={VISIT_COLUMNS} />);
+    expect(headers()).toEqual(['', 'Name', 'Kind', 'Firewall']);
+    expect(window.localStorage.getItem(STORED)).toBeNull();
+  });
+
+  it('a list without them is unchanged: same request, table and chooser', async () => {
+    const { source, last } = serverSource();
+    renderList({ source });
+    expect(last().query.columns).toEqual(['name', 'kind']);
+    await settle(last(), { rows: fruits(2), total: 2 });
+    expect(headers()).toEqual(['', 'Name', 'Kind']);
+    fireEvent.click(screen.getByTestId('fruit-list-columns-trigger'));
+    const chooser = screen.getByTestId('fruit-list-columns');
+    expect(within(chooser).getAllByRole('group').map((g) => g.getAttribute('data-testid'))).toEqual([
+      'fruit-list-columns-shown', 'fruit-list-columns-hidden',
+    ]);
+    expect(within(chooser).getAllByTestId(/-move-(up|down)-/)).toHaveLength(4);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hide Kind' }));
+    const saved = JSON.parse(window.localStorage.getItem(STORED)!) as { columns: unknown };
+    expect(saved.columns).toEqual([
+      { id: 'name', visible: true }, { id: 'kind', visible: false }, { id: 'secret', visible: true },
+    ]);
+  });
+});
+
 describe('ObjectList: a sort the host says is not usable now (sortAllowed, #14316)', () => {
   const PREFS_KEY = 'breeze.list.u1.fruit';
   const savedSort = () => (JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}') as { sort?: unknown }).sort;
@@ -1282,6 +1441,48 @@ describe('ObjectList: arranged rows (#14460)', () => {
     expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–4 of 4');
   });
 
+  it('a list that orders its page itself keeps the page, asks nothing again, and saves no order', async () => {
+    window.location.hash = '#page=2&size=25';
+    const { source, calls } = serverSource();
+    const ownOrder = { ...source, toServerQuery: (state: ListQueryState): Query => ({ ...state, sort: null, preset: 'ripe' }) };
+    const byName = (rows: Fruit[], sort: { dir: string } | null) =>
+      (sort?.dir === 'asc' ? [...rows].sort((a, b) => a.name.localeCompare(b.name)) : rows).map((row) => ({ row }));
+    renderList({ source: ownOrder, arrangeRows: byName, sortsPageOnly: true });
+    await settle(calls[0]!, { rows: fruits(3).reverse(), total: 60 });
+    expect(drawnIds()).toEqual(['f2', 'f1', 'f0']);
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-name').closest('button') ?? within(screen.getByTestId('fruit-list-table-sort-name')).getByRole('button'));
+    expect(drawnIds()).toEqual(['f0', 'f1', 'f2']);
+    expect(calls).toHaveLength(1);
+    expect(parseListHash(window.location.hash)).toMatchObject({ page: 2, sort: { key: 'name', dir: 'asc' } });
+    expect(Object.keys(window.localStorage).join()).not.toContain('fruit');
+  });
+
+  it('offers and takes only the page sizes that the source gives', async () => {
+    window.location.hash = '#size=200';
+    const { source, calls } = serverSource();
+    renderList({ source, pageSizes: [25, 50, 100] });
+    await settle(calls[0]!, { rows: fruits(3), total: 60 });
+    expect(calls[0]!.query.pageSize).toBe(50);
+    expect(within(screen.getByTestId('fruit-list-pager-size')).getAllByRole('option').map((option) => option.textContent)).toEqual(['25', '50', '100']);
+  });
+
+  it('with one page size there is none to choose, and the address does not name it', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, pageSizes: [50] });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(screen.queryByTestId('fruit-list-pager-size')).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('says what the page says when every row of it is left out, and keeps the pager', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, arrangeRows: () => [], nothingDrawn: <p>None on this page</p> });
+    await settle(calls[0]!, { rows: fruits(3), total: 60 });
+    expect(screen.getByText('None on this page')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByTestId('fruit-list-pager-next')).toBeInTheDocument();
+  });
+
   it('"select page" ticks only the drawn rows, and arrow keys skip a row left out', async () => {
     const { source, calls } = serverSource();
     renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']) });
@@ -1359,6 +1560,63 @@ describe('ObjectList: arranged rows (#14460)', () => {
     });
     await settle(calls[0]!, { rows: fruits(4), total: 4 });
     expect(within(screen.getByTestId('grid')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['f0', 'f2', 'f3']);
+  });
+
+  describe('the grid body and the selection', () => {
+    const grid = (rows: Fruit[], selection?: BodyRowSelection<Fruit>) => (
+      <ol data-testid="grid">{rows.map((r) => <li key={r.id}>{selection?.box(r)}{r.id}</li>)}</ol>
+    );
+    const box = (id: string) => screen.getByTestId(`fruit-list-body-select-${id}`) as HTMLInputElement;
+    const count = () => screen.queryByTestId('fruit-list-bulk-count');
+
+    it('ticks rows one by one, by range and as a page, into the bulk bar of the table', async () => {
+      const { source, calls } = serverSource();
+      const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(5), total: 3214 });
+      const page = screen.getByRole('checkbox', { name: 'Select all on this page' }) as HTMLInputElement;
+      fireEvent.click(box('f1'));
+      expect(count()).toHaveTextContent('1 selected');
+      expect(page.indeterminate).toBe(true);
+      fireEvent.click(box('f3'), { shiftKey: true });
+      expect(count()).toHaveTextContent('3 selected');
+      fireEvent.click(page);
+      expect(count()).toHaveTextContent('5 selected');
+      expect(page).toBeChecked();
+      expect(screen.getByTestId('fruit-list-select-all-matching')).toBeInTheDocument();
+      // The same rows are ticked when the page goes back to the table.
+      rerender(<ObjectList {...props} renderBody={undefined} />);
+      expect(screen.getByTestId('fruit-list-table-select-f3')).toBeChecked();
+      expect(count()).toHaveTextContent('5 selected');
+    });
+
+    it('is worked with the keyboard', async () => {
+      const user = userEvent.setup();
+      const { source, calls } = serverSource();
+      renderList({ source, actions: [action({ id: 'Peel' })], renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      box('f0').focus();
+      await user.keyboard(' ');
+      expect(box('f0')).toBeChecked();
+      await user.tab();
+      expect(box('f1')).toHaveFocus();
+    });
+
+    it('says why a row cannot be ticked', async () => {
+      const { source, calls } = serverSource();
+      renderList({ source, isSelectable: (row) => row.id !== 'f1' || { reason: 'Not ripe' }, renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      expect(box('f0')).toBeEnabled();
+      expect(box('f1')).toBeDisabled();
+      expect(box('f1')).toHaveAttribute('title', 'Not ripe');
+    });
+
+    it('draws no checkbox in a list that takes no selection', async () => {
+      const { source, calls } = serverSource();
+      renderList({ source, rowSelection: false, renderBody: grid });
+      await settle(calls[0]!, { rows: fruits(2), total: 2 });
+      expect(screen.getByTestId('grid')).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    });
   });
 
   it('passes each arranged row\'s lead and line to the table', async () => {
@@ -1457,6 +1715,85 @@ describe('ObjectList: a quiet re-read (refreshToken)', () => {
     expect(within(table()).getByText('Renamed')).toBeInTheDocument();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe('ObjectList: a quiet re-read that failed', () => {
+  const stale = () => screen.queryByTestId('fruit-list-stale');
+  const fail = (call: { reject(err: unknown): void }, err: unknown = new Error('offline')) => act(async () => { call.reject(err); });
+  /** A list whose re-read after an action failed. */
+  const showStale = async () => {
+    const { source, calls } = serverSource();
+    const { props, rerender } = renderList({ source, refreshToken: 0 });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    expect(stale()).toBeNull();
+    rerender(<ObjectList {...props} refreshToken={1} />);
+    expect(stale()).toBeNull();
+    await fail(calls[1]!);
+    return { calls, rerender, props };
+  };
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { vi.mocked(console.warn).mockRestore(); });
+
+  it('is said above the rows, which stay; Retry reads them again in place', async () => {
+    const { calls } = await showStale();
+    expect(stale()).toHaveTextContent('This could not be refreshed. What is shown may be out of date.');
+    expect(within(table()).getAllByRole('row').length).toBeGreaterThan(1);
+    const retry = screen.getByTestId('fruit-list-stale-retry');
+    fireEvent.click(retry);
+    expect(calls).toHaveLength(3);
+    // Still there, and it takes no second press, until the answer comes.
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(retry);
+    expect(calls).toHaveLength(3);
+    expect(table()).toBeInTheDocument();
+    expect(table()).not.toHaveAttribute('aria-busy');
+    await settle(calls[2]!, { rows: [{ ...fruits(1)[0]!, name: 'Renamed' }], total: 1 });
+    expect(within(table()).getByText('Renamed')).toBeInTheDocument();
+    expect(stale()).toBeNull();
+  });
+
+  it('a Retry that fails too can be pressed again', async () => {
+    const { calls } = await showStale();
+    fireEvent.click(screen.getByTestId('fruit-list-stale-retry'));
+    await fail(calls[2]!);
+    expect(screen.getByTestId('fruit-list-stale-retry')).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(screen.getByTestId('fruit-list-stale-retry'));
+    expect(calls).toHaveLength(4);
+  });
+
+  it('is gone after the next action whose re-read works, and after another read of the list', async () => {
+    const { calls, rerender, props } = await showStale();
+    rerender(<ObjectList {...props} refreshToken={2} />);
+    await settle(calls[2]!, { rows: fruits(2), total: 2 });
+    expect(stale()).toBeNull();
+
+    rerender(<ObjectList {...props} refreshToken={3} />);
+    await fail(calls[3]!);
+    expect(stale()).toBeInTheDocument();
+    rerender(<ObjectList {...props} refreshToken={3} sourceKey="other" />);
+    expect(stale()).toBeNull();
+    await settle(calls[4]!, { rows: fruits(1), total: 1 });
+    expect(stale()).toBeNull();
+  });
+
+  it('a read that starts while Retry is on its way ends it, and the button is free again', async () => {
+    const { calls } = await showStale();
+    fireEvent.click(screen.getByTestId('fruit-list-stale-retry'));
+    fireEvent.click(within(table()).getByRole('button', { name: /Name/ }));
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(screen.queryByTestId('fruit-list-stale-retry')?.getAttribute('aria-disabled') ?? null).toBeNull();
+    await settle(calls[3]!, { rows: fruits(2), total: 2 });
+    expect(stale()).toBeNull();
+  });
+
+  it('says nothing for a session that ended: the login page is on its way', async () => {
+    const { source, calls } = serverSource();
+    const { props, rerender } = renderList({ source, refreshToken: 0 });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    rerender(<ObjectList {...props} refreshToken={1} />);
+    await fail(calls[1]!, new AuthSessionExpiredError());
+    expect(stale()).toBeNull();
   });
 });
 
@@ -1754,5 +2091,178 @@ describe('ObjectList: a static source that filters by its own rule (matches)', (
     const changed = rows.map((r) => (r.id === 'f0' ? { ...r, kind: 'rock' as const } : r));
     view.rerender(<ObjectList {...view.props} source={{ ...source, rows: changed, matches: (r: Fruit) => r.kind === 'apple' }} />);
     expect(api.selection).toEqual({ mode: 'ids', rowIds: [] });
+  });
+});
+
+describe('ObjectList: ticks that come back (#15675)', () => {
+  const makeStore = (value: unknown = null) => {
+    const store: ListSelectionStore<Fruit, Query> & { read: Mock; onRestored: Mock; onChanged: Mock } = {
+      read: vi.fn(() => value), ref: { current: null }, onRestored: vi.fn(), onChanged: vi.fn(),
+    };
+    return store;
+  };
+  const box = (id: string) => screen.queryByTestId(`fruit-list-table-select-${id}`);
+  const count = () => screen.queryByTestId('fruit-list-bulk-count')?.textContent;
+  /** Two ticks on page 1 and one on page 2, as the store of the browser gives them back. */
+  async function storedTicks(hash = '') {
+    window.history.replaceState(null, '', `/fruit${hash}`);
+    const { source, last } = serverSource();
+    const store = makeStore();
+    const view = renderList({ source, selectionStore: store, actions: [action({ id: 'eat' })] });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f1')!);
+    fireEvent.click(box('f0')!);
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(last(), { rows: fruits(10, 50), total: null });
+    fireEvent.click(box('f55')!);
+    const value = JSON.parse(JSON.stringify(store.ref.current!()));
+    view.unmount();
+    expect(store.ref.current).toBeNull();
+    window.history.replaceState(null, '', `/fruit${hash}`);
+    return value;
+  }
+
+  it('ticks rows of two pages again after the first answer, once', async () => {
+    const value = await storedTicks();
+    const { source, last } = serverSource();
+    const store = makeStore(value);
+    const eat = action({ id: 'eat' });
+    renderList({ source, selectionStore: store, actions: [eat] });
+    expect(store.read).not.toHaveBeenCalled();
+    await settle(last(), { rows: fruits(50), total: 60 });
+    expect(count()).toBe('3 selected');
+    expect(box('f0')).toBeChecked();
+    expect(screen.getByTestId('fruit-list-live')).toHaveTextContent('3 selected');
+    fireEvent.click(screen.getByTestId('fruit-list-bulk-action-eat'));
+    expect(vi.mocked(eat.run).mock.calls[0]![0]).toMatchObject({ mode: 'ids', ids: ['f1', 'f0', 'f55'] });
+    expect(store.onRestored).toHaveBeenCalledTimes(1);
+    expect(store.onChanged).not.toHaveBeenCalled();
+    // Cleared by the person: it stays so, and the page hears of it.
+    fireEvent.click(screen.getByTestId('fruit-list-bulk-clear'));
+    expect(store.onChanged).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(last(), { rows: fruits(10, 50), total: null });
+    expect(count()).toBeUndefined();
+    expect(store.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores after the address was read, not before: under the filter in the hash', async () => {
+    const value = await storedTicks('#q=fruit');
+    const { source, last } = serverSource();
+    const store = makeStore(value);
+    renderList({ source, selectionStore: store });
+    expect(last().query).toMatchObject({ search: 'fruit' });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    expect(count()).toBe('3 selected');
+  });
+
+  it('ticks nothing under another search, and the list works as always', async () => {
+    const value = await storedTicks();
+    window.history.replaceState(null, '', '/fruit#q=pear');
+    const { source, last } = serverSource();
+    const store = makeStore(value);
+    renderList({ source, selectionStore: store });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    expect(count()).toBeUndefined();
+    expect(store.onRestored).not.toHaveBeenCalled();
+    fireEvent.click(box('f3')!);
+    expect(count()).toBe('1 selected');
+    // Those are the person's own now: nothing stored takes their place later.
+    expect(store.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('the bar and the action count a row as it is now', async () => {
+    const value = await storedTicks();
+    const { source, last } = serverSource();
+    renderList({ source, selectionStore: makeStore(value), actions: [action({ id: 'eat', minTargets: 3 })] });
+    // f1 is no apple any more: the action does not take it, so two are left of the three it needs.
+    await settle(last(), { rows: fruits(50).map((f) => (f.id === 'f1' ? { ...f, kind: 'rock' as const } : f)), total: 60 });
+    expect(count()).toBe('3 selected');
+    expect(screen.getByTestId('fruit-list-bulk-action-eat')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('a row that the page does not draw is not ticked in secret', async () => {
+    const value = await storedTicks();
+    const { source, last } = serverSource();
+    renderList({ source, selectionStore: makeStore(value), arrangeRows: (rows) => rows.filter((r) => r.id !== 'f1').map((row) => ({ row })) });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    expect(count()).toBe('2 selected');
+  });
+
+  it('waits for what the list learns after its first rows (a review list its group)', async () => {
+    const { source, last } = serverSource();
+    const store = makeStore();
+    const view = renderList({ source, selectionStore: store, selectionKey: 'group-1' });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f1')!);
+    const value = JSON.parse(JSON.stringify(store.ref.current!()));
+    view.unmount();
+    const again = serverSource();
+    const next = makeStore(value);
+    const { rerender, props } = renderList({ source: again.source, selectionStore: next });
+    await settle(again.last(), { rows: fruits(50), total: 60 });
+    expect(count()).toBeUndefined();
+    rerender(<ObjectList {...props} selectionKey="group-1" />);
+    expect(count()).toBe('1 selected');
+    expect(next.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('a selection that waits is not ticked once the page says that it is over', async () => {
+    const { source, last } = serverSource();
+    const store = makeStore();
+    const view = renderList({ source, selectionStore: store, selectionKey: 'group-1' });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f1')!);
+    const value = JSON.parse(JSON.stringify(store.ref.current!()));
+    view.unmount();
+    const again = serverSource();
+    const stillStored = vi.fn(() => false);
+    const next = { ...makeStore(value), stillStored };
+    const { rerender, props } = renderList({ source: again.source, selectionStore: next });
+    await settle(again.last(), { rows: fruits(50), total: 60 });
+    rerender(<ObjectList {...props} selectionKey="group-1" />);
+    expect(stillStored).toHaveBeenCalledTimes(1);
+    expect(count()).toBeUndefined();
+    // Over for good.
+    stillStored.mockReturnValue(true);
+    rerender(<ObjectList {...props} selectionKey="group-2" />);
+    rerender(<ObjectList {...props} selectionKey="group-1" />);
+    expect(count()).toBeUndefined();
+    expect(next.onRestored).not.toHaveBeenCalled();
+  });
+
+  it('a change after the selection was handed out is told: the stored one is no longer this one', async () => {
+    const { source, last } = serverSource();
+    const store = makeStore();
+    renderList({ source, selectionStore: store });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f1')!);
+    fireEvent.click(box('f2')!);
+    expect(store.onChanged).not.toHaveBeenCalled();
+    store.ref.current!();
+    expect(store.onChanged).not.toHaveBeenCalled();
+    fireEvent.click(box('f2')!);
+    expect(store.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing takes the place of ticks made before the store was there', async () => {
+    const value = await storedTicks();
+    const { source, last } = serverSource();
+    const { rerender, props } = renderList({ source });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    fireEvent.click(box('f7')!);
+    const store = makeStore(value);
+    rerender(<ObjectList {...props} selectionStore={store} />);
+    expect(count()).toBe('1 selected');
+    expect(store.read).not.toHaveBeenCalled();
+    expect(store.onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('a list without row selection reads nothing', async () => {
+    const { source, last } = serverSource();
+    const store = makeStore(await storedTicks());
+    renderList({ source, selectionStore: store, rowSelection: false });
+    await settle(last(), { rows: fruits(50), total: 60 });
+    expect(store.read).not.toHaveBeenCalled();
   });
 });

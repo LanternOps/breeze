@@ -13,7 +13,8 @@
     "expired": "Scaduta"
   },
   "operatorTaskDetail": {
-    "loading": "Caricamento attività...",
+    "object": "attività IA",
+    "back": "Torna alle attività IA",
     "agent": "Gestita da {{name}}",
     "requestedBy": "Richiesto da",
     "wispFor": "Wisp per {{name}}",
@@ -35,6 +36,7 @@
       "label": "Stato"
     },
     "phase": {
+      "label": "Fase",
       "investigate": "Investigare",
       "plan": "Pianificare",
       "execute": "Eseguire",
@@ -107,7 +109,6 @@
       "numbered": "Esecuzione {{number}}"
     },
     "notFound": {
-      "title": "Attività non trovata",
       "description": "Questa attività non esiste, oppure non hai accesso ad essa."
     },
     "errors": {
@@ -173,6 +174,9 @@
     "empty": "Nessuna attività IA per ora.",
     "emptyHint": "Le attività che avvii dalla Libreria, da un ticket, da un contatto o da un avviso compaiono qui.",
     "allStates": "Tutti gli stati",
+    "waitingAny": "In attesa o no",
+    "waitingPerson": "In attesa di una persona",
+    "search": "Cerca attività per obiettivo o destinazione",
     "loadMore": "Carica altro",
     "loadMoreFailed": "Impossibile caricare altre attività.",
     "refreshFailed": "Impossibile aggiornare le attività. L’elenco le mostra com’erano il {{time}}."
@@ -407,7 +411,6 @@
     }
   },
   "taskPanels": {
-    "tabsLabel": "Viste dell'attività",
     "tabs": {
       "steps": "Passaggi",
       "plan": "Piano",

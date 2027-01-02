@@ -17,13 +17,13 @@ Flows is in preview. You can build a flow by hand in the flow editor (see [Build
 
 ## Building a flow by hand
 
-Choose **New automation** on the Flows page to open the editor at `/flows/new`. To change an existing flow, choose **Edit** on it (`/flows/<id>/edit`). The editor has two tabs on one document: **Form** (guided) and **Document** (the flow as JSON, with completion and inline validation markers).
+Choose **New flow** on the Flows page to open the editor at `/flows/new`. To change an existing flow, choose **Edit** in its row menu or on its page (`/flows/<id>/edit`). The row menu also has **Run now** for an enabled flow and **View runs**. The editor has two tabs on one document: **Form** (guided) and **Document** (the flow as JSON, with completion and inline validation markers).
 
 ### Form
 
 - **Trigger.** A schedule (cron expression and time zone), an event (event type plus an exact-match filter), a webhook (HMAC or token authentication), or manual. For an all-organizations flow, a webhook trigger also asks which body field identifies the organization a delivery belongs to, and whether that value is an external system's identifier (name the system) or a Breeze organization ID.
 - **Target.** The devices the script and alert actions run on. A new flow starts with none chosen, and Save waits until you choose. The editor never chooses all devices for you. When every trigger is an event, you can also choose the device that raised the event. If you then add a schedule or webhook trigger, or remove the last trigger, that choice is cleared and you choose again. Other choices are kept when the triggers change. Some events can arrive without a device. For `alert.triggered` and `alert.resolved` no run starts. For the Huntress and SentinelOne events the run starts and fails. The editor says which applies to the event you pick. An all-organizations flow can target all devices, partner-wide device groups or a filter. For all devices and a filter, the form says [how many devices a run started now would reach](/features/automations/#how-many-devices-a-target-reaches). A filter on details that a device reports about itself, such as hostname, tags or software, [cannot be used](/features/automations/#filters-a-run-does-not-use): the flow is not saved or enabled with it. A flow that already has such a filter can still be edited, but not enabled until the filter is changed. When you change who a new flow belongs to, Breeze asks before it removes the devices, device groups and sites you picked.
-- **Actions, in order.** Run a script; send a notification (one message per run that links to the run, with succeeded and failed device counts appended when a script runs first); raise an alert on each device. There is no command action: save the command as a script and run that. Reordering actions renumbers the step ids.
+- **Actions, in order.** Run a script: the form shows the script's own parameters with their type and default, and marks a parameter that only the flow has; send a notification (one message per run that links to the run, with succeeded and failed device counts appended when a script runs first); raise an alert on each device. There is no command action: save the command as a script and run that. Reordering actions renumbers the step ids.
 - **If the script can't be sent to a device.** Stop, continue, or notify channels. **Notify** sends one summary per channel for each script that had failures, with the succeeded and failed device counts. A flow moved from a Job keeps the older shape (one notice per failed device, at most 20 notices per run). To change such a flow to the summary, choose another option and then **Notify** again.
 
 Each run reaches at most 500 devices, and a flow has at most 50 steps.
@@ -92,7 +92,7 @@ Event flows react to platform events whatever caused them. An alert resolved by 
 
 ## The flow page
 
-The **Overview** tab shows each schedule in words with its time zone, for example "daily 02:00 (UTC)" or "Weekly on Tuesday at 09:00 (UTC)". A schedule that has no short wording is shown as its cron expression. A step that runs one library script links to that script. A step that sends a notice names its channel, and **Open delivery settings** opens the page where channels are set up. With **All organizations** selected in the header, that page lists only your partner-wide channels: select an organization to see its own channels. If you can't open a script or a channel, you see its ID as plain text.
+The **Overview** tab shows each schedule in words with its time zone, for example "daily 02:00 (UTC)" or "Every Monday and Wednesday at 09:00 and 17:00 (UTC)". A schedule on day 29, 30 or 31 says that months without that day are left out. A schedule that has no short wording is shown as its cron expression. A step that runs one library script links to that script. A step that sends a notice links to its channel, which opens on the delivery page. That page opens a channel of one organization only when that organization is selected in the header, and a partner-wide channel only with **All organizations** selected. Otherwise you see the channel's name and what to select. If you can't open a script or a channel, you see its ID as plain text.
 
 The **Runs** tab lists the runs of the flow, newest first, with the number of all runs that match the filter. **Load more** adds the next 50.
 
@@ -331,6 +331,16 @@ A for-each normally processes items one at a time. Set `forEach.concurrency` abo
 - Effective parallelism is the smaller of `concurrency` and `FLOW_FOREACH_MAX_PARALLEL`.
 - Outputs stay in item order.
 - With `onFailure: stop`, Breeze stops launching new items after a failure.
+
+## The page of a run
+
+Open a run from the **Runs** tab to see its steps in order. **Show details** on a step shows its input and output, with links to the script and the devices it worked with. The opened steps are part of the address, so a link you share shows them open.
+
+- A run that waits for an approval links to that request.
+- **Cancel run**, under **More actions**, asks first. It says which steps are already over, which one is under way, and which have not started yet. A step may start or finish before the run stops, so the page shows **Cancellation requested** until the run is cancelled. What the steps have done is not undone.
+- **Start again** on a failed, cancelled or expired run starts a new run of the flow as it is now, through the same question as **Run now**. For a flow of all organizations it proposes the organization of the old run; if that one is not available, you choose. You enter the inputs again. The old run stays as it is.
+
+Cancelling and starting again need the `automations:write` permission.
 
 ## Run statuses
 

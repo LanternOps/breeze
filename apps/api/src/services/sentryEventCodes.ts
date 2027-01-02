@@ -572,6 +572,14 @@ export const SENTRY_EVENT_CODES = [
    *  matches no minute, a value of another type). Once per row and day; the
    *  row is in the `schedule_*` tags. */
   'schedule_not_evaluable',
+
+  // --- event log forwarding -------------------------------------------------
+  /** Event logs of an organization waited for more than three days for their
+   *  destination and are not forwarded any more. The log line names it. */
+  'log_forwarding_skipped',
+  /** Event logs of an organization have waited for more than two days; from three
+   *  days on they are left out. Once until the next success. */
+  'log_forwarding_behind',
 ] as const;
 
 /**

@@ -137,7 +137,7 @@ function canAccessDeviceSite(device: { siteId?: string | null }, permissions: Us
 // site restriction (no narrowing needed). Site is an app-layer concept only —
 // Postgres RLS does NOT defend it — so a site-restricted org user must not read
 // threat rows (or device hostnames) for devices in other sites within the same
-// org. Mirrors browserSecurity.ts `resolveSiteAllowedDeviceIds`.
+// org.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   permissions: UserPermissions | undefined,

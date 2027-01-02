@@ -2,25 +2,16 @@
   "admin": {
     "accountDeletionRequestDetail": {
       "back": "Volver a solicitudes de eliminación",
-      "retry": "Intentar otra vez",
-      "errors": {
-        "network": "error de red",
-        "requestFailed": "Solicitud fallida ({{status}})"
-      },
+      "object": "solicitud de eliminación de cuenta",
       "toast": {
-        "emailMismatch": "El correo electrónico que usted escribió no coincide.",
-        "rejectNoteRequired": "Se requiere una nota al rechazar.",
-        "actionFailed": "La acción falló ({{status}})",
+        "actionFailed": "La acción falló",
         "approved": "Solicitud aprobada y en cola para su procesamiento.",
-        "rejected": "Solicitud rechazada. El usuario ha sido notificado."
+        "rejected": "Solicitud rechazada. El usuario ha sido notificado.",
+        "notWaiting": "Tu decisión no se guardó: esta solicitud ya no espera una decisión. Estado: {{status}}.",
+        "gone": "Tu decisión no se guardó: esta solicitud ya no existe."
       },
       "unauthorized": {
-        "title": "No permitido",
         "description": "No tiene permiso para revisar esta solicitud."
-      },
-      "notFound": {
-        "title": "Solicitud no encontrada",
-        "description": "Es posible que se haya eliminado o que no exista en su inquilino."
       },
       "header": {
         "title": "Solicitud de eliminación de cuenta",
@@ -35,7 +26,6 @@
       },
       "request": {
         "title": "Solicitar detalles",
-        "status": "Estado",
         "requested": "Solicitado",
         "processBy": "Procesar por",
         "processed": "Procesado",
@@ -51,7 +41,8 @@
       },
       "actions": {
         "reject": "Rechazar",
-        "approveAndQueue": "Aprobar y poner en cola para su procesamiento"
+        "approveAndQueue": "Aprobar y poner en cola para su procesamiento",
+        "noUser": "El usuario de esta solicitud ya no existe."
       },
       "processedNotice": {
         "processing": "Aprobado y en cola para su procesamiento.",
@@ -62,7 +53,6 @@
       "confirm": {
         "approveTitle": "¿Aprobar la eliminación?",
         "rejectTitle": "¿Rechazar la eliminación?",
-        "close": "Cerrar",
         "approveDescription": "La aprobación pone en cola esta cuenta para su eliminación. La eliminación real se produce fuera de banda; No puede deshacer esto desde UI una vez que recoge la solicitud.",
         "rejectDescription": "Rechazar cancela la solicitud. El usuario recibirá una nota por correo electrónico explicando por qué se rechazó su solicitud.",
         "emailLabel": "Escriba el correo electrónico del usuario para confirmar",
@@ -70,9 +60,6 @@
         "optionalSuffix": "(opcional)",
         "approvePlaceholder": "Contexto interno opcional para el registro de auditoría...",
         "rejectPlaceholder": "¿Por qué está rechazando? Esto se envía por correo electrónico al usuario.",
-        "cancel": "Cancelar",
-        "approving": "Aprobando…",
-        "rejecting": "Rechazando…",
         "approve": "Aprobar",
         "reject": "Rechazar"
       }
@@ -80,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Solicitudes de eliminación de cuenta",
       "description": "Usuarios de su inquilino que solicitaron eliminar su cuenta Breeze. Apruebe ponerlos en cola para su procesamiento o rechace con una nota explicando el motivo.",
+      "object": "solicitudes de eliminación de cuenta",
       "filterLabel": "Filtrar por estado",
       "refresh": "Actualizar",
-      "retry": "Intentar otra vez",
-      "errors": {
-        "network": "error de red",
-        "requestFailed": "Solicitud fallida ({{status}})"
-      },
       "status": {
         "pending": "Pendiente",
         "processing": "Procesando",
@@ -104,19 +87,17 @@
       },
       "table": {
         "user": "Usuario",
+        "organization": "Organización",
         "requested": "Solicitado",
-        "processBy": "Procesar por",
+        "processBy": "Procesar antes del",
         "reason": "Razón",
-        "status": "Estado",
-        "action": "Acción"
+        "status": "Estado"
       },
+      "sortNotHere": "Las solicitudes más recientes aparecen primero y no se pueden ordenar.",
       "noReasonGiven": "No se da ninguna razón",
       "review": "Revisar",
-      "pagination": {
-        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
-        "previous": "Anterior",
-        "next": "Siguiente"
-      }
+      "reviewOf": "Revisar la solicitud de {{name}}",
+      "reviewOne": "Revisar la solicitud"
     },
     "orgConnectedAppsPage": {
       "title": "Aplicaciones conectadas (en toda la organización)",
@@ -134,10 +115,9 @@
         "requestFailed": "Solicitud fallida ({{status}})"
       },
       "toast": {
-        "reasonRequired": "Se requiere razón.",
-        "blockFailed": "Bloqueo fallido ({{status}})",
+        "blockFailed": "Bloqueo fallido",
         "blocked": "{{name}} bloqueado para la organización. Los usuarios cerrarán sesión dentro de su token TTL (≤15 min).",
-        "unblockFailed": "Desbloqueo fallido ({{status}})",
+        "unblockFailed": "Desbloqueo fallido",
         "unblocked": "{{name}} desbloqueado. Los usuarios deben volver a autorizar antes de que se vuelvan a emitir tokens."
       },
       "unauthorized": {
@@ -169,7 +149,6 @@
       },
       "blockDialog": {
         "title": "¿Bloquear {{name}}?",
-        "close": "Cerrar",
         "descriptionPrefix": "Esto bloquea",
         "descriptionMiddle": "para cada usuario en",
         "descriptionSuffix": "Todas las subvenciones activas y tokens de actualización se revocan de inmediato. Los usuarios verán un cierre de sesión dentro de su token de acceso TTL (~15 min). No pueden volver a autorizar hasta que usted desbloquee.",
@@ -178,26 +157,19 @@
         "authorizedUsers_other": "usuarios actualmente autorizados: perderán el acceso a esta aplicación.",
         "reason": "Razón",
         "reasonPlaceholder": "Revisión de riesgos del proveedor, sospecha de compromiso, cambio de política...",
-        "cancel": "Cancelar",
-        "blocking": "Bloqueando…",
         "blockOrgWide": "Bloquear en toda la organización"
       },
       "unblockDialog": {
         "title": "¿Desbloquear {{name}}?",
-        "close": "Cerrar",
         "descriptionPrefix": "Los usuarios de esta organización podrán autorizar",
         "descriptionSuffix": "de nuevo. Las subvenciones existentes permanecen revocadas: cada usuario debe iniciar sesión nuevamente a través del flujo OAuth.",
-        "cancel": "Cancelar",
-        "unblocking": "Desbloqueando…",
         "unblock": "Desbloquear"
       }
     },
     "quarantinedDevices": {
       "title": "Dispositivos en cuarentena",
       "description": "Dispositivos en cuarentena debido a certificados mTLS caducados o no válidos. Aprobar la reemisión de certificados o denegar el desmantelamiento.",
-      "loading": "Cargando dispositivos en cuarentena...",
       "refresh": "Actualizar",
-      "retry": "Intentar otra vez",
       "success": {
         "approve": "Se aprobó {{hostname}}.",
         "approveNoName": "Dispositivo aprobado.",
@@ -205,8 +177,6 @@
         "denyNoName": "Dispositivo denegado."
       },
       "errors": {
-        "fetch": "No se pudieron recuperar los dispositivos en cuarentena",
-        "generic": "Se produjo un error",
         "approve": "No se pudo aprobar el dispositivo",
         "deny": "No se pudo denegar el dispositivo"
       },
@@ -215,20 +185,14 @@
         "description": "Todos los dispositivos tienen certificados mTLS válidos. Los dispositivos con certificados caducados o revocados aparecerán aquí para su revisión."
       },
       "table": {
-        "hostname": "Nombre de host",
         "agentId": "ID del agente",
-        "os": "OS",
         "quarantinedAt": "En cuarentena en",
-        "reason": "Razón",
-        "actions": "Acciones"
+        "reason": "Razón"
       },
       "actions": {
         "approve": "Aprobar",
         "deny": "Denegar"
       },
-      "count": "dispositivo en cuarentena {{count}}",
-      "count_one": "dispositivo en cuarentena {{count}}",
-      "count_other": "dispositivos en cuarentena {{count}}",
       "denyDialog": {
         "title": "Denegar dispositivo",
         "descriptionPrefix": "¿Está seguro de que desea negarlo?",
@@ -247,23 +211,29 @@
       "searchPlaceholder": "Buscar por nombre, proveedor o ID de winget…",
       "breezeTestedOnly": "Solo probado por Breeze",
       "breezeTested": "Probado por Breeze",
+      "filterUnsupported": "Esta lista solo se puede filtrar por Probado por Breeze.",
       "dismiss": "Descartar",
-      "loading": "Cargando catálogo…",
-      "empty": "Ninguna entrada del catálogo coincide con los filtros actuales.",
-      "confirmDelete": "¿Eliminar \"{{name}}\" del catálogo?",
+      "object": "entradas del catálogo",
+      "empty": "El catálogo aún no tiene entradas.",
+      "sortNotHere": "El catálogo siempre se ordena por proveedor y luego por paquete.",
+      "deleteDialog": {
+        "title": "¿Eliminar {{name}} del catálogo?",
+        "message": "{{name}} ({{packageId}}) se elimina para todos los clientes de este servidor. Sus parches pierden el nombre y la gravedad que les daba esta entrada."
+      },
       "errors": {
         "load": "No se pudo cargar el catálogo",
-        "queueTestStatus": "No se pudo poner en cola la prueba ({{status}})",
         "queueTest": "No se pudo hacer la prueba de cola",
-        "deleteEntry": "No se pudo eliminar la entrada",
-        "delete": "No se pudo eliminar"
+        "deleteEntry": "No se pudo eliminar la entrada"
       },
       "notice": {
         "testComplete": "Prueba completa - {{summary}}",
-        "testQueued": "Prueba en cola para {{name}}. Encuesta para obtener resultados..."
+        "testQueued": "Prueba en cola para {{name}}. Encuesta para obtener resultados...",
+        "deleted": "{{name}} se eliminó del catálogo."
       },
-      "prompt": {
-        "runSmokeTest": "¿En qué versión desea ejecutar la prueba de verificación de {{name}}?"
+      "testDialog": {
+        "title": "¿Ejecutar la prueba de verificación de {{name}}?",
+        "message": "Breeze instala esta versión de {{packageId}} en el equipo de prueba y muestra el resultado en la columna de la última prueba.",
+        "version": "Versión que se va a probar"
       },
       "platformAdmin": {
         "title": "Se requiere acceso de administrador a la plataforma",
@@ -277,8 +247,7 @@
         "wingetId": "Winget ID",
         "severity": "Gravedad",
         "status": "Estado",
-        "lastTest": "última prueba",
-        "actions": "Acciones"
+        "lastTest": "última prueba"
       },
       "severity": {
         "critical": "crítico",
@@ -299,6 +268,7 @@
         "retest": "Volver a probar",
         "runSmokeTest": "Ejecutar prueba de verificación",
         "edit": "Editar",
+        "editRow": "Editar {{name}}",
         "delete": "Eliminar"
       }
     },
@@ -308,9 +278,9 @@
         "add": "Agregar entrada de catálogo"
       },
       "errors": {
-        "saveStatus": "Error al guardar ({{status}})",
         "save": "No se pudo guardar"
       },
+      "saved": "{{name}} se guardó.",
       "fields": {
         "packageId": "Winget package ID",
         "vendor": "Proveedor",
@@ -354,8 +324,7 @@
         "network": "error de red"
       },
       "toast": {
-        "reasonRequired": "Se requiere razón.",
-        "blockFailed": "Bloqueo fallido ({{status}})",
+        "blockFailed": "Bloqueo fallido",
         "blocked": "Dispositivo bloqueado. {{name}} ya no puede aprobar desde este dispositivo hasta que se vuelva a emparejar."
       },
       "unauthorized": {
@@ -386,15 +355,12 @@
       },
       "blockDialog": {
         "title": "Dispositivo de bloqueo",
-        "close": "Cerrar",
         "descriptionPrefix": "Esto bloqueará",
         "descriptionMiddle": "para",
         "descriptionSuffix": "Los tokens push se borran inmediatamente y el usuario deberá volver a emparejarlos antes de aprobar algo desde su teléfono.",
         "reason": "Razón",
         "reasonPlaceholder": "Teléfono perdido, empleado despedido, sospecha de compromiso...",
         "reasonRequired": "Se requiere un motivo para el registro de auditoría.",
-        "cancel": "Cancelar",
-        "blocking": "Bloqueando…",
         "blockDevice": "Dispositivo de bloqueo"
       }
     },
@@ -451,7 +417,10 @@
         "delist": "Retirar",
         "verify": "Ejecutar verificación"
       },
-      "confirmDelist": "¿Retirar \"{{name}}\"? Los socios que ya lo usan siguen funcionando, pero desaparece de la selección para nuevas configuraciones.",
+      "delistDialog": {
+        "title": "¿Retirar {{name}}?",
+        "message": "{{name}} desaparece de la selección para todos los socios. Para los socios que ya lo usan, la IA se detiene hasta que elijan otro punto de conexión."
+      },
       "revision": {
         "baseUrl": "URL base",
         "authMode": "Modo de autenticación",
@@ -518,7 +487,8 @@
         "cancel": "Cancelar",
         "running": "Ejecutando…",
         "passed": "Aprobado",
-        "failed": "Fallido"
+        "failed": "Fallido",
+        "revision": "Revisión"
       }
     },
     "aiKillSwitch": {
@@ -553,7 +523,6 @@
         "restoreDescription": "Esto vuelve a habilitar la actividad no supervisada de agentes de IA para todos los partners en Breeze.",
         "reasonLabel": "Motivo (obligatorio, para el registro de auditoría)",
         "reasonPlaceholder": "Describa el incidente o el motivo de este cambio…",
-        "cancel": "Cancelar",
         "killSubmit": "Detener acciones de IA",
         "restoreSubmit": "Restaurar acciones de IA"
       },
@@ -573,7 +542,8 @@
       "description": "Resumen por socio de las concesiones de Wisp y la actividad de hoy. Solo lectura.",
       "refresh": "Actualizar",
       "retry": "Reintentar",
-      "loading": "Cargando...",
+      "object": "partners",
+      "search": "Buscar por partner",
       "empty": "Aún no hay socios con concesiones de Wisp",
       "disabled": "Wisp no está habilitado en esta implementación (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -595,6 +565,7 @@
       },
       "grants": {
         "loading": "Cargando concesiones...",
+        "loadingAgain": "Las concesiones se están cargando de nuevo. Las que se muestran son las anteriores.",
         "error": "No se pudieron cargar las concesiones",
         "empty": "Este socio no tiene concesiones",
         "grantor": "Otorgante",
@@ -896,12 +867,167 @@
       }
     },
     "trustQueue": {
-      "loadMoreFailed": "No se pudieron cargar más socios"
+      "loadedMore": "Partners cargados: {{loaded}}. Hay más.",
+      "loadedAll": "Partners en la cola: {{loaded}}",
+      "loadMoreFailed": "No se pudieron cargar más partners",
+      "title": "Cola de confianza de partners",
+      "description": "Revise la evidencia de los partners y tome una decisión como operador.",
+      "requiresPlatformAdmin": "Inicie sesión como administrador de la plataforma",
+      "loading": "Cargando la cola de confianza de partners…",
+      "loadFailed": "No se pudo cargar la cola de confianza de partners",
+      "empty": "La cola de confianza está vacía",
+      "emptyDescription": "Ningún partner espera una revisión de confianza.",
+      "loadMore": "Cargar más",
+      "loadingMore": "Cargando…",
+      "columns": {
+        "partner": "Partner",
+        "plan": "Plan",
+        "trustState": "Estado de confianza",
+        "reason": "Motivo",
+        "changed": "Modificado",
+        "signupIp": "IP de registro",
+        "blockers": "Impedimentos para la aprobación",
+        "devices": "Dispositivos",
+        "reviewRequested": "Revisión solicitada"
+      },
+      "trustStates": {
+        "probation": "a prueba",
+        "trusted": "de confianza",
+        "restricted": "restringido"
+      },
+      "accountStates": {
+        "pending": "Cuenta pendiente",
+        "suspended": "Cuenta suspendida",
+        "churned": "Cuenta dada de baja",
+        "offboarding": "Cuenta en proceso de baja"
+      },
+      "ipClasses": {
+        "residential": "residencial",
+        "business": "empresarial",
+        "hosting": "alojamiento",
+        "vpn": "VPN",
+        "tor": "Tor",
+        "unknown": "desconocida"
+      },
+      "ipSources": {
+        "notRecorded": "no registrado",
+        "nothingFound": "sin conexión: no se encontró nada",
+        "baseline": "datos base sin conexión",
+        "torOnly": "sin conexión: solo lista de Tor",
+        "privateAddress": "dirección privada, no verificada"
+      },
+      "notAvailable": "No disponible",
+      "notRequested": "No solicitada",
+      "yes": "Sí",
+      "no": "No",
+      "none": "Ninguno",
+      "fraudFlag": "Alerta de fraude de facturación ({{flags}}); antes: {{state}}",
+      "blockers": {
+        "heldByRestriction": "Retenido por la restricción",
+        "notEvaluated": "Aún no evaluado",
+        "asOf": "al {{date}}",
+        "card_not_settled": "Pago con tarjeta no liquidado",
+        "settled_too_recent": "Pago con tarjeta liquidado hace menos de 24 horas",
+        "signup_ip_hosting": "La IP de registro es de alojamiento, VPN o Tor",
+        "signup_ip_unclassified": "IP de registro sin clasificar",
+        "device_on_tor": "Un dispositivo se inscribió desde Tor",
+        "device_ip_unclassified": "La IP de inscripción de un dispositivo está sin clasificar",
+        "unresolved_alert": "Alerta de abuso sin resolver",
+        "billing_hold": "Retención por riesgo de facturación",
+        "billing_hold_unknown": "Retención por riesgo de facturación desconocida",
+        "email_unverified": "Correo electrónico sin verificar",
+        "too_young": "Partner con menos de 24 horas"
+      },
+      "evidence": {
+        "show": "Mostrar la evidencia de {{name}}",
+        "hide": "Ocultar la evidencia de {{name}}",
+        "missing": "La evidencia no está disponible.",
+        "userName": "Nombre del usuario",
+        "cardholderName": "Nombre del titular de la tarjeta",
+        "namesMatch": "Los nombres coinciden",
+        "billingRegion": "Región de facturación",
+        "paymentMethods": "Métodos de pago",
+        "paymentFailures": "Pagos fallidos",
+        "denials": "Denegaciones en las últimas 24 h",
+        "matchedAxes": "Coincidencias con partners suspendidos",
+        "axes": {
+          "email_domain": "Dominio de correo electrónico",
+          "billing_card_fingerprint": "Huella de la tarjeta de pago"
+        },
+        "sendingDomains": "Dominios de envío",
+        "devices": "Dispositivos",
+        "noDevices": "No hay dispositivos inscritos",
+        "hostname": "Nombre de host",
+        "enrollmentIpClass": "Clase de IP de inscripción",
+        "virtual": "Virtual"
+      },
+      "actions": {
+        "approve": "Aprobar",
+        "approveName": "Aprobar {{name}}",
+        "restrict": "Restringir",
+        "suspend": "Suspender",
+        "restore": "Restaurar"
+      },
+      "done": {
+        "approve": "Partner aprobado",
+        "restrict": "Partner restringido",
+        "suspend": "Partner suspendido",
+        "restore": "Partner restaurado"
+      },
+      "errors": {
+        "approve": "No se pudo aprobar el partner",
+        "restrict": "No se pudo restringir el partner",
+        "suspend": "No se pudo suspender el partner",
+        "restore": "No se pudo restaurar el partner"
+      },
+      "partialSuspend": "{{name}} está suspendido, pero no se pudieron cerrar todos los inicios de sesión. Suspéndalo de nuevo para cerrar los restantes.",
+      "leftovers": {
+        "subscription": "Su suscripción no se pudo cancelar y es posible que se siga cobrando. Cancélela en Stripe.",
+        "checkouts": "Sus pagos abiertos no se pudieron cerrar. Ciérrelos en Stripe.",
+        "sessions_one": "No se pudieron finalizar las sesiones remotas de {{count}} usuario. Finalícelas manualmente.",
+        "sessions_other": "No se pudieron finalizar las sesiones remotas de {{count}} usuarios. Finalícelas manualmente.",
+        "message": "{{name}} está suspendido, pero no se finalizó todo. {{rest}}"
+      },
+      "override": {
+        "title": "¿Aprobar {{name}} con una excepción?",
+        "message": "{{name}} está restringido. Una excepción lo aprueba de todos modos y sale de la cola.",
+        "confirm": "Aprobar con excepción",
+        "reason": "Motivo:"
+      },
+      "restore": {
+        "title": "¿Restaurar {{name}}?",
+        "message": "{{name}} vuelve al estado «{{state}}». Los objetos de facturación que causaron esta restricción no lo restringirán de nuevo. Los pagos cerrados por la restricción no se vuelven a abrir."
+      }
     },
     "sendingDomainsAdmin": {
+      "title": "Dominios de envío de los partners",
+      "object": "dominios de envío",
+      "search": "Buscar por dominio o partner",
+      "empty": "Ningún partner ha añadido todavía un dominio de envío.",
+      "requiresPlatformAdmin": "Inicie sesión como administrador de la plataforma",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Dominio",
+        "status": "Estado",
+        "messages": "Mensajes en 7 días",
+        "bounceRate": "Tasa de rebote",
+        "complaints": "Quejas"
+      },
+      "sortNotHere": "Las cifras de un partner no se pueden ordenar. Ordene por partner, dominio o estado.",
+      "olderServer": {
+        "note": "El servidor es anterior a esta página. Muestra como máximo {{limit}} dominios, los que cambiaron de estado más recientemente, y no se pueden buscar ni ordenar.",
+        "noSort": "El servidor es anterior a esta página y no puede ordenar los dominios."
+      },
       "suspended": "Se suspendió {{domain}}",
       "unsuspended": "Se levantó la suspensión de {{domain}}",
       "forceReleased": "Se liberó {{domain}} de forma forzada",
+      "unsuspend": "Levantar suspensión",
+      "running": "Todavía se está ejecutando una acción para este dominio.",
+      "errors": {
+        "suspend": "No se pudo suspender {{domain}}",
+        "unsuspend": "No se pudo levantar la suspensión de {{domain}}",
+        "forceRelease": "No se pudo liberar {{domain}} de forma forzada"
+      },
       "suspendConfirm": {
         "title": "¿Suspender {{domain}}?",
         "message": "El correo que {{partner}} envía desde {{domain}} queda retenido a partir de ahora y no sale. Podrá volver a salir cuando levante la suspensión del dominio.",
@@ -1470,6 +1596,7 @@
       "requestMetadata": "Solicitar metadatos",
       "fields": {
         "timestamp": "Marca de tiempo:",
+        "organization": "Organización:",
         "action": "Acción:",
         "resource": "Recurso:",
         "details": "Detalles:",
@@ -1488,9 +1615,7 @@
       "correctsAction": "Corrige la entrada: {{action}}",
       "showCorrecting": "Mostrar la entrada que corrige",
       "showCorrected": "Mostrar la entrada corregida",
-      "loadFailed": "No se pudo cargar la otra entrada.",
-      "totalWithCorrected_one": "{{total}}, incluida {{count}} corregida",
-      "totalWithCorrected_other": "{{total}}, incluidas {{count}} corregidas"
+      "loadFailed": "No se pudo cargar la otra entrada."
     },
     "auditLogViewer": {
       "title": "Pista de auditoría",
@@ -1513,6 +1638,7 @@
         "ipAddress": "IP",
         "result": "Resultado"
       },
+      "newestFirst": "Más recientes primero",
       "expanded": {
         "fullDetails": "Detalles completos",
         "session": "Sesión",
@@ -1535,39 +1661,6 @@
         "addDates": "Con un rango de fechas, la búsqueda es más rápida.",
         "lastSevenDays": "Mostrar los últimos 7 días",
         "shortenDates": "Elija un rango de fechas más corto para que la búsqueda sea más rápida."
-      }
-    },
-    "userActivityReport": {
-      "title": "Informe de actividad del usuario",
-      "description": "Revisar las tendencias de actividad y el historial de exportaciones.",
-      "allUsers": "Todos los usuarios",
-      "unknown": "Desconocido",
-      "retry": "Intentar otra vez",
-      "exportActivity": "Actividad de exportación",
-      "selectedActivity": "Actividad de {{user}}",
-      "totalActions": "Acciones totales",
-      "topAction": "Acción superior",
-      "notApplicable": "n / A",
-      "occurrences": "ocurrencias {{count}}",
-      "occurrences_one": "ocurrencia {{count}}",
-      "occurrences_other": "ocurrencias {{count}}",
-      "distinctActions": "Acciones distintas",
-      "activityTimeline": "Cronograma de actividades",
-      "noActivity": "No se encontró actividad.",
-      "actionsByType": "Acciones por tipo",
-      "noActionsRecorded": "No se registraron acciones.",
-      "recentActions": "Acciones recientes",
-      "noRecentActions": "No se encontraron acciones recientes.",
-      "errors": {
-        "fetchUsers": "No se pudieron recuperar los usuarios",
-        "fetchActivity": "No se pudo recuperar la actividad",
-        "loadData": "No se pudieron cargar los datos"
-      },
-      "table": {
-        "time": "Tiempo",
-        "action": "Acción",
-        "resource": "Recurso",
-        "ip": "IP"
       }
     }
   },
@@ -1669,13 +1762,45 @@
       }
     }
   },
+  "monitorConversion": {
+    "title": "Conversión de alertas heredadas",
+    "description": "Revisa la vista previa de cada partner y registra los resultados en la lista de verificación de la versión.",
+    "object": "partners",
+    "search": "Buscar partners por nombre",
+    "preview": "Vista previa",
+    "previewRow": "Vista previa de {{name}}",
+    "busy": "Espera a que termine la solicitud en curso.",
+    "empty": "Aún no hay partners.",
+    "unauthorized": "Se requiere un administrador de la plataforma",
+    "columns": {
+      "partner": "Partner",
+      "pendingRows": "Filas pendientes",
+      "pendingPolicies": "Políticas pendientes",
+      "lastResult": "Último resultado"
+    },
+    "result": "{{converted}} convertidas · {{unconvertible}} no convertibles",
+    "question": "¿Convertir las alertas heredadas de {{name}}?",
+    "scope": "Filas: {{rows}}, políticas: {{policies}}; convertibles: {{convertible}}.",
+    "standalone": "Independiente",
+    "leftovers": "Las fuentes que no se pueden convertir quedan ahora para revisión o retiro manual. Una versión futura procesa las restantes.",
+    "convert": "Convertir lo revisado",
+    "converted": "Conversión completada",
+    "errors": {
+      "preview": "Falló la vista previa",
+      "convert": "Falló la conversión",
+      "request": "Falló la solicitud de conversión"
+    }
+  },
   "patchAdvisories": {
     "title": "Avisos de parches",
     "description": "Versiones que fallan en dispositivos de varios socios. Los candidatos aparecen aquí para revisión.",
     "note": "Los candidatos se calculan para revisión y no se aplican hasta que se activan. Un aviso activo se muestra a todo socio que tenga el paquete en su flota hasta que venza o se retire.",
-    "loading": "Cargando avisos de parches",
+    "object": "avisos",
+    "search": "Buscar avisos por paquete o versión",
     "loadFailed": "No se pudieron cargar los avisos de parches.",
-    "refreshFailed": "No se pudo actualizar la lista. Se muestra el último resultado.",
+    "sortNotHere": "Los recuentos se calculan para las filas de esta página, así que la lista no se puede ordenar por ellos.",
+    "filterNotHere": "Esta lista solo se puede limitar a un estado a la vez.",
+    "busy": "Espera a que termine el cambio en curso.",
     "unauthorized": "Los avisos de parches solo están disponibles para administradores de la plataforma.",
     "empty": "Aún no hay avisos.",
     "columns": {
@@ -1685,8 +1810,7 @@
       "state": "Estado",
       "partners": "Socios",
       "devices": "Dispositivos",
-      "expires": "Vence",
-      "actions": "Acciones"
+      "expires": "Vence"
     },
     "severity": {
       "removes_app": "Elimina la aplicación",

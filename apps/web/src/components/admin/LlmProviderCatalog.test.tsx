@@ -422,7 +422,6 @@ describe('LlmProviderCatalog', () => {
   });
 
   it('sets status to delisted via runAction after confirm', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     mockApi([draftEntry], {
       'PATCH /admin/llm-provider-catalog/entry-1/status': () => jsonRes({ success: true }),
     });
@@ -433,10 +432,10 @@ describe('LlmProviderCatalog', () => {
       'PATCH /admin/llm-provider-catalog/entry-1/status': () => jsonRes({ success: true }),
     });
     fireEvent.click(screen.getByTestId('llm-catalog-row-entry-1-delist'));
+    fireEvent.click(await screen.findByTestId('llm-catalog-delist-confirm'));
 
     await waitFor(() => {
       expect(screen.getByTestId('llm-catalog-row-entry-1-status').textContent).toBe('Delisted');
     });
-    confirmSpy.mockRestore();
   });
 });

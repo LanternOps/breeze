@@ -885,28 +885,32 @@ test('CLI go: a quarantined test failing twice in an untouched package → exit 
 // six CI runs 2026-10-29..30); 5 leaves room for a cold pnpm/Go cache.
 // MAX_STEP_MIN is the slowest successful wrapped step in those runs, except
 // test-agent-race: the slowest first attempt of the unsplit job (2026-12-16); each
-// of its two shards (#15190) runs about half of that work.
+// of its two shards (#15190) runs about half of that work; and test-web: the slowest
+// attempt in the first run with six shards (2026-12-28).
 
 const SETUP_ALLOWANCE = 5;
 const MAX_STEP_MIN = {
   'test-api': 11.7,
-  'test-web': 11.9,
+  'test-web': 14.9,
   'test-agent': 5.9,
   'test-agent-race': 27.6,
   'integration-test': 24.3,
 };
-const ciYml = readFileSync(new URL('../workflows/ci.yml', import.meta.url), 'utf8');
-function ciJobs() {
+const workflowYml = (file) => readFileSync(new URL(`../workflows/${file}`, import.meta.url), 'utf8');
+const ciYml = workflowYml('ci.yml');
+function workflowJobs(yml) {
   const out = new Map();
   let cur = null;
-  for (const line of ciYml.slice(ciYml.search(/^jobs:\s*$/m)).split('\n')) {
-    const m = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
+  for (const line of yml.slice(yml.search(/^jobs:\s*$/m)).split('\n')) {
+    const m = /^ {2}([A-Za-z0-9_-]+):\s*(?:#.*)?$/.exec(line);
     if (m) out.set((cur = m[1]), []);
     else if (/^\S/.test(line)) cur = null;
     else if (cur) out.get(cur).push(line);
   }
   return new Map([...out].map(([k, v]) => [k, v.join('\n')]));
 }
+const ciJobs = () => workflowJobs(ciYml);
+const jobMinutes = (body) => Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360);
 
 test('ci.yml: every retry-shard job has a timeout and passes --budget-minutes = timeout − allowance', () => {
   const wrapped = [...ciJobs()].filter(([, body]) => /^\s+run: .*retry-shard\.mjs /m.test(body));
@@ -923,10 +927,66 @@ test('ci.yml: every retry-shard job has a timeout and passes --budget-minutes = 
   }
 });
 
+// Workflows whose jobs all have a time limit, with the number of jobs each has at least.
+const LIMITED = { 'ci.yml': 50, 'codeql.yml': 1, 'security.yml': 8 };
+for (const [file, fewest] of Object.entries(LIMITED)) {
+  const yml = workflowYml(file);
+  const jobs = [...workflowJobs(yml)];
+
+  // Without its own limit a job inherits GitHub's 360 minutes. A checkout that hung
+  // in the merge queue held every entry behind it for 52 minutes (2026-12-28).
+  test(`${file}: every job has a time limit of at most 65 minutes`, () => {
+    assert.ok(jobs.length >= fewest, `parsed only ${jobs.length} jobs`);
+    assert.deepEqual(jobs.filter(([, body]) => jobMinutes(body) > 65).map(([name]) => name), []);
+  });
+
+  // A step that may run longer than its job is cut off without its own message.
+  test(`${file}: no step may run as long as its whole job`, () => {
+    const late = [];
+    for (const [name, body] of jobs) {
+      const job = jobMinutes(body);
+      for (const [, step] of body.matchAll(/^ {8}timeout-minutes: (\d+)$/gm)) if (Number(step) >= job) late.push(`${name}: ${step} of ${job}`);
+    }
+    assert.deepEqual(late, []);
+  });
+
+  // The cause of those hangs: some fetches of the 148 MiB checkout crawl along at 70 to
+  // 270 KB/s. actions/checkout passes the workflow env to git, and git then gives up on
+  // a transfer slower than LIMIT bytes/s for TIME seconds; checkout tries three times.
+  // LIMIT has to lie between the crawling and the healthy ones (2 MB/s and up): with
+  // 1000, a fetch crawled on for 15 minutes. All three attempts must fit in the shortest
+  // job limit, or the retry never helps.
+  test(`${file}: git gives up on a crawling transfer soon enough for checkout to retry`, () => {
+    const env = /^env:\n((?: {2}.*\n)+)/m.exec(yml)?.[1] ?? '';
+    const value = (name) => Number(new RegExp(`^ {2}${name}: '(\\d+)'$`, 'm').exec(env)?.[1]);
+    const limit = value('GIT_HTTP_LOW_SPEED_LIMIT');
+    assert.ok(limit >= 300_000 && limit <= 1_500_000, `${limit} bytes/s does not separate crawling from healthy`);
+    const seconds = value('GIT_HTTP_LOW_SPEED_TIME');
+    assert.ok(seconds >= 60, `${seconds} s could abort a healthy but slow start`);
+    const shortest = Math.min(...jobs.map(([, body]) => jobMinutes(body)));
+    const MAX_RETRY_WAIT = 20;
+    assert.ok(3 * seconds + 2 * MAX_RETRY_WAIT < shortest * 60, `three attempts of ${seconds} s do not fit in ${shortest} min`);
+  });
+
+  // The same setting fails a fetch that a step runs itself, so those try again too.
+  test(`${file}: every git fetch in a step is tried three times`, () => {
+    const lines = yml.split('\n');
+    const fetches = lines.flatMap((line, i) => (/^ +(?:(?:- )?run: )?(?:if )?git fetch /.test(line) ? [i] : []));
+    if (file === 'ci.yml') assert.ok(fetches.length >= 8, `found only ${fetches.length}`);
+    assert.deepEqual(fetches.filter((i) => lines[i - 1].trim() !== 'for attempt in 1 2 3; do').map((i) => `${i + 1}: ${lines[i].trim()}`), []);
+  });
+}
+
+// With one shared group, a merge to main cancels the weekly scan of main, which is
+// the one that applies new queries to code that did not change.
+test('codeql.yml: the weekly scan has its own concurrency group', () => {
+  assert.match(workflowYml('codeql.yml'), /^concurrency:\n {2}group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}\$\{\{ github\.event_name == 'schedule' && '-weekly' \|\| '' \}\}\n {2}cancel-in-progress: true$/m);
+});
+
 test('ci.yml: agent race shards start the slow packages first and together cover the entire module', () => {
   const body = ciJobs().get('test-agent-race');
   const run = body.match(/^ +run: CGO_ENABLED=1 .*retry-shard\.mjs .* -- (go test .+)$/m);
-  assert.equal(run?.[1], 'go test -race -count=1 -timeout 20m ${{ matrix.first }} ${RACE_PACKAGES}');
+  assert.equal(run?.[1], 'go test -race -count=1 -timeout 30m ${{ matrix.first }} ${RACE_PACKAGES}');
   assert.deepEqual([...body.matchAll(/^ {10}- shard: (\d+)$/gm)].map((m) => m[1]), ['1', '2']);
 
   // Run the step itself on a stand-in for `go list`: every package must land in

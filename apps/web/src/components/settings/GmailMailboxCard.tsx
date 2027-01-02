@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
@@ -11,6 +11,8 @@ import { useTranslation } from 'react-i18next';
 import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
 import '@/lib/i18n';
 import { useUnsavedForm } from './unsavedForms';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
+import { OrgInText } from './OrgName';
 
 // Gmail management surface (#6593). The API is provider-agnostic — `GET
 // /tickets/mailbox/connections` returns gmail rows and `DELETE
@@ -260,17 +262,22 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
     navigateTo(loginPathWithNext());
   }, []);
 
+  // An older answer never replaces a newer one.
+  const readRef = useRef(0);
   // `quiet` keeps the list on screen, and with it what is typed in a row.
   const refresh = useCallback(async (quiet = false) => {
+    const read = ++readRef.current;
     if (!quiet) setLoading(true);
     setLoadError(false);
     try {
       const res = await fetchWithAuth('/tickets/mailbox/connections');
+      if (read !== readRef.current) return;
       // A failed or malformed list must surface as an ERROR, never as an empty
       // "no mailbox connected" state — that would tell an operator the mailbox is
       // gone when the API was merely unavailable.
       if (!res.ok) { setLoadError(true); return; }
       const body = await res.json().catch(() => null);
+      if (read !== readRef.current) return;
       if (!isRecord(body) || !Array.isArray(body.connections)) { setLoadError(true); return; }
       const parsed = body.connections.map(parseMailboxConnection);
       // One malformed row is a malformed list: dropping it could leave the
@@ -282,9 +289,9 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           .filter((connection) => connection.provider === 'gmail'),
       );
     } catch {
-      setLoadError(true);
+      if (read === readRef.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (read === readRef.current) setLoading(false);
     }
   }, []);
 
@@ -366,8 +373,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
 
   const handleDisconnect = useCallback(
     async (id: string) => {
-      // Hold the shared busy flag for the whole disconnect so connect/reconnect are
-      // disabled meanwhile: a reconnect that started earlier cannot resurrect a row
+      // Hold the shared busy flag until the server has answered so connect/reconnect
+      // are disabled meanwhile: a reconnect that started earlier cannot resurrect a row
       // the user just disconnected (the connect upsert is otherwise last-writer-wins).
       setBusy(true);
       try {
@@ -377,8 +384,10 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           successMessage: t('gmailMailbox.disconnected'),
           onUnauthorized,
         });
+        // The question and the row go at once; the list is read behind them.
         setDisconnecting(null);
-        await refresh(true);
+        setConnections((shown) => shown.filter((connection) => connection.id !== id));
+        void refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.disconnectFailed'));
       } finally {
@@ -417,8 +426,10 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
 
   const visible = connections.filter((c) => c.status !== 'disabled');
 
+  const notePressed = useDialogReturnFocus(disconnecting !== null, disconnecting !== null);
+
   return (
-    <section data-testid="gmail-mailbox-card" className="rounded-lg border p-4">
+    <section onClickCapture={notePressed} data-testid="gmail-mailbox-card" className="rounded-lg border p-4">
       <h3 className="text-base font-semibold">{t('gmailMailbox.title')}</h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {t('gmailMailbox.description')}
@@ -453,13 +464,17 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
                 </span>
               </div>
               <p className="text-xs text-muted-foreground" data-testid="gmail-credential-org">
-                {t('gmailMailbox.credentialOrg', {
+                <OrgInText
+                  id={c.orgName || orgs.some((o) => o.id === c.orgId) ? c.orgId : null}
+                  tone="muted"
                   // A failed org lookup proves nothing about access, so show the id
                   // rather than claiming the org cannot be viewed.
-                  org: c.orgName
+                  name={c.orgName
                     ?? orgs.find((o) => o.id === c.orgId)?.name
-                    ?? (orgsLoadError ? c.orgId : t('gmailMailbox.credentialOrgUnknown')),
-                })}
+                    ?? ((orgsLoadError && c.orgId) || t('gmailMailbox.credentialOrgUnknown'))}
+                >
+                  {(org) => t('gmailMailbox.credentialOrg', { org })}
+                </OrgInText>
               </p>
               {c.status === 'reauth_required' ? (
                 <p className="text-xs text-destructive">

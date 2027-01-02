@@ -106,8 +106,8 @@ vi.mock('../services/monitors/monitorCompiler', () => ({
   buildCompiledCondition: vi.fn(),
 }));
 
-vi.mock('../services/monitors/monitorResolver', () => ({
-  resolveMonitorsForDevice: vi.fn(),
+vi.mock('../services/monitors/monitorBatchResolver', () => ({
+  resolveMonitorsForDevices: vi.fn(),
 }));
 
 vi.mock('../services/monitors/ruleConversionService', () => ({
@@ -166,7 +166,7 @@ const { keepReadableMock } = vi.hoisted(() => ({ keepReadableMock: vi.fn() }));
 vi.mock('../services/configPolicyReadable', () => ({ keepReadablePolicies: keepReadableMock }));
 
 vi.mock('../db', () => ({
-  db: { select: selectMock },
+  db: { select: selectMock, transaction: async (fn: () => Promise<unknown>) => fn() },
   hasDbAccessContext: () => true,
   withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
 }));
@@ -183,7 +183,7 @@ import {
 import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
-import { resolveMonitorsForDevice as resolveMonitorsForDeviceMock } from '../services/monitors/monitorResolver';
+import { resolveMonitorsForDevices as resolveMonitorsForDevicesMock } from '../services/monitors/monitorBatchResolver';
 import { convertRuleToMonitor as convertRuleToMonitorMock } from '../services/monitors/ruleConversionService';
 import { evaluateConditions as evaluateConditionsMock } from '../services/alertConditions';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -731,6 +731,52 @@ describe('POST /monitor-definitions/:id/attachments', () => {
     expect(assignPolicyMock).not.toHaveBeenCalled();
   });
 
+  describe('createPolicyFor writes the entries of the policy routes (#15859)', () => {
+    const SITE_ID = '99999999-9999-4999-8999-999999999999';
+    const entries = () => writeRouteAuditMock.mock.calls.map(([, entry]) => entry);
+
+    it('a partner-wide monitor: policy created by the partner, assigned in the target organization', async () => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow({ orgId: null, partnerId: PARTNER_ID }));
+      vi.mocked(createConfigPolicyMock).mockResolvedValue({ id: POLICY_ID, orgId: null, partnerId: PARTNER_ID, name: 'New policy', parentPolicyId: null } as never);
+      const partner = buildApp({ scope: 'partner', orgId: null, partnerId: PARTNER_ID, partnerOrgAccess: 'all' });
+      const attach = (level: string, targetId: string) =>
+        jsonRequest(partner, 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level, targetId, name: 'New policy' } });
+
+      expect((await attach('organization', OTHER_ORG_ID)).status).toBe(201);
+      const policy = { resourceType: 'configuration_policy', resourceId: POLICY_ID, resourceName: 'New policy' };
+      expect(entries()).toEqual([
+        { ...policy, orgId: null, action: 'config_policy.create', details: { ownerScope: 'partner', partnerId: PARTNER_ID, parentPolicyId: null, monitorId: MONITOR_ID } },
+        { ...policy, orgId: OTHER_ORG_ID, action: 'config_policy.assign', details: { level: 'organization', targetId: OTHER_ORG_ID, priority: 0 } },
+        expect.objectContaining({ action: 'monitor.attach' }),
+      ]);
+
+      // A site or a group is looked up; a group of the partner has no organization.
+      for (const [level, found, orgId] of [['site', [{ orgId: OTHER_ORG_ID }], OTHER_ORG_ID], ['device_group', [{ orgId: null }], null]] as const) {
+        writeRouteAuditMock.mockClear();
+        selectMock.mockReturnValueOnce(selectChain(found));
+        expect((await attach(level, SITE_ID)).status).toBe(201);
+        expect(entries()[1]).toMatchObject({ action: 'config_policy.assign', orgId, details: { level, targetId: SITE_ID } });
+      }
+    });
+
+    it('a monitor of an organization: both entries name it', async () => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow());
+      vi.mocked(createConfigPolicyMock).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null, name: 'Monitor: High CPU', parentPolicyId: null } as never);
+      const res = await jsonRequest(buildApp(), 'POST', `/${MONITOR_ID}/attachments`, { createPolicyFor: { level: 'site', targetId: SITE_ID } });
+      expect(res.status).toBe(201);
+      expect(entries().map(({ action, orgId }) => [action, orgId])).toEqual([
+        ['config_policy.create', ORG_ID], ['config_policy.assign', ORG_ID], ['monitor.attach', ORG_ID],
+      ]);
+    });
+
+    it('an existing policy gets neither', async () => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow());
+      vi.mocked(getConfigPolicyMock).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null } as never);
+      expect((await jsonRequest(buildApp(), 'POST', `/${MONITOR_ID}/attachments`, { configPolicyId: POLICY_ID })).status).toBe(201);
+      expect(entries().map(({ action }) => action)).toEqual(['monitor.attach']);
+    });
+  });
+
   it('returns 400 MONITOR_NOT_ATTACHABLE when the pre-check refuses, and never writes the feature link (#5289 review fix)', async () => {
     getMonitorDefinitionMock.mockResolvedValue(monitorRow());
     vi.mocked(getConfigPolicyMock).mockResolvedValue({ id: POLICY_ID, orgId: ORG_ID, partnerId: null } as never);
@@ -926,7 +972,7 @@ describe('site scope on device-reading monitor routes', () => {
       queueAttachmentLookups();
       const wheres: unknown[] = [];
       selectMock.mockReturnValueOnce(recordingChain([{ id: DEVICE_IN_A, hostname: 'a', displayName: null }], wheres));
-      vi.mocked(resolveMonitorsForDeviceMock).mockResolvedValue(resolvedMatch as never);
+      vi.mocked(resolveMonitorsForDevicesMock).mockResolvedValue(new Map([[DEVICE_IN_A, resolvedMatch]]) as never);
 
       const res = await jsonRequest(buildApp({ allowedSiteIds: [SITE_A] }), 'GET', `/${MONITOR_ID}/devices`);
 
@@ -961,9 +1007,9 @@ describe('site scope on device-reading monitor routes', () => {
       const res = await jsonRequest(buildApp({ allowedSiteIds: [] }), 'GET', `/${MONITOR_ID}/devices`);
 
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ data: [] });
+      expect(await res.json()).toEqual({ data: [], hasMore: false });
       expect(selectMock).toHaveBeenCalledTimes(3); // the device query is never issued
-      expect(resolveMonitorsForDeviceMock).not.toHaveBeenCalled();
+      expect(resolveMonitorsForDevicesMock).not.toHaveBeenCalled();
     });
 
     it('applies no site predicate for an unrestricted caller', async () => {
@@ -979,7 +1025,7 @@ describe('site scope on device-reading monitor routes', () => {
           wheres,
         ),
       );
-      vi.mocked(resolveMonitorsForDeviceMock).mockResolvedValue(resolvedMatch as never);
+      vi.mocked(resolveMonitorsForDevicesMock).mockResolvedValue(new Map([[DEVICE_IN_A, resolvedMatch], [DEVICE_IN_B, resolvedMatch]]) as never);
 
       const res = await jsonRequest(buildApp(), 'GET', `/${MONITOR_ID}/devices`);
 
@@ -987,6 +1033,18 @@ describe('site scope on device-reading monitor routes', () => {
       const body = (await res.json()) as { data: Array<{ deviceId: string }> };
       expect(body.data.map((d) => d.deviceId)).toEqual([DEVICE_IN_A, DEVICE_IN_B]);
       expect(dialect.sqlToQuery(wheres[0] as SQL).sql).not.toMatch(/"site_id"/);
+    });
+
+    it.each([
+      ['no policy attaches the monitor', [[]]],
+      ['the policies are assigned to nothing', [[{ configPolicyId: POLICY_ID }], [], []]],
+      ['the assignments reach no device by themselves', [[{ configPolicyId: POLICY_ID }], [], [{ level: 'unknown', targetId: ORG_ID }]]],
+    ] as const)('says that there are no more devices when %s', async (_when, answers) => {
+      getMonitorDefinitionMock.mockResolvedValue(monitorRow());
+      for (const rows of answers) selectMock.mockReturnValueOnce(selectChain(rows));
+      const res = await jsonRequest(buildApp(), 'GET', `/${MONITOR_ID}/devices`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [], hasMore: false });
     });
 
     it('drops a device that raced a delete (resolver returns device_missing) from the listing, same as no match (#5677)', async () => {
@@ -999,9 +1057,9 @@ describe('site scope on device-reading monitor routes', () => {
         ]),
       );
       // DEVICE_IN_A raced a delete; DEVICE_IN_B still resolves normally.
-      vi.mocked(resolveMonitorsForDeviceMock)
-        .mockResolvedValueOnce({ kind: 'device_missing' } as never)
-        .mockResolvedValueOnce(resolvedMatch as never);
+      vi.mocked(resolveMonitorsForDevicesMock).mockResolvedValue(
+        new Map<string, unknown>([[DEVICE_IN_A, { kind: 'device_missing' }], [DEVICE_IN_B, resolvedMatch]]) as never,
+      );
 
       const res = await jsonRequest(buildApp(), 'GET', `/${MONITOR_ID}/devices`);
 

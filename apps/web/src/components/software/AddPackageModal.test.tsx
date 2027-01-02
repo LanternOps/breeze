@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AddPackageModal from './AddPackageModal';
@@ -66,7 +67,7 @@ function deferred<T>() {
 const fillFileForm = (): File => {
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Big App' } });
   fireEvent.change(screen.getByLabelText('Version'), { target: { value: '3.1.4' } });
-  fireEvent.click(screen.getByRole('tab', { name: /upload file/i }));
+  fireEvent.click(screen.getByRole('radio', { name: /upload file/i }));
   const file = new File([new Uint8Array(32)], 'bigapp.msi');
   const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
   fireEvent.change(fileInput, { target: { files: [file] } });
@@ -402,7 +403,7 @@ describe('AddPackageModal', () => {
     }
 
     const pickChrome = async () => {
-      fireEvent.click(screen.getByRole('tab', { name: /package manager/i }));
+      fireEvent.click(screen.getByRole('radio', { name: /package manager/i }));
       fireEvent.change(screen.getByLabelText('Search packages'), {
         target: { value: 'chrome' },
       });
@@ -414,7 +415,7 @@ describe('AddPackageModal', () => {
       render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
 
       expect(screen.getByLabelText('Version')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('tab', { name: /package manager/i }));
+      fireEvent.click(screen.getByRole('radio', { name: /package manager/i }));
 
       expect(screen.queryByLabelText('Version')).not.toBeInTheDocument();
       expect(screen.queryByLabelText('Architecture')).not.toBeInTheDocument();
@@ -425,11 +426,54 @@ describe('AddPackageModal', () => {
       expect(screen.getByLabelText('Description')).toBeInTheDocument();
     });
 
+    it('offers the source as one named group of radios: one tab stop, the arrow keys choose', async () => {
+      managerRouteMock();
+      const user = userEvent.setup();
+      render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
+      const group = screen.getByRole('radiogroup', { name: 'Installer source' });
+      const [url, file, manager] = within(group).getAllByRole('radio');
+      expect(url).toBeChecked();
+      expect(file).toBeEnabled();
+      expect(screen.queryByRole('tablist')).toBeNull();
+
+      await user.click(url!);
+      await user.keyboard('{ArrowRight}');
+      expect(file).toBeChecked();
+      await user.keyboard('{ArrowRight}');
+      expect(manager).toBeChecked();
+      expect(screen.getByLabelText('Search packages')).toBeInTheDocument();
+      // The platform inside is a group of its own: choosing there leaves the source.
+      await user.click(screen.getByRole('radio', { name: 'macOS' }));
+      expect(manager).toBeChecked();
+
+      manager!.focus();
+      await user.tab();
+      expect(group).not.toContainElement(document.activeElement as HTMLElement);
+    });
+
+    it('does not create the package when Enter is pressed on a choice', async () => {
+      managerRouteMock();
+      const user = userEvent.setup();
+      render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
+      await pickChrome();
+      const imports = () => fetchMock.mock.calls.filter(([url]) => url === '/software/catalog/import-package');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create package' })).toBeEnabled());
+      for (const name of ['Package manager', 'Windows']) {
+        screen.getByRole('radio', { name }).focus();
+        await user.keyboard('{Enter}');
+      }
+      expect(imports()).toHaveLength(0);
+
+      // The form is complete: Enter in a text field does send it.
+      await user.type(screen.getByLabelText('Name'), '{Enter}');
+      await waitFor(() => expect(imports()).toHaveLength(1));
+    });
+
     it('requires at least one selected package before submitting', async () => {
       managerRouteMock();
       render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
 
-      fireEvent.click(screen.getByRole('tab', { name: /package manager/i }));
+      fireEvent.click(screen.getByRole('radio', { name: /package manager/i }));
       fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Chrome' } });
 
       expect(screen.getByText('Select at least one package')).toBeInTheDocument();

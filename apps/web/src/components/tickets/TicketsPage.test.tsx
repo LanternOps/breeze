@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { chooseBulk } from './ticketBulkTestHelpers';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -941,8 +942,9 @@ describe('TicketsPage', () => {
       fireEvent.click(screen.getByTestId('ticket-select-tk-healthy'));
       fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
 
-      fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+      chooseBulk('status', 'closed');
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         const bulkCall = fetchMock.mock.calls.find((call) => String(call[0]) === '/tickets/bulk');
@@ -957,7 +959,7 @@ describe('TicketsPage', () => {
       });
 
       await waitFor(() => {
-        expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '2 updated' });
+        expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Status: 2 updated' });
       });
       await waitFor(() => {
         expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull();
@@ -965,14 +967,15 @@ describe('TicketsPage', () => {
     });
 
     it('applying an assignee POSTs action=assign; "Unassign" maps to assigneeId null', async () => {
-      mockListApi([healthy, atRisk, breached]);
+      mockListApi([{ ...healthy, assignedTo: 'u-9', assigneeName: 'Kim' }, atRisk, breached]);
       render(<TicketsPage />);
 
       await screen.findByTestId('ticket-row-tk-healthy');
       fireEvent.click(screen.getByTestId('ticket-select-tk-healthy'));
 
-      fireEvent.change(screen.getByTestId('tickets-bulk-assignee'), { target: { value: 'unassign' } });
+      chooseBulk('assignee', 'unassign');
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         const bulkCall = fetchMock.mock.calls.find((call) => String(call[0]) === '/tickets/bulk');
@@ -1205,7 +1208,8 @@ describe('TicketsPage', () => {
       : answer(input, init)));
     render(<TicketsPage />);
     fireEvent.click(await screen.findByTestId('ticket-select-tk-healthy'));
-    const select = await screen.findByTestId('tickets-bulk-assignee');
+    fireEvent.change(screen.getByTestId('tickets-bulk-field'), { target: { value: 'assignee' } });
+    const select = screen.getByTestId('tickets-bulk-value');
     await waitFor(() => expect(select).toHaveTextContent('Active Ann'));
     expect(select).not.toHaveTextContent('Disabled Dan');
     expect(select).not.toHaveTextContent('Invited Ivy');
@@ -1231,8 +1235,9 @@ describe('TicketsPage', () => {
 
       fireEvent.click(screen.getByTestId('ticket-select-tk-healthy'));
       fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
-      fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+      chooseBulk('status', 'closed');
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalledWith(
@@ -1261,8 +1266,9 @@ describe('TicketsPage', () => {
       fireEvent.click(screen.getByTestId('ticket-select-tk-healthy'));
       fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
       fireEvent.click(screen.getByTestId('ticket-select-tk-breach'));
-      fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+      chooseBulk('status', 'closed');
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalledWith(
@@ -1284,11 +1290,12 @@ describe('TicketsPage', () => {
       fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
       fireEvent.click(screen.getByTestId('ticket-select-tk-breach'));
 
-      fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+      chooseBulk('status', 'closed');
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
-        expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '3 updated' });
+        expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Status: 3 updated' });
       });
     });
   });
@@ -1417,8 +1424,9 @@ describe('TicketsPage', () => {
       fireEvent.click(screen.getByTestId('ticket-focus-back'));
       await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
       fireEvent.click(screen.getByTestId('ticket-select-tk-risk'));
-      fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+      chooseBulk('status', 'closed');
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
       await waitFor(() => expect(showToast).toHaveBeenCalled());
       // Re-opening the resolved ticket's key no longer finds the stale snapshot:
       // the page looks it up and, outside this view, says so.
@@ -1450,8 +1458,9 @@ describe('TicketsPage', () => {
       const tokenBefore = Number(screen.getByTestId('ticket-workbench-mock').getAttribute('data-refresh') ?? '0');
 
       fireEvent.click(screen.getByTestId('ticket-select-tk-healthy'));
-      fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+      chooseBulk('status', 'closed');
       fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+      fireEvent.click(screen.getByTestId('tickets-bulk-question-confirm'));
 
       await waitFor(() => {
         expect(showToast).toHaveBeenCalled();

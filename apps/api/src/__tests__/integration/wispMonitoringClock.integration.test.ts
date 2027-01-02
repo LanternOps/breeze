@@ -169,11 +169,14 @@ describe('the monitoring clock', () => {
     // minutes ago: the database clock is real, so the zone moves to it. The
     // sample was written at local now - 10 min (UTC+1 then), which on the
     // column's scale lies inside the 30-minute freshness window read now.
+    // Its summer time starts half a year away from today, so that the change is
+    // the only one near now: with a start on day 0 the sample of a run just
+    // after New Year was written before that start, in UTC+0.
     const [at] = (await getTestDb().execute(sql`
       SELECT (extract(doy from s.x) - 1)::int AS day, to_char(s.x, 'HH24:MI:SS') AS clock
         FROM (SELECT (now() AT TIME ZONE 'UTC') + interval '30 minutes' AS x) s`,
     )) as unknown as Array<{ day: number; clock: string }>;
-    const zone = `WSA0WSB-1,0/0,${at!.day}/${at!.clock}`;
+    const zone = `WSA0WSB-1,${(at!.day + 180) % 365}/0,${at!.day}/${at!.clock}`;
 
     const w = await world();
     await writeInZone(zone, { orgId: w.org.id, deviceId: w.device.id }, 'stopped', 70 * 60);

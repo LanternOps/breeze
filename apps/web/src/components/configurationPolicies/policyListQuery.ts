@@ -1,3 +1,4 @@
+import { CONFIG_FEATURE_TYPES, type ConfigFeatureType } from "@breeze/shared";
 import type { ConfigPolicy, ConfigPolicyStatus } from "./ConfigPolicyList";
 import { isCount } from "../shared/list/usePagedRead";
 
@@ -8,6 +9,11 @@ export const LIST_PAGE_SIZE = 25;
 export const LIST_PAGE_SIZE_CHOICES = [25, 50, 100] as const;
 export type PolicyListPageSize = (typeof LIST_PAGE_SIZE_CHOICES)[number];
 
+/** The columns that the API sorts by. */
+export const POLICY_SORT_KEYS = ["name", "status", "owner", "updatedAt"] as const;
+export type PolicySortKey = (typeof POLICY_SORT_KEYS)[number];
+export type PolicyListSort = { key: PolicySortKey; dir: "asc" | "desc" };
+
 export type PolicyListFilters = {
   page: number;
   limit: number;
@@ -15,6 +21,10 @@ export type PolicyListFilters = {
   status?: ConfigPolicyStatus;
   notApplied?: boolean;
   appliesToOrgId?: string | null;
+  /** Only policies that set this feature themselves. */
+  featureType?: ConfigFeatureType;
+  /** Absent or null = the order of the API: the last change, newest first. */
+  sort?: PolicyListSort | null;
 };
 
 /**
@@ -34,6 +44,11 @@ export function buildPolicyListQuery(filters: PolicyListFilters): string {
   if (filters.status) params.set("status", filters.status);
   if (filters.notApplied) params.set("notApplied", "true");
   if (filters.appliesToOrgId) params.set("appliesToOrgId", filters.appliesToOrgId);
+  if (filters.featureType) params.set("featureType", filters.featureType);
+  if (filters.sort) {
+    params.set("sort", filters.sort.key);
+    params.set("order", filters.sort.dir);
+  }
   return params.toString();
 }
 
@@ -61,6 +76,8 @@ export function parsePolicyListResponse(body: unknown): ParsedPolicyList | null 
 
 export type StatusFilter = "all" | ConfigPolicyStatus;
 
+export type FeatureFilter = "all" | ConfigFeatureType;
+
 export type ListHashState = {
   status: StatusFilter;
   notApplied: boolean;
@@ -69,6 +86,8 @@ export type ListHashState = {
   search: string;
   page: number;
   pageSize: PolicyListPageSize;
+  feature: FeatureFilter;
+  sort: PolicyListSort | null;
 };
 
 export const DEFAULT_LIST_STATE: ListHashState = {
@@ -78,12 +97,21 @@ export const DEFAULT_LIST_STATE: ListHashState = {
   search: "",
   page: 1,
   pageSize: LIST_PAGE_SIZE,
+  feature: "all",
+  sort: null,
 };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES: readonly StatusFilter[] = ["all", "active", "inactive", "archived"];
 
-/** `#status=active&notApplied=1&org=<uuid|all>&q=text&size=50&page=2`; bad values default. */
+/** `name.desc`, as the shared list writes its order. */
+function parseSort(raw: string | null): PolicyListSort | null {
+  const [name, dir, ...rest] = (raw ?? "").split(".");
+  const key = POLICY_SORT_KEYS.find((k) => k === name);
+  return key && rest.length === 0 && (dir === "asc" || dir === "desc") ? { key, dir } : null;
+}
+
+/** `#status=active&notApplied=1&org=<uuid|all>&q=text&feature=patch&sort=name.desc&size=50&page=2`; bad values default. */
 export function parseListHash(hash: string): ListHashState {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const status = params.get("status");
@@ -97,6 +125,8 @@ export function parseListHash(hash: string): ListHashState {
     search: params.get("q") ?? "",
     page: Number.isInteger(page) && page >= 1 ? page : 1,
     pageSize: LIST_PAGE_SIZE_CHOICES.find((size) => String(size) === params.get("size")) ?? LIST_PAGE_SIZE,
+    feature: CONFIG_FEATURE_TYPES.find((type) => type === params.get("feature")) ?? "all",
+    sort: parseSort(params.get("sort")),
   };
 }
 
@@ -107,6 +137,8 @@ export function serializeListHash(state: ListHashState): string {
   if (state.notApplied) params.set("notApplied", "1");
   if (state.org !== undefined) params.set("org", state.org);
   if (state.search) params.set("q", state.search);
+  if (state.feature !== "all") params.set("feature", state.feature);
+  if (state.sort) params.set("sort", `${state.sort.key}.${state.sort.dir}`);
   if (state.pageSize !== LIST_PAGE_SIZE) params.set("size", String(state.pageSize));
   if (state.page > 1) params.set("page", String(state.page));
   return params.toString();

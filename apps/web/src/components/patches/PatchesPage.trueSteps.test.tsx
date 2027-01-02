@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // Deploy keeps the chosen patches, and a bulk decline says what it clears.
@@ -8,6 +9,7 @@ const showToast = vi.fn();
 vi.mock('../../components/shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import PatchesPage from './PatchesPage';
+import { deleteItem } from './ringListTestKit';
 import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { PatchBulkDeclineDialog } from './PatchBulkDeclineDialog';
 import { fetchWithAuth } from '../../stores/auth';
@@ -91,7 +93,8 @@ describe('Deploy on approved patches', () => {
     expect(choice).toHaveTextContent(/all the approved patches it is due/i);
     // How many devices need it, with their names on click.
     expect(within(choice).getByTestId('patch-row-p-a-devices')).toHaveTextContent('3');
-    expect(screen.getByTestId('patch-tab-compliance')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('patch-tab-compliance')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tablist')).toHaveAccessibleName(/patch/i);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
   });
@@ -291,9 +294,9 @@ describe('Decline for ticked patches', () => {
     fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
     await waitFor(() => expect(listsRead(fetchMock)).toContain('/update-rings/ring-1/patches?view=catalog'));
     fireEvent.click(screen.getByTestId('patch-tab-rings'));
-    fireEvent.click(await screen.findByLabelText('Delete Pilot'));
+    fireEvent.click(await deleteItem('ring-1'));
     fireEvent.click(await screen.findByTestId('confirm-delete-ring'));
-    await waitFor(() => expect(screen.queryByLabelText('Delete Pilot')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('update-rings-table-row-ring-1')).toBeNull());
     fireEvent.click(screen.getByTestId('patch-tab-patches'));
     await screen.findAllByText('Gamma Update');
     tick('Gamma Update');

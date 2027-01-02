@@ -31,7 +31,7 @@ Each audit log entry contains the following fields:
 | Field | Type | Description |
 |---|---|---|
 | `id` | UUID | Unique identifier for the log entry |
-| `orgId` | UUID | Organization the action belongs to (multi-tenant scoping) |
+| `orgId` | UUID | Organization the action belongs to (multi-tenant scoping). `null` on an entry that belongs to no single organization: one of the whole partner, or one of the platform itself |
 | `timestamp` | Timestamp | When the action occurred (defaults to current time) |
 | `actorType` | Enum | Who performed the action: `user`, `api_key`, `agent`, `system`, or `ai_agent` |
 | `actorId` | UUID | Identifier of the actor (user ID, agent ID, etc.) |
@@ -101,7 +101,7 @@ An audit entry is written at once, before the request that records it has saved 
 - The second entry has the action `audit.entry.corrected` (shown as **Correction of an earlier entry**) and the result `failure`. Its text names the first entry and speaks of the request's database changes only: an effect outside the database, such as a command already sent to a device, can still have happened.
 - On the audit log page the first entry carries a mark beside its action. **Request not saved** means that the request, or the part of it that recorded the entry, did not save its changes. **Request outcome unknown** means that Breeze could not tell, for example because the database connection was lost while the changes were being saved.
 - The details of either entry have a link to the other one.
-- CSV exports, and JSON exports with chosen columns, have a last column, `correction`: `not_saved` or `unknown` on a first entry, `corrects <id>` on a correcting entry, and empty on every other. It is added whenever `action` or `result` is exported.
+- CSV exports, and JSON exports with chosen columns, have a column `correction`, which stands after the others and before the organization: `not_saved` or `unknown` on a first entry, `corrects <id>` on a correcting entry, and empty on every other. It is added whenever `action` or `result` is exported.
 
 The reports and the statistics count a corrected entry and show beside each count of entries how many of the counted entries were corrected (`corrected`, or the name of the count with `Corrected` after it, such as `dataChangesCorrected`). Correcting entries are not counted as actions. The change history of a device (`GET /devices/:id/events`) and the AI assistant's tools that read the audit log return the same mark on a corrected entry.
 
@@ -160,7 +160,7 @@ The audit log list endpoints support the following query parameters for filterin
 
 The search endpoint (`GET /search`) adds a `q` parameter that performs a full-text ILIKE search across action, actor email, resource type, resource name, and the JSON-cast details field. Search conditions are combined with any active filters using AND logic.
 
-The dashboard's audit-log viewer humanizes raw action codes (e.g. `device.create` renders as "Created device") and, for `actorType=agent` rows, qualifies the actor column with the device hostname instead of showing only the agent identifier.
+The dashboard's audit-log viewer humanizes raw action codes (e.g. `device.create` renders as "Created device") and, for `actorType=agent` rows, qualifies the actor column with the device hostname instead of showing only the agent identifier. While all organizations are in view, an **Organization** column says whose each entry is; an entry of the whole partner reads "Partner-wide", and one of the platform itself, which only a platform administrator sees, reads "Platform".
 
 ### Retention Policies
 
@@ -447,6 +447,7 @@ Returns entries in a flattened format used by the AuditLogViewer UI component. S
   "entries": [
     {
       "id": "uuid",
+      "orgId": "uuid",
       "timestamp": "2026-02-18T12:00:00.000Z",
       "action": "device.create",
       "resource": "My Workstation",
@@ -484,7 +485,7 @@ Returns entries in a flattened format used by the AuditLogViewer UI component. S
 GET /audit-logs/logs
 ```
 
-Returns entries in a detailed format used by RecentActivity and UserActivityReport components. Same query parameters as above.
+Returns entries in a detailed format used by the dashboard's recent activity table and by the recent activity list on an organization's overview. Same query parameters as above.
 
 **Response shape:**
 ```json
@@ -492,6 +493,7 @@ Returns entries in a detailed format used by RecentActivity and UserActivityRepo
   "data": [
     {
       "id": "uuid",
+      "orgId": "uuid",
       "timestamp": "2026-02-18T12:00:00.000Z",
       "user": {
         "id": "uuid",
@@ -517,6 +519,8 @@ Returns entries in a detailed format used by RecentActivity and UserActivityRepo
   "pagination": { "page": 1, "limit": 50, "total": 142, "totalPages": 3 }
 }
 ```
+
+In both formats, in the search results, in a single entry, in the entries of a report and in a JSON export without chosen columns, `orgId` is the organization the entry belongs to, or `null` for an entry without one. Beside that `null` stands `scope`: `partner` for an entry of the whole partner, `platform` for an entry of the platform itself, and for an older one of a partner that was written before entries recorded their partner. An entry of an organization has no `scope`.
 
 In both formats, in the search results, in a single entry and in a JSON export without chosen columns, two fields link an entry and its [correction](#correcting-entries). Both are `null` on every other entry.
 
@@ -566,12 +570,13 @@ POST /audit-logs/export
 
 - `format`: `"csv"` or `"json"` (default: `"json"`)
 - `filters`: Optional object with `user`, `action`, and `resource` fields
+- `columns`: Optional list of the columns to export, by the names below
 - `dateRange`: Optional object with `from` and `to` ISO 8601 timestamps
 - Maximum 10,000 rows per export, newest first. A cut CSV says so in the first cell of its last line, which has as many cells as the header; a JSON answer carries `matched` (all matching rows, `null` when they could not be counted) and `truncated`
 
-When `format` is `"csv"`, the response is returned with `Content-Type: text/csv` and a `Content-Disposition` header for file download. The CSV columns are: `id`, `timestamp`, `actorId`, `actorName`, `actorEmail`, `action`, `resourceType`, `resourceId`, `resourceName`, `category`, `result`, `ipAddress`, `userAgent`, `details`, `correction`. The last one is described in [Correcting Entries](#correcting-entries).
+When `format` is `"csv"`, the response is returned with `Content-Type: text/csv` and a `Content-Disposition` header for file download. The CSV columns are: `id`, `timestamp`, `actorId`, `actorName`, `actorEmail`, `action`, `resourceType`, `resourceId`, `resourceName`, `category`, `result`, `ipAddress`, `userAgent`, `details`, `correction`, `orgId`, `orgName`. `correction` is described in [Correcting Entries](#correcting-entries). `orgId` and `orgName` always stand last, after the columns the file had before them; both are empty on an entry of the whole partner or of the platform, and `orgName` alone is empty when the organization has no name to show, such as the internal one that holds Quick Support sessions. With chosen `columns` they are in the file only when you ask for them. A JSON answer with chosen `columns` gives `null` for `orgId` where the CSV file has an empty cell.
 
-The export action itself is recorded as an audit event with action `audit_logs.export`.
+The export action itself is recorded as an audit event with action `audit_logs.export`. Its `columns` are those the export sent, so a JSON export of whole entries does not name `orgName`.
 
 #### Export Audit Logs (GET)
 

@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
+// The stored evaluation is read by its own query; ringCompliance.integration.test.ts covers it.
+vi.mock('../../services/patchCompliance/standings', () => ({ loadDeviceRingFacts: vi.fn(async () => []) }));
+
 vi.mock('../../db', () => ({
   db: {
     select: vi.fn(),
@@ -497,7 +500,7 @@ describe('patch compliance container image term (W06)', () => {
     expect(Object.keys(data)).toEqual([
       'summary', 'compliancePercent', 'totalDevices', 'compliantDevices', 'criticalSummary',
       'importantSummary', 'unratedSummary', 'devicesNeedingPatches', 'filters',
-      'devicePercent', 'notScannedDevices', 'failedDevices', 'deviceCounts', 'outstandingTotals', 'devices', 'devicesPage',
+      'devicePercent', 'notScannedDevices', 'failedDevices', 'deviceCounts', 'outstandingTotals', 'ringCompliance', 'devices', 'devicesPage',
     ]);
     expect(Object.keys(data.devicesNeedingPatches[0])).not.toContain('staleImages');
   });

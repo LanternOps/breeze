@@ -18,8 +18,8 @@ describe('attachDeviceNames (#7213)', () => {
 
   it('adds displayName, falling back to hostname, and null when unknown', async () => {
     selectMock.mockReturnValueOnce(chain([
-      { id: 'd1', displayName: 'Front Desk', hostname: 'fd-01' },
-      { id: 'd2', displayName: null, hostname: 'srv-02' },
+      { id: 'd1', displayName: 'Front Desk', hostname: 'fd-01', osType: 'windows' },
+      { id: 'd2', displayName: null, hostname: 'srv-02', osType: 'linux' },
     ]));
     const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }, { deviceId: 'd2' }, { deviceId: 'd3' }, { deviceId: 'd1' }]);
     expect(out.map((r) => r.deviceName)).toEqual(['Front Desk', 'srv-02', null, 'Front Desk']);
@@ -28,20 +28,20 @@ describe('attachDeviceNames (#7213)', () => {
 
   it('gives the hostname of its own beside the name (#14760)', async () => {
     selectMock.mockReturnValueOnce(chain([
-      { id: 'd1', displayName: 'Front Desk', hostname: 'fd-01' },
-      { id: 'd2', displayName: null, hostname: 'srv-02' },
+      { id: 'd1', displayName: 'Front Desk', hostname: 'fd-01', osType: 'windows' },
+      { id: 'd2', displayName: null, hostname: 'srv-02', osType: 'linux' },
     ]));
     const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }, { deviceId: 'd2' }, { deviceId: 'd3' }, { deviceId: null }]);
-    expect(out.map((r) => [r.deviceName, r.deviceHostname])).toEqual([
-      ['Front Desk', 'fd-01'], ['srv-02', 'srv-02'], [null, null], [null, null],
+    expect(out.map((r) => [r.deviceName, r.deviceHostname, r.deviceOsType])).toEqual([
+      ['Front Desk', 'fd-01', 'windows'], ['srv-02', 'srv-02', 'linux'], [null, null, null], [null, null, null],
     ]);
   });
 
   it('names nothing for a row with no device, and skips the query when no row has one (#13447)', async () => {
-    selectMock.mockReturnValueOnce(chain([{ id: 'd1', displayName: 'Front Desk', hostname: 'fd-01' }]));
+    selectMock.mockReturnValueOnce(chain([{ id: 'd1', displayName: 'Front Desk', hostname: 'fd-01', osType: 'windows' }]));
     const out = await attachDeviceNames('org-1', [{ deviceId: 'd1' }, { deviceId: null }]);
     expect(out.map((r) => r.deviceName)).toEqual(['Front Desk', null]);
-    expect(await attachDeviceNames('org-1', [{ deviceId: null }])).toEqual([{ deviceId: null, deviceName: null, deviceHostname: null }]);
+    expect(await attachDeviceNames('org-1', [{ deviceId: null }])).toEqual([{ deviceId: null, deviceName: null, deviceHostname: null, deviceOsType: null }]);
     expect(selectMock).toHaveBeenCalledTimes(1);
   });
 

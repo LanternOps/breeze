@@ -48,6 +48,7 @@ import {
   type AccountingProviderId,
   type AccountingProvidersResponse,
 } from "../../lib/accountingProviders";
+import { OrgName } from "../settings/OrgName";
 
 type TabId =
   | "overview"
@@ -162,6 +163,11 @@ function parseHash(fallbackTab: TabId): ParsedHash {
 function parseHashValue(hash: string, fallbackTab: TabId): ParsedHash {
   // The webhook panel owns its filter state inside this tab's hash.
   if (hash.startsWith("webhooks?")) return { tab: "webhooks" };
+  // The two PSA lists keep their filters, order, page and columns behind this tab's key.
+  if (hash.startsWith("psa&")) return { tab: "psa" };
+  // So do the lists of customers, mappings, companies and subscriptions of accounting and Pax8.
+  const listsOf = /^((?:accounting|distributors|quickbooks|xero|pax8)(?:-[a-z]+)?)&/.exec(hash);
+  if (listsOf) return parseHashValue(listsOf[1]!, fallbackTab);
   const customerGraphReadPrefix = "m365/customer-graph-read/";
   if (hash.startsWith(customerGraphReadPrefix)) {
     const candidate = hash.slice(customerGraphReadPrefix.length);
@@ -801,7 +807,7 @@ export default function IntegrationsPage({
             >
               <span className="text-muted-foreground">{t("integrationsPage.scopeBar.configuringFor")}</span>
               <strong data-testid="integrations-scope-org" className="font-semibold text-foreground">
-                {scopeOrgName ?? t("integrationsPage.scopeBar.thisOrganization")}
+                {scopeOrgName ? <OrgName id={callbackOrgId} name={scopeOrgName} /> : t("integrationsPage.scopeBar.thisOrganization")}
               </strong>
               {!isOrgScoped && (
                 <button

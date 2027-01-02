@@ -11,6 +11,25 @@ index bfc0d5a3e661a29c1a29044b2872839fe1ea9495..a3eec20a1bad803c902f121e4a64ab0f
      try {
          if (opts.immediately) {
              return new Date().getTime();
+diff --git a/dist/cjs/classes/redis-connection.js b/dist/cjs/classes/redis-connection.js
+index c666e2befd693a6f322b1cc1db9682084f99967f..5db342a8c38f203c648c775e0a861db563eed4d2 100644
+--- a/dist/cjs/classes/redis-connection.js
++++ b/dist/cjs/classes/redis-connection.js
+@@ -84,7 +84,13 @@ class RedisConnection extends events_1.EventEmitter {
+             this.emit('ready');
+         };
+         this.initializing = this.init();
+-        this.initializing.catch(err => this.emit('error', err));
++        this.initializing.catch(err => {
++            // Backport from BullMQ 6: `emit('error')` throws when nobody listens, and
++            // `close()` has removed the listeners by the time the start it cut short fails.
++            if (this.listenerCount('error') > 0) {
++                this.emit('error', err);
++            }
++        });
+     }
+     checkBlockingOptions(msg, options, throwError = false) {
+         if (this.extraOptions.blocking && options && options.maxRetriesPerRequest) {
 diff --git a/dist/cjs/classes/repeat.js b/dist/cjs/classes/repeat.js
 index 0193bb00a642e65d1e17fa1e3eeeb8d085b5dab0..f2b13cc28dfeb52dcfcb08c9dc4b41fb12d91e0a 100644
 --- a/dist/cjs/classes/repeat.js
@@ -44,6 +63,25 @@ index 1b377879fdfc15d33132a1e25e1aa7e93429c16b..07feb1b20764ac00be91fbe19d1fdeef
      try {
          if (opts.immediately) {
              return new Date().getTime();
+diff --git a/dist/esm/classes/redis-connection.js b/dist/esm/classes/redis-connection.js
+index 41968a4d7aee8ae558711c9568c803c3620b555a..e61c35a090228a2fb8d15e121bf4813b6d32528d 100644
+--- a/dist/esm/classes/redis-connection.js
++++ b/dist/esm/classes/redis-connection.js
+@@ -81,7 +81,13 @@ export class RedisConnection extends EventEmitter {
+             this.emit('ready');
+         };
+         this.initializing = this.init();
+-        this.initializing.catch(err => this.emit('error', err));
++        this.initializing.catch(err => {
++            // Backport from BullMQ 6: `emit('error')` throws when nobody listens, and
++            // `close()` has removed the listeners by the time the start it cut short fails.
++            if (this.listenerCount('error') > 0) {
++                this.emit('error', err);
++            }
++        });
+     }
+     checkBlockingOptions(msg, options, throwError = false) {
+         if (this.extraOptions.blocking && options && options.maxRetriesPerRequest) {
 diff --git a/dist/esm/classes/repeat.js b/dist/esm/classes/repeat.js
 index b91a740c5c0d330e5a04f70fc005048c1a296bf0..cb5a09e0f4e27c492e8552dce27abfe3f62f6bf5 100644
 --- a/dist/esm/classes/repeat.js

@@ -18,10 +18,6 @@ vi.mock('./deviceAttentionCounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./deviceAttentionCounts')>()),
   useDeviceAttentionCounts: vi.fn(() => () => ({ state: 'loading' })),
 }));
-const preview = vi.hoisted(() => ({ available: true, settled: true }));
-vi.mock('./list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => preview,
-}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'linked-profiles-list';
@@ -41,19 +37,17 @@ function tableRowIds(): string[] {
   return within(table).getAllByTestId(new RegExp(`^${LIST}-table-row-`)).map((el) => el.getAttribute('data-testid')!.replace(`${LIST}-table-row-`, ''));
 }
 
-describe('DeviceLinkedProfilesTab on the shared device list (device_list_v2 on)', () => {
+describe('DeviceLinkedProfilesTab on the shared device list', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.location.hash = '#linked-profiles';
     window.localStorage.clear();
-    preview.available = true;
-    preview.settled = true;
     useAuthStore.setState({
       user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
     } as never);
   });
 
-  it('lists the group members from the group read alone, with the old table\'s columns', async () => {
+  it('lists the group members from the group read alone, with a column for each field it has', async () => {
     serveGroup({ group: { id: 'g1', orgId: 'org-1', kind: 'multiboot', name: 'Lab machine' }, members: [member('dev-1', null), member('dev-2', null, { status: 'offline', osType: 'linux', osVersion: '22.04', agentVersion: '1.2.4' })] });
     render(<DeviceLinkedProfilesTab deviceId="dev-1" />);
 
@@ -111,11 +105,22 @@ describe('DeviceLinkedProfilesTab on the shared device list (device_list_v2 on)'
     expect([...new Set(ids)].sort()).toEqual(['agentVersion', 'hostname', 'lastSeen', 'linkGroup.member', 'os', 'osVersion', 'status']);
   });
 
-  it('keeps the current table while the preview is off', async () => {
-    preview.available = false;
-    serveGroup({ group: { id: 'g1', orgId: 'org-1', kind: 'multiboot', name: null }, members: [member('dev-1', null), member('dev-2', null)] });
+  it('names each member by its display name with the hostname below, links it to its device, and says when it was last seen', async () => {
+    const recent = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    serveGroup({
+      group: { id: 'g1', orgId: 'org-1', kind: 'multiboot', name: null },
+      members: [member('dev-1', null, { displayName: 'Front Desk', lastSeenAt: recent }), member('dev-2', null, { status: 'offline', lastSeenAt: null })],
+    });
     render(<DeviceLinkedProfilesTab deviceId="dev-1" />);
-    expect(await screen.findByTestId('linked-profile-dev-2')).toBeInTheDocument();
-    expect(screen.queryByTestId(`${LIST}-table`)).toBeNull();
+
+    const first = await screen.findByTestId(`${LIST}-table-row-agent:dev-1`);
+    expect(within(first).getByRole('link', { name: 'Front Desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(first).toHaveTextContent('dev-1-host');
+    expect(first).toHaveTextContent('Online');
+    expect(first).toHaveTextContent(/5 ?m/);
+    const second = screen.getByTestId(`${LIST}-table-row-agent:dev-2`);
+    expect(second).toHaveTextContent('Offline');
+    expect(second).toHaveTextContent('Not reported');
+    expect(second).not.toHaveTextContent('(this device)');
   });
 });

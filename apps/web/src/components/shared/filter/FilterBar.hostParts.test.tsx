@@ -240,3 +240,48 @@ describe('FilterBar: a stored rule that cannot be read', () => {
     expect(get('chip-subject')).toBeInTheDocument();
   });
 });
+
+describe('FilterBar: a list without any field to filter on', () => {
+  const none = { fields: [], search: { scope: 'Search orchards', wait: false } };
+
+  it('draws the search and no button that opens an empty list', async () => {
+    const seen = show(none);
+    expect(within(screen.getByTestId('bar')).queryAllByRole('button')).toEqual([]);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search orchards' }), 'plum');
+    expect(seen.search).toBe('plum');
+    // The box is emptied where the text is, as a search box outside a bar is.
+    expect(within(screen.getByTestId('bar')).queryAllByRole('button')).toEqual([]);
+    expect(screen.getByTestId('bar')).toHaveClass('basis-64', 'sm:max-w-md');
+  });
+
+  it('draws no Filters button on a phone', () => {
+    narrowWindow();
+    show(none);
+    expect(query('filters')).toBeNull();
+    expect(get('search')).toBeInTheDocument();
+  });
+
+  it('a link with a filter that cannot be read still says so, and Clear leads back to the search', async () => {
+    show(none, { unreadable: true });
+    await userEvent.click(get('clear'));
+    expect(query('clear')).toBeNull();
+    expect(get('search')).toHaveFocus();
+  });
+
+  it('keeps its one-click filters, and Clear for them', async () => {
+    const seen = show({ ...none, quickFilters: [{ id: 'open', label: 'Open', condition: OPEN }] });
+    expect(query('add')).toBeNull();
+    await userEvent.click(get('quick-open'));
+    expect(seen.filter).toEqual(and(OPEN));
+    await userEvent.click(get('clear'));
+    expect(seen.filter).toBeNull();
+  });
+
+  it.each<[string, Partial<FilterBarProps>]>([
+    ['device fields', { deviceFields: FIELDS }],
+    ['groups', { groups: { menu: () => <button type="button">Groups</button> } }],
+  ])('with %s it keeps its buttons', (_name, more) => {
+    show({ ...none, ...more });
+    expect(get('advanced')).toBeInTheDocument();
+  });
+});

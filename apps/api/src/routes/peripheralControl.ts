@@ -26,8 +26,8 @@ import {
 import { canMutateOrgWideGovernance, hasSiteCeiling, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import {
   resolvePeripheralPolicyDeviceIds,
-  schedulePeripheralPolicyDevices,
 } from '../jobs/peripheralJobs';
+import { schedulePeripheralPolicyDevicesAfterCommit } from '../services/peripheralPolicyDelivery';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { publishEvent } from '../services/eventBus';
@@ -193,7 +193,7 @@ function resolveOrgIdForWrite(
 // Postgres RLS does NOT defend it — so a site-restricted org user must not read
 // peripheral/USB events for devices in other sites within the same org.
 // `allowedSiteIds` is only ever set for org-scope users (see permissions.ts), so
-// `orgId` is guaranteed present whenever narrowing applies. Mirrors browserSecurity.ts.
+// `orgId` is guaranteed present whenever narrowing applies. Mirrors sentinelOne.ts.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined,
@@ -420,15 +420,7 @@ async function fanOutPolicyChange(
 ): Promise<string | undefined> {
   let warning: string | undefined;
 
-  try {
-    await schedulePeripheralPolicyDevices(affectedDeviceIds, reason);
-  } catch (error) {
-    console.error(`[peripheralControl] Failed to schedule policy reconciliation for policy ${policyId}:`, error);
-    warning = combineWarning(
-      warning,
-      `reconciliation scheduling failed for ${affectedDeviceIds.length} device(s)`
-    );
-  }
+  schedulePeripheralPolicyDevicesAfterCommit(affectedDeviceIds, reason);
 
   const eventFailures: string[] = [];
   for (const targetOrgId of targetOrgIds) {

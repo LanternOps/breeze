@@ -2,5 +2,5 @@
 
 package backup
 
-// raceEnabled lets TestStreamWholeRun skip its "many" case under -race.
+// raceEnabled lets a slow test skip under -race.
 const raceEnabled = true

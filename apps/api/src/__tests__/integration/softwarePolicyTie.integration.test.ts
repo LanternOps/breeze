@@ -15,6 +15,7 @@
 import './setup';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import {
   configPolicyAssignments,
@@ -121,7 +122,14 @@ async function seedLinkedPolicy(opts: {
 }
 
 function writeParams(orgId: string, softwareName: string) {
-  return { auth: { scope: 'organization', orgId } as any, orgId, softwareName, actorUserId: null, audit: vi.fn() };
+  return { auth: { scope: 'organization', orgId, orgCondition: (column: PgColumn) => eq(column, orgId) } as any, orgId, softwareName, actorUserId: null, audit: vi.fn() };
+}
+
+/** A Deny that takes devices over: the first answer is the question, the second request says yes to it. */
+async function denyConfirmed(ctx: DbAccessContext, params: ReturnType<typeof writeParams>) {
+  const asked = await withDbAccessContext(ctx, () => denyInventorySoftware(params));
+  expect(asked).toMatchObject({ status: 409, body: { code: 'SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED' } });
+  return withDbAccessContext(ctx, () => denyInventorySoftware({ ...params, confirm: { takeover: asked.body.confirmCode as string } }));
 }
 
 async function defaultPolicy(f: Fixture, name: string) {
@@ -139,12 +147,13 @@ afterEach(async () => {
 });
 
 describe('#9635 software policy tie — live Postgres', () => {
-  it('approve then deny in the same org: deny is refused with a stable code naming the winner, and writes nothing', async () => {
+  it('an allowlist in force, then deny in the same org: deny is refused with a stable code naming the winner, and writes nothing', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
 
+    const allowlist = await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Default Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId });
     const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(approved.status).toBe(201);
+    expect(approved).toMatchObject({ status: 200, body: { policyId: allowlist.softwarePolicyId, approval: 'allowed' } });
 
     const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')));
     expect(denied.status).toBe(409);
@@ -163,7 +172,7 @@ describe('#9635 software policy tie — live Postgres', () => {
     expect(cfg).toHaveLength(0);
 
     // The allowlist really governs both devices.
-    const coverage = await withDbAccessContext(ctx, () => getSoftwarePolicyCoverage(approved.body.policyId as string));
+    const coverage = await withDbAccessContext(ctx, () => getSoftwarePolicyCoverage(allowlist.softwarePolicyId));
     expect(coverage).toMatchObject({ assignedDeviceCount: 2, appliesToDeviceCount: 2, overriddenBy: [] });
   });
 
@@ -204,8 +213,9 @@ describe('#9635 software policy tie — live Postgres', () => {
     await withSystemDbAccessContext(() => db.update(devices).set({ isEphemeral: true }).where(inArray(devices.id, f.deviceIds)));
     const ctx = orgContext(f.orgId, f.partnerId);
 
+    const allowlist = await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Default Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId });
     const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(approved.status).toBe(201);
+    expect(approved).toMatchObject({ status: 200, body: { policyId: allowlist.softwarePolicyId, approval: 'allowed' } });
 
     const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')));
     expect(denied.status).toBe(409);
@@ -222,72 +232,92 @@ describe('#9635 software policy tie — live Postgres', () => {
   it('the default config policy also assigned at a closer level still counts as ours', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
-    const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(approved.status).toBe(201);
-    // Hand-assign "Default Allowlist Config" at site level too, then point its
-    // link somewhere foreign: the next approve repoints it back, so it is ours.
+    const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    expect(denied.status).toBe(201);
+    // Hand-assign "Default Blocklist Config" at site level too, then point its
+    // link somewhere foreign: the next deny repoints it back, so it is ours.
     await withSystemDbAccessContext(async () => {
       const [cfg] = await db.select({ id: configurationPolicies.id }).from(configurationPolicies)
-        .where(and(eq(configurationPolicies.orgId, f.orgId), eq(configurationPolicies.name, 'Default Allowlist Config')));
+        .where(and(eq(configurationPolicies.orgId, f.orgId), eq(configurationPolicies.name, 'Default Blocklist Config')));
       const [device] = await db.select({ siteId: devices.siteId }).from(devices).where(eq(devices.id, f.deviceIds[0]!));
       await db.insert(configPolicyAssignments).values({ configPolicyId: cfg!.id, level: 'site', targetId: device!.siteId, priority: 0 });
       const [other] = await db.insert(softwarePolicies)
-        .values({ orgId: f.orgId, name: 'Stray', mode: 'blocklist', rules: { software: [] } })
+        .values({ orgId: f.orgId, name: 'Stray', mode: 'allowlist', rules: { software: [] } })
         .returning({ id: softwarePolicies.id });
       await db.update(configPolicyFeatureLinks).set({ featurePolicyId: other!.id })
         .where(eq(configPolicyFeatureLinks.configPolicyId, cfg!.id));
     });
 
-    const again = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Slack')));
+    const again = await denyConfirmed(ctx, writeParams(f.orgId, 'Slack'));
     expect(again.status).toBe(200);
   });
 
   it('a same-mode winner is named so the technician can add the title there instead', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
-    await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Approved Apps', mode: 'allowlist', level: 'organization', targetId: f.orgId });
+    await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Denied Apps', mode: 'blocklist', level: 'organization', targetId: f.orgId });
 
-    const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(approved.status).toBe(409);
-    expect(approved.body.code).toBe(SOFTWARE_POLICY_WOULD_NOT_APPLY);
-    expect(approved.body.sameMode).toBe(true);
-    expect(approved.body.winners).toEqual([expect.objectContaining({ name: 'Approved Apps', mode: 'allowlist' })]);
-    expect(await defaultPolicy(f, 'Default Allowlist')).toBeNull();
+    const denied = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    expect(denied.status).toBe(409);
+    expect(denied.body.code).toBe(SOFTWARE_POLICY_WOULD_NOT_APPLY);
+    expect(denied.body.sameMode).toBe(true);
+    expect(denied.body.winners).toEqual([expect.objectContaining({ name: 'Denied Apps', mode: 'blocklist' })]);
+    expect(await defaultPolicy(f, 'Default Blocklist')).toBeNull();
   });
 
   it('a lower-priority org assignment does not block: the new default outranks it, and the response says what it overrides', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
-    await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Fallback Blocklist', mode: 'blocklist', level: 'organization', targetId: f.orgId, priority: 5 });
+    await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Fallback Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId, priority: 5 });
 
-    const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(approved.status).toBe(201);
-    expect(approved.body.overrides).toEqual([
-      expect.objectContaining({ name: 'Fallback Blocklist', partnerWide: false, deviceCount: 2 }),
+    const denied = await denyConfirmed(ctx, writeParams(f.orgId, 'Zoom'));
+    expect(denied.status).toBe(201);
+    expect(denied.body.overrides).toEqual([
+      expect.objectContaining({ name: 'Fallback Allowlist', partnerWide: false, deviceCount: 2 }),
     ]);
   });
 
   it('partner-wide: an org default list overrides the partner-wide policy on the org (reported), and the partner-wide policy then shows 0 devices there', async () => {
     const f = await seed();
     const ctx = orgContext(f.orgId, f.partnerId);
-    const partnerWide = await seedLinkedPolicy({ orgId: null, partnerId: f.partnerId, name: 'MSP Blocklist', mode: 'blocklist', level: 'partner', targetId: f.partnerId });
+    const partnerWide = await seedLinkedPolicy({ orgId: null, partnerId: f.partnerId, name: 'MSP Allowlist', mode: 'allowlist', level: 'partner', targetId: f.partnerId });
 
     const before = await withDbAccessContext(ctx, () => getSoftwarePolicyCoverage(partnerWide.softwarePolicyId));
     expect(before.appliesToDeviceCount).toBe(2);
 
-    const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
-    expect(approved.status).toBe(201);
-    expect(approved.body.overrides).toEqual([
-      expect.objectContaining({ policyId: partnerWide.softwarePolicyId, name: 'MSP Blocklist', partnerWide: true, deviceCount: 2 }),
+    const denied = await denyConfirmed(ctx, writeParams(f.orgId, 'Zoom'));
+    expect(denied.status).toBe(201);
+    expect(denied.body.overrides).toEqual([
+      expect.objectContaining({ policyId: partnerWide.softwarePolicyId, name: 'MSP Allowlist', partnerWide: true, deviceCount: 2 }),
     ]);
 
     const after = await withDbAccessContext(ctx, () => getSoftwarePolicyCoverage(partnerWide.softwarePolicyId));
     expect(after.appliesToDeviceCount).toBe(0);
-    expect(after.overriddenBy).toEqual([expect.objectContaining({ name: 'Default Allowlist', deviceCount: 2 })]);
+    expect(after.overriddenBy).toEqual([expect.objectContaining({ name: 'Default Blocklist', deviceCount: 2 })]);
 
-    // A second approve on an established default list is not re-reported.
-    const again = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Slack')));
+    // A second deny on an established default list is not re-reported.
+    const again = await withDbAccessContext(ctx, () => denyInventorySoftware(writeParams(f.orgId, 'Slack')));
     expect(again.status).toBe(200);
     expect(again.body.overrides).toBeUndefined();
+  });
+
+  it('approve feeds no dead policy: it creates none, and says which policy decides the devices', async () => {
+    const f = await seed();
+    const ctx = orgContext(f.orgId, f.partnerId);
+    await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Approved Apps', mode: 'allowlist', level: 'organization', targetId: f.orgId });
+    const refused = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    expect(refused).toMatchObject({ status: 409, body: { code: 'SOFTWARE_ANSWER_NOT_STORABLE' } });
+    expect(await defaultPolicy(f, 'Default Allowlist')).toBeNull();
+
+    // A stored default list that decides no device takes the answer.
+    const stored = await seedLinkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Default Allowlist', mode: 'allowlist', level: 'organization', targetId: f.orgId, priority: 5 });
+    const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'Zoom')));
+    expect(approved).toEqual({
+      status: 200,
+      body: {
+        success: true, policyId: stored.softwarePolicyId, approval: 'allowed',
+        reach: { decidedElsewhere: 2, by: [{ name: 'Approved Apps', deviceCount: 2 }] },
+      },
+    });
   });
 });

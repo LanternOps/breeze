@@ -69,7 +69,7 @@ test.describe('Business reports — partner-owned AR aging', () => {
     const generateResponse = page.waitForResponse(
       (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith(`/reports/${reportId}/generate`),
     );
-    await reports.generate(reportId!).click();
+    await reports.generate(reportId!);
     const generated = await generateResponse;
     expect(generated.ok(), `generate → ${generated.status()} ${await generated.text()}`).toBeTruthy();
     const genBody = (await generated.json()) as { runId?: string; id?: string; data?: { runId?: string; id?: string } };
@@ -135,7 +135,7 @@ test.describe('Business reports — partner-owned AR aging', () => {
     const generateResponse = page.waitForResponse(
       (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith(`/reports/${reportId}/generate`),
     );
-    await reports.generate(reportId!).click();
+    await reports.generate(reportId!);
     const generated = await generateResponse;
     expect(generated.ok(), `generate → ${generated.status()} ${await generated.text()}`).toBeTruthy();
     const genBody = (await generated.json()) as { runId?: string; id?: string; data?: { runId?: string; id?: string } };
@@ -200,7 +200,7 @@ test.describe('Business reports — partner-owned AR aging', () => {
     const generateResponse = page.waitForResponse(
       (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith(`/reports/${reportId}/generate`),
     );
-    await reports.generate(reportId!).click();
+    await reports.generate(reportId!);
     const generated = await generateResponse;
     expect(generated.ok(), `generate → ${generated.status()} ${await generated.text()}`).toBeTruthy();
     const genBody = (await generated.json()) as { runId?: string; id?: string; data?: { runId?: string; id?: string } };
@@ -269,7 +269,7 @@ test.describe('Business reports — partner-owned AR aging', () => {
     const generateResponse = page.waitForResponse(
       (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith(`/reports/${reportId}/generate`),
     );
-    await reports.generate(reportId!).click();
+    await reports.generate(reportId!);
     const generated = await generateResponse;
     expect(generated.ok(), `generate → ${generated.status()} ${await generated.text()}`).toBeTruthy();
     const genBody = (await generated.json()) as { runId?: string; id?: string; data?: { runId?: string; id?: string } };

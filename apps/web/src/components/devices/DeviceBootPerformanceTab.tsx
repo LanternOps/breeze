@@ -21,7 +21,9 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts";
-import { formatDateTime } from "@/lib/dateTimeFormat";
+import { HistoryTable, type HistoryColumn } from "@/components/history/HistoryTable";
+import { MissingValue } from "@/components/shared/states/MissingValue";
+import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import { usePermissions } from "../../lib/permissions";
 import { formatNumber } from "@/lib/i18n/format";
@@ -79,7 +81,7 @@ function formatBootTime(seconds: number | null): string {
 function formatTimestampShort(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+  return formatDate(date, { month: "short", day: "numeric" });
 }
 
 function formatTimestampFull(value: string, timezone?: string): string {
@@ -203,6 +205,145 @@ export default function DeviceBootPerformanceTab({
     });
   })();
 
+  const missing = <MissingValue reason="notReported" />;
+  const startupColumns: HistoryColumn<StartupItem>[] = [
+    {
+      id: "name",
+      label: t("deviceBootPerformanceTab.name"),
+      sortKey: "name",
+      card: "title",
+      cell: (item) => (
+        <>
+          <p className="font-medium">{item.name}</p>
+          {item.path && (
+            <p
+              className="mt-0.5 text-xs text-muted-foreground truncate max-w-xs"
+              title={item.path}
+            >
+              {item.path}
+            </p>
+          )}
+        </>
+      ),
+    },
+    {
+      id: "type",
+      label: t("deviceBootPerformanceTab.type"),
+      cell: (item) => (
+        <span className="text-muted-foreground">
+          {formatStartupType(item.type, t)}
+        </span>
+      ),
+    },
+    {
+      id: "status",
+      label: t("deviceBootPerformanceTab.status"),
+      cell: (item) => (
+        <span
+          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${
+            item.enabled
+              ? "bg-emerald-500/20 text-emerald-700 border-emerald-500/40"
+              : "bg-muted text-muted-foreground border-muted"
+          }`}
+        >
+          {item.enabled
+            ? t("deviceBootPerformanceTab.enabled")
+            : t("deviceBootPerformanceTab.disabled")}
+        </span>
+      ),
+    },
+    {
+      id: "cpuTime",
+      label: t("deviceBootPerformanceTab.cpuTime"),
+      sortKey: "cpuTimeMs",
+      cell: (item) => (
+        <span className="text-muted-foreground">
+          {item.cpuTimeMs !== null ? `${item.cpuTimeMs}ms` : missing}
+        </span>
+      ),
+    },
+    {
+      id: "diskIO",
+      label: t("deviceBootPerformanceTab.diskIO"),
+      sortKey: "diskIoBytes",
+      cell: (item) => (
+        <span className="text-muted-foreground">
+          {item.diskIoBytes !== null ? formatBytes(item.diskIoBytes) : missing}
+        </span>
+      ),
+    },
+    {
+      id: "impact",
+      label: t("deviceBootPerformanceTab.impact"),
+      sortKey: "impactScore",
+      cell: (item) => (
+        <span
+          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${getImpactBadgeClass(item.impactScore)}`}
+        >
+          {item.impactScore ?? missing}
+        </span>
+      ),
+    },
+  ];
+  const phaseCell = (seconds: number | null) => (
+    <span className="text-muted-foreground">
+      {seconds == null ? missing : formatBootTime(seconds)}
+    </span>
+  );
+  const bootTitle = (boot: BootRecord) => {
+    const at = formatTimestampFull(boot.bootTimestamp, timezone);
+    if (!boot.startupItems?.length) return at;
+    const Chevron = expandedBootId === boot.id ? ChevronUp : ChevronDown;
+    return (
+      // The click is the one of the whole row; the button is for the keyboard.
+      <button
+        type="button"
+        aria-expanded={expandedBootId === boot.id}
+        className="inline-flex items-center gap-2 text-left max-sm:min-h-11"
+      >
+        <Chevron className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        {at}
+      </button>
+    );
+  };
+  const bootColumns: HistoryColumn<BootRecord>[] = [
+    {
+      id: "timestamp",
+      label: t("deviceBootPerformanceTab.timestamp"),
+      card: "title",
+      cell: bootTitle,
+    },
+    {
+      id: "totalTime",
+      label: t("deviceBootPerformanceTab.totalTime"),
+      cell: (boot) => (
+        <span className="font-medium">
+          {boot.totalBootSeconds == null
+            ? missing
+            : formatBootTime(boot.totalBootSeconds)}
+        </span>
+      ),
+    },
+    { id: "bios", label: "BIOS", cell: (boot) => phaseCell(boot.biosSeconds) },
+    {
+      id: "osLoader",
+      label: t("deviceBootPerformanceTab.osLoader"),
+      cell: (boot) => phaseCell(boot.osLoaderSeconds),
+    },
+    {
+      id: "desktopReady",
+      label: t("deviceBootPerformanceTab.desktopReady"),
+      cell: (boot) => phaseCell(boot.desktopReadySeconds),
+    },
+    {
+      id: "startupItems",
+      label: t("deviceBootPerformanceTab.startupItems"),
+      cell: (boot) => (
+        <span className="text-muted-foreground">{boot.startupItemCount}</span>
+      ),
+    },
+  ];
+
   const hasPhaseData = boots.some(
     (b) =>
       b.biosSeconds !== null ||
@@ -288,7 +429,7 @@ export default function DeviceBootPerformanceTab({
   return (
     <div className="space-y-6">
       {/* Header bar */}
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-lg font-semibold">
@@ -383,7 +524,7 @@ export default function DeviceBootPerformanceTab({
       )}
 
       {/* Boot time trend chart */}
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
         <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t("deviceBootPerformanceTab.bootTimeTrend")}
         </h3>
@@ -444,7 +585,7 @@ export default function DeviceBootPerformanceTab({
                   stackId="phases"
                   stroke="#3b82f6"
                   fill="url(#osLoaderGrad)"
-                  name="OS Loader"
+                  name={t("deviceBootPerformanceTab.osLoader")}
                 />
                 <Area
                   type="monotone"
@@ -452,7 +593,7 @@ export default function DeviceBootPerformanceTab({
                   stackId="phases"
                   stroke="#22c55e"
                   fill="url(#desktopGrad)"
-                  name="Desktop Ready"
+                  name={t("deviceBootPerformanceTab.desktopReady")}
                 />
                 <Line
                   type="monotone"
@@ -461,7 +602,7 @@ export default function DeviceBootPerformanceTab({
                   strokeWidth={2}
                   strokeDasharray="5 5"
                   dot={false}
-                  name="Total"
+                  name={t("deviceBootPerformanceTab.totalTime")}
                 />
               </AreaChart>
             ) : (
@@ -507,278 +648,98 @@ export default function DeviceBootPerformanceTab({
 
       {/* Startup items table (most recent boot) */}
       {boots[0]?.startupItems?.length > 0 && (
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
           <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
             {t("deviceBootPerformanceTab.startupItemsLatestBoot")}{" "}
           </h3>
-          <div className="max-h-96 overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-card">
-                <tr className="border-b text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  <th className="pb-2 pr-4">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("name")}
-                      className="inline-flex items-center gap-1 hover:text-foreground"
-                    >
-                      {t("deviceBootPerformanceTab.name")}{" "}
-                      {sortField === "name" &&
-                        (sortDir === "asc" ? (
-                          <ChevronUp className="h-3 w-3" />
-                        ) : (
-                          <ChevronDown className="h-3 w-3" />
-                        ))}
-                    </button>
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("deviceBootPerformanceTab.type")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("deviceBootPerformanceTab.status")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("cpuTimeMs")}
-                      className="inline-flex items-center gap-1 hover:text-foreground"
-                    >
-                      {t("deviceBootPerformanceTab.cpuTime")}{" "}
-                      {sortField === "cpuTimeMs" &&
-                        (sortDir === "asc" ? (
-                          <ChevronUp className="h-3 w-3" />
-                        ) : (
-                          <ChevronDown className="h-3 w-3" />
-                        ))}
-                    </button>
-                  </th>
-                  <th className="pb-2 pr-4">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("diskIoBytes")}
-                      className="inline-flex items-center gap-1 hover:text-foreground"
-                    >
-                      {t("deviceBootPerformanceTab.diskIO")}{" "}
-                      {sortField === "diskIoBytes" &&
-                        (sortDir === "asc" ? (
-                          <ChevronUp className="h-3 w-3" />
-                        ) : (
-                          <ChevronDown className="h-3 w-3" />
-                        ))}
-                    </button>
-                  </th>
-                  <th className="pb-2">
-                    <button
-                      type="button"
-                      onClick={() => handleSort("impactScore")}
-                      className="inline-flex items-center gap-1 hover:text-foreground"
-                    >
-                      {t("deviceBootPerformanceTab.impact")}{" "}
-                      {sortField === "impactScore" &&
-                        (sortDir === "asc" ? (
-                          <ChevronUp className="h-3 w-3" />
-                        ) : (
-                          <ChevronDown className="h-3 w-3" />
-                        ))}
-                    </button>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedStartupItems.map((item) => (
-                  <tr key={item.itemId} className="border-b last:border-0">
-                    <td className="py-2.5 pr-4">
-                      <p className="font-medium">{item.name}</p>
-                      {item.path && (
-                        <p
-                          className="mt-0.5 text-xs text-muted-foreground truncate max-w-xs"
-                          title={item.path}
-                        >
-                          {item.path}
-                        </p>
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-4 text-muted-foreground">
-                      {formatStartupType(item.type, t)}
-                    </td>
-                    <td className="py-2.5 pr-4">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${
-                          item.enabled
-                            ? "bg-emerald-500/20 text-emerald-700 border-emerald-500/40"
-                            : "bg-muted text-muted-foreground border-muted"
-                        }`}
-                      >
-                        {item.enabled
-                          ? t("deviceBootPerformanceTab.enabled")
-                          : t("deviceBootPerformanceTab.disabled")}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-4 text-muted-foreground">
-                      {item.cpuTimeMs !== null
-                        ? `${item.cpuTimeMs}ms`
-                        : t("deviceBootPerformanceTab.text")}
-                    </td>
-                    <td className="py-2.5 pr-4 text-muted-foreground">
-                      {item.diskIoBytes !== null
-                        ? formatBytes(item.diskIoBytes)
-                        : t("deviceBootPerformanceTab.text")}
-                    </td>
-                    <td className="py-2.5">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${getImpactBadgeClass(item.impactScore)}`}
-                      >
-                        {item.impactScore !== null
-                          ? item.impactScore
-                          : t("deviceBootPerformanceTab.text")}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <HistoryTable
+            label={t("deviceBootPerformanceTab.startupItemsLatestBoot")}
+            columns={startupColumns}
+            rows={sortedStartupItems}
+            getRowId={(item) => item.itemId}
+            total={sortedStartupItems.length}
+            sort={{ key: sortField, dir: sortDir }}
+            onSort={(key) => handleSort(key as SortField)}
+            onSortChange={(sort) => {
+              setSortField((sort?.key ?? "impactScore") as SortField);
+              setSortDir(sort?.dir ?? "desc");
+            }}
+            scrollBox="low"
+            // Another list stands below this one: on a phone it keeps its box too.
+            className="max-sm:max-h-96 max-sm:overflow-y-auto"
+            testId="startup-items"
+          />
         </div>
       )}
 
       {/* Boot history table */}
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      <div className="rounded-lg border bg-card p-6 shadow-xs max-md:p-4">
         <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           {t("deviceBootPerformanceTab.bootHistory")}
         </h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                <th className="pb-2 pr-4">
-                  {t("deviceBootPerformanceTab.timestamp")}
-                </th>
-                <th className="pb-2 pr-4">
-                  {t("deviceBootPerformanceTab.totalTime")}
-                </th>
-                <th className="pb-2 pr-4">BIOS</th>
-                <th className="pb-2 pr-4">
-                  {t("deviceBootPerformanceTab.osLoader")}
-                </th>
-                <th className="pb-2 pr-4">
-                  {t("deviceBootPerformanceTab.desktopReady")}
-                </th>
-                <th className="pb-2">
-                  {t("deviceBootPerformanceTab.startupItems")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {boots.map((boot) => (
-                <BootHistoryRow
-                  key={boot.id}
-                  boot={boot}
-                  timezone={timezone}
-                  expanded={expandedBootId === boot.id}
-                  onToggle={() =>
-                    setExpandedBootId(
-                      expandedBootId === boot.id ? null : boot.id,
-                    )
-                  }
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <HistoryTable
+          label={t("deviceBootPerformanceTab.bootHistory")}
+          columns={bootColumns}
+          rows={boots}
+          getRowId={(boot) => boot.id}
+          total={boots.length}
+          onRowClick={(id) => setExpandedBootId(expandedBootId === id ? null : id)}
+          renderDetail={(boot) =>
+            expandedBootId === boot.id && boot.startupItems?.length > 0 ? (
+              <TopStartupItems items={boot.startupItems} />
+            ) : null
+          }
+          testId="boot-history"
+        />
       </div>
     </div>
   );
 }
 
-function BootHistoryRow({
-  boot,
-  timezone,
-  expanded,
-  onToggle,
-}: {
-  boot: BootRecord;
-  timezone?: string;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
+/** What an opened boot shows: the items that took the most of it. */
+function TopStartupItems({ items }: { items: StartupItem[] }) {
   const { t } = useTranslation("devices");
-  const topItems = [...(boot.startupItems ?? [])]
+  const topItems = [...items]
     .sort((a, b) => (b.impactScore ?? 0) - (a.impactScore ?? 0))
     .slice(0, 10);
 
   return (
-    <>
-      <tr
-        className="border-b cursor-pointer hover:bg-muted/50 transition-colors"
-        onClick={onToggle}
-      >
-        <td className="py-2.5 pr-4">
-          <div className="flex items-center gap-2">
-            {boot.startupItems?.length > 0 &&
-              (expanded ? (
-                <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-              ))}
-            {formatTimestampFull(boot.bootTimestamp, timezone)}
-          </div>
-        </td>
-        <td className="py-2.5 pr-4 font-medium">
-          {formatBootTime(boot.totalBootSeconds)}
-        </td>
-        <td className="py-2.5 pr-4 text-muted-foreground">
-          {formatBootTime(boot.biosSeconds)}
-        </td>
-        <td className="py-2.5 pr-4 text-muted-foreground">
-          {formatBootTime(boot.osLoaderSeconds)}
-        </td>
-        <td className="py-2.5 pr-4 text-muted-foreground">
-          {formatBootTime(boot.desktopReadySeconds)}
-        </td>
-        <td className="py-2.5 text-muted-foreground">
-          {boot.startupItemCount}
-        </td>
-      </tr>
-      {expanded && topItems.length > 0 && (
-        <tr>
-          <td colSpan={6} className="bg-muted/30 px-4 py-3">
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {t("deviceBootPerformanceTab.top")} {topItems.length}{" "}
-              {t("deviceBootPerformanceTab.startupItemsByImpact")}{" "}
-            </p>
-            <div className="grid gap-1">
-              {topItems.map((item) => (
-                <div
-                  key={item.itemId}
-                  className="flex items-center justify-between rounded-md bg-background px-3 py-1.5 text-xs"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="font-medium">{item.name}</span>
-                    <span className="text-muted-foreground">
-                      {formatStartupType(item.type, t)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-4 text-muted-foreground">
-                    {item.cpuTimeMs !== null && (
-                      <span>
-                        {item.cpuTimeMs}
-                        {t("deviceBootPerformanceTab.msCpu")}
-                      </span>
-                    )}
-                    {item.diskIoBytes !== null && (
-                      <span>{formatBytes(item.diskIoBytes)}</span>
-                    )}
-                    <span
-                      className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-xs font-semibold ${getImpactBadgeClass(item.impactScore)}`}
-                    >
-                      {item.impactScore ?? "—"}
-                    </span>
-                  </div>
-                </div>
-              ))}
+    <div className="py-1.5 wrap-anywhere">
+      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {t("deviceBootPerformanceTab.top")} {topItems.length}{" "}
+        {t("deviceBootPerformanceTab.startupItemsByImpact")}{" "}
+      </p>
+      <div className="grid gap-1">
+        {topItems.map((item) => (
+          <div
+            key={item.itemId}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md bg-background px-3 py-1.5 text-xs"
+          >
+            <div className="flex items-center gap-3">
+              <span className="font-medium">{item.name}</span>
+              <span className="text-muted-foreground">
+                {formatStartupType(item.type, t)}
+              </span>
             </div>
-          </td>
-        </tr>
-      )}
-    </>
+            <div className="flex items-center gap-4 text-muted-foreground">
+              {item.cpuTimeMs !== null && (
+                <span>
+                  {item.cpuTimeMs}
+                  {t("deviceBootPerformanceTab.msCpu")}
+                </span>
+              )}
+              {item.diskIoBytes !== null && (
+                <span>{formatBytes(item.diskIoBytes)}</span>
+              )}
+              <span
+                className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-xs font-semibold ${getImpactBadgeClass(item.impactScore)}`}
+              >
+                {item.impactScore ?? <MissingValue reason="notReported" />}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

@@ -1,10 +1,18 @@
 import { useTranslation } from 'react-i18next';
+import { TargetCountText } from '../../filters/TargetCount';
 import type { TargetDeviceCount } from './useTargetDeviceCount';
 
 /** The review step's line under a group, filter or all-devices target. */
 export function TargetDeviceCountLine({ state, onRetry }: { state: TargetDeviceCount; onRetry: () => void }) {
   const { t } = useTranslation('policies');
   if (state.status === 'idle') return null;
+  if (state.status === 'refused') {
+    return (
+      <p role="alert" className="mt-1 text-xs text-destructive">
+        <TargetCountText count={state.count} />
+      </p>
+    );
+  }
   if (state.status === 'error') {
     return (
       <p role="alert" className="mt-1 text-xs text-destructive">

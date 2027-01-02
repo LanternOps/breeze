@@ -54,6 +54,9 @@ export default defineConfig({
       'astro:middleware': fileURLToPath(
         new URL('./src/__mocks__/astro-middleware.ts', import.meta.url)
       ),
+      '@sentry/astro': fileURLToPath(
+        new URL('./src/__mocks__/sentry-astro.ts', import.meta.url)
+      ),
     }
   },
   test: {
@@ -63,6 +66,7 @@ export default defineConfig({
     setupFiles: ['src/__tests__/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     passWithNoTests: true,
+    testTimeout: 15_000, // room for the waits set in src/__tests__/setup.ts
     // Reset mock call history + restore spied implementations between tests so a
     // stub one test sets (e.g. fetchWithAuth.mockResolvedValue) can't leak into
     // the next and break it. Without this the suite has order-dependent

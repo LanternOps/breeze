@@ -55,70 +55,14 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approveSelected": "Seçileni onayla ({{count}})",
-      "approving": "Onaylanıyor...",
-      "clearAll": "Tümünü temizle",
-      "clearSelection": "Seçimi temizle",
-      "deselectAllVisible": "Tüm görünürlerin seçimini kaldır",
-      "dismissSelected": "Seçileni reddet ({{count}})",
-      "dismissing": "Kapatılıyor...",
-      "selectAllVisible": "Görünenlerin tümünü seç",
-      "selectAllVisibleAssets": "Tüm görünür varlıkları seç",
-      "selectAsset": "Varlık seçin {{asset}}",
       "viewDetails": "Ayrıntıları görüntüle"
-    },
-    "columns": {
-      "approval": "Onay",
-      "host": "Sunucu",
-      "lastSeen": "Son Görülme"
-    },
-    "description": "Ortamınızda tespit edilen varlıkları inceleyin.",
-    "search": "Ad, IP veya MAC adresi ara",
-    "empty": "Henüz hiçbir öğe keşfedilmedi.",
-    "emptyFiltered": "Mevcut filtrelerle eşleşen öğe yok.",
-    "errors": {
-      "approve": "Varlık onaylanamadı",
-      "bulkApprove": "Seçilen varlıklar onaylanamadı",
-      "bulkApproveUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların onaylanıp onaylanmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
-      "bulkDismiss": "Seçilen öğeler kapatılamadı",
-      "bulkDismissUnknown": "Breeze net bir yanıt alamadı; bu nedenle seçilen varlıkların yok sayılıp sayılmadığı bilinmiyor. Liste yeniden okunuyor: Tekrar denemeden önce listeyi kontrol edin.",
-      "dismiss": "Öğe kapatılamadı",
-      "fetch": "Keşfedilen öğeler getirilemedi",
-      "generic": "Bir hata oluştu"
-    },
-    "filters": {
-      "profile": "Profil",
-      "subnet": "Alt ağ",
-      "noAddress": "Adres yok",
-      "otherSubnets": "Diğer alt ağlar"
-    },
-    "loading": "Keşfedilen varlıklar yükleniyor...",
-    "monitored": "İzlendi",
-    "neverSeen": "Kayıtlı görülme yok",
-    "tooManySelected": "Tek seferde en fazla {{limit}} varlık değiştirilebilir. {{count}} varlık seçili.",
-    "toasts": {
-      "approved": "{{count}} varlık onaylandı",
-      "approved_one": "{{count}} varlık onaylandı",
-      "approved_other": "{{count}} varlık onaylandı",
-      "approvedSome": "{{total}} varlıktan {{changed}} tanesi onaylandı. Diğerleri değiştirilmedi.",
-      "approvedUncounted": "Seçilen varlıklar onaylandı",
-      "dismissed": "{{count}} varlık yok sayıldı",
-      "dismissed_one": "{{count}} varlık yok sayıldı",
-      "dismissed_other": "{{count}} varlık yok sayıldı",
-      "dismissedSome": "{{total}} varlıktan {{changed}} tanesi yok sayıldı. Diğerleri değiştirilmedi.",
-      "dismissedUncounted": "Seçilen varlıklar yok sayıldı"
-    },
-    "title": "Keşfedilen Varlıklar",
-    "tryAgain": "Tekrar deneyin",
-    "agentInstalled": "Ajan"
+    }
   },
   "discoveryJobList": {
     "actions": {
       "assets": "Varlıklar",
       "cancelJob": "İşi iptal et",
       "cancelScanOf": "{{name}} taramasını iptal et",
-      "clearAll": "Tümünü temizle",
-      "clearFilter": "Filtreyi temizle",
       "viewDiscoveredAssets": "Keşfedilen varlıkları görüntüleyin"
     },
     "columns": {
@@ -138,20 +82,20 @@
       "keep": "Taramaya devam et"
     },
     "description": "Çalışan ve planlanmış taramaları izleyin.",
+    "object": "keşif işleri",
+    "search": "Profil adına göre ara",
     "empty": "Henüz keşif işi yok.",
     "emptyForProfile": "Bu profil için henüz iş yok.",
-    "emptyFiltered": "Geçerli filtrelerle eşleşen iş yok.",
     "subnetUnknown": "Profiller yüklenemedi, bu nedenle bu alt ağın işleri bilinmiyor.",
+    "filterNotHere": "Keşif işleri buna göre filtrelenemez",
     "errors": {
       "cancelNamed": "\"{{name}}\" taraması iptal edilemedi",
       "fetch": "Keşif işleri getirilemedi",
       "generic": "Bir hata oluştu"
     },
-    "filteredByProfile": "Profile göre filtrelendi:",
     "filters": {
       "subnet": "Alt ağ"
     },
-    "loading": "Keşif işleri yükleniyor...",
     "toasts": {
       "cancelled": "\"{{name}}\" taraması iptal edildi"
     },
@@ -164,7 +108,6 @@
       "pending": "Beklemede"
     },
     "title": "Keşif İşleri",
-    "tryAgain": "Tekrar deneyin",
     "unknownProfile": "Bilinmeyen profil",
     "profileNameUnavailable": "Profil adı kullanılamıyor"
   },
@@ -409,7 +352,6 @@
       "runProfile": "Çalıştır {{name}}",
       "running": "Çalışıyor...",
       "runningProfile": "Çalışıyor {{name}}",
-      "showAll": "Tüm profilleri göster",
       "viewJobs": "İşleri görüntüle"
     },
     "columns": {
@@ -423,12 +365,13 @@
     "configuredCount_other": "{{count}} profil yapılandırıldı",
     "empty": "Henüz keşif profili yok. Taramaya başlamak için ilk profilinizi oluşturun.",
     "emptySite": "Bu sitenin keşif profili yok. Diğer sitelerin profillerini görmek için site filtresini kaldırın.",
+    "filterNotHere": "Keşif profilleri buna göre filtrelenemez",
     "lastRun": "Son çalıştırma {{time}}",
-    "loading": "Keşif profilleri yükleniyor...",
     "nextRun": "Sonraki: {{time}}",
     "notRunYet": "Henüz çalıştırılmadı",
-    "onlyProfile": "Yalnızca {{name}} profili gösteriliyor.",
+    "object": "keşif profilleri",
     "profileNotListed": "Açtığınız profil bu listede yok. Silinmiş veya başka bir siteye ait olabilir.",
+    "search": "Ada veya alt ağa göre ara",
     "scheduleHint": "Programlar otomatik olarak veya isteğe bağlı olarak çalıştırılır",
     "status": {
       "active": "Aktif",
@@ -436,8 +379,7 @@
       "draft": "Taslak",
       "error": "Hata"
     },
-    "title": "Keşif Profilleri",
-    "tryAgain": "Tekrar deneyin"
+    "title": "Keşif Profilleri"
   },
   "networkBaselinesPanel": {
     "actions": {
@@ -483,6 +425,7 @@
       "update": "Taban çizgisi güncellenemedi"
     },
     "everyHoursShort": "Her {{count}}h",
+    "filterNotHere": "Ağ taban çizgileri buna göre filtrelenemez",
     "fields": {
       "alertSettings": "Uyarı Ayarları",
       "enableScheduledScans": "Zamanlanmış taramaları etkinleştir",
@@ -496,7 +439,6 @@
       "editTitle": "Temel Çizgiyi Düzenle",
       "immutableHint": "Site ve alt ağ oluşturulduktan sonra değiştirilemez."
     },
-    "loading": "Ağ taban çizgileri yükleniyor...",
     "messages": {
       "created": "Temel oluşturuldu.",
       "deleted": "Temel çizgi silindi {{subnet}}.",
@@ -505,14 +447,21 @@
       "updated": "Temel ayarlar güncellendi."
     },
     "next": "Sonraki: {{time}}",
+    "object": "ağ taban çizgileri",
     "shownOf": "{{total}} taban çizgisinden {{shown}} tanesi gösteriliyor",
     "shownMore": "{{shown}} taban çizgisi gösteriliyor, daha fazlası var",
+    "sortNeedsAll": "Sıralamak için tüm taban çizgilerini yükleyin.",
+    "listIsCut": "Bu liste tam değil. Arama yalnızca şimdiye kadar yüklenen taban çizgilerini kapsar.",
+    "noLoadedMatch": "Yüklenen taban çizgilerinin hiçbiri eşleşmiyor",
+    "pagerCountsLoaded": "Sayfa numaraları ve toplamlar yalnızca yüklenen taban çizgilerini sayar.",
     "options": {
       "selectSite": "Siteyi seçin"
     },
     "paused": "Duraklatıldı",
     "scheduleBlocked": "Yinelenen tarama duraklatıldı: yeniden onay gerekiyor",
+    "search": "Alt ağa veya siteye göre ara",
     "permissionManage": "Sunucu son değişikliği reddetti; bu nedenle taban çizgisi oluşturma, düzenleme, çalıştırma ve silme burada kapatıldı. Rolünüzün cihazları değiştirme izni olmayabilir.",
+    "switchedOff": "Kapalı: sunucu son değişikliği reddetti",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -588,17 +537,19 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Teşekkürler",
-      "allBaselines": "Tüm değişiklikleri göster",
-      "acknowledgeSelected": "Seçileni Onayla",
       "acknowledging": "Teşekkür ediyorum...",
       "details": "Ayrıntılar",
       "goToProfiles": "Profillere Git",
       "link": "Bağlantı",
-      "resetFilters": "Filtreleri sıfırla",
       "clearFilters": "Filtreleri temizle",
       "loadMore": "Daha fazla yükle",
       "loadingMore": "Daha fazlası yükleniyor...",
       "showAcknowledged": "Onaylananları da göster"
+    },
+    "acknowledgeQuestion": {
+      "title": "İşaretli olayları onayla ({{count}})",
+      "message": "Onaylandı olarak işaretlenir ve onaylanmamış olaylar listesinden çıkarlar. Bu işlem burada geri alınamaz.",
+      "note": "Hepsi için not (isteğe bağlı)"
     },
     "columns": {
       "detected": "Algılandı",
@@ -606,6 +557,8 @@
       "linkedDevice": "Bağlantılı Cihaz"
     },
     "description": "Keşif profillerindeki ağ değişikliği olaylarını inceleyin ve önceliklendirin.",
+    "object": "ağ değişiklikleri",
+    "filterNotHere": "Ağ değişiklikleri buna göre filtrelenemez",
     "empty": {
       "alertingDisabled": "Keşif taramaları, keşif profilinde Uyarı etkinleştirilene kadar değişiklikleri kaydetmez.",
       "enableAlerting": "Uyarıyı Etkinleştir",
@@ -622,19 +575,20 @@
       "acknowledgeSelected": "Seçilen etkinlikler onaylanamadı",
       "linkDevice": "Cihaz bağlanamadı",
       "loadChanges": "Ağ değişiklikleri yüklenemedi",
-      "loadDevices": "Cihazlar yüklenemedi",
-      "loadMetadata": "Ağ meta verileri yüklenemedi",
       "loadProfileFilters": "Profil filtreleri yüklenemedi",
       "loadMore": "Sonraki olaylar yüklenemedi"
     },
     "eventsLoaded": "{{count}} olaylar yüklendi",
+    "pagerCountsLoaded": "Sayfa numaraları ve toplamlar yalnızca yüklenen olayları sayar.",
     "fields": {
-      "acknowledged": "Onaylandı",
+      "baseline": "Taban çizgisi",
       "eventType": "Etkinlik Türü",
       "profile": "Profil",
-      "since": "O zamandan beri"
+      "since": "Başlangıç"
     },
-    "loading": "Ağ değişiklikleri yükleniyor...",
+    "sinceTime": "{{time}} tarihinden beri",
+    "oneBaseline": "Tek bir taban çizgisinin değişiklikleri",
+    "beingRead": "Bu filtrenin olayları hâlâ yükleniyor",
     "messages": {
       "acknowledgedCount": "{{count}} olay(lar) onaylandı.",
       "deviceLinked": "Cihaz bağlandı.",
@@ -642,19 +596,11 @@
     },
     "noMac": "MAC yok",
     "notLinked": "Bağlantılı değil",
-    "onlyBaseline": "Yalnızca {{subnet}} taban çizgisinin değişiklikleri gösteriliyor.",
-    "onlyOneBaseline": "Yalnızca bir taban çizgisinin değişiklikleri gösteriliyor.",
     "options": {
-      "allProfiles": "Tüm profiller",
-      "allSites": "Tüm siteler",
-      "allTypes": "Tüm türler"
+      "allSites": "Tüm siteler"
     },
     "permissionAcknowledge": "Sunucu son onayı reddetti; bu nedenle onaylama burada kapatıldı. Rolünüzün uyarıları onaylama izni olmayabilir.",
     "permissionLink": "Sunucu cihazı bağlamayı reddetti; bu nedenle bağlama burada kapatıldı. Rolünüzün cihazları değiştirme izni olmayabilir.",
-    "placeholders": {
-      "bulkNotes": "İsteğe bağlı toplu onay notları"
-    },
-    "selectedUnacknowledged": "{{count}} onaylanmamış etkinlik(ler) seçildi",
     "status": {
       "acknowledged": "Onaylandı",
       "unacknowledged": "Onaylanmadı"

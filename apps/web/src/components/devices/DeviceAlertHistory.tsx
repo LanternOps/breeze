@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2, XCircle } from "lucide-react";
+import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2, Ticket, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchAndApplyPreferences, fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import HashLink from "../shared/HashLink";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { usePermissions } from "../../lib/permissions";
 import { useAlertActions } from "../alerts/useAlertActions";
 import AlertActionDialogs from "../alerts/AlertActionDialogs";
-import { severityConfig, type AlertSeverity } from "../alerts/alertConfig";
+import { isOpenTicketStatus, severityConfig, statusConfig, type AlertSeverity, type AlertStatus } from "../alerts/alertConfig";
+import AlertStaleNote, { type AlertStaleFields } from "../alerts/AlertStaleNote";
 import AlertSuppressedUntil from "../alerts/AlertSuppressedUntil";
+import AlertVerdictBadge, { submitVerdictFeedback } from "../alerts/AlertVerdictBadge";
+import CreateTicketFromAlertDialog from "../alerts/CreateTicketFromAlertDialog";
 import ResolveButton from "../alerts/ResolveButton";
-import { useTabFilters } from "./useTabFilters";
+import type { AlertAiVerdictSummaryDto } from "@breeze/shared";
+import { useOrgStore } from "../../stores/orgStore";
+import { MAX_TAB_ROWS, TAB_ROWS_STEP, tabRowsWanted, useTabFilters } from "./useTabFilters";
 
-type AlertItem = {
+type AlertItem = AlertStaleFields & {
   id?: string;
   title?: string;
   severity?: string;
@@ -25,6 +31,8 @@ type AlertItem = {
   createdAt?: string;
   timestamp?: string;
   suppressedUntil?: string | null;
+  // Only GET /alerts, which a severity is asked of, sends this and the stale fields.
+  aiVerdict?: AlertAiVerdictSummaryDto | null;
 };
 
 type DeviceAlertHistoryProps = {
@@ -38,7 +46,9 @@ type DeviceAlertHistoryProps = {
 
 /** The statuses the route can be asked for. */
 const STATUSES = ["active", "acknowledged", "resolved", "dismissed"] as const;
-const PAGE = 50;
+const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+/** The most rows GET /alerts gives at a time. */
+const LIST_PAGE = 100;
 
 /** How far the clock of a zone is ahead of UTC at a moment, in ms. */
 function zoneOffset(at: number, timeZone: string): number {
@@ -61,6 +71,9 @@ function dayBound(day: string, edge: "start" | "end", timeZone: string): string 
 }
 
 type ActionableItem = { id: string; title: string; status: string };
+type LinkedTicket = { internalNumber: string | null; status: string };
+
+const ROW_BUTTON = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground";
 
 function formatDateTime(value: string | undefined, timezone: string | undefined, missing: string) {
   if (!value) return missing;
@@ -79,18 +92,43 @@ export default function DeviceAlertHistory({
 }: DeviceAlertHistoryProps) {
   const { t } = useTranslation("devices");
   const { t: ta } = useTranslation("alerts");
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
+  const recordFetch = useRecordFetch();
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can("alerts", "acknowledge");
   const canWrite = can("alerts", "write");
+  // Only GET /alerts takes a severity, and it asks for this permission.
+  const canRead = can("alerts", "read");
+  // What POST /ai/agents/verdicts/:id/feedback asks for.
+  const canVote = can("ai_agents", "read");
+  // As on the Alerts list: only while Breeze itself keeps the tickets.
+  const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
+  const canCreateTicket = serviceManagementMode === "native" && can("tickets", "write");
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState(false);
   const [siteTimezone, setSiteTimezone] = useState<string | undefined>(
     timezone,
   );
-  const [filters, setFilters] = useTabFilters("alerts", { alertStatus: "", alertFrom: "", alertTo: "" });
+  const [filters, setFilters] = useTabFilters("alerts", {
+    alertStatus: "", alertFrom: "", alertTo: "", alertSeverity: "", alertRows: "",
+  });
   const status = STATUSES.find((s) => s === filters.alertStatus) ?? "";
+  const severityWanted = SEVERITIES.find((s) => s === filters.alertSeverity) ?? "";
+  const severity = canRead ? severityWanted : "";
+  // The link names a severity, and whether it may be asked for is not known yet.
+  const [permissionsFailed, setPermissionsFailed] = useState(false);
+  const undecided = severityWanted !== "" && permissions === undefined && !permissionsFailed;
+  // The shell reads them once for a session; a filter that waits for them asks itself.
+  useEffect(() => {
+    if (!undecided) return;
+    let left = false;
+    void fetchAndApplyPreferences().then(() => {
+      if (!left) setPermissionsFailed(true);
+    });
+    return () => { left = true; };
+  }, [undecided]);
+  const size = tabRowsWanted(filters.alertRows);
   // A day is asked for once it is whole and applied; until then it is only typed.
   const [startDateInput, setStartDateInput] = useState("");
   const [endDateInput, setEndDateInput] = useState("");
@@ -98,7 +136,6 @@ export default function DeviceAlertHistory({
     setStartDateInput(filters.alertFrom);
     setEndDateInput(filters.alertTo);
   }, [filters.alertFrom, filters.alertTo]);
-  const [size, setSize] = useState(PAGE);
   const [more, setMore] = useState(false);
   // "Show more" is being read: the rows stay on the page.
   const [growing, setGrowing] = useState(false);
@@ -126,19 +163,43 @@ export default function DeviceAlertHistory({
     async (opts?: { silent?: boolean }) => {
       const read = ++newestRead.current;
       if (!opts?.silent) setLoading(true);
-      if (!opts?.silent) setError(undefined);
+      if (!opts?.silent) setError(false);
       if (!opts?.silent) setMoreFailed(false);
       const grows = growingRef.current;
       try {
-        // One more than is shown tells whether there are older ones.
-        const params = new URLSearchParams({ limit: String(size + 1) });
+        const params = new URLSearchParams();
         if (status) params.set("status", status);
         if (start) params.set("startDate", start);
         if (end) params.set("endDate", end);
+        if (severity) {
+          const found = new Map<string, AlertItem>();
+          let total = 0;
+          for (let page = 1; page === 1 || (found.size < size && (page - 1) * LIST_PAGE < total); page++) {
+            const query = new URLSearchParams({ deviceId, severity });
+            params.forEach((value, key) => query.set(key, value));
+            query.set("page", String(page));
+            query.set("limit", String(Math.min(size, LIST_PAGE)));
+            const response = await recordFetch(`/alerts?${query}`);
+            if (!response.ok) throw new Error(`GET /alerts answered ${response.status}`);
+            const json = await response.json();
+            if (read !== newestRead.current) return;
+            const listed = json?.data as (AlertItem & { id: string; triggeredAt?: string })[];
+            total = Number(json?.pagination?.total ?? 0);
+            // The time of an alert on this tab is the time it was raised.
+            for (const row of listed) found.set(row.id, { ...row, createdAt: row.triggeredAt ?? row.createdAt });
+            if (listed.length === 0) break;
+          }
+          setAlerts([...found.values()].slice(0, size));
+          setMore(total > size);
+          setMoreFailed(false);
+          return;
+        }
+        // One more than is shown tells whether there are older ones.
+        params.set("limit", String(size + 1));
         const response = await fetchWithAuth(
           `/devices/${deviceId}/alerts?${params}`,
         );
-        if (!response.ok) throw new Error("Failed to fetch alert history");
+        if (!response.ok) throw new Error(`GET /devices/:id/alerts answered ${response.status}`);
         const json = await response.json();
         if (read !== newestRead.current) return;
         const payload = json?.data ?? json;
@@ -164,11 +225,8 @@ export default function DeviceAlertHistory({
           setMoreFailed(true);
           return;
         }
-        setError(
-          err instanceof Error
-            ? err.message
-            : t("deviceAlertHistory.failedToFetchAlertHistory"),
-        );
+        console.error("[device-alerts] alerts could not be read", err);
+        setError(true);
       } finally {
         if (read === newestRead.current) {
           setLoading(false);
@@ -176,14 +234,16 @@ export default function DeviceAlertHistory({
         }
       }
     },
-    [start, end, status, size, deviceId],
+    [start, end, status, severity, size, deviceId],
   );
 
   // Other alerts are wanted: the rows on the page are no part of the answer.
-  useEffect(() => grow(false), [start, end, status, deviceId]);
+  useEffect(() => grow(false), [start, end, status, severity, deviceId]);
   useEffect(() => {
-    fetchAlerts();
-  }, [fetchAlerts]);
+    // The address is read after the first draw: that first read is not the answer.
+    if (undecided) newestRead.current++;
+    else void fetchAlerts();
+  }, [fetchAlerts, undecided]);
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
@@ -198,19 +258,50 @@ export default function DeviceAlertHistory({
     patchAlert,
   });
 
+  // A ticket from a row. The dialog opens with the answer, so it can say that one
+  // is already open, or that this could not be checked.
+  const [rowTicket, setRowTicket] = useState<{ alert: ActionableItem; severity: string; open: LinkedTicket | null; checkFailed: boolean } | null>(null);
+  const newestRowTicket = useRef(0);
+  const requestTicket = async (alert: ActionableItem, severity: string) => {
+    const request = ++newestRowTicket.current;
+    let open: LinkedTicket | null = null;
+    let checkFailed = false;
+    try {
+      const response = await recordFetch(`/alerts/${alert.id}/tickets`);
+      if (!response.ok) throw new Error(`GET /alerts/:id/tickets answered ${response.status}`);
+      const linked = (await response.json())?.data as LinkedTicket[];
+      open = linked.find((ticket) => isOpenTicketStatus(ticket.status)) ?? null;
+    } catch (err) {
+      console.error("[device-alerts] linked tickets could not be read", err);
+      checkFailed = true;
+    }
+    if (request === newestRowTicket.current) setRowTicket({ alert, severity, open, checkFailed });
+  };
+  // Not offered any more, so not finished either, and not back when it is offered again.
+  useEffect(() => {
+    if (canCreateTicket) return;
+    newestRowTicket.current += 1;
+    setRowTicket(null);
+  }, [canCreateTicket]);
+  // A form or an answer still to come would name an alert of the device before.
+  useEffect(() => () => {
+    newestRowTicket.current += 1;
+    setRowTicket(null);
+  }, [deviceId]);
+
   const visibleAlerts = useMemo(() => {
     if (!limit) return alerts;
     return alerts.slice(0, limit);
   }, [alerts, limit]);
 
-  const handleApply = () => setFilters({ alertFrom: startDateInput, alertTo: endDateInput });
+  const handleApply = () => setFilters({ alertFrom: startDateInput, alertTo: endDateInput, alertRows: "" });
 
   const handleClear = () => {
     setStartDateInput("");
     setEndDateInput("");
-    setFilters({ alertStatus: "", alertFrom: "", alertTo: "" });
+    setFilters({ alertStatus: "", alertFrom: "", alertTo: "", alertSeverity: "", alertRows: "" });
   };
-  const filtered = Boolean(status || filters.alertFrom || filters.alertTo);
+  const filtered = Boolean(status || severity || filters.alertFrom || filters.alertTo);
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -229,7 +320,7 @@ export default function DeviceAlertHistory({
               aria-label={t("deviceAlertHistory.statusFilter")}
               data-testid="device-alert-status-filter"
               value={status}
-              onChange={(event) => setFilters({ alertStatus: event.target.value })}
+              onChange={(event) => setFilters({ alertStatus: event.target.value, alertRows: "" })}
               className="h-9 max-w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="">{t("deviceAlertHistory.anyStatus")}</option>
@@ -237,6 +328,20 @@ export default function DeviceAlertHistory({
                 <option key={value} value={value}>{ta(/* i18n-dynamic */ `alertDetails.status.${value}`)}</option>
               ))}
             </select>
+            {canRead && (
+              <select
+                aria-label={ta("alertList.severity")}
+                data-testid="device-alert-severity-filter"
+                value={severity}
+                onChange={(event) => setFilters({ alertSeverity: event.target.value, alertRows: "" })}
+                className="h-9 max-w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              >
+                <option value="">{t("deviceAlertHistory.anySeverity")}</option>
+                {SEVERITIES.map((value) => (
+                  <option key={value} value={value}>{ta(/* i18n-dynamic */ `alertList.severityLabel.${value}`)}</option>
+                ))}
+              </select>
+            )}
             <div className="relative">
               <Calendar className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -277,6 +382,9 @@ export default function DeviceAlertHistory({
           </div>
         )}
       </div>
+      {showFilters && severityWanted && !canRead && !undecided && (
+        <p className="mt-3 text-sm text-muted-foreground">{t("deviceAlertHistory.severityNotAllowed")}</p>
+      )}
       {/* #9030: one border — rows are a divided list inside the tab card, not
           bordered cards nested in it. */}
       <div className="mt-4 divide-y border-t">
@@ -289,7 +397,7 @@ export default function DeviceAlertHistory({
           </div>
         ) : error ? (
           <div className="py-6 text-center">
-            <p className="text-sm text-destructive">{error}</p>
+            <p className="text-sm text-destructive">{t("deviceAlertHistory.failedToFetchAlertHistory")}</p>
             <button
               type="button"
               onClick={() => void fetchAlerts()}
@@ -315,6 +423,7 @@ export default function DeviceAlertHistory({
             const alertId = alert.id;
             const status = (alert.status || "").toLowerCase();
             const title = alert.title || alert.summary || alert.message || t("recordWords.alertReported");
+            const message = alert.message;
             const actionable: ActionableItem | null = alertId
               ? { id: alertId, title, status }
               : null;
@@ -334,7 +443,7 @@ export default function DeviceAlertHistory({
                 className="py-4"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
                     {alertId ? (
                       <a
                         href={`/alerts/${alertId}`}
@@ -345,6 +454,9 @@ export default function DeviceAlertHistory({
                       </a>
                     ) : (
                       <p className="text-sm font-medium">{title}</p>
+                    )}
+                    {message && message !== title && (
+                      <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={message}>{message}</p>
                     )}
                     <p className="mt-1 text-xs text-muted-foreground">
                       {formatDateTime(
@@ -360,12 +472,23 @@ export default function DeviceAlertHistory({
                         className="mt-1"
                       />
                     )}
+                    <AlertStaleNote status={status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="mt-1" />
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2">
+                    {alert.aiVerdict && (
+                      <AlertVerdictBadge
+                        compact
+                        verdict={alert.aiVerdict}
+                        onFeedback={canVote ? (value) => submitVerdictFeedback(alert.aiVerdict!.id, value) : undefined}
+                      />
+                    )}
                     {status && (
                       <span
                         data-testid={alertId ? `device-alert-status-${alertId}` : undefined}
-                        className="inline-flex items-center rounded-full border bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground"
+                        className={cn(
+                          "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
+                          statusConfig[status as AlertStatus]?.color ?? "bg-muted/40 text-muted-foreground",
+                        )}
                       >
                         {ta(/* i18n-dynamic */ `alertDetails.status.${status}`, { defaultValue: status })}
                       </span>
@@ -380,7 +503,7 @@ export default function DeviceAlertHistory({
                     </span>
                   </div>
                 </div>
-                {actionable && (canAck || canWrite) && (
+                {actionable && (canAck || canWrite || canCreateTicket) && (
                   <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
                     {isSubmitting ? (
                       <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -392,7 +515,7 @@ export default function DeviceAlertHistory({
                             data-testid={`device-alert-ack-${actionable.id}`}
                             onClick={() => void actions.acknowledge(actionable)}
                             aria-label={ta("alertList.acknowledgeAlert", { title })}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                            className={ROW_BUTTON}
                           >
                             <CheckCircle className="h-3.5 w-3.5" />
                             {ta("alertList.ack")}
@@ -412,7 +535,7 @@ export default function DeviceAlertHistory({
                             data-testid={`device-alert-suppress-${actionable.id}`}
                             onClick={() => actions.requestSuppress(actionable)}
                             aria-label={ta("alertList.suppressAlert", { title })}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                            className={ROW_BUTTON}
                           >
                             <BellOff className="h-3.5 w-3.5" />
                             {ta("alertList.suppress")}
@@ -425,10 +548,23 @@ export default function DeviceAlertHistory({
                             onClick={() => void actions.unsuppress(actionable)}
                             title={ta("alertActions.endSuppressionHint")}
                             aria-label={ta("alertActions.endSuppressionFor", { title })}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                            className={ROW_BUTTON}
                           >
                             <Bell className="h-3.5 w-3.5" />
                             {ta("alertActions.endSuppression")}
+                          </button>
+                        )}
+                        {canCreateTicket && (
+                          <button
+                            type="button"
+                            data-testid={`device-alert-create-ticket-${actionable.id}`}
+                            onClick={() => void requestTicket(actionable, severity)}
+                            title={ta("alertDetails.createALinkedTicketPreFilledFrom")}
+                            aria-label={ta("alertList.createTicketFor", { title })}
+                            className={ROW_BUTTON}
+                          >
+                            <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                            {ta("alertDetails.createTicket")}
                           </button>
                         )}
                         {canWrite && status !== "dismissed" && (
@@ -438,7 +574,7 @@ export default function DeviceAlertHistory({
                             onClick={() => actions.requestDismiss(actionable)}
                             title={ta("alertDetails.dismissHint")}
                             aria-label={ta("alertList.dismissAlert", { title })}
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                            className={ROW_BUTTON}
                           >
                             <XCircle className="h-3.5 w-3.5" />
                             {ta("alertList.dismiss")}
@@ -459,18 +595,18 @@ export default function DeviceAlertHistory({
           {moreFailed && (
             <span role="alert" className="text-destructive">{t("deviceAlertHistory.failedToFetchAlertHistory")}</span>
           )}
-          <button
+          {(moreFailed || size < MAX_TAB_ROWS) && <button
             type="button"
             disabled={growing}
             onClick={() => {
               grow(true);
               if (moreFailed) void fetchAlerts();
-              else setSize((shown) => shown + PAGE);
+              else setFilters({ alertRows: String(size + TAB_ROWS_STEP) });
             }}
             className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
           >
             {moreFailed ? t("deviceAlertHistory.retry") : t("deviceAlertHistory.showMore")}
-          </button>
+          </button>}
         </div>
       )}
       {limit && alerts.length > limit && (
@@ -484,6 +620,21 @@ export default function DeviceAlertHistory({
         </HashLink>
       )}
       <AlertActionDialogs actions={actions} />
+      {canCreateTicket && rowTicket && (
+        <CreateTicketFromAlertDialog
+          alertId={rowTicket.alert.id}
+          alertTitle={rowTicket.alert.title}
+          alertSeverity={rowTicket.severity}
+          hasOpenTicket={rowTicket.open !== null}
+          openTicketNumber={rowTicket.open?.internalNumber ?? null}
+          duplicateCheckFailed={rowTicket.checkFailed}
+          onClose={() => setRowTicket(null)}
+          onCreated={() => {
+            setRowTicket(null);
+            onChanged?.();
+          }}
+        />
+      )}
     </div>
   );
 }

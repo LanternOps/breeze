@@ -46,6 +46,40 @@ sites see topology site alerts only for their sites, and do not see backup
 workload alerts. Monitor responses and **Fleet → Automations → Jobs → Alert workflows** do not run for
 these alerts, but delivery routing still notifies your channels.
 
+### Alerts on offline devices
+
+Most monitors read values that the device sends, and are checked only while it
+is online. When a device goes offline, its open alerts stay open but get no new
+readings. The inbox marks them: the row, the alert panel and the alert page show
+**Device offline** and the time the device was last seen. The mark goes away when
+the device is back online.
+
+These alerts are not marked, because they do not depend on readings from the
+device:
+
+- the alert that says the device is offline, and an alert from a composite
+  monitor that includes that condition;
+- alerts from **network check** and **disk runway** monitors, which are also
+  checked for offline devices;
+- alerts that do not come from a monitor, such as warranty or patching alerts,
+  and alerts that are not about a device.
+
+Alerts of a device that is decommissioned or in maintenance are not marked.
+Marked alerts still count as open, and notifications, escalations and SLA timers
+do not change.
+
+The summary at the top of the inbox shows how many open alerts are on offline
+devices. Select that number, or the **Not checked while offline** filter, to list
+them. To close several at once, select the rows and choose
+**Bulk actions → Resolve**. While that filter is on, Breeze checks each alert again when it resolves it:
+an alert whose device came back in the meantime stays open, and the result says
+how many were left.
+
+Resolving does not turn the monitor off. If a condition is still true when the
+device returns, a new alert is raised once the monitor's cooldown has passed. An
+alert about an event, such as an event-log entry, is raised again only when a
+new event matches.
+
 ### When alerts close on their own
 
 From v0.126.0:

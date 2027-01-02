@@ -18,7 +18,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { cronScheduleFault, isCronDue as evaluate, resetCronDueFormatterCache } from './cronDue';
+import { createCronLookback, cronScheduleFault, isCronDue as evaluate, resetCronDueFormatterCache } from './cronDue';
 
 /** `isCronDue` for a known zone, and a RangeError for any other, so that a case can tell the two answers apart. */
 function isCronDue(cron: string, zone: string, date: Date): boolean {
@@ -181,5 +181,42 @@ describe('a schedule that cannot be evaluated', () => {
     const over = `* * * * ${'*,'.repeat(1_000)}*`;
     expect(cronScheduleFault(over, 'UTC')).toBe('invalid_cron');
     expect(evaluate(over, 'UTC', NOW)).toBe(false);
+  });
+});
+
+describe('createCronLookback', () => {
+  const at = (iso: string) => new Date(iso);
+
+  it('answers with the latest due minute of the window, its own minute included', () => {
+    const latest = createCronLookback(at('2026-03-02T14:30:42Z'), 15);
+    expect(latest('30 14 * * *', 'UTC')).toEqual(at('2026-03-02T14:30:00Z'));
+    expect(latest('* * * * *', 'UTC')).toEqual(at('2026-03-02T14:30:00Z'));
+    expect(latest('20 14 * * *', 'UTC')).toEqual(at('2026-03-02T14:20:00Z'));
+    expect(latest('15 14 * * *', 'UTC')).toEqual(at('2026-03-02T14:15:00Z'));
+    expect(latest('14 14 * * *', 'UTC')).toBeNull();
+    expect(latest('31 14 * * *', 'UTC')).toBeNull();
+  });
+
+  it('reads each schedule in its own zone', () => {
+    const latest = createCronLookback(at('2026-03-02T14:30:00Z'), 15);
+    expect(latest('25 9 * * *', 'America/New_York')).toEqual(at('2026-03-02T14:25:00Z'));
+    expect(latest('25 9 * * *', 'UTC')).toBeNull();
+    expect(latest('25 15 * * *', 'Europe/Berlin')).toEqual(at('2026-03-02T14:25:00Z'));
+  });
+
+  it('agrees with isCronDue for every minute of a daylight saving change', () => {
+    const end = at('2026-03-29T01:10:00Z');
+    const latest = createCronLookback(end, 15);
+    for (const cron of ['5 3 * * *', '30 2 * * *', '55 1 * * *', '*/7 * * * *']) {
+      const expected = Array.from({ length: 16 }, (_, back) => new Date(end.getTime() - back * 60_000))
+        .find((minute) => isCronDue(cron, 'Europe/Berlin', minute)) ?? null;
+      expect(latest(cron, 'Europe/Berlin')).toEqual(expected);
+    }
+  });
+
+  it('answers null for a schedule that cannot be evaluated', () => {
+    const latest = createCronLookback(at('2026-03-02T14:30:00Z'), 15);
+    expect(latest('* * * * *', 'Not/AZone')).toBeNull();
+    expect(latest('* * * *', 'UTC')).toBeNull();
   });
 });

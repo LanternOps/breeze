@@ -184,7 +184,8 @@ func (a heartbeatPrincipalAPI) post(ctx context.Context, suffix string, body any
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.New("assist credential transport failed")
+		// The transport error is not wrapped: its text can quote the request.
+		return nil, fmt.Errorf("%w: transport failed", errPrincipalServerUnavailable)
 	}
 	if delay := httputil.ParseRetryAfter(resp.Header, time.Now()); delay > 0 &&
 		(resp.StatusCode == http.StatusServiceUnavailable || suffix != "" && resp.StatusCode == http.StatusTooManyRequests) {
@@ -194,6 +195,13 @@ func (a heartbeatPrincipalAPI) post(ctx context.Context, suffix string, body any
 }
 
 var errAssistIdentityOff = errors.New("assist credential mint disabled")
+
+// errPrincipalServerUnavailable means that no answer came from the API itself:
+// the connection failed, or a proxy in front of it answered for it. Such an
+// attempt is retried with the usual backoff but uses no hourly budget (#14414).
+// An answer that was lost on its way back can still count at the API, which
+// allows six per person and hour and then answers 429 with a wait.
+var errPrincipalServerUnavailable = errors.New("assist credential server unavailable")
 
 // A negative delay selects the next rolling-window slot. A valid zero delay
 // leaves the agent's failure backoff, interval and rolling budgets in force.
@@ -249,6 +257,13 @@ func (a heartbeatPrincipalAPI) mintPrincipalToken(ctx context.Context, req princ
 		if json.Unmarshal(body, &denied) == nil && denied.Code == "assist_identity_off" {
 			return principalMintResult{}, errAssistIdentityOff
 		}
+	}
+	switch resp.StatusCode {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout,
+		// Cloudflare's own errors for a server that it cannot reach or that
+		// does not answer it.
+		520, 521, 522, 523, 524, 530:
+		return principalMintResult{}, fmt.Errorf("%w: HTTP %d", errPrincipalServerUnavailable, resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusCreated {
 		return principalMintResult{}, fmt.Errorf("assist credential mint refused: HTTP %d", resp.StatusCode)

@@ -132,6 +132,7 @@
     "error": "Erreur",
     "exec": "Cadre : {{duration}}ms",
     "noTier3ToolExecutionsFound": "Aucune action nécessitant une approbation sur cette période, parmi les appels d'outils et les demandes que vous pouvez voir.",
+    "linkedMissing": "L’entrée que vous avez ouverte ne figure pas dans cette liste. Elle peut être plus ancienne que celles affichées ou appartenir à une autre organisation.",
     "pending": "En attente",
     "rejected": "Refusé",
     "status": {
@@ -141,6 +142,7 @@
       "completed": "Terminé",
       "failed": "Échoué",
       "rejected": "Refusé",
+      "refused": "Arrêté",
       "expired": "Expirée",
       "cancelled": "Annulée"
     },
@@ -182,10 +184,14 @@
     "error": "Erreur",
     "failed": "Échec",
     "noRejectionsOrDenialsFound": "Aucune action refusée, bloquée ou en échec parmi les appels et les demandes que vous pouvez voir.",
+    "noMatch": "Aucune entrée ne correspond à votre recherche.",
+    "newestSearched": "Seules les entrées les plus récentes ont été parcourues.",
+    "titlesIncomplete": "Tous les titres de conversation ne sont pas connus, il peut donc manquer une entrée.",
     "rejected": "Refusé",
     "rejectionsAndDenials": "Refusés et bloqués",
     "stopped": "Arrêté",
-    "search": "Rechercher...",
+    "search": "Rechercher un outil, une erreur ou une conversation",
+    "searchNewest": "Rechercher dans les entrées les plus récentes par outil, erreur ou conversation",
     "session": "Session",
     "status": "Statut",
     "timestamp": "Horodatage",
@@ -211,13 +217,20 @@
   },
   "securityAdminAuditPage": {
     "adminAccountAudit": "Audit du compte administrateur",
-    "admins": "Administrateurs",
-    "all": "Tous",
-    "allOS": "Tous OS",
+    "administrators": "Administrateurs",
+    "allAccounts": "Tous les comptes",
+    "namesNotSent": "Nom non envoyé",
+    "noAdministrators": "Cet appareil n’a aucun administrateur",
+    "numberUnknown": "Nombre d’administrateurs inconnu",
+    "leftOut": "L’audit ne couvre pas cet appareil. Il laisse de côté les appareils qui ne sont plus gérés.",
+    "moreThanTwo": "Plus de 2 administrateurs",
+    "days_one": "{{countLabel}} jour",
+    "days_other": "{{countLabel}} jours",
+    "unnamed_one": "{{countLabel}} autre administrateur, dont l’appareil n’a pas envoyé le nom.",
+    "unnamed_other": "{{countLabel}} autres administrateurs, dont l’appareil n’a pas envoyé les noms.",
     "builtIn": "Intégré",
     "custom": "Personnalisé",
     "default": "Par défaut",
-    "defaultAccounts": "Comptes par défaut",
     "defaultAccts": "Comptes par défaut",
     "device": "Dispositif",
     "enabled": "Activé",
@@ -225,21 +238,14 @@
     "lastLogin": "Dernière connexion",
     "linux": "Linux",
     "loadFailed": "Impossible de charger les comptes administrateur",
-    "countsFailed": "Les totaux n’ont pas pu être chargés.",
     "macos": "macOS",
-    "next": "Suivant",
     "no": "Non",
     "noDevicesFound": "Aucun appareil trouvé.",
-    "noIssues": "Aucun problème",
     "none": "Aucun",
-    "os": "OS",
-    "pageOf": "Page {{page}} de {{totalPages}}",
     "passwordAge": "Âge du mot de passe",
-    "previous": "Précédent",
     "privilegedAccountReviewAcrossAllDevices": "Examen des comptes privilégiés sur tous les appareils",
     "searchDevicesOrUsers": "Rechercher des appareils ou des utilisateurs...",
     "stale": "Étis",
-    "staleAccounts": "Comptes Éculés",
     "staleAccts": "Comptes Anciens",
     "totalAdmins": "Nombre total d’administrateurs",
     "totalDevices": "Nombre total d’appareils",
@@ -251,7 +257,15 @@
     "withIssues": "Avec des numéros",
     "yes": "Oui",
     "issueFilterLabel": "Filtre de problèmes",
-    "osFilterLabel": "Système d'exploitation"
+    "osFilterLabel": "Système d’exploitation",
+    "allOs": "Tous les systèmes d’exploitation",
+    "devicesRead": "{{read}} appareils lus sur {{total}}",
+    "readMore": "Lire la suite",
+    "oldLinkNoIssues": "La liste des appareils ne peut pas afficher uniquement les appareils sans problème.",
+    "oldLinkWithout": "Ouvrir la liste sans cette condition",
+    "oldLinkNames": "Ce lien cherchait aussi « {{search}} » dans les noms des comptes. La liste des appareils ne cherche que des appareils.",
+    "oldLinkAccounts": "Chercher dans les comptes",
+    "noAccountMatches": "Aucun compte administrateur ne correspond"
   },
   "securityAntivirusPage": {
     "active": "Actif",
@@ -304,7 +318,6 @@
     "notReported": "Non rapporté",
     "detailsNotListed": "Cet appareil n’est pas sur la page de la liste ouverte par ce lien.",
     "openDevice": "Ouvrir l’appareil",
-    "securityReport": "Rapport de sécurité reçu",
     "totalsFailed": "Impossible de charger les totaux."
   },
   "securityEdrPage": {
@@ -314,23 +327,16 @@
     "notConnectedDescription": "Connectez {{provider}} dans Intégrations pour voir ses détections ici.",
     "huntressIncidents": "Incidents Huntress",
     "sentineloneThreats": "SentinelOne Menaces",
-    "threatsAndIncidentsAcrossYourFleetFrom": "Menaces et incidents dans votre flotte, de SentinelOne et Huntress.",
+    "description": "Menaces et incidents que vos fournisseurs EDR connectés ont trouvés sur vos appareils.",
     "iocScansLink": "Vous cherchez les analyses IOC de Breeze ? →"
   },
   "securityOtherEdr": {
     "tabLabel": "Autre EDR",
     "statusError": "Impossible de vérifier la présence d'autres fournisseurs EDR.",
     "title": "Détections des autres EDR",
-    "loading": "Chargement des détections...",
     "loadFailed": "Impossible de charger les détections",
-    "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
     "refresh": "Actualiser",
     "filters": {
-      "severity": "Gravité",
-      "status": "Statut",
-      "provider": "Fournisseur",
-      "allSeverities": "Toutes les gravités",
-      "allProviders": "Tous les fournisseurs",
       "openDefault": "Ouvertes (par défaut)",
       "allStatuses": "Tous les statuts"
     },
@@ -370,7 +376,6 @@
     "never": "Jamais",
     "coverageHeading": "Informations sur la couverture",
     "emptyPartial": "Aucune détection retournée. La couverture est incomplète - voir les notes ci-dessus.",
-    "empty": "Aucune détection ne correspond à vos filtres.",
     "table": {
       "provider": "Fournisseur",
       "detection": "Détection",
@@ -383,11 +388,44 @@
     "unnamedDetection": "Détection",
     "detached": "Dissocié",
     "promoteToIncident": "Promouvoir en incident",
-    "promoted": "Promue",
     "alreadyPromoted": "Déjà promue",
-    "promoteFailed": "Échec de la création de l'incident",
-    "previous": "Précédent",
-    "next": "Suivant"
+    "promoteFailed": "Échec de la création de l'incident"
+  },
+  "edrFindings": {
+    "title": "Titre",
+    "finding": "Constat",
+    "detections": "détections",
+    "classification": "Classification",
+    "process": "Processus",
+    "techniques": "Techniques MITRE",
+    "resolvedAt": "Résolu",
+    "providerId": "ID chez le fournisseur",
+    "description": "Description",
+    "recommendation": "Recommandation",
+    "gone": "Ce constat n’est plus dans la liste. Voici ce qui en a été lu en dernier.",
+    "loadFailed": "Le constat n’a pas pu être chargé",
+    "threatsLoadFailed": "Les menaces n’ont pas pu être chargées",
+    "incidentsLoadFailed": "Les incidents n’ont pas pu être chargés",
+    "notFoundTitle": "Ce constat n’est pas dans la liste",
+    "notFoundDescription": "Le filtre l’exclut, son fournisseur ne le signale plus, ou la liste est trop longue pour être parcourue.",
+    "incidentUnsure": "Un incident mentionne cet identifiant du fournisseur, mais peut concerner une autre détection",
+    "openOnly": "Les détections fermées ne sont pas affichées. Choisissez un statut pour les voir.",
+    "noneOpen": "Aucune détection ouverte.",
+    "detectionCount_one": "{{count}} détection",
+    "detectionCount_other": "{{count}} détections",
+    "showOpen_one": "Afficher {{count}} détection ouverte de {{provider}}",
+    "showOpen_other": "Afficher {{count}} détections ouvertes de {{provider}}",
+    "onlyActive": "Seule une menace active d’une intégration connectée peut être mise en quarantaine",
+    "quarantineMessage": "SentinelOne déplace les fichiers en quarantaine. Personne ne peut les y ouvrir, et les programmes qui en ont besoin cessent de fonctionner.",
+    "withoutDevice_one": "{{count}} menace n’a aucun appareil connu de Breeze.",
+    "withoutDevice_other": "{{count}} menaces n’ont aucun appareil connu de Breeze.",
+    "quarantineRequested_one": "La mise en quarantaine de {{count}} menace a été demandée à SentinelOne",
+    "quarantineRequested_other": "La mise en quarantaine de {{count}} menaces a été demandée à SentinelOne",
+    "quarantineRequestedSome": "La mise en quarantaine a été demandée pour {{done}} menaces sur {{total}}",
+    "refused": {
+      "nested": "Les conditions sur les constats ne peuvent être reliées que par ET, hors d’un groupe",
+      "notHere": "Cette liste ne peut pas être filtrée ainsi"
+    }
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "Impossible de charger l'état EDR",
@@ -452,10 +490,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Couverture",
-    "disabled": "Désactivé",
     "unknown": "Inconnu",
-    "unknownFilterChip": "Pare-feu est Inconnu",
-    "enabled": "Activé",
     "firewall": "Pare-feu",
     "firewallStatus": "Statut du pare-feu",
     "linux": "Linux",
@@ -468,32 +503,12 @@
   "securityHuntressIncidentList": {
     "disconnectedIntegration": "Intégration déconnectée",
     "disconnectedIntegrationTooltip": "Synchronisé depuis une intégration qui n'est plus connectée",
-    "actions": "Actions",
-    "all": "tous",
-    "allSeverities": "Tous les niveaux de gravité",
-    "allStatuses": "Tous les statuts",
     "category": "Catégorie",
-    "critical": "Critique",
-    "device": "Dispositif",
-    "dismissed": "Ignoré",
-    "failedToCreateIncident": "Impossible de créer un incident",
-    "high": "Élevée",
     "huntressIncidents": "Incidents Huntress",
-    "inProgress": "En cours",
     "incidentsMatchYourFilters": "{{count}} incidents correspondent à vos filtres",
-    "loadingFleetIncidents": "Incidents de flotte de chargement...",
-    "loadingHuntressIncidents": "Chargement Huntress incidents...",
-    "low": "Faible",
-    "medium": "Moyenne",
     "noHuntressIncidentsFound": "Aucun incident Huntress trouvé.",
-    "open": "Ouvrir",
-    "promoteToIncident": "Promotion à Incident",
-    "refresh": "Actualiser",
     "reported": "Rapporté",
-    "resolved": "Résolu",
     "searchIncidents": "Rechercher des incidents",
-    "severity": "Gravité",
-    "status": "Statut",
     "title": "Titre"
   },
   "securityPasswordPolicyPage": {
@@ -537,20 +552,15 @@
     "totalDevices": "Nombre total d’appareils",
     "windows": "Windows",
     "details": "Détails",
-    "unknown": "Inconnu",
-    "unknownFilterChip": "Conformité est Inconnu"
+    "unknown": "Inconnu"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossible de mettre à jour la recommandation.",
     "affectsOrgs": "Concerne {{count}} organisations",
     "adminAccounts": "Comptes administratifs",
-    "allCategories": "Toutes les catégories",
-    "allPriorities": "Toutes les priorités",
-    "allStatuses": "Tous les statuts",
     "antivirus": "Antivirus",
     "completed": "Terminées",
     "completeDone": "« {{title}} » marquée comme terminée pour {{org}}. Elle se rouvre si un relevé ultérieur montre encore le problème.",
-    "critical": "Critique",
     "criticalHigh": "Critiques + élevées ouvertes",
     "devices": "Appareils : {{value}}",
     "dismiss": "Ignorer",
@@ -560,14 +570,11 @@
     "encryption": "Chiffrement",
     "firewall": "Pare-feu",
     "hideSteps": "Cacher les marches",
-    "high": "Élevée",
     "impact": "Impact : {{value}}",
-    "low": "Faible",
     "markComplete": "Marque Complète",
     "reopen": "Rouvrir",
     "reopenDone": "« {{title}} » est de nouveau ouverte pour {{org}}.",
     "reopensOnReading": "Une recommandation terminée se rouvre lorsqu’un relevé ultérieur montre encore le problème. Une recommandation ignorée le reste jusqu’à ce que vous la rouvriez.",
-    "medium": "Moyenne",
     "next": "Suivant",
     "loadFailed": "Impossible de charger les recommandations",
     "urgentCountFailed": "Les recommandations critiques et élevées ouvertes n’ont pas pu être comptées.",
@@ -577,6 +584,21 @@
     "nothingToFixDescription": "Il n'y a aucune recommandation pour les appareils mesurés.",
     "open": "Ouvrir",
     "openPage": "Ouvrir {{page}}",
+    "recommendation": "Recommandation",
+    "mixedCauses": "Le nombre regroupe les appareils ayant une menace active, des ports ouverts à risque ou un ancien système d’exploitation.",
+    "linksDiffer": "Les liens montrent les appareils selon ce qu’ils signalent maintenant, chaque liste d’après la condition de son nom. Le nombre vient du dernier score : les listes peuvent donc contenir d’autres appareils que ceux du nombre.",
+    "links": {
+      "unprotected": "Appareils actuellement non protégés",
+      "activeThreats": "Menaces actuellement actives",
+      "firewallOff": "Appareils dont le pare-feu est actuellement désactivé",
+      "unencrypted": "Appareils actuellement non chiffrés",
+      "partlyEncrypted": "Appareils actuellement chiffrés en partie",
+      "passwordsNonCompliant": "Appareils actuellement non conformes à la politique de mot de passe",
+      "manyAdmins": "Appareils ayant actuellement plus de 2 administrateurs",
+      "adminAccounts": "Comptes administrateur",
+      "defaultAccounts": "Comptes administrateur par défaut",
+      "criticalPatches": "Appareils auxquels il manque actuellement des correctifs critiques"
+    },
     "pageOf": "Page {{page}} de {{totalPages}}",
     "passwordPolicy": "Politique des mots de passe",
     "patchCompliance": "Conformité aux correctifs",
@@ -634,37 +656,16 @@
   "securityS1ThreatList": {
     "disconnectedIntegration": "Intégration déconnectée",
     "disconnectedIntegrationTooltip": "Synchronisé depuis une intégration qui n'est plus connectée",
-    "actions": "Actions",
-    "active": "Actives",
-    "all": "tous",
-    "allSeverities": "Tous les niveaux de gravité",
-    "allStatuses": "Tous les statuts",
-    "critical": "Critique",
-    "detected": "Détecté",
-    "device": "Dispositif",
-    "endDate": "Date de fin",
-    "failedToCreateIncident": "Impossible de créer un incident",
-    "high": "Élevée",
-    "inProgress": "En cours",
-    "loadingFleetThreats": "Chargement des menaces de flotte...",
-    "loadingSentinelOneThreats": "Chargement des menaces SentinelOne...",
-    "low": "Faible",
-    "medium": "Moyenne",
     "noSentinelOneThreatsFound": "Aucune menace SentinelOne trouvée.",
-    "promoteToIncident": "Promotion à Incident",
-    "quarantined": "En quarantaine",
-    "refresh": "Actualiser",
-    "resolved": "Résolu",
     "searchThreats": "Rechercher des menaces",
     "sentineloneThreats": "SentinelOne Menaces",
-    "severity": "Gravité",
-    "startDate": "Date de début",
-    "status": "Statut",
     "threat": "Menace",
     "threatsMatchYourFilters": "{{count}} les menaces correspondent à vos filtres",
-    "unknownThreat": "Menace inconnue",
-    "severityFilterLabel": "Gravité",
-    "statusFilterLabel": "État"
+    "unknownThreat": "Menace inconnue"
+  },
+  "securityScope": {
+    "all": "Toutes les organisations ensemble",
+    "org": "Organisation : {{name}}"
   },
   "securityScoreDetailPage": {
     "a": "A",
@@ -831,6 +832,12 @@
     "activeScans": "Scans actifs",
     "allScanRequestsFailed": "Les {{count}} demandes d’analyse ont échoué",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Annuler l'analyse sur {{device}} ?",
+    "cancelMessage": "1 appareil : l'analyse n'a pas encore commencé et ne sera pas exécutée. Si l'appareil la commence avant, il la termine, et Breeze vous le signale.",
+    "keepScan": "Conserver l'analyse",
+    "scanAlreadyEnded": "L'analyse est déjà terminée.",
+    "scanOfSweep": "Cette analyse fait partie d'un balayage. Annulez plutôt le balayage.",
+    "partOfSweep": "Fait partie d'un balayage",
     "customPath": "Chemin personnalisé",
     "customScan": "Scan personnalisé",
     "device": "Dispositif",
@@ -894,6 +901,12 @@
       "twice": "La liste accepte une seule condition sur ce champ",
       "notHere": "Les listes de menaces ne peuvent pas être filtrées par ce critère",
       "days": "Le premier jour est postérieur au dernier"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "La priorité, la catégorie et l’état ne peuvent être reliés que par ET",
+      "notHere": "Les recommandations ne peuvent pas être filtrées par ce critère"
     }
   },
   "threatActionDialog": {
@@ -1045,6 +1058,13 @@
     "patchCompliance": "Conformité aux correctifs",
     "previousScore": "Score précédent",
     "scoreMovementOverTime": "Mouvement du score au fil du temps",
+    "compare": {
+      "label": "Comparer avec",
+      "nobody": "Aucune organisation",
+      "line": "{{name}}, global",
+      "failed": "La tendance de {{name}} n’a pas pu être chargée.",
+      "noPoints": "{{name}} n’a aucun appareil mesuré sur cette période."
+    },
     "securityTrends": "Tendances en matière de sécurité",
     "trend": "Tendance",
     "unableToLoadTrendsData": "Impossible de charger les données de tendances.",
@@ -1101,6 +1121,16 @@
     "trainingCompletion": "Fin de formation",
     "truePositive": "Vrai positif",
     "truePositiveLabelSaved": "Étiquette « vrai positif » enregistrée pour {{name}}",
+    "auditLink": "Ses actions dans le journal d’audit",
+    "training": {
+      "assign": "Attribuer la formation",
+      "question": "Breeze note que {{name}} doit suivre la formation à la sécurité et l’affiche ici parmi les preuves. Aucun message n’est envoyé à {{name}} : prévenez cette personne vous-même.",
+      "assigned": "Formation à la sécurité attribuée à {{name}}. Breeze n’a envoyé aucun message.",
+      "already": "Cette formation a été attribuée à {{name}} il y a peu. Rien de nouveau n’a été enregistré.",
+      "failed": "Impossible d’attribuer la formation",
+      "refused": "Impossible d’attribuer la formation à {{name}} : le compte est désactivé ou ne fait plus partie de cette organisation."
+    },
+    "otherOrganization": "Cette personne fait partie de {{organization}}, et non de {{chosen}}, l’organisation choisie dans l’en-tête.",
     "userRisk": "Risque utilisateur",
     "userRiskScoringIsDisabledForThis": "Le score de risque utilisateur est désactivé pour cette organisation.",
     "factors": {
@@ -1148,8 +1178,11 @@
     "device": "Dispositif",
     "loadFailed": "Les menaces n'ont pas pu être chargées",
     "malware": "Logiciel malveillant",
+    "matchingFilters": "Selon les filtres",
     "next": "Suivant",
     "noThreatsFound": "Aucune menace trouvée.",
+    "notCountedForDevice": "Non compté pour un seul appareil",
+    "openThreat": "Ouvrir la menace",
     "pageOfTotal": "Page {{page}} de {{totalPages}} ({{total}} total)",
     "previous": "Précédent",
     "pup": "PUP",
@@ -1168,18 +1201,26 @@
     "vulnerabilities": "Menaces",
     "quarantineSent": "Mise en quarantaine envoyée, pas encore confirmée par l'appareil",
     "removalSent": "Suppression envoyée, pas encore confirmée par l'appareil",
+    "restoreSent": "Restauration envoyée, pas encore confirmée par l'appareil",
     "quarantineSentCount_one": "Mise en quarantaine envoyée pour {{count}} menace. Elle attend l'appareil.",
     "quarantineSentCount_other": "Mise en quarantaine envoyée pour {{count}} menaces. Chacune attend son appareil.",
     "removalSentCount_one": "Suppression envoyée pour {{count}} menace. Elle attend l'appareil.",
     "removalSentCount_other": "Suppression envoyée pour {{count}} menaces. Chacune attend son appareil.",
     "requestFailed": "La demande n'a pas pu être envoyée",
+    "requestFailedFor": "La demande pour « {{name}} » a échoué. Raison : {{reason}}",
     "requestsFailed_one": "{{count}} demande a échoué et sa menace reste sélectionnée. Raison : {{reason}}",
     "requestsFailed_other": "{{count}} demandes ont échoué et leurs menaces restent sélectionnées. Dernière raison : {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Refusée : l'enregistrement de décision de l'appareil est indisponible",
+    "endedWithAnother": "Terminée plus tôt : une autre élévation sur cet appareil devait prendre fin.",
+    "notConfirmed": "Non confirmé par l’appareil.",
+    "notConfirmedYet": "Pas encore confirmé par l’appareil.",
+    "notDispatchedInTime": "Non envoyée à temps. Elle ne démarrera pas.",
+    "userDecisionPending": "Aucune réponse sur l'appareil",
     "userDeclined": "Refusée sur l'appareil",
-    "userDecisionPending": "Aucune réponse sur l'appareil"
+    "waitingForDevice": "Pas encore confirmé par l'appareil. Breeze continue d'essayer.",
+    "waitingForOther": "En attente de la fin d’une autre élévation sur cet appareil."
   },
   "pamRespond": {
     "withdrawnConflict": "L'utilisateur a retiré cette demande sur l'appareil."
@@ -1261,7 +1302,9 @@
       "title": "Décisions récentes",
       "empty": "Aucune demande décidée pour l’instant.",
       "newest": "{{count}} décisions récentes, la dernière en premier",
-      "partFailed": "Certaines décisions n’ont pas pu être lues ; il peut donc en manquer de plus récentes ici."
+      "partFailed": "Certaines décisions n’ont pas pu être lues ; il peut donc en manquer de plus récentes ici.",
+      "oldSince": "{{status}} : lu à {{time}}",
+      "neverRead": "{{status}} : non lu"
     },
     "expires": {
       "expired": "expiré"
@@ -1272,7 +1315,10 @@
     "description": "Demandes d’élévation, règles d’approbation et historique d’audit à travers la flotte.",
     "liveStatus": {
       "live": "En direct",
-      "offline": "Hors ligne"
+      "offline": "Hors ligne",
+      "partial": "En partie obsolète",
+      "polling": "Actualisation toutes les {{seconds}} secondes",
+      "lastRead": "dernière lecture : {{time}}"
     },
     "tabs": {
       "overview": "Aperçu",
@@ -1290,12 +1336,23 @@
       "status": "Statut",
       "allStatuses": "Tous les statuts",
       "flow": "Flux",
-      "allFlows": "Tous les flux"
+      "allFlows": "Tous les flux",
+      "search": "Rechercher un utilisateur, un appareil ou un programme",
+      "organization": "Organisation",
+      "allOrganizations": "Toutes les organisations",
+      "orgNotApplied": "Le lien demande les demandes de {{asked}}, mais la page affiche {{shown}}. Le filtre par organisation ne s’applique pas.",
+      "removeOrg": "Retirer ce filtre",
+      "device": "Appareil : {{value}}",
+      "allDevices": "tous",
+      "oneDevice": "un appareil",
+      "clearDevice": "Afficher tous les appareils"
     },
     "summary": {
       "requestCount": "{{count}} demandes",
       "requestCount_one": "{{count}} demande",
-      "requestCount_other": "{{count}} demandes"
+      "requestCount_other": "{{count}} demandes",
+      "onPage": "{{shown}} sur {{loaded}}",
+      "pageOnly": "La recherche et le filtre par organisation ne portent que sur les demandes de cette page. {{total}} demandes correspondent aux autres filtres."
     },
     "empty": {
       "title": "Aucune demande d’élévation",
@@ -1393,7 +1450,7 @@
       "revoked": "Élévation révoquée"
     },
     "title": "Révoquer l’élévation active",
-    "description": "Termine la fenêtre d’élévation pour <target>{{target}}</target> sur <device>{{device}}</device> immédiatement.",
+    "description": "Révoque l’élévation pour <target>{{target}}</target> sur <device>{{device}}</device>. L’accès prend fin dès que l’appareil le confirme.",
     "form": {
       "reasonRequired": "Raison (requise)",
       "reasonPlaceholder": "Enregistré dans la trace d’audit"
@@ -1553,6 +1610,59 @@
       "enabled": "Activé",
       "orgWide": "À l’échelle de l’organisation"
     },
+    "criteria": {
+      "signer": {
+        "is": "Signé par {{value}}",
+        "not": "Signé, mais pas par {{value}}"
+      },
+      "thumbprint": {
+        "is": "Le certificat de signature est {{value}}",
+        "not": "Le certificat de signature est connu et n’est pas {{value}}"
+      },
+      "signerGroup": {
+        "is": "Signé par un membre du groupe",
+        "not": "Signé, mais par aucun membre du groupe"
+      },
+      "hash": {
+        "is": "Le hachage du fichier est {{value}}",
+        "not": "Le hachage du fichier est connu et n’est pas {{value}}"
+      },
+      "path": {
+        "is": "Le chemin correspond à {{value}}",
+        "not": "Le chemin est connu et ne correspond pas à {{value}}"
+      },
+      "parent": {
+        "is": "Lancé par {{value}}",
+        "not": "Lancé par un programme connu, mais pas par {{value}}"
+      },
+      "commandLine": {
+        "is": "La ligne de commande contient {{value}}",
+        "not": "La ligne de commande est connue et ne contient pas {{value}}"
+      },
+      "user": {
+        "is": "L’utilisateur est {{value}}",
+        "not": "L’utilisateur n’est pas {{value}}"
+      },
+      "adGroup": {
+        "is": "L’utilisateur est dans le groupe AD {{value}}",
+        "not": "Les groupes AD de l’utilisateur sont connus et ne comprennent pas {{value}}"
+      },
+      "tool": {
+        "is": "L’outil d’IA est {{value}}",
+        "not": "Un outil d’IA, mais pas {{value}}"
+      },
+      "riskTier": {
+        "is": "Le niveau de risque est {{value}}",
+        "not": "Le niveau de risque est connu et n’est pas {{value}}"
+      },
+      "window": "Entre {{start}} et {{end}} ({{timezone}})",
+      "windowOvernight": "Entre 00:00 et {{end}}, et entre {{start}} et 24:00 ({{timezone}})",
+      "windowInvalid": "Jamais : la plage horaire {{start}} – {{end}} ({{timezone}}) n’est pas valide"
+    },
+    "names": {
+      "unread": "Le nom n’a pas pu être lu",
+      "failed": "Certains noms de sites ou de groupes de signataires n’ont pas pu être lus."
+    },
     "deleteDialog": {
       "title": "Supprimer la règle PAM",
       "message": "Supprimer la règle « {{name}} » ? Les demandes d’élévation ne correspondront plus.",
@@ -1590,7 +1700,14 @@
     },
     "deleteDialog": {
       "title": "Supprimer le groupe de signataires",
-      "message": "Supprimer le groupe de signataires « {{name}} » ? Les règles qui y font référence doivent d’abord être mises à jour.",
+      "question": "Supprimer le groupe de signataires « {{name}} » ?",
+      "checking": "Recherche des règles qui l’utilisent…",
+      "unused": "Aucune règle visible pour vous ne l’utilise.",
+      "usedBy": "{{count}} règles l’utilisent et doivent d’abord être modifiées :",
+      "usedBy_one": "{{count}} règle l’utilise et doit d’abord être modifiée :",
+      "usedBy_other": "{{count}} règles l’utilisent et doivent d’abord être modifiées :",
+      "rulesFailed": "Les règles qui l’utilisent n’ont pas pu être lues. Un groupe utilisé par une règle ne sera pas supprimé.",
+      "openRules": "Ouvrir les règles",
       "confirm": "Supprimer le groupe"
     },
     "modal": {
@@ -1670,22 +1787,22 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Impossible de récupérer les constats",
-      "updateFinding": "Impossible de mettre à jour le constat",
-      "actionFailed": "Action échouée"
+      "updateFinding": "Impossible de mettre à jour le constat"
     },
     "filters": {
       "allTypes": "Tous types",
       "allRisks": "Tous les risques",
       "allStatuses": "Tous les statuts",
-      "searchPlaceholder": "Rechercher les chemins des fichiers..."
+      "searchAll": "Rechercher dans les chemins et les dispositifs de tous les constats",
+      "ofScan": "Uniquement les constats trouvés en premier par l’analyse {{scan}}",
+      "allScans": "Afficher les constats de toutes les analyses"
     },
     "actions": {
-      "remediateSelected": "Assainissement ({{count}})",
-      "acceptRiskTitle": "Acceptez le risque",
-      "accept": "Accepter",
-      "markFalsePositiveTitle": "Marque faux positif",
-      "fp": "FP"
+      "remediate": "Assainissement",
+      "acceptRiskTitle": "Accepter le risque",
+      "markFalsePositiveTitle": "Marquer comme faux positif"
     },
+    "mayNotRun": "Vous n’avez pas l’autorisation d’exécuter des actions sur les dispositifs et ne pouvez donc ni lancer d’analyse ni modifier des constats.",
     "table": {
       "filePath": "Chemin de fichier",
       "type": "Type",
@@ -1694,24 +1811,21 @@
       "confidence": "Confiance",
       "status": "Statut",
       "device": "Dispositif",
-      "lastSeen": "Dernière détection",
-      "actions": "Actions"
+      "lastSeen": "Dernière détection"
     },
     "empty": {
       "neverScannedTitle": "Rien n'a encore été analysé",
       "neverScannedDescription": "Lancez une analyse pour rechercher des données sensibles sur vos appareils.",
       "unfinishedTitle": "Aucune analyse n'est encore terminée",
       "unfinishedDescription": "Les constats apparaissent à la fin d'une analyse. L'onglet des analyses montre ce qui est en cours et ce qui a échoué.",
+      "partlyTitle": "Rien trouvé dans les fichiers lus",
+      "partlyDescription": "Au moins une analyse terminée n’a lu aucun fichier, en a ignoré certains, s’est arrêtée trop tôt ou n’a pas indiqué ce qu’elle a lu. Ouvrez une analyse pour voir ses chiffres.",
       "cleanTitle": "Aucune donnée sensible trouvée",
       "cleanDescription": "Les analyses terminées n'ont rien trouvé qui corresponde à leurs classes de détection.",
       "scansUnknown": "Il n'y a aucun constat, et Breeze n'a pas pu vérifier si une analyse a été exécutée",
       "goToScans": "Aller aux analyses",
-      "noSearchMatches": "Aucun constat de cette page ne correspond à votre recherche."
-    },
-    "pagination": {
-      "showingSearch": "Affichage de {{visible}} sur {{pageCount}} sur cette page ({{total}} au total)",
-      "showingTotal": "Affichage de {{visible}} résultats sur {{total}}",
-      "pageOf": "Page {{page}} de {{totalPages}}"
+      "searched": "Aucun constat ne contient « {{search}} » dans le chemin du fichier ni dans le nom du dispositif. Les filtres actifs s’appliquent également.",
+      "clearSearch": "Effacer la recherche et les filtres"
     },
     "toasts": {
       "riskAccepted": "Risque accepté",
@@ -1722,11 +1836,8 @@
     "errors": {
       "fetchPolicies": "Impossible de récupérer des stratégies",
       "savePolicy": "Impossible d’enregistrer la stratégie",
-      "saveFailed": "Échec de l’enregistrement",
       "deletePolicy": "Impossible de supprimer la politique",
-      "deleteFailed": "Échec de la suppression",
-      "updatePolicy": "Impossible de mettre à jour la politique",
-      "updateFailed": "Mise à jour échouée"
+      "updatePolicy": "Impossible de mettre à jour la politique"
     },
     "toasts": {
       "policyUpdated": "Politique mise à jour",
@@ -1736,12 +1847,16 @@
       "policyDeleted": "Politique « {{name}} » supprimée"
     },
     "heading": "Politiques de balayage",
-    "descriptionPrefix": "Gérez les politiques d’analyse des données sensibles. Pour l’affectation hiérarchique, utilisez",
-    "configurationPoliciesLink": "Politiques de configuration",
+    "description": "Les analyses planifiées s’exécutent uniquement à partir des politiques de cette page. Les paramètres de données sensibles d’une politique de configuration ne lancent aucune analyse.",
     "actions": {
       "newPolicy": "Nouvelle politique",
       "saving": "Enregistrement...",
       "update": "Mettre à jour"
+    },
+    "access": {
+      "noPermission": "Vous n’avez pas l’autorisation de modifier les dispositifs et ne pouvez donc ni créer, ni modifier, ni supprimer de politiques de balayage.",
+      "partnerWide": "Cette politique s’applique à toutes les organisations. Seule une personne disposant d’un accès partenaire complet peut la modifier.",
+      "schedule": "Une politique planifiée lance des analyses. Pour l’activer, ou la modifier pendant qu’elle est active, il faut l’autorisation d’exécuter des actions sur les dispositifs."
     },
     "form": {
       "editPolicy": "Modifier la politique",
@@ -1749,6 +1864,7 @@
       "scope": "Portée",
       "allOrganizations": "Toutes les organisations",
       "partnerWidePolicyParenthetical": "(politique à l’échelle des partenaires)",
+      "chooseOrganization": "Choisissez l’organisation à laquelle cette politique est destinée.",
       "thisOrganizationOnly": "Cette organisation uniquement",
       "name": "Nom",
       "policyNamePlaceholder": "Nom de la politique",
@@ -1772,9 +1888,9 @@
       "name": "Nom",
       "detectionClasses": "Classes de détection",
       "schedule": "Calendrier",
-      "active": "Active",
-      "actions": "Actions"
+      "active": "Active"
     },
+    "emptyNone": "Pas encore de politiques.",
     "empty": "Pas encore de politiques. Créez-en un pour commencer.",
     "badges": {
       "partnerWideTitle": "Politique à l’échelle des partenaires — analyse les appareils dans chaque organisation",
@@ -1811,7 +1927,8 @@
       "afterCount": "Cette action peut modifier ou supprimer des fichiers sur les appareils cibles."
     },
     "secondApproval": {
-      "notice": "La suppression sécurisée nécessite un second jeton d’approbation.",
+      "notice": "La suppression sécurisée peut exiger un second jeton d’approbation.",
+      "source": "Breeze n’émet pas ce jeton. Demandez-le à la personne qui gère votre serveur Breeze : elle le définit et décide s’il est obligatoire. S’il est obligatoire et qu’il manque ou est incorrect, rien n’est supprimé.",
       "approvalToken": "Jeton d’approbation",
       "placeholder": "Saisissez le deuxième jeton d’approbation"
     },
@@ -1843,7 +1960,41 @@
       "started": "Démarré",
       "duration": "Durée"
     },
+    "detail": {
+      "title": "Analyse {{scan}}",
+      "open": "Ouvrir l’analyse {{scan}}",
+      "loadFailed": "Impossible d’ouvrir l’analyse",
+      "finished": "Terminée",
+      "filesRead": "Fichiers lus",
+      "filesSkipped": "Fichiers ignorés",
+      "otherOrganization": "Cette analyse appartient à {{organization}}. Choisissez cette organisation pour la voir.",
+      "otherOrganizationUnnamed": "Cette analyse appartient à une autre organisation. Choisissez cette organisation pour la voir.",
+      "unfinished": "L’analyse n’est pas terminée. Actualisez pour voir ses constats une fois qu’elle le sera.",
+      "incomplete": "Cette analyse n’a pas examiné tout ce qui était demandé sur le dispositif.",
+      "unread": "Le dispositif n’a pas pu lire :",
+      "moreUnread": "Les {{shown}} premiers emplacements sur {{total}} sont affichés.",
+      "failedTitle": "Pourquoi elle a échoué",
+      "reasons": {
+        "authorization_invalid": "L’analyse n’était plus autorisée au moment où elle devait démarrer.",
+        "device_org_changed": "Le dispositif a été déplacé vers une autre organisation avant le début de l’analyse.",
+        "requester_authority_revoked": "La personne à l’origine de cette analyse n’est plus autorisée à l’exécuter.",
+        "requester_out_of_scope": "La personne à l’origine de cette analyse n’a plus accès à ce dispositif.",
+        "queue_expired": "L’analyse a attendu trop longtemps avant de démarrer et a été abandonnée. Lancez une nouvelle analyse.",
+        "device": "Le dispositif a signalé l’échec de l’analyse. Aucune raison n’a été enregistrée.",
+        "places": "Le dispositif n’a pas pu analyser les emplacements de la politique ou de la demande.",
+        "none": "Aucune raison n’a été enregistrée."
+      },
+      "foundTitle": "Trouvés en premier par cette analyse",
+      "nothing": "Cette analyse n’a trouvé aucune donnée sensible.",
+      "nothingSoFar": "L’analyse n’a rien trouvé dans ce qu’elle a examiné.",
+      "readNothing": "Cette analyse n’a lu aucun fichier et ne dit donc rien des données du dispositif.",
+      "nothingNew": "Cette analyse n’a rien trouvé de nouveau.",
+      "alreadyKnown": "Constats relevés par l’analyse : {{matched}}, dont nouveaux : {{listed}}. Les autres appartiennent à l’analyse antérieure qui les a trouvés en premier.",
+      "showAll_one": "Afficher le constat",
+      "showAll_other": "Afficher les {{count}} constats"
+    },
     "newest": "Les {{shown}} analyses les plus récentes sont affichées. Les plus anciennes ne figurent pas dans la liste.",
+    "emptyNone": "Pas encore de scans.",
     "empty": "Pas encore de scans. Créez un nouveau scan pour commencer."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -2030,6 +2181,11 @@
     "empty": {
       "title": "Aucune intégration DNS configurée",
       "description": "Connectez un fournisseur pris en charge pour commencer à ingérer les journaux de requêtes DNS."
+    },
+    "coverage": {
+      "with": "Organisations disposant d’une intégration DNS active : {{covered}} sur {{total}}",
+      "sites": "Une intégration est configurée pour l’ensemble d’une organisation. Elle ne peut pas être limitée à un site.",
+      "without": "Organisations sans intégration DNS active : {{total}}"
     },
     "table": {
       "name": "Nom",
@@ -2268,6 +2424,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Toutes les références",
+      "unlisted": "Autre référence",
+      "failed": "Impossible de charger les références"
+    },
+    "scoreFilter": {
+      "all": "Tous les scores",
+      "low": "Moins de 60",
+      "medium": "De 60 à 79",
+      "high": "80 et plus"
+    },
     "table": {
       "device": "Dispositif",
       "baseline": "Référence",
@@ -2287,6 +2454,13 @@
       "high": "Élevée",
       "critical": "Critique"
     },
+    "failedOnly": "Afficher uniquement les échecs",
+    "status": {
+      "fail": "Échec",
+      "error": "Non évalué",
+      "notApplicable": "Non applicable",
+      "pass": "Réussi"
+    },
     "noFailedFindings": "Aucun constat en échec.",
     "scanFailed": "L'analyse a échoué",
     "nothingEvaluated": "L'analyse n'a évalué aucun contrôle.",
@@ -2298,7 +2472,9 @@
     "actions": {
       "newBaseline": "Nouvelle base",
       "edit": "Modifier",
-      "triggerScan": "Balayage de déclenchement"
+      "triggerScan": "Balayage de déclenchement",
+      "editPartnerOnly": "Seul un utilisateur qui gère toutes les organisations peut modifier cette référence.",
+      "scanInactive": "Cette référence est inactive et ne peut donc pas être analysée. Modifiez-la et activez-la d’abord."
     },
     "messages": {
       "triggerScanFailed": "Impossible de déclencher le scan",
@@ -2335,7 +2511,8 @@
     },
     "status": {
       "active": "Active",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "all": "Tous les statuts"
     },
     "badges": {
       "allOrgs": "Toutes les orgs",
@@ -2362,7 +2539,13 @@
       "level": "Niveau",
       "benchmarkVersion": "Version du référentiel",
       "enableScheduledScans": "Activez les scans programmés",
-      "active": "Active"
+      "active": "Active",
+      "intervalHours": "Heures entre les analyses"
+    },
+    "exclusions": {
+      "title_one": "{{count}} contrôle exclu",
+      "title_other": "{{count}} contrôles exclus",
+      "hint": "Non pris en compte dans les résultats de cette référence. L’enregistrement les conserve."
     },
     "os": {
       "windows": "Windows",
@@ -2393,6 +2576,44 @@
       "thisOrganizationOnly": "Cette organisation uniquement"
     }
   },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Contrôles en échec",
+    "results": "Afficher les résultats de cette référence",
+    "nextScan": "Prochaine analyse",
+    "loading": "Chargement des contrôles en échec...",
+    "partial": "D’après les {{shown}} résultats aux scores les plus bas, sur {{total}} résultats.",
+    "back": "Tous les contrôles en échec",
+    "devicesFailing": "Appareils en échec pour {{checkId}}",
+    "noneFailing": "Aucun appareil de ces résultats n’échoue à ce contrôle.",
+    "request": "Demande",
+    "devices_one": "{{count}} appareil",
+    "devices_other": "{{count}} appareils",
+    "noScored": "Aucun résultat avec un score pour cette référence."
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Demander la correction",
+    "title": "Demander la correction de {{checkId}} ?",
+    "message_one": "Une demande de correction de ce contrôle est enregistrée pour {{count}} appareil :",
+    "message_other": "Une demande de correction de ce contrôle est enregistrée pour {{count}} appareils :",
+    "approval": "Rien ne change sur un appareil tant que la demande n’a pas été approuvée dans l’onglet Réhabilitations.",
+    "devices": "Appareils de la demande",
+    "leftOut": "Exclus de la demande :",
+    "alreadyWaits": "Une demande pour ce contrôle est déjà en attente d’approbation.",
+    "otherOs": "Cette référence concerne un autre système d’exploitation.",
+    "otherOwner": "Cette référence ne s’applique pas à l’organisation de l’appareil.",
+    "waitingUnknown": "On ne sait pas si une demande pour ce contrôle est déjà en attente d’approbation.",
+    "reason": "Motif (facultatif)",
+    "confirm": "Demander la correction",
+    "requested_one": "Correction de {{checkId}} demandée pour {{count}} appareil. Elle est en attente d’approbation dans l’onglet Réhabilitations.",
+    "requested_other": "Correction de {{checkId}} demandée pour {{count}} appareils. Les demandes sont en attente d’approbation dans l’onglet Réhabilitations.",
+    "partial": "Correction de {{checkId}} demandée pour {{requested}} appareils sur {{total}}.",
+    "failed": "Échec de la demande de correction",
+    "mfaRequired": "Demander une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA.",
+    "refused": "Refusés :",
+    "unsure": "Aucune confirmation pour {{devices}}. La demande est peut-être enregistrée : consultez l’onglet Réhabilitations avant de la refaire.",
+    "notTried_one": "{{count}} appareil n’a pas été essayé.",
+    "notTried_other": "{{count}} appareils n’ont pas été essayés."
+  },
   "cisHardeningCisRemediationsTab": {
     "title": "Réhabilitations",
     "searchPlaceholder": "Rechercher un contrôle, un appareil ou une référence CIS...",
@@ -2413,6 +2634,13 @@
       "pending": "En attente",
       "approved": "Approuvé",
       "rejected": "Rejeté"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "L’appareil a été déplacé vers une autre organisation avant l’envoi de la modification."
+    },
+    "returned": {
+      "approval_expired": "L’approbation a expiré avant l’envoi de la modification. Approuvez-la à nouveau.",
+      "approver_lacks_execute": "La personne qui l’a approuvée n’en a plus le droit. Approuvez-la à nouveau."
     },
     "actions": {
       "apply": "appliquer",
@@ -2444,11 +2672,11 @@
       "approveFailed": "Échec de l'approbation de la correction",
       "rejectFailed": "Échec du refus de la correction",
       "queueFailed": "L'approbation a été enregistrée, mais la correction n'a pas pu être mise en file. Elle est de nouveau en attente d'approbation ; réessayez.",
-      "mfaRequired": "Approuver ou refuser une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA.",
-      "ownRequest": "Vous avez demandé cette correction : un autre utilisateur doit l'approuver."
+      "mfaRequired": "Approuver ou refuser une correction nécessite une session ouverte avec l'authentification multifacteur. Déconnectez-vous puis reconnectez-vous avec la MFA."
     },
     "detail": {
       "toggle": "Afficher/masquer les détails",
+      "reason": "Motif de la demande",
       "approvedBy": "Approuvé par",
       "approvedAt": "Approuvé le",
       "note": "Note d’approbation",
@@ -2552,8 +2780,7 @@
       "os": "OS",
       "profile": "Profil",
       "active": "Active",
-      "updated": "Mise à jour",
-      "actions": "Actions"
+      "updated": "Mise à jour"
     },
     "emptyHint": "Créez une référence pour y comparer les appareils et l’appliquer.",
     "os": {
@@ -2727,7 +2954,7 @@
     },
     "approvalRequired": {
       "title": "Approbation requise",
-      "description": "L’application d’une base de base nécessite l’approbation d’un autre utilisateur avant l’exécution."
+      "description": "Une demande d’application doit être approuvée avant que la configuration de référence puisse être appliquée."
     },
     "emptyApprovals": {
       "title": "Aucune demande d’approbation",
@@ -2740,7 +2967,6 @@
       "devices": "Dispositifs",
       "created": "Création",
       "expires": "Expiration",
-      "actions": "Actions",
       "requestedBy": "Demandé par"
     },
     "approvalFilters": {
@@ -2869,6 +3095,17 @@
       "busy_same_sweep": "Un balayage identique est encore actif sur ces appareils.",
       "rule_set_not_eligible": "Le système d'exploitation ou l'organisation de l'appareil est hors de portée de l'ensemble de règles."
     },
+    "cancelDialog": {
+      "title_one": "Annuler ce balayage sur {{count}} appareil ?",
+      "title_other": "Annuler ce balayage sur {{count}} appareils ?",
+      "titleMany_one": "Annuler {{count}} balayage ?",
+      "titleMany_other": "Annuler {{count}} balayages ?",
+      "message": "Les appareils qui n'ont pas encore reçu leur analyse, par exemple ceux qui sont hors ligne, ne sont pas analysés. Un appareil qui a déjà reçu son analyse la termine et signale tout de même ce qu'il trouve. Un balayage annulé ne peut pas être repris.",
+      "progress": "En attente : {{queued}} · Attribués ou en cours : {{running}}",
+      "confirm": "Annuler le balayage",
+      "confirmMany": "Annuler tous les balayages",
+      "keep": "Laisser continuer"
+    },
     "dialog": {
       "title": "Balayer les appareils à la recherche de correspondances IOC",
       "ruleSets": "Ensembles de règles : {{names}}",
@@ -2935,11 +3172,13 @@
     },
     "panel": {
       "empty": "Aucun balayage IOC pour le moment. Lancez-en un depuis un ensemble de règles de détection.",
+      "loadFailed": "Les balayages n'ont pas pu être chargés",
       "refreshFailed": "La liste n'a pas pu être actualisée. Ce que vous voyez est peut-être obsolète.",
       "allSweeps": "Tous les balayages",
       "openGroup": "Ouvrir le groupe",
       "cancel": "Annuler",
       "cancelAll": "Tout annuler",
+      "groupCancelRefused": "Rien n'a été annulé. Un groupe s'annule uniquement en entier, et vous ne pouvez pas annuler tous ses balayages. Vous pouvez annuler les autres un par un.",
       "resweep": "Balayer à nouveau avec les règles actuelles",
       "rulesChanged": "Règles modifiées depuis le début de ce balayage",
       "queued": "En file d'attente : {{queued}}",
@@ -2996,6 +3235,11 @@
       "builtin": "Breeze (intégré)",
       "allOrgs": "Toutes les organisations",
       "organization": "Organisation"
+    },
+    "filters": {
+      "searchScope": "Rechercher des ensembles de règles par nom ou description",
+      "notHere": "Les ensembles de règles ne peuvent pas être filtrés par ce critère",
+      "ownerNotKnown": "Organisation inconnue"
     },
     "badges": {
       "builtin": "Intégré",
@@ -3076,10 +3320,12 @@
         "import": "Importer des IOC",
         "test": "Tester un fichier"
       },
-      "rename": "Renommer l’ensemble de règles",
+      "editDetails": "Modifier le nom et la description",
       "enabled": "Activé",
       "autoQuarantine": "Quarantaine automatique",
       "autoQuarantineHelp": "Placer en quarantaine les fichiers correspondants sur chaque appareil qui analyse avec cet ensemble.",
+      "autoQuarantineOn": "La quarantaine automatique est activée.",
+      "autoQuarantineOff": "La quarantaine automatique est désactivée.",
       "deleteSet": "Supprimer",
       "deleteSetTitle": "Supprimer cet ensemble de règles ?",
       "deleteSetMessage": "Ses règles sont également supprimées. Les stratégies qui le mentionnent encore le signaleront comme introuvable lors de leur prochaine analyse.",
@@ -3100,6 +3346,9 @@
       "errorLine": "Ligne {{line}} :",
       "publishedVersion": "Version publiée {{version}}",
       "readOnlyBuiltin": "L’ensemble de règles intégré est en lecture seule. Ses règles sont mises à jour avec les versions de Breeze.",
+      "readOnlyPermission": "Vous n’êtes pas autorisé à modifier les ensembles de règles.",
+      "readOnlyPartnerWide": "Cet ensemble de règles concerne toutes les organisations. Vous ne disposez pas de l’accès nécessaire pour le modifier.",
+      "rulesNeedExecute": "La quarantaine automatique est activée pour cet ensemble de règles. La modification de ses règles nécessite l’autorisation devices:execute.",
       "refreshFailed": "La modification a été envoyée, mais l’ensemble de règles n’a pas pu être rechargé. L’affichage n’est peut-être pas à jour."
     },
     "dialog": {
@@ -3190,7 +3439,6 @@
     },
     "a11y": {
       "editPolicy": "Modifier la stratégie {{name}}",
-      "deletePolicy": "Supprimer la stratégie {{name}}",
       "togglePolicyActive": "Active : {{name}}"
     }
   },

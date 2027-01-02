@@ -166,10 +166,6 @@ const SAFE_WRITE_SITES: ReadonlyMap<string, string> = new Map([
   // all (P2-5, #4192 — the tool GRANTS agent authority, so an agent must
   // never reach it under any tier/allowlist configuration).
   ['services/aiToolsAiAgentGovernance.ts:315', 'manage_ai_agents is in AGENT_HUMAN_ONLY_TOOLS — unconditionally agent-denied'],
-  // (c) — manage_browser_policy:apply: same aiDispatchDeviceCommand ->
-  // queueCommand -> resolveCommandCreatedBy path (create is a real bug,
-  // fixed separately with approverReleaseMismatch).
-  ['services/aiToolsBrowser.ts:611', 'aiDispatchDeviceCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — execute_command / registry_operations: same aiExecuteCommand ->
   // resolveCommandCreatedBy path.
   ['services/aiToolsScripts.ts:969', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
@@ -366,9 +362,6 @@ describe('agent-mintable users-FK writes are user-owned on release (#6907, #6911
     expect(agentMgmtSrc).toMatch(/aiExecuteCommand\(auth, 'trigger_agent_restart'/);
 
     expect(TOOL_EXPOSURE_SRC).toMatch(/export const AGENT_HUMAN_ONLY_TOOLS = new Set<string>\(\[\s*\n\s*'manage_ai_agents',/);
-
-    const browserSrc = readFileSync(join(API_SRC, 'services/aiToolsBrowser.ts'), 'utf8');
-    expect(browserSrc).toMatch(/aiDispatchDeviceCommand\(auth, 'manage_browser_policy'/);
 
     const integrationsSrc = readFileSync(join(API_SRC, 'services/aiToolsIntegrations.ts'), 'utf8');
     expect(integrationsSrc).toMatch(/insert\(webhookDeliveries\)/);

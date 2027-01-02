@@ -13,16 +13,8 @@
     "crossOrgNote_other": "A seleção abrange {{count}} organizações — será criado um chamado por organização.",
     "autoDetailNote": "Os detalhes de dispositivo e CVE são adicionados automaticamente, por organização.",
     "fields": {
-      "title": "Título",
       "note": "Observação (opcional)",
-      "notePlaceholder": "Adicione qualquer contexto para o técnico (opcional)",
-      "priority": "Prioridade"
-    },
-    "priorities": {
-      "low": "Baixa",
-      "normal": "Normal",
-      "high": "Alta",
-      "urgent": "Urgente"
+      "notePlaceholder": "Adicione qualquer contexto para o técnico (opcional)"
     },
     "actions": {
       "create": "Criar chamado"

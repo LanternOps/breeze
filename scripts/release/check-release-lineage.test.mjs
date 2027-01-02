@@ -347,6 +347,38 @@ test('the only release tag promotion consumes and verifies the signed manifest',
   }
 });
 
+test('a prerelease tag gets exact image tags only; a stable tag moves the shared channels', () => {
+  // Runs the real promotion script with a fake docker, so the rule is checked by its effect.
+  const text = jobText(requiredReleaseJob('promote-signed-release-images'));
+  const step = text.slice(text.indexOf('- name: Promote exact signed digest'));
+  const script = step.slice(step.indexOf('run: |\n') + 'run: |\n'.length).replace(/^ {10}/gm, '');
+  assert.ok(script.includes('imagetools create'));
+
+  const promotedTags = (tag, movingChannels) => {
+    const result = spawnSync('bash', ['-c', `docker() { printf '%s\\n' "$@"; }\n${script}`], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        RELEASE_REF_NAME: tag,
+        RELEASE_SHA: '0123456789abcdef0123456789abcdef01234567',
+        MOVING_CHANNELS: movingChannels,
+        SIGNED_IMAGE_REPOSITORY: 'registry.example/api',
+        SIGNED_IMAGE_DIGEST: 'sha256:abc',
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.split('\n')
+      .filter((line) => line.startsWith('registry.example/api:'))
+      .map((line) => line.slice('registry.example/api:'.length));
+  };
+
+  for (const version of ['1.2.3-hotfix.1', '1.2.3-rc.2']) {
+    assert.deepEqual(promotedTags(`v${version}`, 'true'), [version, 'sha-0123456']);
+  }
+  assert.deepEqual(promotedTags('v1.2.3', 'true'), ['1.2.3', 'sha-0123456', '1.2', '1', 'latest']);
+  assert.deepEqual(promotedTags('v1.2.3', 'false'), ['1.2.3', 'sha-0123456']);
+});
+
 test('the out-of-band image promotion workflow keeps every guarantee of the in-release job', () => {
   // promote-release-images.yml exists so a release whose create-release job
   // died AFTER signing the image inventory (a stalled asset upload, v0.114.0)

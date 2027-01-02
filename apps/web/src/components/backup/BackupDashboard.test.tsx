@@ -10,6 +10,10 @@ import { i18n, loadLocale } from '../../lib/i18n';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
 import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
+// The tab strip shows as many tabs as fit; jsdom has no widths of its own.
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 4000 });
+
+
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
 const scopeState = vi.hoisted(() => ({ scope: 'org' as 'org' | 'all', orgId: 'org-1' as string | null }));
 vi.mock('@/hooks/useOrgScope', () => ({
@@ -24,7 +28,7 @@ const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/lib/scrollWithin', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/scrollWithin')>()), scrollWithinNearest }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub-health-overview" /> }));
 /** What the role of the signed-in person allows; undefined until it is known. */
-const person = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
+const person = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
@@ -75,6 +79,7 @@ const overduePage = (...devices: Array<{ id: string; name: string }>) =>
 
 describe('BackupDashboard usage history chart', () => {
   beforeEach(() => {
+    person.permissions = [{ resource: '*', action: '*' }];
     vi.clearAllMocks();
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [...ALL_BACKUP_PREVIEWS] });
     scopeState.scope = 'org';
@@ -248,6 +253,45 @@ describe('BackupDashboard usage history chart', () => {
     await expectSamePageClick(screen.getByTestId('backup-destination-attention-link'));
   });
 
+  it('covers both answers when devices were refused or found nothing (#11781)', async () => {
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({
+          data: {
+            latestJobs: [],
+            storageProviders: [],
+            attentionItems: [
+              {
+                id: 'backup-destination-cfg-1',
+                kind: 'destination_failing',
+                // Server fallback text must not be what the user sees.
+                title: 'SERVER FALLBACK TITLE',
+                description: 'SERVER FALLBACK DESCRIPTION',
+                severity: 'critical',
+                configId: 'cfg-1',
+                destinationName: 'Primary S3',
+                failureCategory: 'storage',
+                failureCause: null,
+                destinationRefusing: true,
+                failingDevices: 3,
+                totalDevices: 3,
+              },
+            ],
+          },
+        });
+      }
+      if (url === '/backup/usage-history?days=14') {
+        return makeJsonResponse({ data: { points: [] } });
+      }
+      return makeJsonResponse({}, false, 404);
+    });
+
+    render(<BackupDashboard />);
+
+    expect(await screen.findByText(/refuses requests, or says that the bucket or its objects are missing/)).toBeTruthy();
+  });
+
   it.each([[true, /stopped making progress in parts/], [false, /saves them in parts/]] as const)(
     'names a large backup in parts in the attention list (stalled %s)', async (stalled, text) => {
       fetchWithAuthMock.mockImplementation(async (input) => {
@@ -283,7 +327,7 @@ describe('BackupDashboard usage history chart', () => {
 
     render(<BackupDashboard />);
 
-    expect(await screen.findByRole('button', { name: /Recovery Bootstrap/i })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: /Recovery Bootstrap/i })).toBeTruthy();
   });
 
   it('mounts the file restore wizard on the Restore tab (#6349)', async () => {
@@ -420,8 +464,8 @@ describe('BackupDashboard usage history chart', () => {
     const overviewReads = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/backup/dashboard').length;
     window.location.hash = 'mssql';
     render(<BackupDashboard />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Expand' }));
-    fireEvent.click(screen.getByRole('button', { name: /Backup Now/ }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Show the databases of/ }))[0]!);
+    fireEvent.click((await screen.findAllByRole('button', { name: /Backup Now/ }))[0]!);
     const link = await screen.findByRole('link', { name: 'View backup jobs' });
     expect(overviewReads()).toBe(1);
 
@@ -613,7 +657,7 @@ describe('BackupDashboard usage history chart', () => {
 
     render(<BackupDashboard />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Hyper-V/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Hyper-V/i }));
 
     expect(await screen.findByText('Hyper-V Dashboard Stub')).toBeTruthy();
     expect(screen.getByText('VM Restore Wizard')).toBeTruthy();
@@ -688,6 +732,113 @@ describe('BackupDashboard usage history chart', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Run backups/i }));
   };
 
+  it('asks before "Run all" in a named window with Cancel, which starts nothing (SF8)', async () => {
+    serveRunAll({ created: 2, notStarted: [] });
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run all backups/i }));
+    const question = await screen.findByRole('dialog', { name: 'Run all backups' });
+    expect(question).toHaveTextContent('This will start manual backup jobs for 2 devices.');
+    await waitFor(() => expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchWithAuthMock.mock.calls.filter(([url]) => url === '/backup/jobs/run-all')).toEqual([]);
+  });
+
+  it('does not ask about "Run all" when the person went to another tab before the answer came', async () => {
+    let answer = (_: Response) => {};
+    serveRunAll({ created: 2, notStarted: [] });
+    const serve = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) => (String(url) === '/backup/jobs/run-all/preview' ? new Promise((resolve) => { answer = resolve; }) : serve(url, init)));
+    render(<BackupDashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Run all backups/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Snapshots' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await act(async () => answer(await serve('/backup/jobs/run-all/preview', undefined) as Response));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: /Run all backups/i })).toBeEnabled();
+  });
+
+  it('opens the list of all jobs from the tile that counts them (F44), and links the devices (SF9)', async () => {
+    const job = (id: string, status: string) => ({ id, type: 'file', deviceId: `d-${id}`, deviceName: `PC-${id}`, configName: 'Nightly', status, startedAt: null, completedAt: null, errorCount: 0 });
+    const jobs = [job('1', 'failed'), job('2', 'completed'), job('3', 'cancelled')];
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/dashboard') {
+        return makeJsonResponse({ data: { totals: { jobs: 3, snapshots: 1 }, recentJobs: [jobs[0]], overdueDevices: [{ id: 'd-9', name: 'PC-9' }], attentionItems: [] } });
+      }
+      return makeJsonResponse({ data: url === '/backup/jobs' ? jobs : { points: [] } });
+    });
+    render(<BackupDashboard />);
+    expect(await screen.findByRole('link', { name: 'PC-1' })).toHaveAttribute('href', '/devices/d-1');
+    expect(screen.getByRole('link', { name: 'PC-9' })).toHaveAttribute('href', '/devices/d-9');
+    fireEvent.click(within(screen.getByTestId('backup-stat-total_backups')).getByRole('link'));
+    const list = within(await within(screen.getByTestId('backup-jobs-card')).findByRole('table'));
+    await waitFor(() => expect(list.getAllByRole('row')).toHaveLength(1 + 3));
+  });
+
+  it('opens the snapshots that the tile counts, for a person who may read them', async () => {
+    const snapshots = ['s-1', 's-2'].map((id) => ({
+      id, label: `Backup ${id}`, sizeBytes: 1024, fileCount: 3, deviceId: 'd-1', deviceName: 'PC-1', createdAt: '2026-02-01T00:00:00.000Z',
+    }));
+    const answers: Record<string, unknown> = {
+      '/backup/dashboard': { totals: { jobs: 3, snapshots: snapshots.length }, attentionItems: [] }, '/backup/snapshots': snapshots,
+    };
+    fetchWithAuthMock.mockImplementation(async (input) => makeJsonResponse({ data: answers[String(input)] ?? [] }));
+    const { unmount } = render(<BackupDashboard />);
+    const link = within(await screen.findByTestId('backup-stat-snapshots')).getByRole('link', { name: '2 snapshots: open the list' });
+    fireEvent.click(link);
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.map(([url]) => String(url))).toContain('/backup/snapshots'));
+    expect(window.location.hash).toBe('#snapshots');
+    const list = within(await screen.findByRole('combobox', { name: 'Snapshot' }));
+    await waitFor(() => expect(list.getAllByRole('option').map((row) => row.textContent)).toEqual([expect.stringContaining('Backup s-1'), expect.stringContaining('Backup s-2')]));
+    unmount();
+
+    // The number stays; the list would be refused.
+    window.location.hash = '';
+    person.permissions = [{ resource: 'organizations', action: 'read' }];
+    render(<BackupDashboard />);
+    const tile = within(await screen.findByTestId('backup-stat-snapshots'));
+    expect(tile.getByText('2')).toBeInTheDocument();
+    expect(tile.queryByRole('link')).toBeNull();
+  });
+
+  describe('the device of an entry that needs attention', () => {
+    const at = '2026-02-01T00:00:00.000Z';
+    const ITEMS = [
+      { id: 'a', title: 'PC-1: latest backup failed', description: 'x', severity: 'warning', kind: 'backup_failing', problem: 'failed', failures: 1, reason: null, at, deviceId: 'd-1', deviceName: 'PC-1' },
+      { id: 'b', title: 'PC-2: large backup', description: 'x', severity: 'warning', kind: 'large_backup_in_parts', stalled: false, deviceId: 'd-2', deviceName: 'PC-2' },
+      { id: 'c', title: 'PC-3: backup failed (Cove)', description: 'x', severity: 'critical', deviceId: 'd-3', deviceName: 'PC-3' },
+      { id: 'd', title: 'x', severity: 'critical', kind: 'destination_failing', destinationName: 'Vault', failingDevices: 2, totalDevices: 3, configId: 'c' },
+    ];
+    const texts = ['PC-1: Last backup failed', /^PC-2: /, 'PC-3: backup failed (Cove)'];
+    const entry = async (text: string | RegExp) => within(await screen.findByTestId('backup-attention-list')).getByText(
+      (_, el) => el?.hasAttribute('data-attention-title') === true && (typeof text === 'string' ? el.textContent === text : text.test(el.textContent ?? '')),
+    );
+
+    it('is a link to the device, and a destination has none', async () => {
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS } }));
+      render(<BackupDashboard />);
+      for (const [index, text] of texts.entries()) {
+        const n = index + 1;
+        expect(within(await entry(text)).getByRole('link', { name: `PC-${n}` })).toHaveAttribute('href', `/devices/d-${n}`);
+      }
+      expect(within(await entry(/Vault/)).queryByRole('link')).toBeNull();
+    });
+
+    it('is only a name without the permission to open devices, and for a server that names no id', async () => {
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS } }));
+      person.permissions = [{ resource: 'backup', action: 'read' }];
+      const { unmount } = render(<BackupDashboard />);
+      for (const text of texts) expect(within(await entry(text)).queryByRole('link')).toBeNull();
+      unmount();
+
+      person.permissions = [{ resource: '*', action: '*' }];
+      fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: { attentionItems: ITEMS.map(({ deviceId: _, ...item }) => item) } }));
+      render(<BackupDashboard />);
+      for (const text of texts) expect(within(await entry(text)).queryByRole('link')).toBeNull();
+    });
+  });
+
   it('is not green when no backup started, and names the devices with the reason (F21)', async () => {
     serveRunAll({
       created: 0,
@@ -703,6 +854,22 @@ describe('BackupDashboard usage history chart', () => {
     expect(result).toHaveTextContent('No backup job was started.');
     expect(result).toHaveTextContent('Breeze could not create the job (1) – Alpha');
     expect(result).toHaveTextContent('The backup profile has no usable data source (1) – Beta');
+  });
+
+  it('leads from a device that did not start to that device, and not where two share the name', async () => {
+    serveRunAll({
+      created: 0,
+      notStarted: [
+        { deviceId: 'd-1', deviceName: 'Alpha', reason: 'create_failed' },
+        { deviceId: 'd-2', deviceName: 'Twin', reason: 'create_failed' },
+        { deviceId: 'd-3', deviceName: 'Twin', reason: 'create_failed' },
+      ],
+    });
+    render(<BackupDashboard />);
+    await runAll();
+    const result = within(await screen.findByTestId('backup-run-all-result'));
+    expect(result.getByRole('link', { name: 'Alpha' })).toHaveAttribute('href', '/devices/d-1');
+    expect(result.queryByRole('link', { name: 'Twin' })).toBeNull();
   });
 
   it('is green when every backup started (F21)', async () => {
@@ -786,9 +953,36 @@ describe('BackupDashboard usage history chart', () => {
       render(<BackupDashboard />);
       for (const note of await screen.findAllByTestId('backup-nothing-yet')) expect(within(note).queryByRole('link')).toBeNull();
     } finally {
-      person.permissions = undefined;
+      person.permissions = [{ resource: '*', action: '*' }];
     }
   });
+
+  it.each([
+    ['may only read', [{ resource: 'backup', action: 'read' }, { resource: 'organizations', action: 'read' }], false],
+    ['is not known yet', undefined, false],
+    ['may run commands on devices', [{ resource: 'organizations', action: 'read' }, { resource: 'devices', action: 'execute' }], true],
+  ])('offers "Run all" and "Run overdue backups" only to those who may start them: the role %s', async (_name, permissions, offered) => {
+    person.permissions = permissions;
+    try {
+      serveOverview({
+        overdueDevices: [{ id: 'device-1', name: 'Alpha', lastBackup: null }], overdueError: false, attentionItems: [], attentionError: false,
+        coverage: { protectedDevices: 1 }, totals: { jobs: 1, snapshots: 1 },
+      });
+      render(<BackupDashboard />);
+      expect(await screen.findByText('Alpha')).toBeTruthy();
+      expect(!!screen.queryByRole('button', { name: /Run all backups/i })).toBe(offered);
+      expect(!!screen.queryByTestId('backup-run-overdue')).toBe(offered);
+    } finally {
+      person.permissions = [{ resource: '*', action: '*' }];
+    }
+  });
+
+  it.each([[1, '1 backup in total: open the list of all jobs'], [2, '2 backups in total: open the list of all jobs']])(
+    'reads the number of all backups out as a sentence (%s)', async (jobs, name) => {
+      serveOverview({ totals: { jobs, snapshots: 1 } });
+      render(<BackupDashboard />);
+      expect(await screen.findByRole('link', { name })).toHaveTextContent(String(jobs));
+    });
 
   it('says nothing is backed up yet, and where to set it up, in place of an all-clear', async () => {
     serveOverview({
@@ -805,6 +999,30 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByText(/Nothing overdue/)).toBeNull();
     expect(screen.queryByText(/Backup health looks good/)).toBeNull();
     expect(screen.getByTestId('backup-stat-devices_covered')).toHaveTextContent('Devices with a restore point');
+  });
+
+  it('says that the first backup is not finished yet beside the snapshot that the tile counts', async () => {
+    const only = (coverage: object) => serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0, nothingBackedUp: true, ...coverage }, totals: { jobs: 1, snapshots: 1 },
+    });
+    only({ firstBackupUnfinished: true });
+    const { unmount } = render(<BackupDashboard />);
+    const notes = await screen.findAllByTestId('backup-nothing-yet');
+    expect(notes).toHaveLength(2);
+    for (const note of notes) {
+      expect(note).toHaveTextContent('The first backup is not finished yet.');
+      expect(note).not.toHaveTextContent('Nothing is backed up yet');
+      // It is set up already.
+      expect(within(note).queryByRole('link')).toBeNull();
+    }
+    expect(screen.getByTestId('backup-stat-snapshots')).toHaveTextContent('1');
+    unmount();
+
+    // An older server does not say so.
+    only({});
+    render(<BackupDashboard />);
+    expect((await screen.findAllByTestId('backup-nothing-yet'))[0]).toHaveTextContent('Nothing is backed up yet');
   });
 
   it('opens the profiles when the link to set up a backup is clicked', async () => {
@@ -847,10 +1065,14 @@ describe('BackupDashboard usage history chart', () => {
       recentJobs: [
         { id: 'j1', deviceName: 'Alpha', status: 'failed', errorLog: '[stale-backup-reaper] No progress for 30 minutes' },
         { id: 'j2', deviceName: 'Beta', status: 'cancelled', errorLog: 'Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)' },
+        { id: 'j3', deviceName: 'Gamma', status: 'failed', errorLog: 'backup stopped because the agent was updated or restarted', failureCategory: 'cancelled', failureCause: 'agent_restarted' },
       ],
     });
     render(<BackupDashboard />);
     expect(await screen.findByText('No progress for 30 minutes')).toBeTruthy();
+    // #14315: an agent restart is no failure.
+    expect(screen.getByText('Interrupted')).toBeTruthy();
+    expect(screen.getByText(/agent was updated or restarted/).closest('[data-testid="backup-recent-job-reason"]')?.className).not.toMatch(/destructive/);
     expect(screen.queryByText(/stale-backup-reaper/)).toBeNull();
     expect(screen.queryByText(/2026-12-08T06/)).toBeNull();
     expect(screen.getByText(/Skipped: previous run still running/).closest('[data-testid="backup-recent-job-reason"]')?.className).not.toMatch(/destructive/);
@@ -1417,8 +1639,8 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
     render(<BackupDashboard />);
 
-    expect(await screen.findByRole('button', { name: /Recovery Bootstrap/i })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Encryption/i })).toBeNull();
+    expect(await screen.findByRole('tab', { name: /Recovery Bootstrap/i })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Encryption/i })).toBeNull();
   });
 
   it('client encryption not previewed: the #encryption hash falls back to the overview', async () => {
@@ -1434,7 +1656,7 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
     render(<BackupDashboard />);
 
-    const tabButton = async (name: RegExp) => within(await screen.findByRole('button', { name }));
+    const tabButton = async (name: RegExp) => within(await screen.findByRole('tab', { name }));
     const expected: Array<[RegExp, string]> = [
       [/SQL Server/i, 'backup_mssql'],
       [/Hyper-V/i, 'backup_hyperv'],
@@ -1446,7 +1668,7 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
       expect((await tabButton(name)).getByTestId(`maturity-badge-${key}`)).toBeTruthy();
     }
     for (const name of [/Overview/i, /Verification/i, /Profiles/i, /Snapshots/i, /Restore/i]) {
-      const btn = await screen.findByRole('button', { name: new RegExp(`^${name.source}$`, 'i') });
+      const btn = await screen.findByRole('tab', { name: new RegExp(`^${name.source}$`, 'i') });
       expect(btn.querySelector('[data-testid^="maturity-badge-"]')).toBeNull();
       expect(btn.textContent).not.toMatch(/alpha|beta/i);
     }
@@ -1456,10 +1678,10 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['backup_client_encryption'] });
     render(<BackupDashboard />);
 
-    const tab = await screen.findByRole('button', { name: /Encryption/i });
+    const tab = await screen.findByRole('tab', { name: /Encryption/i });
     expect(tab.textContent?.trim()).toBe('Encryption');
     // The other Beta tabs keep their badge.
-    expect(within(screen.getByRole('button', { name: /Vault/i })).getByTestId('maturity-badge-backup_local_vault')).toBeTruthy();
+    expect(within(screen.getByRole('tab', { name: /Vault/i })).getByTestId('maturity-badge-backup_local_vault')).toBeTruthy();
     fireEvent.click(tab);
     expect(await screen.findByText('Encryption Key List Stub')).toBeTruthy();
     expect(window.location.hash).toBe('#encryption');
@@ -1477,7 +1699,7 @@ describe('BackupDashboard hidden features (feature maturity registry)', () => {
     useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
     render(<BackupDashboard />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Hyper-V/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Hyper-V/i }));
 
     expect(await screen.findByText('Hyper-V Dashboard Stub')).toBeTruthy();
     expect(screen.getByText('VM Restore Wizard')).toBeTruthy();

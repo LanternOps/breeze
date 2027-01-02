@@ -7,6 +7,7 @@ import type { OrgFetch } from './orgRecordFetch';
 import { encodeListFilter } from '@/components/shared/list/listFilterCodec';
 import { useOrgStore } from '@/stores/orgStore';
 import type { TicketSummary } from '../../tickets/ticketConfig';
+import { giveTabsRoom } from '../../../testUtils/tabWidths';
 
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
@@ -60,6 +61,8 @@ function ticket(overrides: Partial<TicketSummary> = {}): TicketSummary {
 /** The query of the newest request. */
 const lastQuery = (orgFetch: OrgFetch) =>
   new URLSearchParams(String((orgFetch as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0]).split('?')[1]);
+
+giveTabsRoom();
 
 describe('OrgTicketsTab', () => {
   beforeEach(() => {
@@ -402,6 +405,17 @@ describe('OrgTicketsTab', () => {
     expect(link.getAttribute('href')).toBe(`/tickets/new#orgId=${ORG_ID}`);
   });
 
+  it.each([
+    ['external', false],
+    ['off', false],
+    ['native', true],
+  ] as const)('service management %s: offers New ticket: %s', async (mode, offered) => {
+    const orgFetch = vi.fn(async () => json({ data: [ticket()] })) as unknown as OrgFetch;
+    render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} mode={mode} />);
+    await screen.findByText('Printer is down');
+    expect(screen.queryByTestId('org-tickets-new') !== null).toBe(offered);
+  });
+
   it('navigates to the full ticket page on select', async () => {
     const orgFetch = vi.fn(async () => json({ data: [ticket()] })) as unknown as OrgFetch;
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
@@ -417,13 +431,20 @@ describe('OrgTicketsTab', () => {
     expect(screen.queryByText('Acme Dental')).toBeNull();
   });
 
-  it('exposes the status filter as an ARIA tablist for assistive tech', async () => {
+  it('moves between the statuses with the keyboard, and the list carries the name of its tab', async () => {
     const orgFetch = vi.fn(async () => json({ data: [] })) as unknown as OrgFetch;
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
-    expect(screen.getByTestId('org-tickets-status-tabs')).toHaveAttribute('role', 'tablist');
-    const openTab = screen.getByTestId('org-tickets-tab-open');
-    expect(openTab).toHaveAttribute('role', 'tab');
-    expect(openTab).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('org-tickets-tab-closed')).toHaveAttribute('aria-selected', 'false');
+    const tabOf = (id: string) => screen.getByTestId(`org-tickets-tab-${id}`);
+    expect(screen.getByRole('tablist', { name: 'Status' })).toBeInTheDocument();
+    expect(tabOf('open')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Open' })).toBeInTheDocument();
+    fireEvent.keyDown(tabOf('open'), { key: 'End' });
+    expect(tabOf('closed')).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('tabpanel', { name: 'Closed' })).toBeInTheDocument());
+    await waitFor(() => expect(lastQuery(orgFetch).get('statusGroup')).toBe('closed'));
+    expect(window.location.hash).toContain('tickets.status=closed');
+    fireEvent.keyDown(tabOf('closed'), { key: 'ArrowRight' });
+    await waitFor(() => expect(tabOf('open')).toHaveAttribute('aria-selected', 'true'));
+    expect(tabOf('open')).toHaveFocus();
   });
 });

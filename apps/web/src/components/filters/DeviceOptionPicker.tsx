@@ -19,10 +19,19 @@ export type DeviceOptionPickerProps = {
   outsideLabel?: string;
   /** Why the list failed, when the caller can say it to the person. Default: that the devices could not be loaded. */
   errorText?: string;
+  /** The most devices the page takes: with that many ticked no other can be, and `limitText` stands beside each. */
+  maxSelected?: number;
+  limitText?: string;
+  /** Names the site beside the system, where devices of several sites are told apart. */
+  showSite?: boolean;
+  /** Off where the page reads each chosen device itself and names those it cannot read. Default: on. */
+  showUnresolved?: boolean;
   onCanSubmitChange?: (canSubmit: boolean) => void;
   disabled?: boolean;
   className?: string;
 };
+
+const knownOs = (os: string | null | undefined): boolean => !!os && os !== 'unknown';
 
 export function DeviceOptionPicker({
   result,
@@ -36,6 +45,10 @@ export function DeviceOptionPicker({
   outsideIds,
   outsideLabel,
   errorText,
+  maxSelected = Infinity,
+  limitText,
+  showSite = false,
+  showUnresolved = true,
   onCanSubmitChange,
   disabled = false,
   className = '',
@@ -63,6 +76,9 @@ export function DeviceOptionPicker({
     onSelectedIdsChange([...next]);
   };
 
+  // `truncated` also covers a chosen device the answer lacks: unmentioned, an empty list is just empty.
+  const nothingFound = result.state === 'empty'
+    || (!showUnresolved && result.state === 'truncated' && result.options.length === 0);
   const choicesDisabled = disabled
     || result.state === 'loading'
     || result.state === 'stale'
@@ -104,7 +120,7 @@ export function DeviceOptionPicker({
           </button>
         </div>
       )}
-      {unresolvedIds.length > 0 && result.state !== 'loading' && (
+      {showUnresolved && unresolvedIds.length > 0 && result.state !== 'loading' && result.state !== 'error' && (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {t('deviceOptionPicker.unresolved', { count: unresolvedIds.length })}
         </p>
@@ -115,7 +131,7 @@ export function DeviceOptionPicker({
         </p>
       )}
 
-      {result.state === 'empty' && (
+      {nothingFound && (
         <p className="py-4 text-center text-sm text-muted-foreground">{t('deviceOptionPicker.empty')}</p>
       )}
 
@@ -123,6 +139,7 @@ export function DeviceOptionPicker({
         <div className="max-h-64 space-y-1 overflow-y-auto" aria-label={t('deviceOptionPicker.choices')}>
           {result.options.map((device) => {
             const checked = selectedIds.includes(device.id);
+            const blocked = !checked && selectedIds.length >= maxSelected;
             const label = device.displayName?.trim() || device.hostname;
             return (
               <label
@@ -133,7 +150,7 @@ export function DeviceOptionPicker({
                   type={selectionMode === 'single' ? 'radio' : 'checkbox'}
                   name={selectionMode === 'single' ? 'device-option' : undefined}
                   checked={checked}
-                  disabled={choicesDisabled}
+                  disabled={choicesDisabled || blocked}
                   onChange={(event) => toggle(device.id, event.target.checked)}
                   className="h-4 w-4 border-muted text-primary focus:ring-primary"
                 />
@@ -143,11 +160,16 @@ export function DeviceOptionPicker({
                     <span className="block truncate text-xs text-muted-foreground">{device.hostname}</span>
                   )}
                   {/* OS and status read as the Devices list reads them (#14388). */}
-                  <span className="text-xs text-muted-foreground">{formatOsLabel(device.osType, null)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {showSite
+                      ? [knownOs(device.osType) && formatOsLabel(device.osType, null), device.siteName].filter(Boolean).join(' · ')
+                      : formatOsLabel(device.osType, null)}
+                  </span>
                 </div>
                 {outsideIds?.has(device.id) && (
                   <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-medium text-warning-ink">{outsideLabel}</span>
                 )}
+                {blocked && limitText && <span className="text-xs text-muted-foreground">{limitText}</span>}
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                   device.status === 'online'
                     ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'

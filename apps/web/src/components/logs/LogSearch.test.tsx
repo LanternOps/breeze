@@ -3,10 +3,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import LogSearch from './LogSearch';
 import { fetchWithAuth } from '../../stores/auth';
+import { tableScreen } from '../history/tableScreen.testUtils';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) => select({ tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'partner' }))}.x` } }),
 }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
@@ -213,6 +215,24 @@ describe('LogSearch', () => {
     await act(async () => finishCustom(makeResponse({ results: [], total: 20 })));
     expect(screen.getByText('0 shown of 2 total')).toBeInTheDocument();
   });
+
+  it('ignores the late failure of a superseded search', async () => {
+    const savedQueryId = '75c55207-b3b4-462f-848b-fdd9e849e56d';
+    let finishCustom!: (response: Response) => void;
+    fetchWithAuthMock.mockImplementation(async (url, options) => {
+      if (url === '/logs/queries') return makeResponse({ data: [{ id: savedQueryId, name: 'Service failures' }] });
+      return JSON.parse(String(options?.body)).savedQueryId
+        ? makeResponse({ results: [], total: 2, limit: 17 })
+        : new Promise<Response>((resolve) => { finishCustom = resolve; });
+    });
+    render(<LogSearch />);
+    await screen.findByRole('option', { name: 'Service failures' });
+    fireEvent.change(screen.getByLabelText('Saved queries'), { target: { value: savedQueryId } });
+    await screen.findByText('0 shown of 2 total');
+    await act(async () => finishCustom(makeResponse({ error: 'Too late' }, false)));
+    expect(screen.getByText('0 shown of 2 total')).toBeInTheDocument();
+    expect(screen.queryByTestId('log-search-error')).toBeNull();
+  });
 });
 
 describe('LogSearch rows select accessible name (#7156)', () => {
@@ -253,8 +273,8 @@ describe('LogSearch result device', () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse({ results: [row], total: 1 }));
     render(<LogSearch />);
 
-    expect(await screen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
-    expect(screen.getByText('Site One')).toBeInTheDocument();
+    expect(await tableScreen.findByRole('link', { name: 'host-1' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(tableScreen.getByText('Site One')).toBeInTheDocument();
   });
 
   it('shows the display name when the device has one, as the device list does (#14316)', async () => {
@@ -264,15 +284,15 @@ describe('LogSearch result device', () => {
     }));
     render(<LogSearch />);
 
-    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(await tableScreen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.queryByRole('link', { name: 'host-1' })).toBeNull();
-    expect(screen.getByText('host-1')).toHaveAttribute('title', 'host-1');
+    expect(tableScreen.getByText('host-1')).toHaveAttribute('title', 'host-1');
   });
 
   it('names the link with the device id when the result has no device details', async () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse({ results: [{ ...row, device: null }], total: 1 }));
     render(<LogSearch />);
 
-    expect(await screen.findByRole('link', { name: 'dev-1' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(await tableScreen.findByRole('link', { name: 'dev-1' })).toHaveAttribute('href', '/devices/dev-1');
   });
 });

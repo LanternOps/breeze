@@ -110,8 +110,8 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 **Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and working detected threats without leaving the browser. It has three tabs:
 
-- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
-- **Threats** — a list of detected threats across the fleet. Filter it by severity, status, category, device and the day of detection, or search it; the filters and the page are in the address, so you can share it. The **Threats** page (`/security/vulnerabilities`) has the same filters. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
+- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open, and **Refresh** reads them at once. **Cancel scan** withdraws a scan that the device has not started yet, after a question; it needs `devices:execute`. A scan that is part of a sweep is cancelled with its sweep; **Part of a sweep** opens the group of that sweep. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
+- **Threats** — a list of detected threats across the fleet. Filter it by severity, status, category, device and the day of detection, or search it; the filters and the page are in the address, so you can share it. The **Threats** page (`/security/vulnerabilities`) has the same filters. While a filter is on, the numbers at the top of that page count only the threats that match it, and say so. Each of its rows shows where the file is and has a menu for the threat and one for the device. The menu offers what the state of the threat allows: quarantine and remove while it is active, restore while it is quarantined. Quarantine, remove, restore and the tick boxes need `devices:execute`, and the question before an action shows the whole path of the file. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
 - **Sweeps** — run a detection rule set across many devices at once and follow the progress, cancel it, or open a group of sweeps by its link. See [IOC sweeps](#ioc-sweeps).
 
 <Aside type="note">
@@ -130,7 +130,7 @@ Scheduled scans quarantine only while the user who approved auto-quarantine is a
 
 **Security → Detection Rules** (`/security/detection-rules`, v0.125.0+) is where you manage the YARA rule sets that IOC scans and sweeps use. Every change is checked on the server, with the same compiler devices use, before any device receives it. Scanning with rule sets needs agent 0.124.0 or later; older agents fall back to the built-in legacy signatures.
 
-The list shows each set's owner (**Breeze (built-in)**, **All organizations** or **Organization**), how many rules it has and its published version, with badges such as **Has errors**, **Not published** and **Disabled**.
+The list shows each set's owner (**Breeze (built-in)**, **All organizations** or **Organization**), how many rules it has and its published version, with badges such as **Has errors**, **Not published** and **Disabled**. You can search it by name or description, filter it by status and owner, and sort it by any column; the search, filter and order stay in the page's address, so you can share or bookmark the view. Click a set's name to open it. With one organization selected, the list shows the sets of that organization, the sets for all organizations and the built-in ones; with **All organizations** selected, it shows every set you can see.
 
 ### Rule sets
 
@@ -139,6 +139,8 @@ The list shows each set's owner (**Breeze (built-in)**, **All organizations** or
 3. Save. Breeze checks the rule and, if every rule in the set compiles, publishes the set as a new numbered version ("Saved and published as version N").
 
 There is no separate **Publish** button: adding, editing or deleting a rule republishes the set, and so does turning **Enabled** or **Auto-quarantine** on or off once the set has been published. If a rule does not compile, its row shows the error with the line number, a "Not published: fix the errors below" banner stays up, and devices keep the last good version.
+
+To change a set's name or description, open the set and click the pencil next to its name.
 
 The built-in **Breeze** set is read-only and updates with Breeze releases. A set holds up to 500 rules, each up to 64 KB of source.
 
@@ -164,7 +166,7 @@ To run sets across many devices right now, use **Sweep now** in the rule-set edi
 
 ### Permissions
 
-Viewing rule sets needs `devices:read`. Creating, editing, deleting, importing and testing need `devices:write`. Turning on a set's **Auto-quarantine** also needs `devices:execute`, and so does adding, editing or importing rules into a set that has auto-quarantine on; deleting a rule from it does not. Site-restricted users cannot edit rule sets, and only partner-level users can edit all-organizations sets. The AI assistant can import indicators only with approval, and never into a set that has auto-quarantine on.
+Viewing rule sets needs `devices:read`. Creating, editing, deleting, importing and testing need `devices:write`. Turning on a set's **Auto-quarantine** also needs `devices:execute`, and so does adding, editing, deleting or importing rules in a set that has auto-quarantine on. Site-restricted users cannot edit rule sets, and only partner-level users can edit all-organizations sets. The AI assistant can import indicators only with approval, and never into a set that has auto-quarantine on.
 
 ## IOC sweeps
 
@@ -172,7 +174,7 @@ A detection rule set lives under **Security → Detection Rules**; each time you
 
 ### What a sweep is
 
-A sweep is one request that fans out into one ordinary IOC scan per eligible device, so every result shows up in the usual **Scan History** and **Threats** views. Start one from a rule set (**Sweep now** in the rule-set editor), from the API, or from the AI assistant. Follow it on the **Sweeps** tab of **Security → IOC Scans**: the list shows the rule sets and their versions, progress, how many scans ran with degraded coverage, threats found, who started it and when, and its state (**Active**, **Completed**, **Cancelled** or **Expired**). A sweep that spans several organizations is stored as one row per organization; they share a group, and `#sweeps&group=<groupId>` in the page address opens that group.
+A sweep is one request that fans out into one ordinary IOC scan per eligible device, so every result shows up in the usual **Scan History** and **Threats** views. Start one from a rule set (**Sweep now** in the rule-set editor), from the API, or from the AI assistant. Follow it on the **Sweeps** tab of **Security → IOC Scans**: the list shows the rule sets and their versions, progress, how many scans ran with degraded coverage, threats found, who started it and when, and its state (**Active**, **Completed**, **Cancelled** or **Expired**). It shows 50 sweeps to a page, newest first, with the total. Each rule set is a link to its editor. A sweep that spans several organizations is stored as one row per organization; they share a group, and `#sweeps&group=<groupId>` in the page address opens that group.
 
 ### Sweeps only detect
 
@@ -195,7 +197,7 @@ A device in scope can be skipped for one of three reasons, each shown with its c
 | `busy_same_sweep` | An identical sweep is still active on the device. |
 | `rule_set_not_eligible` | The device's operating system or organization is outside the rule set's reach. |
 
-Users limited to certain sites or devices do not see skip counts; the Sweeps tab shows a dash for them.
+The Sweeps tab shows how many devices were skipped and the number for each reason. Users limited to certain sites or devices do not see skip counts; the Sweeps tab shows a dash for them.
 
 ### Preview and confirmation
 
@@ -231,7 +233,7 @@ Each device runs one scan at a time. The server hands scans to devices in small 
 
 ### Cancel
 
-**Cancel** stops a sweep; **Cancel all** stops every sweep of a group. Scans still queued stop at once. A scan already delivered to a device finishes there, because the agent cannot be recalled, and the confirmation says how many are still finishing. Cancelling an already finished sweep does nothing. You need permission to run commands on the devices, and a user limited to certain sites or devices can cancel only sweeps they started.
+**Cancel** stops a sweep; **Cancel all** stops every sweep of a group. Both ask first and name the sweeps and the number of devices that are not done. A group is cancelled as a whole or not at all: if you may not cancel one of its sweeps, nothing is cancelled and the page says so, and you can cancel the others one by one. Scans still queued stop at once. A scan already delivered to a device finishes there, because the agent cannot be recalled, and the confirmation says how many are still finishing. Cancelling an already finished sweep does nothing. You need permission to run commands on the devices, and a user limited to certain sites or devices can cancel only sweeps they started.
 
 ### Running it again
 
@@ -475,7 +477,11 @@ The admin audit identifies three categories of risk in local administrator accou
 | **`weak_password`** | Admin accounts with passwords older than 180 days. While no device sends the age of a password, the page shows **Not reported** |
 | **`stale_account`** | Admin accounts with no login activity in 90+ days |
 
-A device that never sent its administrator list is **Not reported**, in the row, the summary and the filter (`issue=not_reported`). It is not counted as a device without issues.
+The page lists the devices with the number of their administrators, the device with the most first. It is the same list as **Devices**: sort it, filter it, and use the actions of a row or of the selected devices. **Administrators** in a row opens the names of that device's administrators, with their last login and their issues.
+
+To find accounts across devices, select **Total Admins**, **Default Accts**, **Passwords older than 180 days** or **Stale Accts** above the list. The panel lists the accounts with their devices. Search it by account or device name, or narrow it to an issue or an operating system; the address keeps what you chose. It reads the devices in steps and says how many it has read: select **Read more** for the next ones.
+
+A device that never sent a security report is **Not reported**. A device that sent a report without its administrators is **Unknown**. Neither is counted as a device without administrators or without issues. The API filter `issue=not_reported` returns the devices that never sent their administrator list.
 
 ### Compliance Trend Tracking
 
@@ -484,6 +490,8 @@ GET /security/trends?period=30d
 ```
 
 Returns time-series data points showing how the overall posture score has changed over the requested period (`7d`, `30d`, or `90d`). The response includes a summary with `current` score, `previous` score, absolute `change`, and directional `trend` (`improving`, `declining`, or `stable`).
+
+The **Security Score** and **Security Trends** pages say whose figures they show: all organizations together, or the one selected in the header. With all organizations in view, **Compare with** on the trends page draws the overall line of one organization beside the common one.
 
 ---
 
@@ -501,6 +509,10 @@ The recommendations engine analyzes posture data across the fleet and generates 
 </Steps>
 
 The page shows how many devices have no data for at least one category, how many per category, and on each recommendation the number beside the affected devices. The posture score itself still uses a neutral stand-in for a missing value.
+
+Each recommendation, and each of its steps that is done in the console, links to where it is done: the devices that have the problem now, the active threats, the devices missing critical patches, or the configuration policies. These lists show what the devices report now. Each list uses the condition in its name, and the number on the recommendation comes from the last score, which also weighs other readings (such as old antivirus definitions or missing important patches). So the lists can hold other devices than the number counts.
+
+Filter the page by priority, category and status with the filter bar.
 
 ### Recommendation Categories
 

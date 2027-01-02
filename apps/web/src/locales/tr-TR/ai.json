@@ -266,7 +266,6 @@
     },
     "errors": {
       "removeMapping": "Kiracı eşlemesi kaldırılamadı",
-      "loadStatus": "Kuruluş durumu yüklenemedi.",
       "saveMapping": "Kiracı eşlemesi kaydedilemedi",
       "copyConsent": "Kopyalanamadı — URL'yi manuel olarak seçin",
       "enableAi": "Office için AI etkinleştirilemedi",
@@ -284,6 +283,8 @@
     },
     "title": "Müşteri kuruluşları",
     "description": "Müşteri kuruluşu başına Breeze AI for Office'i sağlayın: Entra kiracısını eşleyin, yönetici onayı verin, politikayı etkinleştirin, eklentiyi dağıtın.",
+    "object": "kuruluş",
+    "search": "Kuruluşa veya Entra kiracı kimliğine göre arayın",
     "columns": {
       "aiEnabled": "AI etkin",
       "entraTenant": "Entra kiracı",
@@ -435,7 +436,6 @@
     "errors": {
       "flag": "Oturum işaretlenemedi",
       "unflag": "Oturumun işareti kaldırılamadı",
-      "load": "Oturumlar yüklenemedi.",
       "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
       "users": "Kullanıcılar yüklenemedi; bu nedenle burada kullanıcı seçilemiyor.",
       "loadTranscript": "Oturum dökümü yüklenemedi."
@@ -449,6 +449,8 @@
     "from": "Gönderen",
     "to": "Kime",
     "flaggedOnly": "Yalnızca işaretlendi",
+    "label": "Son kullanıcı oturumları",
+    "object": "oturum",
     "columns": {
       "started": "Başlatıldı",
       "title": "Başlık",
@@ -459,8 +461,6 @@
     "untitled": "Başlıksız",
     "flagged": "İşaretlendi",
     "empty": "Filtrelerle eşleşen istemci AI oturumu yok",
-    "pagination": "{{from}}–{{to}} / {{total}}",
-    "prev": "Önceki",
     "transcriptTitle": "Oturum transkripti",
     "untitledSession": "Başlıksız oturum",
     "flagReason": "İşaretleme nedeni: {{reason}}",
@@ -492,7 +492,6 @@
     "org": "Kuruluş",
     "errors": {
       "delete": "Şablon silinemedi",
-      "load": "Şablonlar yüklenemedi.",
       "organizations": "Kuruluşlar yüklenemedi; bu nedenle burada hepsi seçilemiyor.",
       "update": "Şablon güncellenemedi",
       "create": "Şablon oluşturulamadı"
@@ -505,6 +504,9 @@
     "title": "Bilgi istemi şablonları",
     "description": "Eklentinin boş sohbet seçicisinde gösterilir. \"Tüm kuruluşlar\" şablonları her müşteri kuruluşuna ulaşır; org şablonları yalnızca kendilerine aittir.",
     "newTemplate": "Yeni şablon",
+    "object": "şablon",
+    "search": "Ada, açıklamaya, kategoriye veya kuruluşa göre arayın",
+    "none": "Henüz şablon yok",
     "columns": {
       "scope": "Kapsam",
       "apps": "Uygulamalar",
@@ -517,6 +519,8 @@
       "message": "\"{{name}}\" silinsin mi? Eklentinin şablon seçicisinden hemen kaybolur."
     },
     "editTemplate": "Şablonu düzenle",
+    "viewTemplate": "Şablonu görüntüle",
+    "linkFailed": "Bu bağlantıdaki şablon açılamadı. Şablon artık mevcut olmayabilir veya erişiminiz olmayabilir.",
     "categoryPlaceholder": "ör. finans",
     "promptBody": "Hızlı yanıt",
     "partnerWide": "Tüm kuruluşlar (iş ortağı çapında)",
@@ -610,6 +614,8 @@
     "unavailable": "Bu öneri artık kullanılamıyor. Karara bağlanmış, süresi dolmuş veya başka bir kuruluşa ait olabilir.",
     "loadFailed": "Bu öneri yüklenemedi. Biraz sonra tekrar deneyin.",
     "title": "Yapay zekâ tarafından yazılan betik",
+    "openPage": "Öneriyi aç",
+    "opensInNewTab": "(yeni sekmede açılır)",
     "goal": "Amaç",
     "expectedEffect": "Beklenen etki",
     "verificationClaim": "Bunun nasıl doğrulanacağı",
@@ -643,6 +649,7 @@
     "reviewVerdictApprove": "İnceleyen onaylanmasını öneriyor",
     "reviewVerdictChanges": "İnceleyen değişiklik öneriyor",
     "reviewVerdictReject": "İnceleyen reddedilmesini öneriyor",
+    "reviewVerdictOther": "İnceleyenin önerisi: {{verdict}}",
     "promoteDescription": "Açıklama (isteğe bağlı)",
     "ownerScopeOrganization": "Yalnızca bu kuruluş",
     "ownerScopePartner": "Bu iş ortağına bağlı tüm kuruluşlar",
@@ -980,6 +987,10 @@
       "needsYouApprovals_other": "{{count}} öğe onayınızı bekliyor",
       "threadPaused": "Wisp duraklatıldı. Konuşmaya devam etmek için üst bölümden sürdürün.",
       "threadEnded": "Bu yetki sona erdi. Wisp ile konuşmak için yeni bir yetki başlatın.",
+      "endedConversations": "Bu yetkiyle yaptığınız konuşmalar",
+      "endedConversationsEmpty": "Bu yetkiyle Wisp ile hiç konuşmadınız.",
+      "endedConversationsFailed": "Konuşmalarınız yüklenemedi",
+      "endedConversationsOlder": "Daha eski konuşmaları göster",
       "threadOpening": "Konuşma açılıyor…",
       "threadOpenFailed": "Konuşma açılamadı.",
       "threadMoved": "Yan panel artık bu konuşmayı göstermiyor.",
@@ -1356,6 +1367,13 @@
       "partnerEnforced_one": "Kuruluşlarınızda {{display}} görüşme bu süreye göre kaldırılmalı; mesajları bir sonraki gece çalışmasında kaldırılacak.",
       "partnerEnforced_other": "Kuruluşlarınızda {{display}} görüşme bu süreye göre kaldırılmalı; mesajları bir sonraki gece çalışmasında kaldırılacak."
     }
+  },
+  "conversationDrawer": {
+    "untitled": "Başlıksız konuşma",
+    "loadFailed": "Konuşma yüklenemedi",
+    "notFound": "Bu konuşmaya artık erişemiyorsunuz.",
+    "empty": "Bu konuşmada mesaj yok.",
+    "titlesFailed": "Bazı konuşma başlıkları yüklenemedi. Liste bunların yerine kimliklerini gösteriyor."
   },
   "aiErrorBanner": {
     "timedOut": "Bu yanıt zaman aşımına uğradı",

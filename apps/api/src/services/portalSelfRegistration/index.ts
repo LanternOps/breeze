@@ -5,10 +5,10 @@
  */
 export { emailDomainOf } from './emailDomain';
 export { resolveSelfRegistrationTarget } from './eligibility';
-export { enqueuePortalSelfRegistration } from './queue';
+export { storePortalSelfRegistration } from './queue';
 export {
   PORTAL_SELF_REGISTRATION_QUEUE,
-  type PortalSelfRegistrationJobData,
+  type PortalSelfRegistrationRequest,
   type SelfRegistrationIneligibleReason,
   type SelfRegistrationMode,
   type SelfRegistrationTarget,

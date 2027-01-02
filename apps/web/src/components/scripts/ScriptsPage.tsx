@@ -45,7 +45,6 @@ type ModalMode =
 
 type ScriptWithDetails = Script & {
   parameters?: ScriptParameter[];
-  content?: string;
 };
 
 type SystemScript = {
@@ -692,7 +691,7 @@ export default function ScriptsPage() {
                             <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5">
                               {script.category}
                             </span>
-                            <span>{script.osTypes.join(', ')}</span>
+                            <span>{script.osTypes.map((os) => t(/* i18n-dynamic */ `scriptExecutionModal.os.${os}`, { defaultValue: os })).join(', ')}</span>
                           </div>
                         </div>
                         {alreadyImported ? (

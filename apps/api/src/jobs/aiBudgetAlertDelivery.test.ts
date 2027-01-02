@@ -119,7 +119,7 @@ describe('deliverAiBudgetAlert', () => {
     }));
     expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
     expect(mocks.sendEmail.mock.calls[0]?.[0].to).toEqual(['a@x.io', 'b@x.io']);
-    expect(mocks.publishEvent).toHaveBeenCalledWith('ai.budget.threshold_crossed', 'org1', expect.objectContaining({ thresholdPct: 80 }), 'ai-budget-alerts');
+    expect(mocks.publishEvent).toHaveBeenCalledWith('ai.budget.threshold_crossed', 'org1', expect.objectContaining({ thresholdPct: 80 }), 'ai-budget-alerts', { eventId: expect.any(String) });
     expect(JSON.stringify(mocks.execute.mock.calls.at(-1))).toContain('delivered_at');
     // #4276: every BullMQ handler must name the context it opens.
     expect(mocks.withSystemContext).toHaveBeenCalledWith(expect.any(Function), 'aiBudgetAlertDelivery.deliver');

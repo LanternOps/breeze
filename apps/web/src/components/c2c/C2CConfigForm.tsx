@@ -1,17 +1,19 @@
-import { useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type JSX, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { useUnsavedForm } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 import FeatureGate from '../shared/FeatureGate';
 import ReadFailed from '../shared/ReadFailed';
 import { Switch } from '../shared/Switch';
 import { runC2cAction } from './c2cAction';
 import {
-  ALL_SCOPES, changesOf, createBodyOf, draftOf, EMPTY_DRAFT, FREQUENCIES, problemsOf, PRODUCT_SCOPES, SCOPES_BY_PROVIDER, showsDay, showsTime,
+  ALL_SCOPES, changesOf, createBodyOf, draftOf, EMPTY_DRAFT, FREQUENCIES, problemsOf, SCOPES_BY_PROVIDER, showsDay, showsTime,
   unreadableParts, WEEKDAYS, withStoredPart, type ConfigDraft, type DraftProblem, type JsonPart,
 } from './c2cConfigDraft';
-import { useProviderLabel } from './c2cCells';
+import { useProviderLabel, useScopeLabel } from './c2cCells';
 import { isRevoked, type C2CConfig, type C2CConnection } from './c2cTypes';
 import { useKeptList, type KeptList } from './useKeptList';
 
@@ -61,6 +63,7 @@ function Field({ id, label, hint, error, children }: {
 function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfigFormProps): JSX.Element {
   const { t } = useTranslation('common');
   const providerLabel = useProviderLabel();
+  const scopeLabel = useScopeLabel();
   const [stored] = useState(() => (config ? draftOf(config) : EMPTY_DRAFT));
   const [kept] = useState<readonly JsonPart[]>(() => (config ? unreadableParts(config) : []));
   const [draft, setDraft] = useState<ConfigDraft>(stored);
@@ -69,6 +72,13 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
   const [saving, setSaving] = useState(false);
   const [unknown, setUnknown] = useState(false);
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const storage = useKeptList<StorageConfig>('storage', (signal) =>
     fetchWithAuth('/backup/configs', { orgIdOverride: orgId, signal }));
 
@@ -122,23 +132,27 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
     const outcome = config
       ? await runC2cAction({
           ...messages,
+          orgId,
           request: () => fetchWithAuth(`/c2c/configs/${config.id}`, { method: 'PATCH', orgIdOverride: orgId, body }),
         })
       : await runC2cAction({
           ...messages,
+          orgId,
           request: () => fetchWithAuth('/c2c/configs', { method: 'POST', orgIdOverride: orgId, body }),
         });
     inFlight.current = false;
     setSaving(false);
     if (outcome.kind === 'signedOut') return;
     onSettled();
+    // Back can have closed the form meanwhile; another one may be open by now.
+    if (!mounted.current) return;
     if (outcome.kind === 'done') onClose();
     else if (outcome.kind === 'unknown') setUnknown(true);
   };
 
-  const close = () => {
-    if (!inFlight.current) onClose();
-  };
+  const dirty = replaced.size > 0 || JSON.stringify(draft) !== JSON.stringify(stored);
+  useUnsavedForm(dirty);
+  const { requestClose: close, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose });
 
   /** A stored part the form has no field for: named, kept, and only replaced on purpose. */
   const orKept = (part: JsonPart, fields: ReactNode): ReactNode => {
@@ -178,6 +192,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
 
   const title = config ? t('longTail.c2c.configForm.editTitle', { name: config.name }) : t('longTail.c2c.C2CDashboard.configActions.new');
   return (
+    <>
     <Dialog open onClose={close} title={title} labelledBy="c2c-config-form-title" maxWidth="lg" alignTop dismissOnBackdrop={false} className="p-6">
       <form noValidate onSubmit={(event) => void submit(event)} className="space-y-4">
         <h2 id="c2c-config-form-title" className="text-lg font-semibold">{title}</h2>
@@ -189,7 +204,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
         {config ? (
           <div className="text-sm">
             <span className="font-medium">{t('longTail.c2c.configForm.connection')}: </span>
-            {connection?.displayName ?? (connections.rows === null
+            {connection?.displayName ?? (connections.rows === null && connections.loading ? t('stateParts.loading') : connections.rows === null
               ? t('longTail.c2c.configForm.unreadConnection', { id: config.connectionId })
               : t('longTail.c2c.configForm.unknownConnection', { id: config.connectionId }))}
             {connection && isRevoked(connection) && (
@@ -229,7 +244,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
               <option value={stored.backupScope}>{t('longTail.c2c.configForm.storedOption', { value: stored.backupScope })}</option>
             )}
             {scopes.map((scope) => (
-              <option key={scope} value={scope}>{PRODUCT_SCOPES[scope] ?? t(/* i18n-dynamic */ `longTail.c2c.configForm.scopes.${scope}`)}</option>
+              <option key={scope} value={scope}>{scopeLabel(scope)}</option>
             ))}
           </select>
         </Field>
@@ -346,7 +361,7 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
             type="submit"
             disabled={nothingToSave}
             aria-disabled={saving || undefined}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 aria-disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             {config ? t('common:actions.save') : t('common:actions.create')}
@@ -354,6 +369,8 @@ function ConfigForm({ orgId, config, connections, onClose, onSettled }: C2CConfi
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
 

@@ -520,7 +520,6 @@ export const TOOL_TIERS = {
   // Spec 2026-09-23 W01 (#6755) follow-up: read-only, previously registered
   // but untiered. Held until their route-permission parity fixes landed.
   query_custom_fields: 1,
-  get_browser_security: 1,
   get_sensitive_data_overview: 1,
   query_vaults: 1,
   query_backups: 1,
@@ -728,7 +727,6 @@ export const TOOL_TIERS = {
   trigger_agent_restart: 3,
   trigger_agent_upgrade: 3,
   manage_software_policy: 3,
-  manage_browser_policy: 3,
   manage_peripheral_policy: 3,
   remediate_sensitive_data: 3,
   remediate_software_violation: 3,
@@ -4909,13 +4907,6 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
     ),
 
     tool(
-      'manage_browser_policy',
-      registryDescription('manage_browser_policy'),
-      inputShape('manage_browser_policy'),
-      makeHandler('manage_browser_policy')
-    ),
-
-    tool(
       'manage_peripheral_policy',
       registryDescription('manage_peripheral_policy'),
       inputShape('manage_peripheral_policy'),
@@ -5568,13 +5559,6 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
       registryDescription('query_custom_fields'),
       inputShape('query_custom_fields'),
       makeHandler('query_custom_fields')
-    ),
-
-    tool(
-      'get_browser_security',
-      registryDescription('get_browser_security'),
-      inputShape('get_browser_security'),
-      makeHandler('get_browser_security')
     ),
 
     tool(

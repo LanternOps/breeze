@@ -1,6 +1,6 @@
 import { Gauge, Plug } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { DiscoveredAsset, DiscoveredAssetType } from '../../discovery/DiscoveredAssetList';
+import type { DiscoveredAsset, DiscoveredAssetType } from '../../networkAssets/assetTypes';
 import { formatPing, pingColor } from '../../discovery/pingFormat';
 import { formatPercent } from '@/lib/i18n/format';
 import { formatLastSeen } from '@/lib/formatTime';

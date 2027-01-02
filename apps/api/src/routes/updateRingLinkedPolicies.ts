@@ -1,4 +1,4 @@
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import { db } from '../db';
 import { configPolicyFeatureLinks, configurationPolicies } from '../db/schema';
 
@@ -35,6 +35,25 @@ export async function getRingLinkedPolicies(ringId: string): Promise<RingLinkedP
       ne(configurationPolicies.status, 'archived'),
     ))
     .orderBy(asc(configurationPolicies.name));
+}
+
+/**
+ * Which of these rings a configuration policy uses, by the same rule and for the
+ * same callers as `getRingLinkedPolicies`. A ring without one installs nothing
+ * (#15182).
+ */
+export async function getRingIdsUsedByPolicies(ringIds: string[]): Promise<Set<string>> {
+  if (ringIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ ringId: configPolicyFeatureLinks.featurePolicyId })
+    .from(configPolicyFeatureLinks)
+    .innerJoin(configurationPolicies, eq(configPolicyFeatureLinks.configPolicyId, configurationPolicies.id))
+    .where(and(
+      eq(configPolicyFeatureLinks.featureType, 'patch'),
+      inArray(configPolicyFeatureLinks.featurePolicyId, ringIds),
+      ne(configurationPolicies.status, 'archived'),
+    ));
+  return new Set(rows.flatMap((row) => row.ringId ?? []));
 }
 
 export function linkedPolicyPayload(linked: RingLinkedPolicy[]) {

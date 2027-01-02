@@ -241,3 +241,25 @@ describe('backup storage session object rate (#14857)', () => {
     expect(compose.includes(`${name}: \${${name}:-}`)).toBe(true);
   });
 });
+
+// #15467: documented on the disk cleanup page and passed by neither file, so a
+// value in .env did nothing.
+describe('automatic disk scan settings reach the api container (#15467)', () => {
+  const NAMES = [
+    ['FILESYSTEM_ANALYSIS_DISK_THRESHOLD', '85'],
+    ['FILESYSTEM_ANALYSIS_THRESHOLD_COOLDOWN_MINUTES', '1440'],
+    ['FILESYSTEM_ANALYSIS_AUTO_RESUME_MAX_RUNS', '200'],
+  ] as const;
+
+  it.each(NAMES)('%s is mapped, listed and documented', (name, fallback) => {
+    expect(operatorFacing.get(name)).toBe('documented in deploy/environment.mdx');
+    for (const file of Object.values(COMPOSE_FILES)) {
+      const compose = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      expect(apiContainerEnvKeys(compose).has(name), file).toBe(true);
+      expect(compose.includes(`${name}: \${${name}:-}`), file).toBe(true);
+    }
+    for (const file of ['.env.example', 'deploy/.env.example']) {
+      expect(readFileSync(path.join(REPO_ROOT, file), 'utf8').includes(`# ${name}=${fallback}`), file).toBe(true);
+    }
+  });
+});

@@ -125,7 +125,7 @@ export function TableBlockFields({
 }) {
   const { t } = useTranslation('billing');
   return (
-    <div className="mb-3 space-y-3" data-testid={idPrefix}>
+    <div className="mb-3 space-y-3" id={idPrefix} data-testid={idPrefix}>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[32rem] border-separate border-spacing-1 text-xs">
           <thead>
@@ -299,7 +299,7 @@ export function CalloutBlockFields({
 }) {
   const { t } = useTranslation('billing');
   return (
-    <div className="mb-3 space-y-3" data-testid={idPrefix}>
+    <div className="mb-3 space-y-3" id={idPrefix} data-testid={idPrefix}>
       <div>
         <label htmlFor={`${idPrefix}-variant`} className="mb-1 block text-xs text-muted-foreground">
           {t('quotes.editor.callout.variantLabel')}

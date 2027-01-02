@@ -17,7 +17,7 @@ import {
 } from './apiProcessDrain';
 import { AdmissionRuntime } from './admission/admissionRuntime';
 import { ADMISSION_DEFAULTS } from './admission/admissionConfig';
-import { CONTINUOUS_HOLD_LIMIT_MS, RESUME_DWELL_MS, type PeerLoad } from './apiProcessDrainPacing';
+import { CONTINUOUS_HOLD_LIMIT_MS, FIRST_CLOSE_LIMIT_MS, RESUME_DWELL_MS, type PeerLoad } from './apiProcessDrainPacing';
 
 interface FakeSocket extends DrainableSocket { closedAt: number | null; hint: number | null }
 
@@ -309,7 +309,7 @@ describe('ApiProcessDrain paced on its takers (#14773)', () => {
     const f = fleet(); f.addMany(50);
     const t = takers();
     const limits: string[] = [];
-    const d = deps(f, t, { onHoldLimit: (mode) => limits.push(mode) });
+    const d = deps(f, t, { onHoldLimit: (stop) => limits.push(stop.mode) });
     drain = new ApiProcessDrain(d);
     await drain.startDrain({ windowMs: 300_000 });
     await ticks(12, f);
@@ -330,6 +330,53 @@ describe('ApiProcessDrain paced on its takers (#14773)', () => {
     await ticks(30, f);
     expect(50 - f.sockets.length).toBe(closed);
     expect((await drain.startDrain({ windowMs: 0 })).status.lastStop).toBeNull();
+  });
+
+  it('a drain that closed nothing in a minute of holds stops, and the process serves again (#14833)', async () => {
+    const f = fleet(); f.addMany(50);
+    const t = takers();
+    const stops: unknown[] = [];
+    drain = new ApiProcessDrain(deps(f, t, { onHoldLimit: (stop) => stops.push(stop) }));
+    await drain.startDrain({ windowMs: 300_000 });
+    // The withdrawal moves this process's plain HTTP to the taker, which goes above level 0 before the first close.
+    await ticks(3, f);
+    t.set([peer('api-1', 1)]);
+    await ticks((PROXY_CONVERGENCE_MS + FIRST_CLOSE_LIMIT_MS) / 1_000 - 4, f);
+    expect(drain.status().state).toBe('draining');
+    await ticks(2, f);
+    expect(f.sockets).toHaveLength(50);
+    expect(drain.status()).toMatchObject({ state: 'idle', draining: false, lastStop: { limit: 'first_close', holdReason: 'takers_overloaded', closed: 0, remaining: 50 } });
+    expect(stops).toEqual([drain.status().lastStop]);
+  });
+
+  it('a clear moment too short for a close does not restart that minute', async () => {
+    const f = fleet(); f.addMany(50);
+    const t = takers([peer('api-1', 0)]);
+    drain = new ApiProcessDrain(deps(f, t));
+    await drain.startDrain({ windowMs: 300_000 });
+    t.set([peer('api-1', 1)]);
+    for (let i = 0; i < 8; i += 1) {
+      await ticks(5, f);
+      t.set([peer('api-1', i % 2 === 0 ? 0 : 1)]);
+    }
+    await ticks(30, f);
+    // 5 s clear, 5 s not: never the 10 s the first close needs.
+    expect(drain.status().lastStop).toMatchObject({ limit: 'first_close', closed: 0 });
+  });
+
+  it('after its first close a drain may wait as long as before, and a shed has no such limit', async () => {
+    const f = fleet(); f.addMany(50);
+    const t = takers();
+    drain = new ApiProcessDrain(deps(f, t));
+    await drain.startDrain({ windowMs: 300_000 });
+    while (f.sockets.length === 50) await ticks(1, f);
+    t.set([peer('api-1', 1)]);
+    await ticks(FIRST_CLOSE_LIMIT_MS / 1_000 + 20, f);
+    expect(drain.status()).toMatchObject({ state: 'draining', hold: { held: true } });
+    await drain.cancel();
+    drain.startShed({ count: 5, windowMs: 0 });
+    await ticks(FIRST_CLOSE_LIMIT_MS / 1_000 + 20, f);
+    expect(drain.status()).toMatchObject({ state: 'shedding', hold: { held: true } });
   });
 
   it('stops at maxHoldMs, all holds together', async () => {

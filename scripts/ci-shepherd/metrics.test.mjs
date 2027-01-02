@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { MAX_DEGRADED_TRIES, METRICS_LABEL, METRICS_TITLE, MIN_TICK_BUDGET, RETRY_MS, dueWeek, isoWeek, marker, percentile, postWeekly, renderWeekly, weekBounds, weekMetrics, weeklyMetrics } from './metrics.mjs';
+import { tempDir } from './test-temp.mjs';
 
 // Weekly CI throughput metrics (W06d, #10750), against an in-memory fake of
 // the GitHub reads; writes go to a recording fake writer, never to GitHub.
@@ -529,7 +529,7 @@ test('without a writer postWeekly writes nothing and says what it would post', a
 
 // The tick's hook, with a fake tick context.
 function tickEnv({ now, mode = 'act', modeNow = mode, state = {}, budget = 600, log = [] } = {}) {
-  const stateDir = mkdtempSync(join(tmpdir(), 'ci-shepherd-metrics-'));
+  const stateDir = tempDir('metrics');
   writeFileSync(join(stateDir, 'decisions.jsonl'), log.map((e) => JSON.stringify(e)).join('\n') + (log.length ? '\n' : ''));
   const gh = fakeGh({ ...syntheticWeek(), budget });
   const writer = fakeWriter();
@@ -700,7 +700,7 @@ test('CLI: metrics only prints, and needs --dry-run and a real ISO week', async 
   assert.equal((await quiet(() => main(['metrics', '--week', WEEK], { makeGitHub: never }))).code, 2);
   assert.equal((await quiet(() => main(['metrics', '--week', '2025-W53', '--dry-run'], { makeGitHub: never }))).code, 2);
 
-  const stateDir = mkdtempSync(join(tmpdir(), 'ci-shepherd-metrics-cli-'));
+  const stateDir = tempDir('metrics-cli');
   writeFileSync(join(stateDir, 'decisions.jsonl'), syntheticWeek().log.map((x) => `${JSON.stringify(x)}\n`).join(''));
   mkdirSync(join(stateDir, 'reviewed'));
   writeFileSync(join(stateDir, 'reviewed', 'events.jsonl'), JSON.stringify(enqueue('2026-11-04T09:00:00Z', 5, 10)));

@@ -147,11 +147,29 @@ describe('focus after an archive or a restore', () => {
   };
 
   it('a restore gives focus to the page heading when its button goes', async () => {
-    restoreAnswers(() => json({ ok: true }));
+    restoreAnswers(() => json({ status: 'active', recreateRequired: [] }));
     open();
     await userEvent.click(await screen.findByTestId('org-record-restore'));
     await waitFor(() => expect(screen.queryByTestId('org-record-archived-banner')).toBeNull());
     await waitFor(() => expect(oneHeading()).toHaveFocus());
+  });
+
+  it('a restore says when it withdrew a confirmed permanent deletion', async () => {
+    restoreAnswers(() => json({ status: 'active', recreateRequired: [], erasureWithdrawn: true }));
+    open();
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning', message: expect.stringMatching(/^Acme Dental restored — status: Active\. A permanent deletion of this organization was confirmed/),
+    })));
+  });
+
+  it('a restore refused after a deletion has begun names the organization and not its id', async () => {
+    restoreAnswers(() => json({ error: `Organization ${ORG} cannot be restored`, code: 'ERASURE_BEGUN' }, 409));
+    open();
+    await userEvent.click(await screen.findByTestId('org-record-restore'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error', message: expect.stringMatching(/^Acme Dental cannot be restored: its permanent deletion has begun/),
+    })));
   });
 
   it('a restore to a suspended organization gives focus to the heading of its card, however late the card comes', async () => {
@@ -160,7 +178,7 @@ describe('focus after an archive or a restore', () => {
     serve((path, init) => {
       if (path === `${recordPath}/restore` && init?.method === 'POST') {
         restored = true;
-        return json({ ok: true });
+        return json({ status: 'active', recreateRequired: [] });
       }
       if (path === REPORTS) return new Promise<Response>((resolve) => { answerReports = resolve; });
       return path === recordPath ? (restored ? json({}, 404) : json(ARCHIVED)) : undefined;

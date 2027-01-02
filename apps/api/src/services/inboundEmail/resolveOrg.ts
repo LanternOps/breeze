@@ -1,8 +1,9 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { contacts, customerEmailDomains, partners } from '../../db/schema';
+import { contacts, customerEmailDomains, organizations, partners } from '../../db/schema';
 import { isRequesterTrustedContact, readTicketingInboundSettings } from '@breeze/shared';
 import { createContact, matchContactByEmail, normalizeContactEmail } from '../contacts/crud';
+import { AGENT_ACTIVE_ORG_STATUSES } from '../tenantStatus';
 
 /** Lowercased domain part of an email address, or null if malformed. */
 function domainOf(address: string): string | null {
@@ -39,6 +40,38 @@ export async function resolveOrgBySenderDomain(
     )
     .limit(1);
   return rows[0] ?? null;
+}
+
+/**
+ * The one customer org of this partner that has a contact with the sender's
+ * address (#15065), or null. Read-only; caller is in system context.
+ *
+ * The caller must already know that the address is the sender's own: the
+ * address is the only evidence here.
+ *
+ * An address known in two orgs answers null, because nothing in the mail says
+ * which one is meant. An org that is suspended or archived still counts for
+ * that, but never receives the ticket: a former customer's contact who moved
+ * on makes the address ambiguous, it does not make the other org right.
+ */
+export async function resolveOrgBySenderContact(fromAddress: string, partnerId: string): Promise<string | null> {
+  const address = normalizeContactEmail(fromAddress);
+  if (!address) return null;
+  const rows = await db
+    .selectDistinct({ orgId: contacts.orgId, status: organizations.status })
+    .from(contacts)
+    .innerJoin(organizations, eq(organizations.id, contacts.orgId))
+    .where(
+      and(
+        eq(organizations.partnerId, partnerId),
+        isNull(organizations.deletedAt),
+        sql`lower(${contacts.email}) = ${address}`,
+      ),
+    )
+    .limit(2);
+  const [only, second] = rows;
+  if (!only || second) return null;
+  return (AGENT_ACTIVE_ORG_STATUSES as readonly string[]).includes(only.status) ? only.orgId : null;
 }
 
 /**

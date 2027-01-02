@@ -7,6 +7,7 @@ import {
   type StorageRunwayRow,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOpensRecords } from '../../hooks/useOpensRecords';
 import { useHashState } from '../../lib/useHashState';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
 import { throwIfNotOk } from '../../lib/httpError';
@@ -117,6 +118,7 @@ export function parseStorageRunwayResponse(json: unknown): StorageRunwayResponse
  */
 export default function StorageRunway({ refreshToken }: { refreshToken: number }): JSX.Element {
   const { t } = useTranslation(['reports', 'common']);
+  const opens = useOpensRecords();
   // Null until the address was read, so its window and page are the first asked for.
   const [view, setView] = useHashState<Pick<AnalyticsView, 'within' | 'page'> | null>(null, parseAnalyticsHash);
   const { within: windowDays, page } = view ?? DEFAULT_ANALYTICS_VIEW;
@@ -216,8 +218,12 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
 
   const renderOrganization = (row: StorageRunwayRow) => (
     <div className="min-w-0">
-      <EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" />
-      {row.siteName ? <span className="block truncate text-xs text-muted-foreground">{row.siteName}</span> : null}
+      <EntityLink kind="org" id={opens.org ? row.orgId : ''} name={row.orgName} tone="muted" />
+      {row.siteName ? (
+        <div className="truncate text-xs">
+          <EntityLink kind="site" id={opens.site ? row.siteId ?? '' : ''} name={row.siteName} tone="muted" />
+        </div>
+      ) : null}
     </div>
   );
 

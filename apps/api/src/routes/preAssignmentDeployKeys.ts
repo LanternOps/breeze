@@ -126,6 +126,7 @@ preAssignmentDeployKeyRoutes.get('/', ...gates, zValidator('query', partnerQuery
   return c.json({
     partnerId: partner.partnerId,
     deployKeys: listed.keys,
+    hasMore: listed.hasMore,
     holdingArea: listed.holdingArea,
     enrollment: listed.enrollment,
     limits: listed.limits,

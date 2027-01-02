@@ -38,7 +38,7 @@ vi.mock('../db/schema', () => ({
   devices: { id: 'devices.id', enrollmentIp: 'devices.enrollmentIp' },
 }));
 vi.mock('../services/ipClassify', () => ({ classifyIp: classify }));
-vi.mock('../services/ipClassifyOffline', () => ({ offlineDataRefreshedAt }));
+vi.mock('../services/ipClassifyOffline', () => ({ offlineDataRefreshedAt, offlineBaselineComplete: () => true }));
 vi.mock('../config/env', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../config/env')>()),
   ipClassifyProvider,
@@ -114,7 +114,8 @@ describe('processPartnerTrustJob', () => {
 
     expect(tryAutoPromote).toHaveBeenCalledTimes(201);
     expect(tryAutoPromote).toHaveBeenLastCalledWith('partner-200', { suspendedSet: SHARED_SET });
-    expect(limit).toHaveBeenCalledTimes(2);
+    // Two batches from the start point to the end, then the part before it (empty here).
+    expect(limit).toHaveBeenCalledTimes(3);
   });
 
   it('shares one suspended-set cache across the whole run (#11560)', async () => {
@@ -412,6 +413,29 @@ describe('processPartnerTrustJob', () => {
       }));
       expect(partnerForDevice).toHaveBeenCalledWith(DEVICE_ID);
       expect(restrictOnHardDeny).toHaveBeenCalledWith('partner-for-device');
+    });
+
+    it('leaves the device unjudged when the classifier gave no answer', async () => {
+      storedRow({ enrollmentIp: '198.51.100.2' });
+      classify.mockResolvedValueOnce({ ipClass: 'unknown', asn: null, provider: 'none' });
+      await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'device', deviceId: DEVICE_ID, ip: '198.51.100.2' },
+      });
+      expect(update).not.toHaveBeenCalled();
+      expect(restrictOnHardDeny).not.toHaveBeenCalled();
+    });
+
+    it('stores a private address as judged: there is nothing to look up', async () => {
+      storedRow({ enrollmentIp: '10.1.2.3' });
+      classify.mockResolvedValueOnce({ ipClass: 'unknown', asn: null, provider: 'none' });
+      await processPartnerTrustJob({
+        name: 'ip-classify',
+        data: { kind: 'device', deviceId: DEVICE_ID, ip: '10.1.2.3' },
+      });
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({
+        enrollmentIpClass: 'unknown', enrollmentIpClassifiedAt: expect.any(Date),
+      }));
     });
 
     it('ignores a job naming an IP that is not the device\'s stored enrollment IP', async () => {

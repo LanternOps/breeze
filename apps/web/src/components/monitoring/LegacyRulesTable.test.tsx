@@ -2,14 +2,16 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizations: [{ id: 'org-1', name: 'Contoso' }] }),
-}));
 
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
+import { alertsPerson } from './ruleListTestKit';
 import LegacyRulesTable from './LegacyRulesTable';
 
 const json = (body: unknown, status = 200) =>
@@ -26,13 +28,16 @@ function rule(overrides: Record<string, unknown> = {}) {
 
 describe('LegacyRulesTable (#7206)', () => {
   beforeEach(() => {
+    window.location.hash = '';
+    useAuthStore.setState(alertsPerson());
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [{ id: 'org-1', name: 'Contoso' }] } as never);
     vi.mocked(fetchWithAuth).mockReset();
   });
 
   it('asks the API for the needs-conversion set', async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(json({ data: [rule()] }));
     render(<LegacyRulesTable />);
-    await screen.findByTestId('legacy-rules-row-rule-1');
+    await screen.findByTestId('legacy-alert-rules-table-row-rule-1');
     expect(fetchWithAuth).toHaveBeenCalledWith('/alerts/rules?limit=100&needsConversion=true&page=1');
   });
 
@@ -41,7 +46,7 @@ describe('LegacyRulesTable (#7206)', () => {
   ])('says whose rule it is and what target "%s" means', async (targetType, label) => {
     vi.mocked(fetchWithAuth).mockResolvedValue(json({ data: [rule({ targetType })] }));
     render(<LegacyRulesTable />);
-    const cells = within(await screen.findByTestId('legacy-rules-row-rule-1')).getAllByRole('cell');
+    const cells = within(await screen.findByTestId('legacy-alert-rules-table-row-rule-1')).getAllByRole('cell');
     expect(cells[2]).toHaveTextContent(new RegExp(`^${label}$`));
     expect(cells[3]).toHaveTextContent('Contoso');
   });
@@ -53,10 +58,10 @@ describe('LegacyRulesTable (#7206)', () => {
       rule({ id: 'rule-managed', managedByMonitorId: 'monitor-1' }),
     ] }));
     render(<LegacyRulesTable />);
-    await screen.findByTestId('legacy-rules-row-rule-1');
-    expect(screen.queryByTestId('legacy-rules-row-rule-anchor')).toBeNull();
-    expect(screen.queryByTestId('legacy-rules-convert-rule-anchor')).toBeNull();
-    expect(screen.queryByTestId('legacy-rules-row-rule-managed')).toBeNull();
+    await screen.findByTestId('legacy-alert-rules-table-row-rule-1');
+    expect(screen.queryByTestId('legacy-alert-rules-table-row-rule-anchor')).toBeNull();
+    expect(screen.queryAllByTestId('legacy-rules-convert-rule-anchor')).toHaveLength(0);
+    expect(screen.queryByTestId('legacy-alert-rules-table-row-rule-managed')).toBeNull();
   });
 
   it('shows the system-managed explanation, not "not found", when the API refuses a built-in rule', async () => {
@@ -67,8 +72,8 @@ describe('LegacyRulesTable (#7206)', () => {
         code: 'RULE_SYSTEM_MANAGED',
       }, 409));
     render(<LegacyRulesTable />);
-    fireEvent.click(await screen.findByTestId('legacy-rules-convert-rule-1'));
-    await waitFor(() => expect(screen.getByTestId('legacy-rules-row-rule-1').textContent)
+    fireEvent.click(within(await screen.findByTestId('legacy-alert-rules-table-row-rule-1')).getByRole('button'));
+    await waitFor(() => expect(screen.getByTestId('legacy-alert-rules-table-row-rule-1').textContent)
       .toContain('System-managed rule. Breeze raises this alert itself, so there is nothing to convert.'));
   });
 
@@ -86,8 +91,9 @@ describe('LegacyRulesTable (#7206)', () => {
       return json({ data: ids.slice((page - 1) * 100, page * 100), pagination: { page, limit: 100, total: 130 } });
     });
     render(<LegacyRulesTable />);
-    expect(await screen.findByTestId('legacy-rules-row-rule-130')).toBeTruthy();
-    expect(screen.getByTestId('legacy-rules-row-rule-1')).toBeTruthy();
+    expect(await screen.findByTestId('legacy-alert-rules-table-row-rule-1')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('legacy-alert-rules-pager-page-3'));
+    expect(await screen.findByTestId('legacy-alert-rules-table-row-rule-130')).toBeTruthy();
   });
 
   it('shows an error with Retry, not a short list, when a later page fails (#14905)', async () => {
@@ -98,11 +104,12 @@ describe('LegacyRulesTable (#7206)', () => {
       return failing ? json({}, 500) : json({ data: [rule({ id: 'rule-101' })], pagination: { total: 101 } });
     });
     render(<LegacyRulesTable />);
-    const retry = await screen.findByTestId('legacy-rules-retry');
-    expect(screen.queryByTestId('legacy-rules-row-rule-1')).toBeNull();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByTestId('legacy-alert-rules-table-row-rule-1')).toBeNull();
     failing = false;
     fireEvent.click(retry);
-    expect(await screen.findByTestId('legacy-rules-row-rule-101')).toBeTruthy();
+    fireEvent.click(await screen.findByTestId('legacy-alert-rules-pager-page-3'));
+    expect(await screen.findByTestId('legacy-alert-rules-table-row-rule-101')).toBeTruthy();
   });
 
   it('says so when the walk stops at its upper bound (#14905)', async () => {

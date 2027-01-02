@@ -20,6 +20,7 @@ function setup(overrides: Partial<Draft> = {}, propOverrides: Partial<Parameters
     agents: [] as AiAgentDto[],
     orgId: 'org-1',
     showOwnerScope: false,
+    mayCreateForAll: true,
     partnerBaselineKinds: new Set<string>(),
     actSupported: true,
     actAck: false,
@@ -73,6 +74,42 @@ describe('PurposeStep — Fleet Designer (W01)', () => {
     const { patch } = setup({ kind: 'triage', mode: 'shadow', ownerScope: 'partner' });
     fireEvent.click(screen.getByTestId('ai-agent-kind-card-patch'));
     expect(patch).toHaveBeenCalledWith({ kind: 'patch' });
+  });
+});
+
+describe('PurposeStep — "Applies to" keeps the chosen kind (#16060)', () => {
+  const taken = (kind: string, ownerScope: 'partner' | 'organization') =>
+    ({ id: `${ownerScope}-${kind}`, kind, ownerScope, orgId: ownerScope === 'organization' ? 'org-1' : null }) as unknown as AiAgentDto;
+
+  it.each([
+    ['organization', 'partner', 'ai-agent-owner-org'],
+    ['partner', 'organization', 'ai-agent-owner-partner'],
+  ] as const)('keeps a kind that is free for the %s', (ownerScope, from, radio) => {
+    const { patch } = setup({ kind: 'helpdesk', ownerScope: from }, { showOwnerScope: true });
+    fireEvent.click(screen.getByTestId(radio));
+    expect(patch).toHaveBeenCalledWith({ ownerScope });
+    expect(screen.getByTestId('ai-agent-kind-replaced')).toBeEmptyDOMElement();
+  });
+
+  it('changes a kind the new owner already has, and says so until a kind is picked', () => {
+    const { patch } = setup(
+      { kind: 'helpdesk', ownerScope: 'partner' },
+      { showOwnerScope: true, agents: [taken('helpdesk', 'organization')] },
+    );
+    fireEvent.click(screen.getByTestId('ai-agent-owner-org'));
+    expect(patch).toHaveBeenCalledWith({ ownerScope: 'organization', kind: 'triage' });
+    expect(screen.getByTestId('ai-agent-kind-replaced')).toHaveTextContent('Help desk is not available for this owner.');
+    fireEvent.click(screen.getByTestId('ai-agent-kind-card-patch'));
+    expect(screen.getByTestId('ai-agent-kind-replaced')).toBeEmptyDOMElement();
+  });
+
+  it('moves the mode too when the replacement has no shadow mode', () => {
+    const { patch } = setup(
+      { kind: 'helpdesk', mode: 'shadow', ownerScope: 'partner' },
+      { showOwnerScope: true, agents: (['triage', 'patch', 'helpdesk'] as const).map((kind) => taken(kind, 'organization')) },
+    );
+    fireEvent.click(screen.getByTestId('ai-agent-owner-org'));
+    expect(patch).toHaveBeenCalledWith({ ownerScope: 'organization', kind: 'designer', mode: 'act' });
   });
 });
 

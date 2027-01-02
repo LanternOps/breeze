@@ -7,12 +7,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { void work(); },
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
-vi.mock('../jobs/dnsSyncJob', () => ({ schedulePolicySync: vi.fn() }));
+vi.mock('../jobs/dnsSyncJob', () => ({ schedulePolicySync: vi.fn(async () => 'job') }));
 vi.mock('./dnsPolicyPendingRemovals', () => ({
   pendingRemovalsAfterEdit: vi.fn((input: unknown) => ({ pendingRemovalsAfterEdit: input })),
 }));

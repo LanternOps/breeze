@@ -17,7 +17,7 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (sel: (s: { tokens: null; user: undefined }) => unknown) => sel({ tokens: null, user: undefined }),
 }));
 vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => false }));
-vi.mock('@/lib/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
+vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => h.phone }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
   hasPermission: () => true,

@@ -4,7 +4,7 @@
   "empty": {
     "title": "Henüz akış yok",
     "body": "Akış, Breeze'in her çalıştırmada aynı şekilde izlediği kayıtlı bir adım listesidir. Bir zamanlamayla, bir olayda, bir webhook'tan veya siz başlattığınızda çalışabilir. Görev birden fazla adım içeriyorsa, onay gerektiriyorsa veya başka araçları çağırıyorsa akış kullanın. Bir adım istemedikçe yapay zeka kullanmaz. Bir betiği zamanlamayla çalıştırmak için iş daha basittir.",
-    "how": "Yeni Otomasyon ile bir akış oluşturun, Breeze AI'dan taslağını hazırlamasını isteyin veya İşler sayfasından mevcut bir işi taşıyın.",
+    "how": "Yeni akış ile bir akış oluşturun, Breeze AI'dan taslağını hazırlamasını isteyin veya İşler sayfasından mevcut bir işi taşıyın.",
     "jobsLink": "İşler'e git"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Akışlar",
     "open": "Aç",
+    "viewRuns": "Çalıştırmaları görüntüle",
     "deleteDraft": "Taslağı sil",
     "deleteDraftMessage_one": "{{count}} taslak silinsin mi? Bu işlem geri alınamaz.",
     "deleteDraftMessage_other": "{{count}} taslak silinsin mi? Bu işlem geri alınamaz.",
     "enableTitle": "Akışları etkinleştir",
     "enableReadFailed": "Akış yüklenemediği için etkinleştirilmedi.",
+    "runReadFailed": "Akış yüklenemediği için başlatılmadı.",
     "enableWaiting_one": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi bekler. Adımları önceden onaylamak için akışı tek başına etkinleştirin.",
     "enableWaiting_other": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi beklerler. Adımları önceden onaylamak için her akışı tek başına etkinleştirin.",
     "enableNoneWaiting": "Seçilen {{total}} akışın hiçbirinde onay gerektiren bir adım yok.",
@@ -69,12 +71,19 @@
     "schedule": "Zamanlama",
     "event": "Olay",
     "webhook": "Webhook",
-    "manual": "Manuel"
+    "manual": "Manuel",
+    "unknown": "Bu sürümün bilmediği bir başlatma"
   },
   "detail": {
     "back": "Akışlara dön",
     "trigger": "Tetikleyici",
     "inputs": "Girdiler",
+    "inputType": {
+      "string": "Metin",
+      "number": "Sayı",
+      "boolean": "Evet veya hayır",
+      "uuid": "Kimlik"
+    },
     "steps": "Adımlar",
     "version": "Revizyon {{version}}",
     "quietPeriod": "Bekleme süresi: {{duration}}",
@@ -96,6 +105,7 @@
     "slug": "Kısa ad"
   },
   "step": {
+    "numbered": "Adım {{n}}: {{what}}",
     "tool": "Araç",
     "tier": "Düzey {{tier}}",
     "approval": "Onay",
@@ -123,7 +133,7 @@
     },
     "notify": {
       "channel": "Kanal: {{channel}}",
-      "openDelivery": "Teslimat ayarlarını aç"
+      "chooseScope": "(açmak için üst bilgide {{scope}} seçin)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,7 +257,7 @@
     "invalidUuid": "{{name}} geçerli bir kimlik olmalıdır.",
     "inputsInvalid": "Bazı girdiler geçerli değil:",
     "notEnabled": "Bu akış etkin olmadığı için çalıştırılamaz.",
-    "delegationScopeRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğundan, tüm kuruluş genelinde çalışan bir akışı çalıştıramazsınız.",
+    "delegationScopeRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğundan, tüm kuruluş genelinde çalışan bir akışı çalıştıramaz, durduramaz veya devre dışı bırakamazsınız.",
     "interactiveUserRequired": "Elle çalıştırmayı yalnızca oturum açmış bir kişi başlatabilir. Web uygulamasında oturum açıp yeniden deneyin.",
     "orgForbidden": "Bu kuruluşa erişiminiz yok.",
     "notManual": "Bu akış elle çalıştırılmaz. Tetikleyicisiyle başlar."
@@ -311,9 +321,30 @@
   "runDetail": {
     "title": "Akış çalıştırması",
     "object": "akış çalıştırması",
-    "back": "Çalıştırmalara dön",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
     "openApprovals": "Onayları aç",
+    "openRequest": "İsteği aç",
+    "openRequestOfItem": "{{step}} adımının {{index}}. öğesi için isteği aç",
+    "cancel": {
+      "title": "Bu {{flow}} çalıştırması iptal edilsin mi?",
+      "message": "{{org}} için olan çalıştırma durur ve sürdürülemez. Adımların yaptıkları geri alınmaz.",
+      "done": "Sona erenler",
+      "underWay": "Sürmekte olan",
+      "notStarted": "Henüz başlamayanlar",
+      "none": "Yok",
+      "mayFinish": "Bu adımın şu anda yaptığı iş yine de tamamlanabilir.",
+      "requestWithdrawn": "Onay isteği hâlâ açıksa geri çekilir. Önceden onaylanmış bir işlem yine de tamamlanabilir.",
+      "keep": "Çalıştırmayı sürdür",
+      "meanwhile": "Çalıştırma durmadan önce bir adım başlayabilir veya bitebilir.",
+      "requested": "İptal istendi. Çalıştırma henüz iptal edilmedi."
+    },
+    "again": {
+      "button": "Yeniden başlat",
+      "hint": "Akışın şimdiki haliyle yeni bir çalıştırma başlatır. Bu çalıştırma olduğu gibi kalır.",
+      "hintInputs": "Girdiler yeniden girilir.",
+      "readFailed": "Bu akışın yeniden başlatılıp başlatılamayacağı kontrol edilemedi.",
+      "orgUnavailable": "Önceki çalıştırmanın kuruluşu kullanılamıyor. Yeni çalıştırma için kuruluşu seçin."
+    },
     "error": {
       "step_failed": "Bir adım başarısız oldu.",
       "rejected": "Bir onaylayıcı bir adımı reddetti.",
@@ -363,11 +394,26 @@
       },
       "input": "Girdi",
       "output": "Çıktı",
+      "records": {
+        "script": "Betik:",
+        "devices": {
+          "all": "Cihazlar:",
+          "sent": "Gönderilenler:",
+          "failed": "Gönderilemeyenler:",
+          "skipped": "Atlananlar, çevrimdışı:",
+          "leftOut": "Dışarıda bırakılanlar, bakım penceresi:",
+          "sentOrLeftOut": "Gönderilenler veya bakım penceresi nedeniyle dışarıda bırakılanlar:"
+        },
+        "more": "ve {{number}} tane daha, aşağıdaki verilere bakın",
+        "none": "Yok"
+      },
       "truncated": "Çıktı çok büyük olduğu için kısaltıldı.",
       "notReached": "Ulaşılmadı",
       "pending": "Beklemede",
       "item": "Öğe {{index}}",
-      "approver": "Onaylayan: {{id}}",
+      "approver": "Onaylayan: {{name}}",
+      "approverSelf": "Siz onayladınız",
+      "approverUnknown": "Başka bir kullanıcı onayladı (adı görüntülenemiyor)",
       "attempt": "Deneme {{n}}",
       "show": "Ayrıntıları göster",
       "hide": "Ayrıntıları gizle",
@@ -376,14 +422,13 @@
       "pruned": "Ayrıntılar saklama ilkesi nedeniyle kaldırıldı.",
       "redacted": "Adım ayrıntıları erişiminizle görüntülenemiyor.",
       "aiUsage": "Yapay zeka: {{input}} giriş, {{output}} çıkış token'ı, {{cost}}",
+      "costBelow": "{{amount}} altında",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Çalıştırma bulunamadı.",
     "alreadyTerminal": "Bu çalıştırma zaten sona erdi.",
     "loadFailed": "Bu çalıştırma yüklenemedi.",
-    "retry": "Yeniden dene",
     "version": "Revizyon {{version}} (yayın {{seq}})",
-    "org": "Kuruluş: {{org}}",
     "waitingUntil": "{{time}} tarihine kadar bekliyor",
     "queuedNote": "Sırada. Boş bir çalıştırma yuvası bekleniyor.",
     "paused": "Canlı güncellemeler duraklatıldı.",
@@ -401,7 +446,8 @@
     "runCancelled": "Çalıştırma iptal edildi",
     "draftSaved": "Taslak kaydedildi",
     "draftDeleted": "Taslak silindi",
-    "saved": "Akış kaydedildi"
+    "saved": "Akış kaydedildi",
+    "cancelRequested": "İptal istendi"
   },
   "disable": {
     "title_one": "Akışı devre dışı bırak",
@@ -865,11 +911,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "Yeni Otomasyon",
+    "titleNew": "Yeni akış",
     "titleEdit": "{{name}} düzenle",
     "subtitle": "Akışı form ile oluşturun veya belgesini doğrudan düzenleyin. Her iki sekme de aynı belgeyi düzenler.",
     "backToFlow": "Akışa dön",
     "tabs": {
+      "label": "Akışın görünümleri",
       "form": "Form görünümü",
       "document": "Belge"
     },
@@ -886,9 +933,12 @@
     "notFormShaped": "Form bu belgedeki her şeyi gösteremediği için burada salt okunurdur. Bunun yerine belgeyi düzenleyin.",
     "openDocument": "Belgeyi aç",
     "validateFailed": "Belge denetlenemedi: {{message}}",
+    "validateNoReason": "sunucu bir neden bildirmedi",
     "conflict": "Siz düzenlerken başka biri bu akışı kaydetti. Değişiklikleriniz hâlâ burada. En son sürümü almak için yeniden yükleyin; yeniden yüklemek değişikliklerinizi siler.",
     "reload": "Yeniden yükle",
     "saveInvalid": "Belgede hatalar olduğu için akış kaydedilmedi. Listelenen sorunları düzeltin ve yeniden kaydedin.",
+    "parameterNames": "Bir parametre adı kabul edilmediği için hiçbir işlem yapılmadı. Önce işaretli adı düzeltin.",
+    "parameterNamesDocument": "Form görünümü sekmesindeki bir parametre adı kabul edilmedi. Önce orada düzeltin; o zamana kadar bu belge değiştirilemez.",
     "notDraft": "Bu akış etkin olduğundan kaydedilemez. Önce devre dışı bırakın.",
     "webhookNext": "Kaydedildi. Webhook akışları akış sayfasından etkinleştirilir: webhook gizli anahtarını orada oluşturun, göndericiye verin, ardından akışı etkinleştirin.",
     "webhookTabLink": "Webhook sekmesini aç",
@@ -939,7 +989,12 @@
         "choose": "Eylemlerin hangi cihazlarda çalışacağını seçin. Tüm cihazlar yalnızca başlangıç noktasıdır.",
         "keep": "Tüm cihazları kullan",
         "partnerWide": "Tüm kuruluşlar için bir akış; tüm cihazları, tüm kuruluşlar için bir cihaz grubunu veya bir filtreyi hedefleyebilir. Belirli cihazları veya tek bir kuruluşun gruplarını hedefleyemez.",
-        "groupUnavailable": "Seçilen bir cihaz grubu bu akışta kullanılamaz. Kaldırmak için işaretini kaldırın."
+        "groupUnavailable": "Seçilen bir cihaz grubu bu akışta kullanılamaz. Kaldırmak için işaretini kaldırın.",
+        "namesFailed": "Adlar okunamadı.",
+        "hiddenDevices_one": "{{count}} cihaz kaldırıldı veya sizin için görünür değil.",
+        "hiddenDevices_other": "{{count}} cihaz kaldırıldı veya sizin için görünür değil.",
+        "hiddenGroups_one": "{{count}} cihaz grubu kaldırıldı veya sizin için görünür değil.",
+        "hiddenGroups_other": "{{count}} cihaz grubu kaldırıldı veya sizin için görünür değil."
       },
       "actions": {
         "title": "Eylemler",
@@ -957,6 +1012,15 @@
         "parameterName": "Parametre adı",
         "parameterValue": "Parametre değeri",
         "parameterAdd": "Parametre ekle",
+        "parameterNameTaken": "Başka bir parametre zaten bu ada sahip.",
+        "parameterNameSame": "Bu ad cihazda {{name}} ile aynıdır. Başka bir ad seçin.",
+        "parameterNameInvalid": "Bir harf veya alt çizgi ile başlayın. Ardından yalnızca harf, rakam, alt çizgi ve kısa çizgi kullanın.",
+        "parameterExtra": "Betiğin kendi parametrelerinden biri değil.",
+        "parameterUnused": "Bu akış ayrıca {{value}} değerini içeriyor. Bu değer kullanılmıyor.",
+        "parameterUnusedSecret": "Bu akış ayrıca kendi değerini de içeriyor. Bu değer burada gösterilmez ve kullanılmaz.",
+        "parameterDefault": "Varsayılan: {{value}}",
+        "parameterEmpty": "Varsayılan yerine boş bir değer gönderilir.",
+        "parameterUnset": "Değer yok",
         "severityInfo": "Bilgi",
         "severityWarning": "Uyarı",
         "severityCritical": "Kritik",

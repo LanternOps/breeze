@@ -71,14 +71,14 @@ describe('refuseForeignTargetRelease', () => {
     h.row.mockResolvedValue({ orgId: null, partnerId: null });
     expect(await check('manage_invoices', { action: 'void' })).toBeNull();
     h.row.mockResolvedValue({ orgId: null, partnerId: 'p' });
-    expect(await check('manage_browser_policy', { action: 'apply' })).toBeNull();
+    expect(await check('manage_peripheral_policy', { action: 'update' })).toBeNull();
     h.devices.mockResolvedValue({ kind: 'one', orgId: ORG_B });
-    expect(await check('manage_browser_policy', { action: 'apply' })).toMatchObject({ errorCode: TARGET_ORG_CHANGED });
+    expect(await check('manage_peripheral_policy', { action: 'update' })).toMatchObject({ errorCode: TARGET_ORG_CHANGED });
   });
 
   it('a row that cannot be read refuses', async () => {
     h.row.mockRejectedValue(new Error('connection reset'));
-    expect(await check('manage_browser_policy', { action: 'apply' }, 'supervised')).toMatchObject({ errorCode: TARGET_ORG_CHECK_FAILED });
+    expect(await check('manage_peripheral_policy', { action: 'update' }, 'supervised')).toMatchObject({ errorCode: TARGET_ORG_CHECK_FAILED });
   });
 
   it('a failed read refuses with its own code', async () => {

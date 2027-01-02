@@ -44,9 +44,10 @@ vi.mock('../services/secretCrypto', () => ({
   decryptForColumn: (_t: string, _c: string, value: unknown) => value ?? 'decrypted',
 }));
 
-const publishEventMock = vi.fn().mockResolvedValue(undefined);
+const stageEventsMock = vi.fn().mockResolvedValue(undefined);
+const staged = () => stageEventsMock.mock.calls.flatMap(([events]) => events as unknown[]);
+vi.mock('../services/eventOutbox', () => ({ stageEvents: (...args: unknown[]) => stageEventsMock(...args) }));
 vi.mock('../services/eventBus', () => ({
-  publishEvent: (...args: unknown[]) => publishEventMock(...args),
   EVENT_TYPES: { DNS_THREAT_BLOCKED: 'dns.threat.blocked' },
 }));
 
@@ -54,6 +55,7 @@ vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 
 const { processSyncIntegration } = await import('./dnsSyncJob');
+const { stableEventId } = await import('../services/eventIds');
 
 const TS = new Date('2026-09-22T12:00:00.000Z');
 
@@ -72,6 +74,7 @@ async function syncOneBlockedEvent(category: string, action: 'blocked' | 'allowe
     domain: 'example.com',
     category,
     action,
+    providerEventId: `evt-${category}`,
   }]];
   createDnsProviderMock.mockReturnValue({
     syncEvents: vi.fn(async () => [{
@@ -97,14 +100,14 @@ describe('dnsSyncJob — dns.threat.blocked category gate (#6692)', () => {
     'publishes dns.threat.blocked for a blocked %s query',
     async (category) => {
       await syncOneBlockedEvent(category);
-      expect(publishEventMock).toHaveBeenCalledTimes(1);
-      expect(publishEventMock).toHaveBeenCalledWith(
-        'dns.threat.blocked',
-        'org-1',
-        expect.objectContaining({ category, deviceId: 'dev-1', domain: 'example.com' }),
-        'dns-sync-job',
-        { priority: 'high' },
-      );
+      expect(staged()).toEqual([{
+        type: 'dns.threat.blocked',
+        orgId: 'org-1',
+        payload: expect.objectContaining({ category, deviceId: 'dev-1', domain: 'example.com' }),
+        source: 'dns-sync-job',
+        // The provider's id of the query, so the same query is one event.
+        options: { eventId: stableEventId('dns.threat.blocked', 'int-1', `evt-${category}`), priority: 'high' },
+      }]);
     },
   );
 
@@ -112,17 +115,17 @@ describe('dnsSyncJob — dns.threat.blocked category gate (#6692)', () => {
     'does NOT publish for a blocked content-policy category (%s)',
     async (category) => {
       await syncOneBlockedEvent(category);
-      expect(publishEventMock).not.toHaveBeenCalled();
+      expect(staged()).toEqual([]);
     },
   );
 
   it('does NOT publish for a blocked query in the unknown category', async () => {
     await syncOneBlockedEvent('unknown');
-    expect(publishEventMock).not.toHaveBeenCalled();
+    expect(staged()).toEqual([]);
   });
 
   it('does NOT publish for an allowed threat-category query', async () => {
     await syncOneBlockedEvent('phishing', 'allowed');
-    expect(publishEventMock).not.toHaveBeenCalled();
+    expect(staged()).toEqual([]);
   });
 });

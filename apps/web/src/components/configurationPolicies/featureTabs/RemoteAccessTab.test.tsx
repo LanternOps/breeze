@@ -86,6 +86,23 @@ describe('RemoteAccessTab — clipboard policy toggles', () => {
   });
 });
 
+describe('RemoteAccessTab — wallpaper toggle (#15936)', () => {
+  beforeEach(() => {
+    saveMock.mockClear();
+  });
+
+  it('is on by default and saves off when switched off', () => {
+    render(<RemoteAccessTab {...baseProps} />);
+    const row = screen.getByText('Black out wallpaper').closest('div')?.parentElement as HTMLElement;
+    fireEvent.click(row.querySelector('button') as HTMLButtonElement);
+    const saveButton = screen
+      .getAllByRole('button')
+      .find((b) => /save/i.test(b.textContent ?? '')) as HTMLButtonElement;
+    fireEvent.click(saveButton);
+    expect(inlineSettingsFromCall(saveMock.mock.calls[0])).toMatchObject({ blankWallpaper: false });
+  });
+});
+
 // #10422: a new policy's idle timeout starts at the same 30 min as the
 // no-policy baseline, so linking the feature (e.g. to turn VNC on) does not
 // silently cut the idle timeout back to 5 min.

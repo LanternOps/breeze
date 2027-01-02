@@ -94,8 +94,7 @@
         "builtin": "yerleşik varsayılan",
         "legacy": "uyarı kuralı"
       }
-    },
-    "refreshFailed": "Bu uyarı yenilenemedi. Gördüğünüz bilgiler güncel olmayabilir."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Uyarı sayfasını aç",
@@ -110,7 +109,6 @@
     "deviceInformation": "Cihaz Bilgileri",
     "device": "Cihaz",
     "alertRule": "Uyarı Kuralı",
-    "managedInConfigurationPolicies": "Yapılandırma İlkelerinde Yönetilir",
     "triggered": "Tetiklendi",
     "acknowledged": "Onaylandı",
     "by": "yazan",
@@ -152,6 +150,20 @@
     },
     "dismissHint": "Kapat: bu uyarıyı listeden çıkarır. Yeniden etkinleştirilemez; görmek için Duruma göre filtreleyin."
   },
+  "alertStale": {
+    "badge": "Cihaz çevrimdışı",
+    "since": "{{date}} tarihinden beri çevrimdışı",
+    "explain": "Cihaz çevrimdışıyken yeni ölçüm gelmez, bu yüzden bu uyarı güncel olmayabilir.",
+    "filter": "Çevrimdışıyken denetlenmiyor",
+    "filterActive": "Yalnızca çevrimdışıyken denetlenmeyen uyarılar",
+    "yes": "evet",
+    "no": "hayır",
+    "summary_one": "{{count}} çevrimdışı cihazlarda",
+    "summary_other": "{{count}} çevrimdışı cihazlarda",
+    "notStaleCount_one": "{{count}} uyarı, cihaz artık çevrimdışı olmadığı için açık kaldı",
+    "notStaleCount_other": "{{count}} uyarı, cihazlar artık çevrimdışı olmadığı için açık kaldı",
+    "bulkResolve": "Bu sırada cihazı yeniden çevrimiçi olan bir uyarı açık kalır. Cihaz döndüğünde hâlâ geçerli olan bir koşul, bekleme süresinden sonra yeni bir uyarı oluşturur. Bir olayla ilgili uyarı yalnızca olay yeniden gerçekleşirse geri gelir."
+  },
   "alertFilters": {
     "category": "Uyarı",
     "ofDevice": "Cihaz: {{name}}",
@@ -187,6 +199,8 @@
     "dismissPermanently": "Kalıcı olarak kapat",
     "clearSelection": "Seçimi temizle",
     "selectAllAlerts": "Tüm uyarıları seç",
+    "selectNewestMatching": "Eşleşen {{total}} uyarıdan en yeni {{max}} tanesini seç",
+    "selectMatchingFailed": "Diğer uyarılar seçilemedi. Yalnızca bu sayfa seçili.",
     "device": "Cihaz",
     "title": "Başlık",
     "severity": "Önem",
@@ -215,6 +229,7 @@
     "acknowledgeAlert": "Teşekkür: {{title}}",
     "resolveAlert": "Çöz: {{title}}",
     "suppressAlert": "Bastır: {{title}}",
+    "createTicketFor": "Bilet oluştur: {{title}}",
     "dismissAlert": "Kapat: {{title}}",
     "severityLabel": {
       "critical": "Kritik",
@@ -478,6 +493,9 @@
     "failedBulkAction": "{{action}} uyarıları alınamadı",
     "skippedCount": "{{count}} atlandı",
     "failedCount": "{{count}} başarısız oldu",
+    "changedCount": "{{count}} dışarıda bırakıldı: başka biri değiştirdi",
+    "bulkNothingSent": "Hiçbir şey gönderilmedi: bu uyarıları bu arada başka biri değiştirdi.",
+    "bulkCheckFailed": "Hiçbir şey gönderilmedi: Breeze uyarıların değişip değişmediğini denetleyemedi. Yeniden deneyin.",
     "noAlertsBulkActioned": "Uyarı yok {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} uyarısı {{action}}{{extras}}",
     "bulkAction": {
@@ -501,6 +519,9 @@
     "bulkLeftOut_one": "{{count}} uyarı dışarıda bırakıldı: soru sorulduktan sonra değişti veya listeden çıktı.",
     "bulkLeftOut_other": "{{count}} uyarı dışarıda bırakıldı: soru sorulduktan sonra değiştiler veya listeden çıktılar.",
     "bulkNoneLeft": "Bu uyarıların hiçbiri soru sorulduğundaki gibi değil. Onaylanacak bir şey yok.",
+    "bulkOtherPages": "Bunlardan {{count}} tanesi bu sayfada değil.",
+    "bulkOtherPages_one": "Bunlardan {{count}} tanesi bu sayfada değil.",
+    "bulkOtherPages_other": "Bunlardan {{count}} tanesi bu sayfada değil.",
     "bulkConfirmQuestion_one": "{{count}} uyarı: {{action}}?",
     "bulkConfirmQuestion_other": "{{count}} uyarı: {{action}}?",
     "noDevicesTitle": "Henüz rapor veren cihaz yok",
@@ -569,6 +590,7 @@
     "routing": {
       "everythingElse": "Diğer her şey",
       "everythingElseHint": "Yukarıdaki hiçbir satırla eşleşmeyen her uyarıyı yakalar. Yalnızca gelen kutusu için kanalları boşaltın.",
+      "defaultNotShown": "Bu uyarıların nereye gittiğini yalnızca erişimi bazı sitelerle sınırlı olmayan kişiler görür.",
       "inboxOnly": "Yalnızca gelen kutusu",
       "deletedChannel": "Silinmiş kanal",
       "noLiveChannels": "Mevcut kanal yok",
@@ -589,6 +611,7 @@
       "editDefault": "\"Diğer her şey\" satırını düzenle",
       "priority": "Öncelik (düşük olan önce çalışır)",
       "leaveEmptyForAll": "Tümüyle eşleşmesi için boş bırakın",
+      "siteMissing": "Sitelerinizden en az birini seçin.",
       "defaultSaved": "\"Diğer her şey\" satırı kaydedildi",
       "failedToSaveDefault": "\"Diğer her şey\" satırı kaydedilemedi",
       "deleteConfirm": "\"{{name}}\" yönlendirme kuralı silinsin mi?",
@@ -607,6 +630,7 @@
       "occurrenceLimit": "Bir politika en fazla 50 bildirim gönderebilir.",
       "new": "Yeni yükseltme ilkesi",
       "edit": "Yükseltme ilkesini düzenle",
+      "view": "Yükseltme ilkesini görüntüle",
       "emptyTitle": "Henüz yükseltme ilkesi yok",
       "emptyDescription": "Bir ilke, uyarı onaylanmadığı sürece takip bildirimleri gönderir.",
       "steps": "Adımlar",
@@ -803,26 +827,13 @@
     "close": "Kapat",
     "couldnTCheckForExistingTicketsOn": "Bu uyarıda mevcut biletler kontrol edilemedi; bir kopya zaten açık olabilir.",
     "openTicketNoNumberWarning": "Bu uyarının zaten açık bir bileti var. Başka bir tane oluşturabilirsiniz, ancak iş tekrarlanabilir.",
-    "subject": "Konu",
-    "description": "Açıklama",
-    "priority": "Öncelik",
-    "category": "Kategori",
-    "none": "Hiçbiri",
-    "categoriesCouldnTBeLoaded": "Kategoriler yüklenemedi.",
-    "retry": "Tekrar dene",
     "cancel": "İptal",
     "failedToCreateTicket": "Bilet oluşturulamadı",
     "ticketCreatedWithNumber": "Bilet {{ticket}} oluşturuldu",
     "ticketCreated": "Bilet oluşturuldu",
     "openTicketWarning": "Bu uyarının zaten açık bileti var {{ticket}}. Başka bir tane oluşturmaya izin verilir ancak çalışma çoğaltılabilir.",
     "creating": "Oluşturuluyor…",
-    "createTicket": "Bilet oluştur",
-    "priorityOption": {
-      "low": "Düşük",
-      "normal": "Normal",
-      "high": "Yüksek",
-      "urgent": "Acil"
-    }
+    "createTicket": "Bilet oluştur"
   },
   "notificationChannelForm": {
     "channelName": "Kanal adı",
@@ -833,6 +844,8 @@
     "channelTypeLocked": "Bir kanalın türü değiştirilemez. Bunun yerine yeni bir kanal oluşturun.",
     "emailConfiguration": "E-posta Yapılandırması",
     "addRecipient": "Alıcı Ekle",
+    "recipientNumber": "Alıcı {{number}}",
+    "phoneNumber": "Telefon numarası {{number}}",
     "emailExampleCom": "e-posta@example.com",
     "slackConfiguration": "Slack Yapılandırma",
     "webhookUrl": "Web kancası URL'si",
@@ -1109,6 +1122,8 @@
     "endSuppression": "Bastırmayı sonlandır",
     "endSuppressionFor": "Bastırmayı sonlandır: {{title}}",
     "endSuppressionHint": "Bastırmayı sonlandır; uyarı yeniden açık olur",
+    "changeSuppression": "Bastırmayı değiştir",
+    "changeSuppressionHint": "Bastırma için başka bir bitiş zamanı seçin",
     "suppressionEnded": "“{{title}}” artık bastırılmıyor",
     "suppressionEndedStatus": "“{{title}}” artık bastırılmıyor. Durum: {{status}}",
     "suppressedUntil": "{{date}} tarihine kadar bastırıldı",

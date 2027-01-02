@@ -81,7 +81,9 @@ function navigate(hash: string) {
 describe('performanceSectionFromHash', () => {
   it.each([
     ['performance/storage', 'storage'],
+    ['performance/storage&storageRange=1y', 'storage'],
     ['performance', undefined],
+    ['performance&perfRange=7d', undefined],
     ['hardware/storage', undefined],
     ['performance/other', undefined],
     ['', undefined],
@@ -130,6 +132,15 @@ describe('DeviceDetails Storage card deep link', () => {
       expect(screen.getByTestId('device-storage-card')).toHaveAttribute('data-focused', 'false'),
     );
     expect(window.location.hash).toBe('#performance');
+  });
+
+  it('the ranges of the tab leave the address with it', async () => {
+    window.location.hash = '#performance&perfRange=7d&storageRange=1y';
+    render(<DeviceDetails device={device} />);
+    await screen.findByTestId('device-storage-card');
+    fireEvent.click(screen.getByTestId('device-tab-overview'));
+    await waitFor(() => expect(screen.queryByTestId('device-storage-card')).toBeNull());
+    expect(window.location.hash).not.toMatch(/perfRange|storageRange/);
   });
 
   it('the card is not on Overview', async () => {

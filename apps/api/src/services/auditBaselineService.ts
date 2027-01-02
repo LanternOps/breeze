@@ -470,6 +470,16 @@ function hasObservedDrift(deviations: unknown): boolean {
   ));
 }
 
+/** The observed drift in stored or new deviations, comparable whatever the order of keys and entries. */
+function driftFingerprint(deviations: unknown): string {
+  if (!Array.isArray(deviations)) return '';
+  return deviations
+    .filter((deviation) => hasObservedDrift([deviation]))
+    .map((deviation) => JSON.stringify(stableNormalize(deviation)))
+    .sort()
+    .join();
+}
+
 /**
  * The latest result is non-compliant. True when that verdict rests on drift
  * a pass observed: the latest result itself recorded drift, or it carried the
@@ -572,8 +582,15 @@ async function evaluatePolicyStateAgainstBaseline(
     throw new Error('Failed to persist audit baseline result');
   }
 
+  // The evaluator runs every hour: a device that still fails in the same way is not announced again.
+  const newDrift = !comparison.compliant && (
+    !previous
+    || previous.compliant
+    || driftFingerprint(previous.deviations) !== driftFingerprint(comparison.deviations)
+  );
+
   try {
-    if (!comparison.compliant) {
+    if (newDrift) {
       await publishEvent(
         'compliance.audit_deviation',
         state.orgId,

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllScripts } from '../../lib/scriptsFetch';
 import { registerLogoutHook } from '../../stores/logoutHooks';
+import type { ScriptParameter } from '../scripts/ScriptFormSchema';
 
-export interface ScriptRow { id: string; name: string; orgId?: string | null }
+export interface ScriptRow { id: string; name: string; orgId?: string | null; parameters?: ScriptParameter[] | null }
 export interface ChannelRow { id: string; name: string; type: string; orgId?: string | null }
 /** Whose entries: one organization, null for every organization, undefined for the one the header shows. */
 export type FlowLookupOrg = string | null | undefined;

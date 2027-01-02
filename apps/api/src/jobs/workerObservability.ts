@@ -261,7 +261,7 @@ export function attachWorkerObservability(
 
   worker.on('failed', (job, err) => {
     if (safeIsRecordedElsewhere(options?.isRecordedElsewhere, name, err)) {
-      console.warn(`[${name}] job ${job?.id} failed; already recorded for the customer, not reported to Sentry:`, err.message);
+      console.warn(`[${name}] job ${job?.id} failed; already recorded for the customer, not reported to Sentry:`, err);
       return;
     }
 

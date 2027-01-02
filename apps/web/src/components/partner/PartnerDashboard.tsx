@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Building2, FileBarChart2, Laptop, Search, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Building2, FileBarChart2, Laptop, ShieldCheck } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { applyOrgSwitch, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { usePermissions } from '@/lib/permissions';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { ApproximateMoneyLine } from '@/components/billing/shared/ApproximateMoneyLine';
 import { formatMoney, sumByCurrency } from '@/components/billing/shared/format';
 import { encodeAlertsHash } from '../alerts/alertsHash';
@@ -12,12 +15,22 @@ import { OPEN_ALERT_STATUSES } from '../dashboard/dashboardLinks';
 import { devicesListHref } from '../devices/list/devicesHref';
 import { ENTITY_LINK_CLASS, EntityLink } from '../shared/EntityLink';
 import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
 import { PageHeader } from '../shared/PageHeader';
 import { MissingValue } from '../shared/states/MissingValue';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
 import { useOrgStore } from '../../stores/orgStore';
 import PartnerDevices from './PartnerDevices';
-import { arrangeOrganizations, readPartnerOrganizations, type PartnerSortKey } from './partnerPortfolio';
+import {
+  DEFAULT_PARTNER_VIEW,
+  arrangeOrganizations,
+  readPartnerOrganizations,
+  readPartnerView,
+  writePartnerView,
+  type PartnerSortKey,
+  type PartnerView,
+} from './partnerPortfolio';
 
 const OPEN_ALERTS_HASH = encodeAlertsHash({ status: [...OPEN_ALERT_STATUSES] });
 const HEADER_LINK = 'inline-flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted';
@@ -70,6 +83,9 @@ function Fact({ icon, label, children }: { icon: ReactNode; label: ReactNode; ch
 }
 
 export default function PartnerDashboard() {
+  usePageHistory();
+  // The page is of every organization, whichever the header names: its view still holds.
+  useEffect(() => keepHashAcrossOrgSwitch(() => window.location.hash), []);
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { permissions, can } = usePermissions();
@@ -77,18 +93,25 @@ export default function PartnerDashboard() {
   const [payload, setPayload] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [query, setQuery] = useState('');
-  const [sortKey, setSortKey] = useState<PartnerSortKey>('name');
+  const [view, setView] = useHashState<PartnerView>(DEFAULT_PARTNER_VIEW, readPartnerView);
+  // In place, as the shared lists do: typing leaves no steps for Back.
+  const changeView = (patch: Partial<PartnerView>) => {
+    const next = { ...view, ...patch };
+    setView(next);
+    const { pathname, search, hash } = window.location;
+    replaceUrl(`${pathname}${search}${writePartnerView(hash, next)}`);
+  };
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth('/partner/dashboard', { skipOrgIdInjection: true });
-      if (!response.ok) throw new Error(stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
+      throwIfNotOk(response);
       setPayload(await response.json());
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
+      console.error('[PartnerDashboard] the portfolio could not be read', err);
+      setError(stableT('longTail.partner.PartnerDashboard.errors.fetchFailed'));
     } finally {
       setLoading(false);
     }
@@ -102,7 +125,7 @@ export default function PartnerDashboard() {
     () => readPartnerOrganizations(payload, (index) => t('longTail.partner.PartnerDashboard.fallbackOrganization', { index })),
     [payload, t],
   );
-  const shown = useMemo(() => arrangeOrganizations(organizations, query, sortKey), [organizations, query, sortKey]);
+  const shown = useMemo(() => arrangeOrganizations(organizations, view.search, view.sort), [organizations, view]);
   // Portfolio MRR, segmented by the currency each contract was stamped in:
   // never one summed figure wearing a single (wrong) currency label.
   const portfolioByCurrency = useMemo(
@@ -198,21 +221,19 @@ export default function PartnerDashboard() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-56">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <input
-                  type="search"
-                  aria-label={t('longTail.partner.PartnerDashboard.searchOrganizations')}
-                  placeholder={t('longTail.partner.PartnerDashboard.searchOrganizations')}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                />
-              </div>
+              {/* The organizations are all here: the cards follow each key. */}
+              <SearchBox
+                value={view.search}
+                onChange={(search) => changeView({ search })}
+                scope={t('longTail.partner.PartnerDashboard.searchOrganizations')}
+                wait={false}
+                testId="partner-search-organizations"
+                framed
+              />
               <FilterSelect
                 label={t('longTail.partner.PartnerDashboard.sortFilterLabel')}
-                value={sortKey}
-                onChange={(event) => setSortKey(event.target.value as PartnerSortKey)}
+                value={view.sort}
+                onChange={(event) => changeView({ sort: event.target.value as PartnerSortKey })}
                 className="h-10 w-full max-w-full sm:w-auto"
               >
                 <option value="name">{t('longTail.partner.PartnerDashboard.sort.name')}</option>

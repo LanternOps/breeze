@@ -29,6 +29,7 @@ import {
 } from './commandReconcilePolicy';
 import type { ReconcileOutcome } from './commandReconcileMetrics';
 import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
+import { isQueuedBefore } from './commandOlderInFlight';
 import { reconcileResendQueue } from './commandReconcileBudget';
 import { earlierFollowUps } from './commandResultFollowUp';
 import { getCommandTimeoutMs } from './commandTimeouts';
@@ -219,8 +220,9 @@ function notSuperseded(types: readonly string[]): SQL {
   return sql`NOT EXISTS (SELECT 1 FROM ${deviceCommands} AS "newer" WHERE ${and(
     eq(newer.deviceId, deviceCommands.deviceId),
     inArray(newer.type, [...types]),
+    // Follows from the line after it, and is there for the index: that one cannot be a bound of the probe.
     sql`${newer.createdAt} >= ${deviceCommands.createdAt}`,
-    ne(newer.id, deviceCommands.id),
+    isQueuedBefore(deviceCommands, newer),
     // One that ended without ever being claimed never went out.
     sql`(${newer.status} IN ('pending', 'sent') OR ${newer.executedAt} IS NOT NULL)`,
   )})`;

@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 // Mock fetchWithAuth for loadOrgs (called directly) and bulk action calls.
 const fetchWithAuth = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', async (original) => ({ ...await original<object>(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 
 // Mock showToast to suppress UI side-effects.
 const showToast = vi.fn();
@@ -49,10 +49,10 @@ describe('QuotesPage bulk delete', () => {
 
   it('selects rows and posts ids to /quotes/bulk-delete', async () => {
     render(<QuotesPage />);
-    await screen.findByTestId(`quotes-row-${Q1}`);
+    await screen.findByTestId(`quotes-table-row-${Q1}`);
 
-    fireEvent.click(screen.getByTestId(`quotes-select-${Q1}`));
-    fireEvent.click(screen.getByTestId(`quotes-select-${Q2}`));
+    fireEvent.click(screen.getByTestId(`quotes-table-select-${Q1}`));
+    fireEvent.click(screen.getByTestId(`quotes-table-select-${Q2}`));
 
     // bulk-delete response + refetch response
     fetchWithAuth.mockResolvedValueOnce(
@@ -78,7 +78,7 @@ describe('QuotesPage bulk delete', () => {
     await i18n.changeLanguage('de-DE');
     try {
       render(<QuotesPage />);
-      fireEvent.click(await screen.findByTestId(`quotes-select-${Q1}`));
+      fireEvent.click(await screen.findByTestId(`quotes-table-select-${Q1}`));
       fetchWithAuth.mockResolvedValueOnce(json({ data: { total: 2, succeeded: 1, skipped: 0, failed: 1, skippedReasons: {} } }));
       fireEvent.click(screen.getByTestId('quotes-bulk-action-delete'));
       fireEvent.click(await screen.findByTestId('quotes-bulk-delete-confirm'));

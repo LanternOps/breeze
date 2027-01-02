@@ -182,7 +182,7 @@ describe('RecordHeader: identity and scope', () => {
   it('the scope line links the organization only for a viewer who can open it', () => {
     const partner = draw({ scope: { orgId: ORG, siteId: 's1', siteName: 'Depot' } });
     expect(screen.getByTestId('rec-org-link')).toHaveAttribute('href', `/organizations/${ORG}`);
-    expect(screen.getByRole('link', { name: 'Depot' })).toHaveAttribute('href', '/settings/sites/s1');
+    expect(screen.getByRole('link', { name: 'Depot' })).toHaveAttribute('href', '/sites/s1');
     partner.unmount();
     for (const state of [scoped('organization'), { status: 'unresolved' }]) {
       claims.current = state;

@@ -158,7 +158,7 @@ describe('the answer to a review that comes after another ring was chosen', () =
     await answer({ success: true });
     await waitFor(() => expect(reads()).toBe(2));
     await shows('win', 'win-low');
-    expect(within(table()!).getByTestId('patch-row-win-approval')).toHaveTextContent('Pending');
+    expect(within(table()!).getByTestId('patch-row-win-approval')).toHaveTextContent('Not approved');
     expect(JSON.parse(String(sent()[0]![1]?.body))).toMatchObject({ ringId: A });
   });
 

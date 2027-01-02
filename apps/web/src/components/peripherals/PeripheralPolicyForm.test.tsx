@@ -19,6 +19,9 @@ vi.mock('../../lib/authScope', async (importOriginal) => ({
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', partnerId: 'p-1', orgId: null } }),
 }));
 
+// Its own reads: these tests count the requests of the form.
+vi.mock('../configurationPolicies/appliesTo/useAssignmentPreview', () => ({ useAssignmentPreview: () => ({}) }));
+
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -116,12 +119,13 @@ describe('PeripheralPolicyForm — org-owned create names its organization (#833
   });
 });
 
-// #9620: the form has no targeting control. Editing a site/group/device-targeted
-// policy must not re-target it to the whole organization, and the form shows the
-// current target read-only.
+// #9620: editing a site/group/device-targeted policy must not re-target it to the
+// whole organization. One for all organizations shows its target read-only;
+// aiming a policy is in `peripheralTargets.test.tsx`.
 describe('PeripheralPolicyForm — edit keeps targeting (#9620)', () => {
   const sitePolicy = {
     id: 'pol-1',
+    orgId: null,
     name: 'Block USB at HQ',
     deviceClass: 'storage',
     action: 'block',

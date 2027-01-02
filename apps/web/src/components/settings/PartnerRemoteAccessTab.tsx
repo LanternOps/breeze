@@ -15,6 +15,7 @@ import FieldError from './partnerSettings/FieldError';
 import { invalidProviderFields, providerFieldId } from './partnerSettings/partnerFieldLimits';
 import { randomUuid } from '@/lib/randomUuid';
 import MaturityBadge from '../shared/MaturityBadge';
+import { useFormLocked } from './partnerSettings/formLock';
 
 const SCHEME_PREFIX = /^[a-zA-Z][a-zA-Z0-9+.\-]*:/;
 
@@ -66,6 +67,7 @@ function emptyProvider(): RemoteAccessProvider {
 
 export default function PartnerRemoteAccessTab({ data, saved, onChange, networkProxy, onNetworkProxyChange }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   // Same resolver as the API (isTunnelOriginEnabledForOrg), so an unset value
   // shows the platform default the server actually applies.
   const dedicatedOrigin = tunnelOriginOptInFromSettings({ networkProxy });
@@ -117,6 +119,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
           <InheritanceLine fieldId="remoteAccessProviders.providers" />
         </div>
         <button
+          disabled={locked}
           type="button"
           onClick={addProvider}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
@@ -135,6 +138,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
       >
         <label className="flex items-center gap-2 text-sm font-medium">
           <input
+            disabled={locked}
             type="radio"
             name="defaultProvider"
             checked={!defaultProviderId}
@@ -179,6 +183,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
                 <div className="mb-3 flex items-center gap-3">
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <input
+                      disabled={locked}
                       type="radio"
                       name="defaultProvider"
                       checked={isDefault}
@@ -189,6 +194,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
                   </label>
                   <label className="flex items-center gap-2 text-sm">
                     <input
+                      disabled={locked}
                       type="checkbox"
                       checked={p.enabled}
                       onChange={(e) => updateProvider(idx, { enabled: e.target.checked })}
@@ -198,6 +204,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
                   </label>
                   <div className="ml-auto" />
                   <button
+                    disabled={locked}
                     type="button"
                     onClick={() => removeProvider(idx)}
                     title={t('partnerRemoteAccess.removeProvider')}
@@ -211,6 +218,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
                   <div className="space-y-1">
                     <label className="text-sm font-medium" htmlFor={nameId}>{t('partnerRemoteAccess.displayName')}</label>
                     <input
+                      disabled={locked}
                       id={nameId}
                       aria-invalid={nameError ? true : undefined}
                       aria-describedby={nameError ? `${nameId}-error` : undefined}
@@ -226,6 +234,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
                   <div className="space-y-1 sm:col-span-2">
                     <label className="text-sm font-medium" htmlFor={urlId}>{t('partnerRemoteAccess.urlTemplate')}</label>
                     <input
+                      disabled={locked}
                       id={urlId}
                       aria-describedby={`${urlId}-note`}
                       aria-invalid={urlError ? true : undefined}
@@ -245,6 +254,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
                   <div className="space-y-1">
                     <label className="text-sm font-medium" htmlFor={keyId}>{t('partnerRemoteAccess.customFieldKey')}</label>
                     <input
+                      disabled={locked}
                       id={keyId}
                       aria-invalid={keyError ? true : undefined}
                       aria-describedby={keyError ? `${keyId}-error` : undefined}
@@ -266,6 +276,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
                     </label>
                     <div className="relative">
                       <input
+                        disabled={locked}
                         id={passwordId}
                         type={revealPassword[p.id] ? 'text' : 'password'}
                         value={p.password ?? ''}
@@ -314,6 +325,7 @@ export default function PartnerRemoteAccessTab({ data, saved, onChange, networkP
             must not flip on a misclick. */}
         <label className="mt-2 flex items-start gap-3">
           <input
+            disabled={locked}
             type="checkbox"
             checked={dedicatedOrigin}
             aria-labelledby="partner-network-proxy-label"

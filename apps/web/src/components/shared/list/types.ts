@@ -25,6 +25,8 @@ export interface ListContext {
 export interface ListColumn<Row> {
   id: string; // stable; stored in preferences
   label: string; // i18n'd
+  /** What the column says, in a sentence: behind a help mark at its header, and under its name in the column chooser. */
+  hint?: string;
   cell: (row: Row) => ReactNode;
   sortKey?: string; // present only if the source can sort on it
   /** Set without `sortKey`: why the column cannot be sorted right now (shown on its header). */
@@ -43,6 +45,8 @@ export interface ListColumn<Row> {
    * the export says so.
    */
   exportProjection?: { projection: string; field: string };
+  /** The heading the column chooser lists this column under while it is hidden (#15690). Absent: under "Hidden". */
+  chooserGroup?: { id: string; label: string };
   testId?: string;
 }
 
@@ -124,6 +128,8 @@ export type ListSource<Row, Q> =
       kind: 'static';
       /** Every row: the list sorts and pages them in the browser. */
       rows: Row[];
+      /** True when the page holds every row on purpose (its read has no pages): no warning in development for a long source. */
+      whole?: boolean;
       /**
        * Whether a row is in the list for this state: its filter, search and
        * class. The list leaves the others out, counts and pages what is left,
@@ -135,7 +141,13 @@ export type ListSource<Row, Q> =
       loading?: boolean;
       /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
       error?: ListLoadError | LoadError | null;
-      onRetry?(): void;
+      /**
+       * Reading `rows` again failed: they stay, and the list says above them that
+       * they may be old, with Retry. After a refusal it shows that in their place.
+       */
+      staleError?: ListLoadError | LoadError | null;
+      /** Return the read's promise, and the Retry above old rows takes no second press until it settles. */
+      onRetry?(): unknown;
     });
 
 /** The facts actions gate on, kept for a ticked row after its page is gone. */
@@ -165,6 +177,8 @@ export interface ObjectAction<Row, Q> {
   label: string;
   /** The name on the menu of this one row, where it differs from `label`. */
   rowLabel?: (row: Row) => string | undefined;
+  /** What a screen reader calls the inline button of this row, where the visible word alone does not say which row. Contains that word. */
+  accessibleName?: (row: Row) => string;
   permission?: string; // `resource:action`; absent from menus without it
   appliesTo: (row: Row) => true | { reason: string };
   /** `appliesTo` for a ticked row whose page is gone. Actions on the `bulk` surface set it. */

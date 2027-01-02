@@ -1,7 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useState } from 'react';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
@@ -9,6 +8,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { ecExpressImport, type EcProduct } from '../../lib/api/distributors';
 import type { CatalogItem } from '../../lib/api/catalog';
 import DistributorLookup from '../billing/quotes/DistributorLookup';
+import CatalogImportDialog from './CatalogImportDialog';
 import { feedCurrencyCode } from './marginMath';
 import { usePartnerCurrency } from '../../lib/usePartnerCurrency';
 import { usePartnerDefaultMarkup } from '../../lib/usePartnerDefaultMarkup';
@@ -34,21 +34,12 @@ interface Props {
 export default function CatalogDistributorDrawer({ open, onClose, onImported }: Props) {
   const { t } = useTranslation('settings');
   const [busy, setBusy] = useState(false);
-  const panelRef = useRef<HTMLDivElement>(null);
   // The sell price typed in the lookup is posted as a bare `unitPrice`, which
   // the API stores as the PARTNER-currency price-book row — so the lookup's
   // currency gate must be the partner currency (#3775 review #3). No 'USD'
   // fallback: while it is unresolved the lookup is not rendered at all.
   const { currency: partnerCurrency, failed: partnerCurrencyFailed, retry: retryPartnerCurrency } = usePartnerCurrency(open, 'catalog');
   const { markupPct, failed: markupFailed } = usePartnerDefaultMarkup(open);
-
-  useEffect(() => {
-    if (!open) return;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
-    document.addEventListener('keydown', onKey);
-    return () => { document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); };
-  }, [open, onClose, busy]);
 
   const importAdd = useCallback((product: EcProduct, sellPrice: number) => {
     void (async () => {
@@ -84,61 +75,42 @@ export default function CatalogDistributorDrawer({ open, onClose, onImported }: 
         onImported(saved);
         onClose();
       } catch (err) {
-        handleActionError(err, 'Could not import the distributor item.');
+        handleActionError(err, t('catalogDistributorDrawer.couldNotImportTheDistributorItem'));
       } finally {
         setBusy(false);
       }
     })();
-  }, [onImported, onClose]);
+  }, [onImported, onClose, t]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!open) return null;
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8"
-      onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
-      data-testid="catalog-distributor-modal"
+  return (
+    <CatalogImportDialog
+      title={t('catalogDistributorDrawer.importFromTDSYNNEX')}
+      description={t('catalogDistributorDrawer.searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT')}
+      busy={busy}
+      onClose={onClose}
+      testId="catalog-distributor"
     >
-      <div ref={panelRef} className="mt-8 w-full max-w-2xl rounded-lg border bg-card shadow-xl">
-        <div className="flex items-center justify-between border-b px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold">{t('catalogDistributorDrawer.importFromTDSYNNEX')}</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {t('catalogDistributorDrawer.searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT')}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => { if (!busy) onClose(); }}
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            aria-label={t('catalogDistributorDrawer.close')}
-            data-testid="catalog-distributor-close"
-          >
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" /></svg>
-          </button>
-        </div>
-        <div className="p-5">
-          {partnerCurrency == null ? (
-            partnerCurrencyFailed ? (
-              <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="catalog-distributor-currency-error">
-                {t('catalogItemEditorDrawer.partnerCurrencyUnavailable')}{' '}
-                <button type="button" onClick={retryPartnerCurrency} className="underline hover:text-foreground">{t('catalogItemEditorDrawer.retry')}</button>
-              </p>
-            ) : (
-              <p className="py-2 text-center text-xs text-muted-foreground" data-testid="catalog-distributor-currency-loading">
-                {t('catalogItemEditorDrawer.loadingPartnerCurrency')}</p>
-            )
-          ) : (
-            <>
-              {markupFailed && (
-                <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid="catalog-distributor-markup-error">
-                  {t('catalogDistributorDrawer.markupNotRead')}</p>
-              )}
-              <DistributorLookup blockId="catalog-import" busy={busy} currencyCode={partnerCurrency} defaultMarkupPct={markupPct} onImportAdd={importAdd} />
-            </>
+      {partnerCurrency == null ? (
+        partnerCurrencyFailed ? (
+          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive" data-testid="catalog-distributor-currency-error">
+            {t('catalogItemEditorDrawer.partnerCurrencyUnavailable')}{' '}
+            <button type="button" onClick={retryPartnerCurrency} className="underline hover:text-foreground">{t('catalogItemEditorDrawer.retry')}</button>
+          </p>
+        ) : (
+          <p className="py-2 text-center text-xs text-muted-foreground" data-testid="catalog-distributor-currency-loading">
+            {t('catalogItemEditorDrawer.loadingPartnerCurrency')}</p>
+        )
+      ) : (
+        <>
+          {markupFailed && (
+            <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid="catalog-distributor-markup-error">
+              {t('catalogDistributorDrawer.markupNotRead')}</p>
           )}
-        </div>
-      </div>
-    </div>,
-    document.body,
+          <DistributorLookup blockId="catalog-import" busy={busy} currencyCode={partnerCurrency} defaultMarkupPct={markupPct} onImportAdd={importAdd} />
+        </>
+      )}
+    </CatalogImportDialog>
   );
 }

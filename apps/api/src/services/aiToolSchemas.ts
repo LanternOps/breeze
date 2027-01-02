@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, softwarePolicyRuleSchema, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, oppositeListRuleSchema, softwarePolicyRuleSchema, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -2065,6 +2065,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     mode: z.enum(['allowlist', 'blocklist', 'audit']).optional(),
     // One software rule schema for the route and this tool (#7947).
     software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
+    approved: z.array(oppositeListRuleSchema).max(1000).optional(),
+    denied: z.array(oppositeListRuleSchema).max(1000).optional(),
     allowUnknown: z.boolean().optional(),
     targetType: z.enum(['organization', 'site', 'device_group', 'devices']).optional(),
     targetIds: z.array(uuid).max(1000).optional(),
@@ -2743,30 +2745,6 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     { message: 'tags array is required for add/remove' },
   ),
 
-  get_browser_security: z.object({
-    orgId: uuid.optional(),
-    deviceId: uuid.optional(),
-    browser: z.enum(['chrome', 'edge', 'firefox', 'safari', 'brave', 'other']).optional(),
-    riskLevel: z.enum(['low', 'medium', 'high', 'critical']).optional(),
-    includeViolations: z.boolean().optional(),
-    limit: z.number().int().min(1).max(500).optional(),
-  }),
-
-  manage_browser_policy: z.object({
-    action: z.enum(['list', 'create', 'update', 'apply']),
-    policyId: uuid.optional(),
-    orgId: uuid.optional(),
-    name: z.string().min(1).max(255).optional(),
-    targetType: z.enum(['org', 'site', 'group', 'device', 'tag']).optional(),
-    targetIds: z.array(z.string().min(1).max(255)).max(500).optional(),   // plain strings: 'tag' targets tag NAMES
-    allowedExtensions: z.array(z.string().min(1).max(255)).max(1000).optional(),
-    blockedExtensions: z.array(z.string().min(1).max(255)).max(1000).optional(),
-    requiredExtensions: z.array(z.string().min(1).max(255)).max(1000).optional(),
-    settings: z.record(z.string(), z.unknown()).optional(),
-    isActive: z.boolean().optional(),
-    deviceIds: z.array(uuid).max(1000).optional(),
-  }),
-
   query_compliance_policies: z.object({
     enabled: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
@@ -2791,6 +2769,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       // permittedOnly / literalName (the handler refuses a mode-only key under
       // another mode).
       software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
+      approved: z.array(oppositeListRuleSchema).max(1000).optional(),
+      denied: z.array(oppositeListRuleSchema).max(1000).optional(),
       allowUnknown: z.boolean().optional(),
     }).optional(),
     enforceMode: z.boolean().optional(),

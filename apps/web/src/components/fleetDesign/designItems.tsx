@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { FleetDesignOutcome } from "@breeze/shared";
 import { getDeviceFunctionLabel } from "@/lib/deviceFunctions";
+import { EntityLink } from "../shared/EntityLink";
 
 type T = (key: string, options?: Record<string, unknown>) => string;
 
@@ -76,6 +77,12 @@ export function applyStoppedText(t: T, step: number): string {
   }
 }
 
+/** A device the viewer may see is a link to it; every other item is its name. */
+function ProblemName({ itemRef, name, deviceNames }: { itemRef: string; name: string; deviceNames?: Record<string, string> }) {
+  const [section, key = ""] = splitRef(itemRef);
+  return section === "roleCorrections" && deviceNames?.[key] ? <EntityLink kind="device" id={key} name={name} /> : <>{name}</>;
+}
+
 /** The items that cannot be applied or rolled back, each by its name and with its reason. */
 export function DesignProblemList({
   problems,
@@ -93,7 +100,7 @@ export function DesignProblemList({
     <ul className={className}>
       {problems.map((p, i) => (
         <li key={`${p.itemRef}-${i}`}>
-          {designItemName(t, p.itemRef, outcome, deviceNames)}: {reasonText(t, p.reason)}
+          <ProblemName itemRef={p.itemRef} name={designItemName(t, p.itemRef, outcome, deviceNames)} deviceNames={deviceNames} />: {reasonText(t, p.reason)}
         </li>
       ))}
     </ul>

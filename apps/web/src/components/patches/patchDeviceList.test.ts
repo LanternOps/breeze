@@ -90,12 +90,12 @@ describe('Last patch installed column (#15498)', () => {
     expect(column!.exportValue!(row(null))).toBeNull();
   });
 
-  it('draws a dash without patch data: no projection, another class, or never scanned', () => {
-    expect(text(row(null))).toBe('-');
-    expect(text(row({ lastInstalledAt: null, compliant: null }, 'network'))).toBe('-');
-    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, compliant: null }))).toBe('-');
+  it('says why there is no install time: no patch data of this class, or never scanned', () => {
+    expect(text(row(null))).toBe('—Not applicable');
+    expect(text(row({ lastInstalledAt: null, compliant: null }, 'network'))).toBe('—Not applicable');
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, compliant: null }))).toBe('—Not reported');
     // A stale container image alone makes a device non-compliant without any patch scan.
-    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, staleImages: 1, compliant: false }))).toBe('-');
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, staleImages: 1, compliant: false }))).toBe('—Not reported');
   });
 
   it('draws Never for a scanned device without an install, and the time of an install in any case', () => {
@@ -104,6 +104,61 @@ describe('Last patch installed column (#15498)', () => {
     expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 2, compliant: false }))).toBe('Never');
     expect(text(row({ lastInstalledAt: null, lastScannedAt: ISO, pending: 0, staleImages: 1, compliant: false }))).toBe('Never');
     expect(text(row({ lastInstalledAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), compliant: null }))).toBe('2h ago');
+  });
+});
+
+describe('a patch cell without a value says why', () => {
+  const columns = patchComplianceColumns(t);
+  const base = {
+    compliant: null, pending: 0, approved: 0, awaitingApproval: 0, failed: 0, os: 0, thirdParty: 0, critical: 0,
+    staleImages: 0, lastInstalledAt: null, lastScannedAt: null,
+  };
+  const row = (patch: object | null, over: object = {}) =>
+    ({ id: 'd1', class: 'agent', status: 'online', pendingReboot: false, projections: patch ? { patch } : undefined, ...over }) as unknown as DeviceRow;
+  const text = (id: string, r: DeviceRow) =>
+    render(columns.find((col) => col.id === id)!.cell(r) as ReactElement).container.textContent;
+  const COUNTS = ['patchApproved', 'patchAwaitingApproval', 'patchFailed', 'patchOs', 'patchThirdParty', 'patchCritical'];
+
+  it('a network or manual row takes no patches', () => {
+    for (const id of ['patchStatus', ...COUNTS, 'patchLastActivity', 'pendingReboot']) {
+      expect(text(id, row(null, { class: 'network', pendingReboot: null })), id).toBe('—Not applicable');
+    }
+  });
+
+  it('a device never scanned reported no counts, and a scanned one has 0', () => {
+    for (const id of COUNTS) {
+      expect(text(id, row(base)), id).toBe('—Not reported');
+      expect(text(id, row({ ...base, compliant: true, lastScannedAt: '2026-12-01T10:00:00Z' })), id).toBe('0');
+    }
+  });
+
+  it('a device open for an old container image alone may or may not have been scanned: its zeros are unknown', () => {
+    const imageOnly = { ...base, compliant: false, staleImages: 1 };
+    for (const id of COUNTS) {
+      expect(text(id, row(imageOnly)), id).toBe('Unknown');
+      expect(text(id, row({ ...imageOnly, lastScannedAt: '2026-12-01T10:00:00Z' })), id).toBe('0');
+      // A clean scan can leave no scan time.
+      expect(text(id, row({ ...base, compliant: true })), id).toBe('0');
+    }
+  });
+
+  it('with a patch outstanding, a zero in another column is a count, also without a scan time', () => {
+    const open = row({ ...base, compliant: false, pending: 1, os: 1 });
+    expect([text('patchOs', open), text('patchThirdParty', open)]).toEqual(['1', '0']);
+  });
+
+  it('tells a device that needs no reboot from one that did not say', () => {
+    expect(text('pendingReboot', row(base))).toBe('None');
+    expect(text('pendingReboot', row(base, { pendingReboot: null }))).toBe('—Not reported');
+    // The agent cannot tell on a Mac, and sends false.
+    expect(text('pendingReboot', row(base, { os: 'macos' }))).toBe('—Not reported');
+    expect(text('pendingReboot', row(base, { pendingReboot: true, status: 'offline', lastSeenAt: 'not-a-date' }))).toBe('Yes');
+  });
+
+  it('says there is no patch activity, and Unknown for times it cannot read', () => {
+    expect(text('patchLastActivity', row(base))).toMatch(/^—Not reported \(.+\)$/);
+    expect(text('patchLastActivity', row({ ...base, lastScannedAt: 'not-a-date' }))).toBe('Unknown');
+    expect(text('patchLastInstalled', row({ ...base, lastInstalledAt: 'not-a-date' }))).toBe('Unknown');
   });
 });
 

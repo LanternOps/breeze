@@ -30,6 +30,7 @@ export type BodyLimitRule =
   | 'agent-command-result'
   | 'script-bundle'
   | 'software-inventory-bulk'
+  | 'software-remediate'
   | 'image-upload'
   | 'avatar'
   | 'contract-template'
@@ -46,6 +47,7 @@ export type BodyLimitRule =
   | 'agreement-signed-copy'
   | 'edr-webhook'
   | 'flow-webhook'
+  | 'inbound-email'
   | 'yara-test-sample'
   | 'wisp-thread-attachment'
   | 'agent-enroll'
@@ -66,6 +68,14 @@ export interface BodyLimitPolicy {
   maxSize: number;
   error: string;
   code?: 'too_large';
+  /**
+   * For a route that reads its body before it knows the sender: at most `max`
+   * requests over `above` bytes (or of unknown length) are read at the same time
+   * by one API process, and `maxPerAddress` from one address. Another one gets a
+   * 503, which the sender tries again. A body that has not arrived within
+   * `readWithinMs` is given up with a 408, so a slow sender cannot keep a place.
+   */
+  largeAtOnce?: { above: number; max: number; maxPerAddress: number; readWithinMs: number };
 }
 
 export const ASSIST_SCREENSHOT_BODY_LIMIT: BodyLimitPolicy = {
@@ -86,6 +96,17 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
   // this module is deliberately free of imports.
   if (/^\/api\/v1\/webhooks\/flows\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(path)) {
     return { rule: 'flow-webhook', maxSize: 262_144, error: 'Request body too large' };
+  }
+  // Incoming ticket mail (Mailgun route, #15400). The attachments come with the
+  // message, so 1 MiB refused every mail with a photo or a PDF. Mailgun takes in
+  // at most 25 MB; the text fields come up to three times on top (plain, HTML,
+  // stripped). The signature is inside the body, so it is read before the sender
+  // is known: only a few large ones at a time. Mailgun repeats a 503 for hours.
+  if (path === '/api/v1/webhooks/tickets/email-inbound') {
+    return {
+      rule: 'inbound-email', maxSize: 32 * 1024 * 1024, error: 'Message too large (max 32 MB)',
+      largeAtOnce: { above: 1024 * 1024, max: 4, maxPerAddress: 2, readWithinMs: 60_000 },
+    };
   }
   // Agent enrollment: answered before any credential is checked, so the body
   // is capped at what an honest enrollment can be. With every string of
@@ -184,6 +205,13 @@ export function bodyLimitForPath(path: string): BodyLimitPolicy {
   // covers that with the envelope. The schema's own cap answers above it.
   if (path === '/api/v1/software-inventory/bulk' || path === '/api/v1/software-inventory/query/targets') {
     return { rule: 'software-inventory-bulk', maxSize: 4.5 * 1024 * 1024, error: 'Request body too large' };
+  }
+  // Software policy Remediate (#15436): the confirmed titles of up to 500
+  // devices, 20,000 in all. The preview offers at most 4 MiB of them
+  // (MAX_REMEDIATION_TARGETS_BYTES), so what it offers can be sent back beside
+  // the device ids.
+  if (/^\/api\/v1\/software-policies\/[^/]+\/remediate$/.test(path)) {
+    return { rule: 'software-remediate', maxSize: 4.5 * 1024 * 1024, error: 'Request body too large' };
   }
   // Multipart image/document uploads that the UI advertises at 5 MB (10 MB for
   // contract templates). Each of these routes already registers its OWN

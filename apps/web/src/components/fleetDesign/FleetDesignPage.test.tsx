@@ -146,6 +146,30 @@ describe('FleetDesignPage', () => {
     fetchAllSitesMock.mockResolvedValue([]);
   });
 
+  it('shows nothing of the former design while the chosen one loads', async () => {
+    const other = { ...DETAIL, reportRunId: 'run-2', summary: { fleetDesign: { outcome: { ...OUTCOME, sections: { ...OUTCOME.sections, functions: [
+      { functionKey: 'shared_workstation', label: 'Kiosk', deviceIds: ['d9'], confidence: 0.8, evidence: [], itemRef: 'functions:shared_workstation' },
+    ] } } } } };
+    listDesignsMock.mockResolvedValue([LIST_ITEM, { ...LIST_ITEM, reportRunId: 'run-2' }]);
+    let answer: (d: unknown) => void = () => {};
+    getDesignMock.mockImplementation((id: string) => (id === 'run-2' ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(DETAIL)));
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-list-row-run-1'));
+    fireEvent.click(await screen.findByText('2 devices · 90% confidence'));
+    expect(await screen.findByTestId('fleet-design-devices-shared_workstation')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('fleet-design-list-row-run-2'));
+    expect(screen.queryByTestId('fleet-design-devices-shared_workstation')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fleet-design-section-functions')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fleet-design-review-apply')).not.toBeInTheDocument();
+    expect(screen.getByText('Loading design…')).toBeInTheDocument();
+
+    await act(async () => answer(other));
+    expect(await screen.findByText('1 devices · 80% confidence')).toBeInTheDocument();
+    // The list of the former design's role is not open here.
+    expect(screen.queryByTestId('fleet-design-devices-shared_workstation')).not.toBeInTheDocument();
+  });
+
   // #6214: the page bootstraps its own designer agent instead of dead-ending
   // on "No designer agent is configured" with no way forward.
   describe('designer setup banner', () => {
@@ -616,7 +640,7 @@ describe('FleetDesignPage', () => {
     expect(startDesignRunMock).toHaveBeenCalledWith('org-2', undefined);
   });
 
-  it('turns the buttons of the open design off while another one loads', async () => {
+  it('takes the buttons of the open design away while another one loads', async () => {
     listDesignsMock.mockResolvedValue([LIST_ITEM, { ...LIST_ITEM, reportRunId: 'run-3' }]);
     window.location.hash = '#run-1';
     render(<FleetDesignPage />);
@@ -624,8 +648,20 @@ describe('FleetDesignPage', () => {
     getDesignMock.mockReturnValue(new Promise(() => {}));
     fireEvent.click(await screen.findByTestId('fleet-design-list-row-run-3'));
     for (const id of ['fleet-design-review-apply', 'fleet-design-download', 'fleet-design-file-document']) {
-      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.queryByTestId(id)).not.toBeInTheDocument();
     }
+  });
+
+  it('does not carry the open Apply drawer over to the next design', async () => {
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-review-apply'));
+    expect(screen.getByTestId('apply-drawer-stub')).toBeInTheDocument();
+    getDesignMock.mockResolvedValue({ ...DETAIL, reportRunId: 'run-3' });
+    act(() => { window.location.hash = '#run-3'; });
+    await waitFor(() => expect(getDesignMock).toHaveBeenCalledWith('run-3'));
+    expect(await screen.findByTestId('fleet-design-review-apply')).toBeInTheDocument();
+    expect(screen.queryByTestId('apply-drawer-stub')).not.toBeInTheDocument();
   });
 
   it('opens a linked design under its own organization', async () => {

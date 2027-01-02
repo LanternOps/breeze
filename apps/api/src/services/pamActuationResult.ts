@@ -175,7 +175,9 @@ export async function recordPamActuationResult(input: {
       SET observed_state = ${nextObservedState}::text,
           cleaned_at = CASE WHEN ${nextObservedState}::text = 'cleaned' THEN now() ELSE cleaned_at END,
           failure_code = CASE WHEN ${nextObservedState}::text = 'failed' THEN ${result.failureCode ?? null}::text ELSE NULL END,
-          latest_evidence = ${evidenceJson}::jsonb,
+          -- That it was never sent stays on record: pamCleanupRules.ts reads it.
+          latest_evidence = ${evidenceJson}::jsonb || CASE WHEN jsonb_exists(latest_evidence, 'applyFailureCode')
+            THEN jsonb_build_object('applyFailureCode', latest_evidence -> 'applyFailureCode') ELSE '{}'::jsonb END,
           updated_at = now()
       WHERE id = ${current.id}
         AND generation = ${result.generation}

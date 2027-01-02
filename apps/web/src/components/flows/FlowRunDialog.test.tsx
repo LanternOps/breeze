@@ -1,7 +1,7 @@
 /**
  * Tool Catalog W4 (#5219) B2 — manual run dialog.
  */
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -73,6 +73,22 @@ describe('FlowRunDialog', () => {
     await user.click(screen.getByTestId('flow-run-submit'));
     expect(api.startFlowRun).toHaveBeenCalledWith('f1', { inputs: { hostname: 'srv1', days: 7 } });
     expect(nav.navigateTo).toHaveBeenCalledWith('/flows/runs/r1');
+  });
+
+  it('stays open while the start is under way: its answer has to land somewhere', async () => {
+    const user = userEvent.setup();
+    let answer: (v: unknown) => void = () => {};
+    api.startFlowRun.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const onClose = vi.fn();
+    const onSendingChange = vi.fn();
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={onClose} onSendingChange={onSendingChange} />);
+    await user.click(screen.getByTestId('flow-run-submit'));
+    expect(onSendingChange).toHaveBeenLastCalledWith(true);
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    answer({ runId: 'r1', duplicate: false });
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(onSendingChange).toHaveBeenLastCalledWith(false);
   });
 
   it('requires an organization for a partner-wide flow', async () => {
@@ -159,8 +175,8 @@ describe('FlowRunDialog', () => {
   });
 
   it.each([
-    ['permissions shape', { error: 'permission_missing', permissions: ['scripts.execute', 'devices.write'] }, ['scripts.execute', 'devices.write']],
-    ['missing shape', { error: 'permission_missing', missing: [{ permission: 'alerts.write' }, 'tickets.write'] }, ['alerts.write', 'tickets.write']],
+    ['permissions shape', { error: 'permission_missing', permissions: ['scripts.execute', 'devices.write'] }, ['Scripts: Execute', 'Devices: Write']],
+    ['missing shape', { error: 'permission_missing', missing: [{ permission: 'alerts.write' }, 'tickets.write'] }, ['Alerts: Write', 'Tickets: Write']],
   ])('renders permission_missing (%s) inline', async (_n, body, expected) => {
     const user = userEvent.setup();
     api.startFlowRun.mockRejectedValueOnce(new ActionError('x', 403, undefined, body));
@@ -215,5 +231,69 @@ describe('FlowRunDialog', () => {
     expect(btn.disabled).toBe(true);
     resolve({ runId: 'r5', duplicate: false });
     await vi.waitFor(() => expect(nav.navigateTo).toHaveBeenCalledWith('/flows/runs/r5'));
+  });
+
+  it('stays open while it sends: Escape, the backdrop and Cancel do nothing, and a refusal lets it close again', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onSendingChange = vi.fn();
+    let refuse: (err: unknown) => void = () => {};
+    api.startFlowRun.mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={onClose} onSendingChange={onSendingChange} />);
+    await user.click(screen.getByTestId('flow-run-submit'));
+    expect(onSendingChange).toHaveBeenLastCalledWith(true);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('flow-run-cancel'));
+    await user.click(screen.getByRole('dialog').parentElement!);
+    expect(onClose).not.toHaveBeenCalled();
+    refuse(new ActionError('x', 409, undefined, { error: 'not_enabled' }));
+    await screen.findByTestId('flow-run-not-enabled');
+    expect(onSendingChange).toHaveBeenLastCalledWith(false);
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays locked until the page of the new run is there', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    let arrive: (outcome: string) => void = () => {};
+    nav.navigateTo.mockImplementationOnce(() => new Promise((resolve) => { arrive = resolve; }));
+    api.startFlowRun.mockResolvedValue({ runId: 'r1', duplicate: false });
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={onClose} />);
+    await user.click(screen.getByTestId('flow-run-submit'));
+    await vi.waitFor(() => expect(nav.navigateTo).toHaveBeenCalled());
+    await user.click(screen.getByTestId('flow-run-submit'));
+    expect(api.startFlowRun).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    arrive('stayed');
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('names the organization of a flow that belongs to one, so that two flows with one name differ', () => {
+    const { unmount } = render(<FlowRunDialog open flow={flow({ name: 'Nightly', orgId: '11111111-1111-4111-8111-111111111111' })} onClose={vi.fn()} />);
+    expect(screen.getByTestId('flow-run-dialog')).toHaveTextContent(/Nightly.*Organization.*Acme/);
+    unmount();
+    render(<FlowRunDialog open flow={flow({ name: 'Nightly', orgId: '22222222-2222-4222-8222-222222222222' })} onClose={vi.fn()} />);
+    expect(screen.getByTestId('flow-run-dialog')).toHaveTextContent(/Nightly.*Organization.*Beta/);
+  });
+
+  it.each([
+    ['flow_monthly_cap_reached', 'This flow reached its monthly run limit.'],
+    ['owner_monthly_cap_reached', 'The owner reached its monthly run limit for all flows.'],
+  ])('a refusal for %s names the monthly limit, not the queue', async (error, text) => {
+    const user = userEvent.setup();
+    api.startFlowRun.mockRejectedValueOnce(new ActionError('x', 429, error, { error }));
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={vi.fn()} />);
+    await user.click(screen.getByTestId('flow-run-submit'));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-run-queue-full')).toBeNull();
+  });
+
+  it('a double click on Start, both before the page could draw again, starts one run', async () => {
+    api.startFlowRun.mockReturnValue(new Promise(() => {}));
+    render(<FlowRunDialog open flow={flow({ definition: NO_INPUTS })} onClose={vi.fn()} />);
+    const start = screen.getByTestId('flow-run-submit');
+    act(() => { start.click(); start.click(); });
+    expect(api.startFlowRun).toHaveBeenCalledOnce();
   });
 });

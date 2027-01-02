@@ -84,6 +84,22 @@ describe('AlertsPage: one set of actions', () => {
     expect(posts().map(([u, i]) => [u, i?.body])).toEqual([[`/alerts/${make(1).id}/unsuppress`, '{}']]);
   });
 
+  it('a suppressed alert can be resolved, and suppressed for another time, in its row and in the drawer', async () => {
+    rows = [make(1, { status: 'suppressed', suppressedUntil: null })];
+    render(<AlertsPage />);
+    fireEvent.click(await inMenu(1, 'Change suppression'));
+    fireEvent.click(await screen.findByTestId('suppress-confirm'));
+    await waitFor(() => expect(posts().map(([u]) => u)).toEqual([`/alerts/${make(1).id}/suppress`]));
+    fireEvent.click(await inMenu(1, 'Resolve'));
+    expect(await screen.findByRole('dialog', { name: 'Resolve this alert?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(await rowEl(1));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByRole('button', { name: 'Resolve' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Change suppression' })).toBeInTheDocument();
+  });
+
   it('the drawer ends a suppression too and shows the restored status', async () => {
     rows = [make(1, { status: 'suppressed', suppressedUntil: null })];
     onPost = () => { rows = [make(1)]; return json({ ...make(1), suppressedUntil: null }); };

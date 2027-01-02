@@ -1,93 +1,45 @@
-import { useState, useEffect, useCallback, useId, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore, type Site } from '../../stores/orgStore';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
 import { navigateTo } from '@/lib/navigation';
 import { fetchAllSites } from '@/lib/fetchAllSites';
+import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
+import { useScopeChange } from '@/hooks/useScopeChange';
 import AccessDenied from '../shared/AccessDenied';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
-import { EntityLink } from '../shared/EntityLink';
+import { EmptyState } from '../shared/EmptyState';
+import { ObjectList, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
 import { Trans, useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { destinationTarget } from '../layout/orgSwitcherDestinations';
 import { useDiscardGuard } from './useDiscardGuard';
-import { useStableT } from '@/lib/i18n/useStableT';
 import DeleteExpiredKeysDialog, { deleteExpiredRequest, type DeleteExpiredTarget } from './DeleteExpiredKeysDialog';
 import InstallerDownloadDialog, {
   type InstallerDownloadTarget,
   type InstallerPlatform,
 } from './InstallerDownloadDialog';
-
-interface EnrollmentKey {
-  id: string;
-  orgId: string;
-  siteId: string | null;
-  /** Name of the bound site (#7217) — what tells same-named Add Device keys apart. */
-  siteName?: string | null;
-  name: string;
-  key?: string | null;
-  /**
-   * Redacted (null) by the API for a caller who lacks organizations:write —
-   * shortCode is an enrollment-capable secret, so a read-only role never
-   * receives its value. `hasShortLink` still reports whether the underlying
-   * link exists, so the row can distinguish "hidden" from "never created".
-   */
-  shortCode?: string | null;
-  hasShortLink?: boolean;
-  usageCount: number;
-  maxUsage: number | null;
-  expiresAt: string | null;
-  createdBy: string | null;
-  createdAt: string;
-  /**
-   * Device slots across the installers minted from this key, summed over its
-   * bootstrap tokens (#2992).
-   *
-   * A SEPARATE counter from usageCount/maxUsage, not a replacement: the modern
-   * installer downloads mint no child enrollment key, so the device count the
-   * operator chose lands here and nowhere else. Both get rendered; see the
-   * usage cell below.
-   *
-   * null in TWO cases, and the API decides both — do not try to re-derive
-   * either here:
-   *   1. the key never produced an installer;
-   *   2. every installer token under the key is one-per-DOWNLOAD rather than
-   *      one-per-device (the public /s/:code and download-handle flows mint one
-   *      per click), so summing them would render a denominator that grows on
-   *      every click and never reaches the key's real budget.
-   *
-   * Case 2 is decided PER TOKEN, on `installer_bootstrap_tokens.usage_kind`
-   * (#3034) — NOT by whether the key carries a `shortCode`. A shortCode does not
-   * imply either answer: an operator can build a real multi-device installer
-   * FROM a short-link child row (that key reports a genuine capacity), and
-   * /s/:code mints a download key with no shortCode at all (that key's tokens
-   * are pure click counts). Branching on `key.shortCode` here would reintroduce
-   * exactly the bug #3034 fixed. See `fetchInstallerTokenUsage` in
-   * routes/enrollmentKeys.ts.
-   *
-   * `liveConsumed` / `liveMax` (#3039) are the same sums over UNEXPIRED tokens
-   * only. They drive two things below: the capacity line marks dead slots
-   * instead of rendering an expired installer as "0 / 7" free capacity, and
-   * `getKeyStatus` derives the row's effective status from token liveness once
-   * the parent key itself is dead (the Add-Device parent is a 60-minute
-   * container; its installer can live a year). Optional so a response predating
-   * the field degrades to the old all-live rendering.
-   */
-  installerTokens?: {
-    consumed: number;
-    max: number;
-    liveConsumed?: number;
-    liveMax?: number;
-  } | null;
-}
+import {
+  DEFAULT_KEY_COLUMNS,
+  HIDE_EXPIRED,
+  KEY_PAGE_SIZES,
+  enrollmentKeyColumns,
+  hidesExpired,
+  isParentActive,
+  loadKeys,
+  supportsKeyFilter,
+  toKeyQuery,
+  type EnrollmentKey,
+  type KeyQuery,
+} from './enrollmentKeyList';
 
 interface CreateFormValues {
   orgId: string;
@@ -99,6 +51,11 @@ interface CreateFormValues {
 
 /** `copiedId` of the key that was just made. */
 const NEW_KEY = '__newly-created__';
+
+const getRowId = (key: EnrollmentKey) => key.id;
+const getRowLabel = (key: EnrollmentKey) => key.name;
+/** The endpoint has one order, so an order in a link is not taken. */
+const noSort = () => false;
 
 type ModalMode = 'closed' | 'create' | 'delete';
 
@@ -117,17 +74,9 @@ function formatDefaultDuration(minutes: number, locale: string): string {
   }
 }
 
-function KeyOrganization({ orgId, name }: { orgId: string; name?: string }) {
-  const { t } = useTranslation('settings');
-  return name
-    ? <EntityLink kind="org" id={orgId} name={name} tone="muted" />
-    : <span className="text-muted-foreground">{t('apiKeyList.organizationUnknown')}</span>;
-}
-
 export default function EnrollmentKeyManager() {
   const formId = useId();
   const { t, i18n } = useTranslation('settings');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { currentOrgId, organizations, enrollmentDefaults: storeDefaults } = useOrgStore();
   const { can } = usePermissions();
   const canWrite = can('organizations', 'write');
@@ -141,11 +90,11 @@ export default function EnrollmentKeyManager() {
   // Keys created this session whose device limit came from the default (the
   // API doesn't record provenance, so the hint can't outlive the page).
   const [defaultedKeyIds, setDefaultedKeyIds] = useState<Set<string>>(() => new Set());
-  const [keys, setKeys] = useState<EnrollmentKey[]>([]);
-  const [loading, setLoading] = useState(true);
+  /** What the page could not do (a download, a rotation); the list tells its own failures. */
   const [error, setError] = useState<string>();
-  // A 403 on the list is a permission state, not a transient failure: render
-  // AccessDenied instead of an error with a Retry that can only 403 again.
+  /** Counts the organizations looked at: a failure that answers late is not told in the next one. */
+  const visit = useRef(0);
+  // The list draws the denial itself; the page then offers nothing of its own.
   const [accessDenied, setAccessDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedKey, setSelectedKey] = useState<EnrollmentKey | null>(null);
@@ -153,13 +102,14 @@ export default function EnrollmentKeyManager() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<{ id: string; key: string; expiresAt?: string | null } | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  /** A new number reads the page on screen again, behind the rows. */
+  const [refresh, setRefresh] = useState(0);
+  const readAgain = () => setRefresh((n) => n + 1);
+  /** Deleted during this visit: no answer brings them back. */
+  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [rotateTarget, setRotateTarget] = useState<EnrollmentKey | null>(null);
-  const [downloadDropdownId, setDownloadDropdownId] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [installerTarget, setInstallerTarget] = useState<InstallerDownloadTarget | null>(null);
-  const [hideExpired, setHideExpired] = useState(false);
   const [purgeConfirmOpen, setPurgeConfirmOpen] = useState(false);
 
   // Create form state
@@ -190,56 +140,15 @@ export default function EnrollmentKeyManager() {
   const [sitesError, setSitesError] = useState(false);
   const [sitesReloadNonce, setSitesReloadNonce] = useState(0);
 
-  // Once there is a list it stays on screen while it is read again, and an
-  // older answer never replaces a newer one.
-  const loadedRef = useRef(false);
-  const readRef = useRef(0);
-  const fetchKeys = useCallback(async (page = 1) => {
-    const read = ++readRef.current;
-    try {
-      if (!loadedRef.current) setLoading(true);
-      setError(undefined);
-      const params = new URLSearchParams({ page: String(page) });
-      if (hideExpired) params.set('expired', 'false');
-      const response = await fetchWithAuth(`/enrollment-keys?${params.toString()}`);
-      if (read !== readRef.current) return;
-      if (!response.ok) {
-        if (response.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        if (response.status === 403) {
-          setAccessDenied(true);
-          return;
-        }
-        throw new Error(stableT('enrollmentKeys.fetchFailed'));
-      }
-      setAccessDenied(false);
-      const data = await response.json();
-      if (read !== readRef.current) return;
-      const total = data.pagination?.total ?? 0;
-      const limit = data.pagination?.limit ?? 50;
-      const pages = Math.max(1, Math.ceil(total / limit));
-      // The last key of the last page is gone: the page before is the last now.
-      if ((data.data ?? []).length === 0 && page > pages) {
-        await fetchKeys(pages);
-        return;
-      }
-      loadedRef.current = true;
-      setKeys(data.data ?? []);
-      setTotalPages(pages);
-      setCurrentPage(data.pagination?.page ?? page);
-    } catch (err) {
-      if (read !== readRef.current) return;
-      setError(err instanceof Error ? err.message : stableT('enrollmentKeys.genericError'));
-    } finally {
-      if (read === readRef.current) setLoading(false);
-    }
-  }, [hideExpired, stableT]);
-
-  useEffect(() => {
-    fetchKeys();
-  }, [fetchKeys]);
+  // The row actions name a key by its id only.
+  const keysById = useRef(new Map<string, EnrollmentKey>());
+  const load = useCallback(async (query: KeyQuery, signal: AbortSignal) => {
+    // Another page, filter or a change that worked: what failed before is over.
+    setError(undefined);
+    const page = await loadKeys(query, signal);
+    for (const key of page.rows) keysById.current.set(key.id, key);
+    return page;
+  }, []);
 
   useEffect(() => {
     if (modalMode !== 'create' || defaultsInStore || !formOrgId) return;
@@ -263,13 +172,6 @@ export default function EnrollmentKeyManager() {
       cancelled = true;
     };
   }, [modalMode, defaultsInStore, formOrgId]);
-
-  useEffect(() => {
-    if (!downloadDropdownId) return;
-    const handler = () => setDownloadDropdownId(null);
-    document.addEventListener('click', handler);
-    return () => document.removeEventListener('click', handler);
-  }, [downloadDropdownId]);
 
   // Load the site list for the create form's selected org.
   useEffect(() => {
@@ -359,16 +261,23 @@ export default function EnrollmentKeyManager() {
 
   // datetime-local values are local wall-clock time without a zone, which is
   // exactly how `new Date(value)` parses them. `min` uses the same format.
-  const expiryMin = (() => {
-    const now = new Date();
+  const toLocalInput = (at: Date) => {
     const pad = (n: number) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  })();
+    return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  };
+  const expiryMin = toLocalInput(new Date());
   const expiryInPast = formExpiresAt !== '' && new Date(formExpiresAt).getTime() <= Date.now();
+  // The partner's cap (#2776). The server refuses a later date; unread, it alone knows.
+  const expiryLatest = enrollmentDefaults
+    ? new Date(Date.now() + enrollmentDefaults.maxTtlMinutes * 60_000)
+    : null;
+  const expiryTooLate =
+    formExpiresAt !== '' && expiryLatest !== null && new Date(formExpiresAt).getTime() > expiryLatest.getTime();
+  const expiryLimit = enrollmentDefaults ? formatDefaultDuration(enrollmentDefaults.maxTtlMinutes, i18n.language) : '';
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formSiteId || expiryInPast) return;
+    if (!formSiteId || expiryInPast || expiryTooLate) return;
     setSubmitting(true);
     try {
       const body: Record<string, unknown> = { name: formName, siteId: formSiteId };
@@ -380,8 +289,6 @@ export default function EnrollmentKeyManager() {
         body.orgId = formOrgId;
       } else if (currentOrgId) {
         body.orgId = currentOrgId;
-      } else if (keys.length > 0) {
-        body.orgId = keys[0].orgId;
       }
 
       // A blank field must NOT fall through to the API's own `?? 1` default:
@@ -434,8 +341,8 @@ export default function EnrollmentKeyManager() {
         setDefaultedKeyIds((prev) => new Set(prev).add(createdId));
       }
 
-      await fetchKeys(currentPage);
       handleCloseModal();
+      readAgain();
     } catch (err) {
       // runAction toasted; the create modal stays open for a retry (#3531).
       reportActionFailure(err, t('enrollmentKeys.createFailed'));
@@ -459,8 +366,10 @@ export default function EnrollmentKeyManager() {
 
       const deletedName = selectedKey.name;
       setNewlyCreatedKey((prev) => (prev?.id === selectedKey.id ? null : prev));
-      await fetchKeys(currentPage);
+      // The question and the row go at once; the list is read behind them.
       handleCloseModal();
+      setDeletedIds((gone) => new Set(gone).add(selectedKey.id));
+      readAgain();
       showToast({ message: t('enrollmentKeys.deleted', { name: deletedName }), type: 'success' });
     } catch (err) {
       // The delete modal is a fixed z-50 overlay and stays open on failure, so
@@ -472,16 +381,14 @@ export default function EnrollmentKeyManager() {
     }
   };
 
-  const handleRotateKey = (key: EnrollmentKey) => {
-    setRotateTarget(key);
-  };
-
   const handleConfirmRotate = async () => {
     if (!rotateTarget) return;
 
     setRotateTarget(null);
     setSubmitting(true);
+    const asked = visit.current;
     try {
+      setError(undefined);
       const rotated = await runAction<Record<string, unknown> | null>({
         request: () =>
           fetchWithAuth(`/enrollment-keys/${rotateTarget.id}/rotate`, {
@@ -499,18 +406,37 @@ export default function EnrollmentKeyManager() {
           expiresAt: rotated.expiresAt as string | null | undefined,
         });
       }
-      await fetchKeys(currentPage);
+      readAgain();
     } catch (err) {
       // The rotate dialog has already closed, so the page banner is visible
       // here; keep it alongside runAction's toast.
       reportActionFailure(err, t('enrollmentKeys.rotateFailed'));
-      if (!(err instanceof ActionError && err.status === 401)) {
+      if (asked === visit.current && !(err instanceof ActionError && err.status === 401)) {
         setError(err instanceof Error ? err.message : t('enrollmentKeys.rotateFailed'));
       }
     } finally {
       setSubmitting(false);
     }
   };
+
+  // A question about a key of the former organization does not stay open. A new key that is still on screen does: it is shown once.
+  useScopeChange(() => {
+    visit.current += 1;
+    setRotateTarget(null);
+    setInstallerTarget(null);
+    setPurgeConfirmOpen(false);
+    setError(undefined);
+    setModalMode((open) => (open === 'delete' ? 'closed' : open));
+    setSelectedKey(null);
+  });
+
+  const arrangeRows = useMemo(
+    () => (deletedIds.size === 0 ? undefined : (rows: EnrollmentKey[]) => rows.filter((key) => !deletedIds.has(key.id)).map((row) => ({ row }))),
+    [deletedIds],
+  );
+
+  const asksDelete = modalMode === 'delete' && selectedKey !== null;
+  const notePressed = useDialogReturnFocus(asksDelete, asksDelete);
 
   const handleConfirmPurgeExpired = async (target: DeleteExpiredTarget & { expiredBefore: string }) => {
     setPurgeConfirmOpen(false);
@@ -522,7 +448,7 @@ export default function EnrollmentKeyManager() {
         successMessage: (data) => t('enrollmentKeys.purged', { count: data.deletedCount }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchKeys(1);
+      readAgain();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -552,13 +478,15 @@ export default function EnrollmentKeyManager() {
     if (downloading) return;
     setDownloading(true);
     setError(undefined);
+    const asked = visit.current;
+    const fail = (message: string) => { if (asked === visit.current) setError(message); };
     try {
       const params = new URLSearchParams({ count: String(count) });
       const response = await fetchWithAuth(`/enrollment-keys/${keyId}/installer/${platform}?${params.toString()}`);
 
       if (!response.ok) {
         const body = await response.json().catch(() => ({ error: t('enrollmentKeys.downloadFailed') }));
-        setError(body.error || t('enrollmentKeys.downloadFailedStatus', { status: response.status }));
+        fail(body.error || t('enrollmentKeys.downloadFailedStatus', { status: response.status }));
         return;
       }
 
@@ -576,79 +504,13 @@ export default function EnrollmentKeyManager() {
       URL.revokeObjectURL(url);
     } catch (err) {
       const message = err instanceof Error ? err.message : t('enrollmentKeys.unknownError');
-      setError(t('enrollmentKeys.installerFailed', { message }));
+      fail(t('enrollmentKeys.installerFailed', { message }));
     } finally {
       setDownloading(false);
       // The dialog stays open (showing "Downloading...") until the request
       // settles; any failure then surfaces in the page's error banner.
       setInstallerTarget(null);
     }
-  };
-
-  const isExpired = (key: EnrollmentKey) =>
-    key.expiresAt && new Date(key.expiresAt) < new Date();
-
-  const isExhausted = (key: EnrollmentKey) =>
-    key.maxUsage !== null && key.usageCount >= key.maxUsage;
-
-  /**
-   * Normalized liveness cut of a key's installer capacity, or null when the
-   * key has no installer figure at all. Falls back to treating every token as
-   * live when the API predates the live* fields, which reproduces the old
-   * behavior exactly.
-   */
-  const installerLiveness = (key: EnrollmentKey) => {
-    const tokens = key.installerTokens;
-    if (!tokens || tokens.max <= 0) return null;
-    return {
-      ...tokens,
-      liveConsumed: tokens.liveConsumed ?? tokens.consumed,
-      liveMax: tokens.liveMax ?? tokens.max,
-    };
-  };
-
-  const STATUS_STYLES = {
-    expired: { key: 'expired', active: false, className: 'border-destructive/30 bg-destructive/15 text-destructive-ink' },
-    exhausted: { key: 'exhausted', active: false, className: 'border-warning/30 bg-warning/15 text-warning-ink' },
-    active: { key: 'active', active: true, className: 'border-success/30 bg-success/15 text-success-ink' },
-  } as const;
-
-  /**
-   * Whether the parent key ITSELF is still a redeemable credential (CLI
-   * enroll, and the gate the authenticated installer-download routes apply —
-   * they 410 on an expired key). Deliberately separate from the row's
-   * effective status below: the Download button must follow THIS, not the
-   * token-derived badge, or an expired parent with a live installer would
-   * offer a download that can only 410.
-   */
-  const isParentActive = (key: EnrollmentKey) => !isExpired(key) && !isExhausted(key);
-
-  /**
-   * Effective row status (#3039). The parent key's own expiry wins while the
-   * parent is alive, but once it is dead a key that minted installers is
-   * judged by its tokens — the things that actually enroll. Without this an
-   * Add-Device row flips to "Expired" 60 minutes in while its installer keeps
-   * enrolling devices for months (and vice versa: a dead installer under a
-   * live-looking row).
-   */
-  const getKeyStatus = (key: EnrollmentKey) => {
-    if (isParentActive(key)) return STATUS_STYLES.active;
-    const tokens = key.installerTokens;
-    // Only trust token liveness when the API actually reported it — a legacy
-    // response without the live* fields falls through to the parent-based
-    // status rather than guessing every token alive.
-    if (
-      tokens &&
-      tokens.max > 0 &&
-      tokens.liveMax !== undefined &&
-      tokens.liveConsumed !== undefined
-    ) {
-      if (tokens.liveConsumed < tokens.liveMax) return STATUS_STYLES.active;
-      if (tokens.liveMax > 0) return STATUS_STYLES.exhausted;
-      return STATUS_STYLES.expired;
-    }
-    if (isExpired(key)) return STATUS_STYLES.expired;
-    return STATUS_STYLES.exhausted;
   };
 
   // The key is shown once: whatever the page shows below, this stays until it
@@ -691,46 +553,38 @@ export default function EnrollmentKeyManager() {
     </div>
   );
 
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        {newKeyBanner}
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-            <p className="mt-4 text-sm text-muted-foreground">{t('enrollmentKeys.loading')}</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const organizationName = (orgId: string) => organizations.find((o) => o.id === orgId)?.name;
+  const columns = enrollmentKeyColumns({
+    t, showOrganization, organizationName, canOpenSites: can('sites', 'read'), defaultedKeyIds, copiedId, onCopyShortCode: (code, id) => void handleCopyKey(code, id),
+  });
 
-  if (accessDenied) {
-    return (
-      <div className="space-y-6">
-        {newKeyBanner}
-        <AccessDenied testId="enrollment-keys-denied" />
-      </div>
-    );
-  }
-
-  if (error && keys.length === 0) {
-    return (
-      <div className="space-y-6">
-        {newKeyBanner}
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-          <button
-            type="button"
-            onClick={() => fetchKeys()}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t('common:actions.retry')}
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const keyAction = (id: string, label: string, open: (key: EnrollmentKey) => void, more: Partial<ObjectAction<EnrollmentKey, KeyQuery>> = {}): ObjectAction<EnrollmentKey, KeyQuery> => ({
+    id,
+    label,
+    permission: 'organizations:write',
+    appliesTo: () => true,
+    surfaces: ['row'],
+    run: async (targets) => {
+      const key = targets.mode === 'ids' ? keysById.current.get(targets.ids[0]!) : undefined;
+      if (key) open(key);
+    },
+    ...more,
+  });
+  // Gated on the PARENT key being redeemable, not the token-derived row
+  // status: the authenticated installer routes 410 on an expired key, so a
+  // row kept "Active" by a live installer token must not offer a download
+  // that can only fail.
+  const download = {
+    visibleFor: (key: EnrollmentKey) => isParentActive(key) && Boolean(key.siteId),
+    blockedReason: downloading ? t('enrollmentKeys.downloading') : undefined,
+  };
+  const change = { blockedReason: submitting ? t('common:states.processing') : undefined };
+  const actions = [
+    keyAction('download-windows', t('enrollmentKeys.downloadWindows'), (key) => openInstallerDialog(key, 'windows'), download),
+    keyAction('download-macos', t('enrollmentKeys.downloadMacos'), (key) => openInstallerDialog(key, 'macos'), download),
+    keyAction('rotate', t('enrollmentKeys.rotate'), setRotateTarget, change),
+    keyAction('delete', t('common:actions.delete'), handleOpenDelete, { ...change, confirm: 'destructive' }),
+  ];
 
   // Whether the create form's site list reflects a completed load. Only once
   // resolved do we show the "no sites yet" empty state — otherwise it flashes
@@ -738,7 +592,7 @@ export default function EnrollmentKeyManager() {
   const formSitesResolved = !sitesLoading && formOrgId !== '';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onClickCapture={notePressed}>
       <PageHeader
         title={t('enrollmentKeys.title')}
         description={
@@ -760,7 +614,7 @@ export default function EnrollmentKeyManager() {
             />
           </>
         }
-        actions={canWrite && (
+        actions={canWrite && !accessDenied && (
         <button
           type="button"
           onClick={handleOpenCreate}
@@ -782,289 +636,56 @@ export default function EnrollmentKeyManager() {
 
       {newKeyBanner}
 
-      {/* Table toolbar: hide-expired toggle + purge-expired action */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-          <input
-            type="checkbox"
-            data-testid="hide-expired-toggle"
-            checked={hideExpired}
-            onChange={(e) => setHideExpired(e.target.checked)}
-            className="h-4 w-4 rounded border"
-          />
-          {t('enrollmentKeys.hideExpired')}
-        </label>
-        {canWrite && (
-          <button
-            type="button"
-            data-testid="delete-expired-keys"
-            onClick={() => setPurgeConfirmOpen(true)}
-            disabled={submitting}
-            className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {t('enrollmentKeys.deleteExpired')}
-          </button>
-        )}
-      </div>
-
-      {/* Keys Table */}
-      <div className="rounded-lg border bg-card">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">{t('common:labels.name')}</th>
-                {showOrganization && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
-                <th className="px-4 py-3">{t('common:labels.site')}</th>
-                <th className="px-4 py-3">{t('enrollmentKeys.shortCode')}</th>
-                <th className="px-4 py-3">{t('common:labels.status')}</th>
-                <th className="px-4 py-3">{t('enrollmentKeys.usage')}</th>
-                <th className="px-4 py-3">{t('enrollmentKeys.expires')}</th>
-                <th className="px-4 py-3">{t('common:labels.createdAt')}</th>
-                <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {keys.length === 0 ? (
-                <tr>
-                  <td colSpan={showOrganization ? 9 : 8} className="px-4 py-8 text-center text-muted-foreground">
-                    {hideExpired ? t('enrollmentKeys.emptyExpiredHidden') : t('enrollmentKeys.empty')}
-                  </td>
-                </tr>
-              ) : (
-                keys.map((key) => {
-                  const status = getKeyStatus(key);
-                  return (
-                    <tr key={key.id} className="border-b last:border-b-0 hover:bg-muted/50">
-                      <td className="px-4 py-3 font-medium">{key.name}</td>
-                      {showOrganization && (
-                        <td className="px-4 py-3" data-testid={`key-org-${key.id}`}>
-                          <KeyOrganization orgId={key.orgId} name={organizations.find((o) => o.id === key.orgId)?.name} />
-                        </td>
-                      )}
-                      <td className="px-4 py-3" data-testid={`key-site-${key.id}`}>
-                        {key.siteName ?? '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        {key.shortCode ? (
-                          <div className="flex items-center gap-2">
-                            <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">
-                              {key.shortCode}
-                            </code>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyKey(key.shortCode as string, key.id)}
-                              className="text-muted-foreground hover:text-foreground"
-                              title={t('enrollmentKeys.copyShortCode')}
-                            >
-                              {copiedId === key.id ? (
-                                <svg className="h-4 w-4 text-success-ink" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                                </svg>
-                              ) : (
-                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                                </svg>
-                              )}
-                            </button>
-                          </div>
-                        ) : key.hasShortLink ? (
-                          <span
-                            className="text-xs text-muted-foreground italic"
-                            title={t('enrollmentKeys.shortCodeHidden')}
-                          >
-                            {t('enrollmentKeys.shortCodeHidden')}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${status.className}`}>
-                          {t(/* i18n-dynamic */ `enrollmentKeys.status.${status.key}`)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 tabular-nums">
-                        <div data-testid={`key-usage-${key.id}`}>
-                          {key.usageCount}{key.maxUsage !== null ? ` / ${key.maxUsage}` : ''}
-                        </div>
-                        {defaultedKeyIds.has(key.id) && (
-                          <div
-                            data-testid={`key-usage-default-${key.id}`}
-                            className="text-xs text-muted-foreground"
-                            title={t('enrollmentKeys.usageFromDefaultTitle')}
-                          >
-                            {t('enrollmentKeys.usageFromDefault')}
-                          </div>
-                        )}
-                        {/*
-                          #2992 — device slots across the installers minted from
-                          this key. A second line rather than a replacement for
-                          the numbers above, because the two count different
-                          things and neither can be folded into the other:
-                          usageCount is enrollments claimed against THIS key,
-                          while this is redemptions of bootstrap tokens parented
-                          to it. No row is guaranteed to carry both — for the
-                          Add-Device / guided-setup parents (the case the bug was
-                          reported against) usageCount is inert and this line is
-                          the only true statement about the installer, whereas a
-                          CLI or MCP-invite key has no tokens at all and only the
-                          line above means anything.
-                        */}
-                        {(() => {
-                          /*
-                            #3039 — the line distinguishes live from expired
-                            capacity so a dead installer cannot read as free
-                            slots:
-                              - all tokens live  → "Installer devices C / M"
-                                (unchanged);
-                              - none live        → the totals plus an explicit
-                                expired marker — the historical count stays
-                                (those devices really did enroll) but the
-                                capacity claim is withdrawn;
-                              - mixed            → live figures first, dead
-                                slots called out ("L / N live · K expired").
-                          */
-                          const live = installerLiveness(key);
-                          if (!live) return null;
-                          const label =
-                            live.liveMax >= live.max
-                              ? t('enrollmentKeys.installerUsage', {
-                                  consumed: live.consumed,
-                                  max: live.max,
-                                })
-                              : live.liveMax === 0
-                                ? t('enrollmentKeys.installerUsageExpired', {
-                                    consumed: live.consumed,
-                                    max: live.max,
-                                  })
-                                : t('enrollmentKeys.installerUsageMixed', {
-                                    liveConsumed: live.liveConsumed,
-                                    liveMax: live.liveMax,
-                                    expired: live.max - live.liveMax,
-                                  });
-                          return (
-                            <div
-                              className="text-xs text-muted-foreground"
-                              data-testid={`key-installer-usage-${key.id}`}
-                            >
-                              {label}
-                            </div>
-                          );
-                        })()}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground" data-testid={`key-expires-${key.id}`}>
-                        {key.expiresAt
-                          ? formatDateTime(key.expiresAt)
-                          : t('enrollmentKeys.never')}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {formatDate(key.createdAt)}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="relative inline-flex items-center gap-1">
-                          {/* Download Installer Dropdown — gated on the PARENT
-                              key being redeemable, not the token-derived row
-                              status: the authenticated installer routes 410 on
-                              an expired key, so a row kept "Active" by a live
-                              installer token must not offer a download that
-                              can only fail. */}
-                          {canWrite && isParentActive(key) && key.siteId && (
-                            <div className="relative">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setDownloadDropdownId(downloadDropdownId === key.id ? null : key.id);
-                                }}
-                                disabled={downloading}
-                                className="rounded-md px-2 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
-                                title={t('enrollmentKeys.downloadInstaller')}
-                              >
-                                {downloading ? t('enrollmentKeys.downloading') : t('common:actions.download')}
-                              </button>
-                              {downloadDropdownId === key.id && (
-                                <div className="absolute right-0 top-full z-10 mt-1 w-44 rounded-md border bg-popover py-1 shadow-md">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInstallerDialog(key, 'windows');
-                                      setDownloadDropdownId(null);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
-                                  >
-                                    Windows (.msi)
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      openInstallerDialog(key, 'macos');
-                                      setDownloadDropdownId(null);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted"
-                                  >
-                                    macOS (.zip)
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {canWrite && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleRotateKey(key)}
-                                disabled={submitting}
-                                className="rounded-md px-2 py-1 text-xs text-foreground hover:bg-muted disabled:opacity-50"
-                              >
-                                {t('enrollmentKeys.rotate')}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenDelete(key)}
-                                className="rounded-md px-2 py-1 text-xs text-destructive hover:bg-destructive/10"
-                              >
-                                {t('common:actions.delete')}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t px-4 py-3">
-            <span className="text-xs text-muted-foreground">
-              {t('enrollmentKeys.page', { current: currentPage, total: totalPages })}
-            </span>
-            <div className="flex gap-2">
+      <ObjectList<EnrollmentKey, KeyQuery>
+        listId="enrollment-keys"
+        label={t('enrollmentKeys.title')}
+        object={t('enrollmentKeys.title')}
+        columns={columns}
+        defaultColumns={DEFAULT_KEY_COLUMNS}
+        source={{ kind: 'server', toServerQuery: toKeyQuery, load, supports: supportsKeyFilter }}
+        pageSizes={KEY_PAGE_SIZES}
+        sortAllowed={noSort}
+        refreshToken={refresh}
+        getRowId={getRowId}
+        getRowLabel={getRowLabel}
+        rowSelection={false}
+        arrangeRows={arrangeRows}
+        nothingDrawn={<EmptyState title={t('enrollmentKeys.pageEmptied')} testId="enrollment-keys-page-emptied" />}
+        actions={actions}
+        onForbiddenChange={setAccessDenied}
+        toolbar={(list) => (
+          <>
+            <label className="inline-flex min-h-9 items-center gap-2 text-sm text-muted-foreground">
+              <input
+                type="checkbox"
+                data-testid="hide-expired-toggle"
+                checked={hidesExpired(list.filter)}
+                onChange={(e) => list.setFilter(e.target.checked ? HIDE_EXPIRED : null)}
+                className="h-4 w-4 rounded border"
+              />
+              {t('enrollmentKeys.hideExpired')}
+            </label>
+            {canWrite && (
               <button
                 type="button"
-                onClick={() => fetchKeys(currentPage - 1)}
-                disabled={currentPage <= 1}
-                className="rounded-md border px-3 py-1 text-xs disabled:opacity-40"
+                data-testid="delete-expired-keys"
+                onClick={() => setPurgeConfirmOpen(true)}
+                disabled={submitting}
+                className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {t('enrollmentKeys.previous')}
+                {t('enrollmentKeys.deleteExpired')}
               </button>
-              <button
-                type="button"
-                onClick={() => fetchKeys(currentPage + 1)}
-                disabled={currentPage >= totalPages}
-                className="rounded-md border px-3 py-1 text-xs disabled:opacity-40"
-              >
-                {t('common:actions.next')}
-              </button>
-            </div>
-          </div>
+            )}
+          </>
         )}
-      </div>
+        states={{
+          empty: <EmptyState title={t('enrollmentKeys.empty')} testId="enrollment-keys-empty" />,
+          // The only filter here is "Hide expired".
+          noMatch: <EmptyState title={t('enrollmentKeys.emptyExpiredHidden')} testId="enrollment-keys-empty-hidden" />,
+          forbidden: <AccessDenied testId="enrollment-keys-denied" />,
+        }}
+        testId="enrollment-keys"
+      />
 
       {/* Create Modal */}
       {modalMode === 'create' && (
@@ -1139,7 +760,7 @@ export default function EnrollmentKeyManager() {
                   <div className="mt-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink">
                     {t('enrollmentKeys.noSitesForOrg')}{' '}
                     <a
-                      href={isOrgSession ? '/settings/sites' : destinationTarget('sites', formOrgId)}
+                      href={isOrgSession ? '/sites' : destinationTarget('sites', formOrgId)}
                       onClick={(event) => claimSamePageHashClick(event)}
                       className="font-medium underline hover:no-underline"
                     >
@@ -1189,25 +810,28 @@ export default function EnrollmentKeyManager() {
                 <label htmlFor={`${formId}-expires-at`} className="text-sm font-medium">{t('enrollmentKeys.expiresAt')}</label>
                 <input
                   id={`${formId}-expires-at`}
-                  aria-describedby={`${formId}-expires-at-help`}
+                  aria-describedby={`${formId}-expires-at-help${expiryInPast || expiryTooLate ? ` ${formId}-expires-at-error` : ''}`}
                   type="datetime-local"
                   data-testid="enrollment-key-expires-at"
                   value={formExpiresAt}
                   min={expiryMin}
-                  aria-invalid={expiryInPast}
+                  max={expiryLatest ? toLocalInput(expiryLatest) : undefined}
+                  aria-invalid={expiryInPast || expiryTooLate}
                   onChange={(e) => setFormExpiresAt(e.target.value)}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
                 />
                 <p id={`${formId}-expires-at-help`} className="mt-1 text-xs text-muted-foreground">
                   {enrollmentDefaults
-                    ? t('enrollmentKeys.expiresAtHelp', {
+                    ? `${t('enrollmentKeys.expiresAtHelp', {
                         duration: formatDefaultDuration(enrollmentDefaults.ttlMinutes, i18n.language),
-                      })
+                      })} ${t('enrollmentKeys.expiresAtLimit', { duration: expiryLimit })}`
                     : t('enrollmentKeys.expiresAtHelpUnread')}
                 </p>
-                {expiryInPast && (
-                  <p role="alert" className="mt-1 text-xs text-destructive">
-                    {t('enrollmentKeys.expiresAtPast')}
+                {(expiryInPast || expiryTooLate) && (
+                  <p id={`${formId}-expires-at-error`} role="alert" className="mt-1 text-xs text-destructive">
+                    {expiryInPast
+                      ? t('enrollmentKeys.expiresAtPast')
+                      : t('enrollmentKeys.expiresAtTooLate', { duration: expiryLimit })}
                   </p>
                 )}
               </div>
@@ -1222,7 +846,7 @@ export default function EnrollmentKeyManager() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || !formName.trim() || !formSiteId || sitesLoading || expiryInPast}
+                  disabled={submitting || !formName.trim() || !formSiteId || sitesLoading || expiryInPast || expiryTooLate}
                   className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {submitting ? t('enrollmentKeys.creating') : t('enrollmentKeys.createKey')}
@@ -1234,7 +858,7 @@ export default function EnrollmentKeyManager() {
       {discardDialog}
 
       <ConfirmDialog
-        open={modalMode === 'delete' && selectedKey !== null}
+        open={asksDelete}
         onClose={() => { if (!submitting) handleCloseModal(); }}
         onConfirm={() => void handleConfirmDelete()}
         title={t('enrollmentKeys.deleteTitle')}

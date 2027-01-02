@@ -59,7 +59,7 @@ incidentRoutes.use('*', authMiddleware);
 // site restriction (no narrowing needed). Site is an app-layer concept only —
 // Postgres RLS does NOT defend it — so a site-restricted org user must not read
 // EDR finding rows (or device hostnames) for devices in other sites within the
-// same org. Mirrors sentinelOne.ts / browserSecurity.ts `resolveSiteAllowedDeviceIds`.
+// same org. Mirrors sentinelOne.ts `resolveSiteAllowedDeviceIds`.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   permissions: UserPermissions | undefined,

@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import { securityAgentsInlineSettingsSchema } from '@breeze/shared/validators';
 import { db } from '../../db';
 import {
@@ -92,19 +92,28 @@ const MANAGED_RULE_VIOLATION_TYPES: ReadonlySet<SoftwarePolicyViolation['type']>
   'service_unverified',
 ]);
 
-export async function loadManagedRuleApplicability(
-  policy: { id: string; managedByLinkId: string; rules: SoftwarePolicyRulesDefinition },
-  devices: ReadonlyArray<{ deviceId: string; orgId: string; osType: string }>,
-): Promise<ManagedRuleApplicability> {
-  const catalogIds = Array.from(new Set(
-    (policy.rules.software ?? [])
-      .map((rule) => rule.catalogId)
-      .filter((id): id is string => typeof id === 'string' && id.length > 0),
-  ));
+/** Where the rules of generated policies can be installed, by platform alone: no org mapping and no installer. */
+export interface ManagedRulePlatforms {
+  vendorByCatalogId: ReadonlyMap<string, VendorKey | null>;
+  /** The single OS a built-in (tenant-variable) row installs on; absent for EDR rows, which serve every platform the vendor supports. */
+  platformByCatalogId: ReadonlyMap<string, string>;
+  /** `missing` or `unparseable`: the per-vendor platform limits are unknown. */
+  linkState(linkId: string): 'ok' | 'missing' | 'unparseable';
+  /**
+   * Registry support, the link's own platform list, then the row's own OS. A
+   * catalog row that is no vendor package, and a link that cannot be read,
+   * answer `vendor_unavailable`.
+   */
+  readiness(linkId: string, catalogId: string, osType: string): ReadinessResult;
+}
 
+/** Two queries (one without catalog ids), whatever the number of rules, links and devices. */
+export async function loadManagedRulePlatforms(
+  rules: ReadonlyArray<{ linkId: string; catalogIds: readonly string[] }>,
+): Promise<ManagedRulePlatforms> {
+  const catalogIds = Array.from(new Set(rules.flatMap((rule) => rule.catalogIds)));
+  const linkIds = Array.from(new Set(rules.map((rule) => rule.linkId)));
   const vendorByCatalogId = new Map<string, VendorKey | null>();
-  // The single OS a built-in (tenant-variable) row installs on; absent for EDR
-  // integration rows, which serve every platform the vendor supports.
   const platformByCatalogId = new Map<string, string>();
   if (catalogIds.length > 0) {
     const rows = await db
@@ -122,26 +131,60 @@ export async function loadManagedRuleApplicability(
     }
   }
 
-  // The ONE authored link this policy hangs on: its per-vendor platform list.
-  const [link] = await db
-    .select({ inlineSettings: configPolicyFeatureLinks.inlineSettings })
+  // The authored link each policy hangs on: its per-vendor platform list.
+  const links = await db
+    .select({ id: configPolicyFeatureLinks.id, inlineSettings: configPolicyFeatureLinks.inlineSettings })
     .from(configPolicyFeatureLinks)
-    .where(eq(configPolicyFeatureLinks.id, policy.managedByLinkId))
-    .limit(1);
-  const parsed = securityAgentsInlineSettingsSchema.safeParse(link?.inlineSettings);
+    .where(inArray(configPolicyFeatureLinks.id, linkIds));
+  const platformsByLink = new Map(links.map((link) => {
+    const parsed = securityAgentsInlineSettingsSchema.safeParse(link.inlineSettings);
+    return [link.id, parsed.success
+      ? new Map<VendorKey, readonly string[] | undefined>(parsed.data.agents.map((agent) => [agent.vendor, agent.platforms] as const))
+      : null] as const;
+  }));
+
+  return {
+    vendorByCatalogId,
+    platformByCatalogId,
+    linkState(linkId) {
+      const platforms = platformsByLink.get(linkId);
+      return platforms ? 'ok' : platforms === null ? 'unparseable' : 'missing';
+    },
+    readiness(linkId, catalogId, osType) {
+      const vendor = vendorByCatalogId.get(catalogId) ?? null;
+      const platforms = platformsByLink.get(linkId);
+      if (!vendor || !platforms) return { ok: false, reason: 'vendor_unavailable' };
+      const platform = evaluatePlatformReadiness(vendor, osType, platforms.get(vendor));
+      if (!platform.ok) return platform;
+      // A per-OS row (Control D Windows vs macOS) only ever targets its own OS.
+      const rowPlatform = platformByCatalogId.get(catalogId);
+      return rowPlatform !== undefined && rowPlatform !== osType ? { ok: false, reason: 'platform_unsupported' } : { ok: true };
+    },
+  };
+}
+
+export async function loadManagedRuleApplicability(
+  policy: { id: string; managedByLinkId: string; rules: SoftwarePolicyRulesDefinition },
+  devices: ReadonlyArray<{ deviceId: string; orgId: string; osType: string }>,
+): Promise<ManagedRuleApplicability> {
+  const catalogIds = Array.from(new Set(
+    (policy.rules.software ?? [])
+      .map((rule) => rule.catalogId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  ));
+
+  const linkId = policy.managedByLinkId;
+  const platforms = await loadManagedRulePlatforms([{ linkId, catalogIds }]);
+  const { vendorByCatalogId, platformByCatalogId } = platforms;
   // Without readable link settings the per-vendor platform limits are unknown,
   // so nothing applies (fail closed) rather than "every platform".
-  const linkUnreadable = !parsed.success;
-  if (linkUnreadable) {
+  if (platforms.linkState(linkId) !== 'ok') {
     console.error('[securityAgents] Generated policy link missing or unparseable; treating every rule as not applicable', {
       policyId: policy.id,
-      managedByLinkId: policy.managedByLinkId,
-      found: !!link,
+      managedByLinkId: linkId,
+      found: platforms.linkState(linkId) !== 'missing',
     });
   }
-  const platformsByVendor = new Map<VendorKey, readonly string[] | undefined>(
-    parsed.success ? parsed.data.agents.map((agent) => [agent.vendor, agent.platforms] as const) : [],
-  );
 
   // #9247: a rule whose package needs a partner-uploaded installer applies only
   // while that package's latest version is deployable (the same test the
@@ -167,16 +210,11 @@ export async function loadManagedRuleApplicability(
    */
   function readiness(deviceId: string, catalogId: string, forInstall: boolean): { vendor: VendorKey | null; result: ReadinessResult } {
     const vendor = vendorByCatalogId.get(catalogId) ?? null;
-    if (!vendor || linkUnreadable) return { vendor, result: { ok: false, reason: 'vendor_unavailable' } };
+    if (!vendor || platforms.linkState(linkId) !== 'ok') return { vendor, result: { ok: false, reason: 'vendor_unavailable' } };
     const device = deviceById.get(deviceId);
     if (!device) return { vendor, result: { ok: false, reason: 'org_not_mapped' } };
-    const platform = evaluatePlatformReadiness(vendor, device.osType, platformsByVendor.get(vendor));
+    const platform = platforms.readiness(linkId, catalogId, device.osType);
     if (!platform.ok) return { vendor, result: platform };
-    // A per-OS row (Control D Windows vs macOS) only ever targets its own OS.
-    const rowPlatform = platformByCatalogId.get(catalogId);
-    if (rowPlatform !== undefined && rowPlatform !== device.osType) {
-      return { vendor, result: { ok: false, reason: 'platform_unsupported' } };
-    }
     const org = orgReadinessByVendor.get(vendor)?.get(device.orgId) ?? { ok: false as const, reason: 'org_not_mapped' as const };
     // Last: the device's own platform and org blockers read first (a mapping
     // is needed whatever the installer), and a ready org is still not

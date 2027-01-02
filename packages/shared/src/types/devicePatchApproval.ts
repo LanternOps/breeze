@@ -1,4 +1,5 @@
 import type { PatchIneligibleReason } from './aiPatchPlan';
+import type { HoldOrigin, HoldReasonCode } from './patchOutcome';
 
 /**
  * Ring-aware approval state of one outstanding patch on one device, as shown
@@ -50,6 +51,8 @@ export interface DevicePatchEffectiveApproval {
    * Null for every other state.
    */
   holdUntil: string | null;
+  /** For reason `held_version` only: why the version is held, and who holds it (#14627). */
+  hold?: { reasonCode: HoldReasonCode; origin: HoldOrigin };
 }
 
 /**

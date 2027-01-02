@@ -1267,6 +1267,43 @@ describe('catalogService (breeze_app, real DB)', () => {
     expect(await page({ limit: 2, page: 2 })).toEqual({ names: ['charlie'], total: 3 });
   });
 
+  runDb('listCatalogItemsPage orders by type, SKU and cost: equal values by id, an item without a value last', async () => {
+    const fx = await seedFixture();
+    const add = async (name: string, item: Record<string, unknown>) => withDbAccessContext(fx.ctxA, async () =>
+      (await createCatalogItem({ ...dupInput(name, name), ...item } as never, fx.actorA)).id);
+    const [own, foreign] = ['USD', 'CAD'];
+    const walk = async (sort: string, dir: string) => {
+      const ids: string[] = [];
+      for (let page = 1; ; page += 1) {
+        const { rows } = await withDbAccessContext(fx.ctxA, () =>
+          listCatalogItemsPage({ limit: 2, page, sort, dir } as never, fx.actorA));
+        ids.push(...rows.map((row) => row.id));
+        if (rows.length < 2) return ids;
+      }
+    };
+    const up = (ids: string[]) => [...ids].sort((a, b) => (a < b ? -1 : 1));
+
+    const low = await add('low', { itemType: 'hardware', sku: 'aa-1', costBasis: 9, costCurrency: own });
+    const same = up([
+      await add('s1', { itemType: 'software', sku: 'BB-1', costBasis: 10, costCurrency: own }),
+      await add('s2', { itemType: 'software', sku: 'bb-1', costBasis: 10, costCurrency: own }),
+      await add('s3', { itemType: 'software', sku: 'Bb-1', costBasis: 10, costCurrency: own }),
+    ]);
+    // One without a cost, and one whose cost in another currency is not comparable.
+    const none = up([
+      await add('n1', { itemType: 'software', sku: null, costBasis: null }),
+      await add('n2', { itemType: 'software', sku: null, costBasis: 1, costCurrency: foreign }),
+    ]);
+    for (const sort of ['sku', 'cost']) {
+      expect(await walk(sort, 'asc'), `${sort} asc`).toEqual([low, ...same, ...none]);
+      expect(await walk(sort, 'desc'), `${sort} desc`).toEqual([...same, low, ...none]);
+    }
+    const software = up([...same, ...none]);
+    const service = await add('svc', { itemType: 'service', sku: 'zz' });
+    expect(await walk('type', 'asc')).toEqual([low, service, ...software]);
+    expect(await walk('type', 'desc')).toEqual([...software, service, low]);
+  });
+
   runDb('getCatalogItem names the components of a bundle', async () => {
     const fx = await seedFixture();
     const { bundle, comp1 } = await seedBundleAndComponents(fx);

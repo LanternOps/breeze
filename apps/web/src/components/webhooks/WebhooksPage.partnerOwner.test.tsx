@@ -9,6 +9,8 @@ import WebhookDeliveryHistory, { normalizeDelivery } from './WebhookDeliveryHist
 import WebhooksPage from './WebhooksPage';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
+// The history draws each delivery also as a card for a phone: webhookDeliveries.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));
@@ -28,7 +30,7 @@ const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body
 function serve(rows: unknown[] = []) {
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method) return json(row);
-    if (url.includes('/deliveries')) return json({ data: [] });
+    if (url.includes('/deliveries')) return json({ data: [], pagination: { total: 0 } });
     return json({ data: rows });
   });
 }
@@ -95,9 +97,9 @@ describe('partner webhook ownership', () => {
     serve([row]);
     render(<WebhooksPage />);
     await screen.findByText('Partner relay', { selector: 'td' });
-    expect(fetchWithAuth).toHaveBeenCalledWith('/webhooks');
+    expect(fetchWithAuth).toHaveBeenCalledWith('/webhooks?page=1&limit=100');
     fireEvent.change(screen.getByRole('combobox', { name: 'Ownership' }), { target: { value: 'partner' } });
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/webhooks?ownerScope=partner'));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/webhooks?page=1&limit=100&ownerScope=partner'));
     expect(window.location.hash).toBe('#webhooks?ownerScope=partner');
   });
 

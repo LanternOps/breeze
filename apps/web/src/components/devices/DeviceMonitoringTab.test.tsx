@@ -1,12 +1,15 @@
 import '@/lib/i18n';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import DeviceMonitoringTab from './DeviceMonitoringTab';
 
@@ -30,9 +33,18 @@ const row = {
 
 const monitorReads = () => fetchMock.mock.calls.filter(([url]) => url === '/devices/d1/monitors');
 
+const signIn = (...actions: string[]) =>
+  useAuthStore.setState({ user: { permissions: actions.map((action) => ({ resource: 'alerts', action })) } as never });
+const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+const askReset = async () => {
+  fireEvent.click(await screen.findByTestId('device-monitor-reset-m1'));
+  return screen.findByRole('dialog');
+};
+const agree = async () => fireEvent.click(within(await askReset()).getByRole('button', { name: 'Reset escalation' }));
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  signIn('read', 'write');
 });
 
 describe('DeviceMonitoringTab — effective device monitors', () => {
@@ -60,14 +72,23 @@ describe('DeviceMonitoringTab — effective device monitors', () => {
     expect(screen.queryByTestId('device-monitor-reset-m1')).toBeNull();
   });
 
-  it('confirms the reset against the device name, not the monitor name (sweep D5)', async () => {
+  it('names the monitor and the device in the question before a reset', async () => {
     fetchMock.mockImplementation(async (_url, init) =>
       init?.method === 'POST' ? json({ success: true }) : json({ data: [row] }),
     );
-    render(<DeviceMonitoringTab deviceId="d1" deviceName="Sweep D high CPU" />);
-    fireEvent.click(await screen.findByTestId('device-monitor-reset-m1'));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Sweep D high CPU'));
-    expect(window.confirm).not.toHaveBeenCalledWith(expect.stringContaining(row.name));
+    render(<DeviceMonitoringTab deviceId="d1" deviceName="FRONT-DESK-1" />);
+    const dialog = await askReset();
+    expect(dialog).toHaveTextContent('Reset the escalation of the monitor “CPU high” on FRONT-DESK-1?');
+    expect(dialog).toHaveTextContent('resumes automatic responses');
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('does not offer the reset to a person who may only read alerts', async () => {
+    signIn('read');
+    fetchMock.mockResolvedValue(json({ data: [row] }));
+    render(<DeviceMonitoringTab deviceId="d1" />);
+    expect(await screen.findByTestId('device-monitoring-row')).toHaveTextContent('Breach');
+    expect(screen.queryByTestId('device-monitor-reset-m1')).toBeNull();
   });
 
   it('resets a latch through runAction and reloads', async () => {
@@ -75,7 +96,7 @@ describe('DeviceMonitoringTab — effective device monitors', () => {
       init?.method === 'POST' ? json({ success: true }) : json({ data: [row] }),
     );
     render(<DeviceMonitoringTab deviceId="d1" />);
-    fireEvent.click(await screen.findByTestId('device-monitor-reset-m1'));
+    await agree();
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/monitor-definitions/m1/devices/d1/reset', { method: 'POST' }),
     );
@@ -83,12 +104,49 @@ describe('DeviceMonitoringTab — effective device monitors', () => {
     await waitFor(() => expect(monitorReads()).toHaveLength(2));
   });
 
+  it('resets the monitor that was asked about, once, also on a double click', async () => {
+    const other = { ...row, monitorId: 'm2', name: 'Disk full' };
+    fetchMock.mockImplementation(async (_url, init) =>
+      init?.method === 'POST' ? json({ success: true }) : json({ data: [row, other] }),
+    );
+    render(<DeviceMonitoringTab deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('device-monitor-reset-m2'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Disk full');
+    const confirm = within(dialog).getByTestId('device-monitor-reset-confirm');
+    // Both presses before the page draws again.
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts().map(([url]) => url)).toEqual(['/monitor-definitions/m2/devices/d1/reset']);
+  });
+
+  it('keeps the question open after a failure, and a second try works', async () => {
+    let ok = false;
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (init?.method !== 'POST') return json({ data: [row] });
+      return ok ? json({ success: true }) : json({ error: 'Reset refused' }, 500);
+    });
+    render(<DeviceMonitoringTab deviceId="d1" />);
+    await agree();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    const confirm = within(screen.getByRole('dialog')).getByTestId('device-monitor-reset-confirm');
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
+    ok = true;
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts()).toHaveLength(2);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
   it('does nothing when the confirmation is declined', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
     fetchMock.mockResolvedValue(json({ data: [row] }));
     render(<DeviceMonitoringTab deviceId="d1" />);
-    fireEvent.click(await screen.findByTestId('device-monitor-reset-m1'));
-    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    fireEvent.click(within(await askReset()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts()).toHaveLength(0);
   });
 
   it('reports a logical failure without a false success or reload', async () => {
@@ -96,7 +154,7 @@ describe('DeviceMonitoringTab — effective device monitors', () => {
       init?.method === 'POST' ? json({ success: false, error: 'Reset refused' }) : json({ data: [row] }),
     );
     render(<DeviceMonitoringTab deviceId="d1" />);
-    fireEvent.click(await screen.findByTestId('device-monitor-reset-m1'));
+    await agree();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
     expect(monitorReads()).toHaveLength(1);

@@ -36,6 +36,16 @@ describe('extractContent', () => {
     expect(r.status).toBe('extracted');
   });
 
+  // mailparser 3.15 reads a byte order mark as the end of the headers.
+  it('reads the headers of an .eml that starts with a byte order mark', async () => {
+    const plain = await extractContent('a.eml', EML, 2 * 1024 * 1024);
+    const marked = await extractContent('a.eml', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), EML]), 2 * 1024 * 1024);
+    if (plain.status !== 'extracted' || marked.status !== 'extracted') throw new Error('not extracted');
+    expect(marked.emailMeta?.subject).toBeTruthy();
+    expect(marked.emailMeta).toEqual(plain.emailMeta);
+    expect(marked.text).toBe(plain.text);
+  });
+
   it('parses .eml: searchable text includes subject, participants, and body; emailMeta is structured', async () => {
     const r = await extractContent('new - re PO 4021.eml', EML, 2 * 1024 * 1024);
     expect(r.status).toBe('extracted');

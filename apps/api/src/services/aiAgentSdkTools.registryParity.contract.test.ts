@@ -299,14 +299,14 @@ const W01_READ_TOOLS = [
   'query_analytics', 'query_backup_sla', 'query_c2c_jobs', 'query_compliance_policies', 'query_hyperv_vms',
   'query_mssql_instances', 'query_webhooks', 'search_c2c_items', 'search_script_library',
   // Held until their route-permission parity fixes landed.
-  'generate_incident_report', 'get_browser_security', 'get_compliance_status', 'get_dr_execution_status',
+  'generate_incident_report', 'get_compliance_status', 'get_dr_execution_status',
   'get_dr_plan_details', 'get_executive_summary', 'get_incident_timeline', 'get_sensitive_data_overview',
   'query_backups', 'query_c2c_connections', 'query_custom_fields', 'query_dr_plans', 'query_psa_status',
   'query_vaults',
 ] as const;
 
 describe('W01 read-only wiring (#6755)', () => {
-  it('has 42 entries', () => expect(new Set(W01_READ_TOOLS).size).toBe(42));
+  it('has 41 entries', () => expect(new Set(W01_READ_TOOLS).size).toBe(41));
 
   it.each(W01_READ_TOOLS)('%s is tier 1 in both maps, declared, and its SDK shape keys equal toolInputSchemas', (name) => {
     expect(TOOL_TIERS[name as keyof typeof TOOL_TIERS]).toBe(1);
@@ -325,7 +325,7 @@ describe('W01 read-only wiring (#6755)', () => {
 const W04_WRITE_TOOLS = [
   'execute_containment', 'create_incident', 'collect_evidence', 'request_elevation', 'revoke_elevation',
   'create_remote_session', 'manage_processes', 'manage_scheduled_tasks', 'registry_operations',
-  'trigger_agent_restart', 'trigger_agent_upgrade', 'manage_software_policy', 'manage_browser_policy',
+  'trigger_agent_restart', 'trigger_agent_upgrade', 'manage_software_policy',
   'manage_peripheral_policy', 'remediate_sensitive_data', 'remediate_software_violation',
   'assign_security_training', 'configure_network_baseline', 'acknowledge_network_device',
 ] as const;

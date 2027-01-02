@@ -143,7 +143,7 @@ export default function AdminSessionManager() {
     // Order matters: apiLogout revokes the refresh-token family server-side and
     // needs the Bearer/localStorage state that handleSessionExpired's logout()
     // clears.
-    await apiLogout();
+    await apiLogout('inactivity');
     handleSessionExpired('idle');
   }, []);
 

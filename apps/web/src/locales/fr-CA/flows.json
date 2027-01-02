@@ -4,7 +4,7 @@
   "empty": {
     "title": "Aucun flux pour le moment",
     "body": "Un flux est une liste d'étapes enregistrée que Breeze suit de la même façon à chaque exécution. Il peut démarrer selon une planification, lors d'un événement, à partir d'un webhook ou quand vous le lancez. Utilisez un flux quand le travail comporte plusieurs étapes, exige une approbation ou appelle d'autres outils. Il n'utilise pas l'IA, sauf si une étape la demande. Pour exécuter un script selon une planification, une tâche est plus simple.",
-    "how": "Créez-en un avec Nouvelle automatisation, demandez à Breeze AI de le rédiger, ou déplacez une tâche existante depuis la page Tâches.",
+    "how": "Créez-en un avec Nouveau flux, demandez à Breeze AI de le rédiger, ou déplacez une tâche existante depuis la page Tâches.",
     "jobsLink": "Aller aux Tâches"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Flux",
     "open": "Ouvrir",
+    "viewRuns": "Voir les exécutions",
     "deleteDraft": "Supprimer le brouillon",
     "deleteDraftMessage_one": "Supprimer {{count}} brouillon? Cette action est irréversible.",
     "deleteDraftMessage_other": "Supprimer {{count}} brouillons? Cette action est irréversible.",
     "enableTitle": "Activer les flux",
     "enableReadFailed": "Le flux n'a pas pu être chargé et n'a donc pas été activé.",
+    "runReadFailed": "Le flux n'a pas pu être chargé et n'a donc pas été lancé.",
     "enableWaiting_one": "{{waiting}} des {{total}} flux sélectionnés comporte une étape qui nécessite une approbation. Il y attendra une personne à chaque exécution. Pour approuver des étapes à l'avance, activez le flux séparément.",
     "enableWaiting_other": "{{waiting}} des {{total}} flux sélectionnés comportent une étape qui nécessite une approbation. Ils y attendront une personne à chaque exécution. Pour approuver des étapes à l'avance, activez chaque flux séparément.",
     "enableNoneWaiting": "Aucun des {{total}} flux sélectionnés ne comporte d'étape qui nécessite une approbation.",
@@ -69,12 +71,19 @@
     "schedule": "Planification",
     "event": "Événement",
     "webhook": "Webhook",
-    "manual": "Manuel"
+    "manual": "Manuel",
+    "unknown": "Un démarrage que cette version ne connaît pas"
   },
   "detail": {
     "back": "Retour aux flux",
     "trigger": "Déclencheur",
     "inputs": "Entrées",
+    "inputType": {
+      "string": "Texte",
+      "number": "Nombre",
+      "boolean": "Oui ou non",
+      "uuid": "Identifiant"
+    },
     "steps": "Étapes",
     "version": "Révision {{version}}",
     "quietPeriod": "Période de silence : {{duration}}",
@@ -96,6 +105,7 @@
     "slug": "Identifiant"
   },
   "step": {
+    "numbered": "Étape {{n}} : {{what}}",
     "tool": "Outil",
     "tier": "Niveau {{tier}}",
     "approval": "Approbation",
@@ -123,7 +133,7 @@
     },
     "notify": {
       "channel": "Canal : {{channel}}",
-      "openDelivery": "Ouvrir les paramètres de livraison"
+      "chooseScope": "(choisissez {{scope}} dans l’en-tête pour l’ouvrir)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,7 +257,7 @@
     "invalidUuid": "{{name}} doit être un identifiant valide.",
     "inputsInvalid": "Certaines entrées ne sont pas valides :",
     "notEnabled": "Ce flux n’est pas activé et ne peut donc pas être exécuté.",
-    "delegationScopeRestricted": "Votre accès est limité à certains sites; vous ne pouvez donc pas exécuter un flux qui s’applique à toute l’organisation.",
+    "delegationScopeRestricted": "Votre accès est limité à certains sites; vous ne pouvez donc pas exécuter, arrêter ni désactiver un flux qui s’applique à toute l’organisation.",
     "interactiveUserRequired": "Seule une personne connectée peut lancer une exécution manuelle. Connectez-vous à l’application web et réessayez.",
     "orgForbidden": "Vous n’avez pas accès à cette organisation.",
     "notManual": "Ce flux ne s’exécute pas manuellement. Il démarre à partir de son déclencheur."
@@ -311,9 +321,30 @@
   "runDetail": {
     "title": "Exécution du flux",
     "object": "exécution du flux",
-    "back": "Retour aux exécutions",
     "awaitingApproval": "Cette exécution est suspendue jusqu'à ce que quelqu'un approuve une étape.",
     "openApprovals": "Ouvrir les approbations",
+    "openRequest": "Ouvrir la demande",
+    "openRequestOfItem": "Ouvrir la demande de {{step}}, élément {{index}}",
+    "cancel": {
+      "title": "Annuler cette exécution de {{flow}} ?",
+      "message": "L’exécution pour {{org}} s’arrête et ne peut pas être reprise. Ce que ses étapes ont fait n’est pas annulé.",
+      "done": "Déjà terminées",
+      "underWay": "En cours",
+      "notStarted": "Pas encore commencées",
+      "none": "Aucune",
+      "mayFinish": "Ce que cette étape fait en ce moment peut encore se terminer.",
+      "requestWithdrawn": "Si sa demande d’approbation est encore ouverte, elle est retirée. Une action déjà approuvée peut encore se terminer.",
+      "keep": "Garder l’exécution",
+      "meanwhile": "Une étape peut commencer ou se terminer avant l’arrêt de l’exécution.",
+      "requested": "Annulation demandée. L’exécution n’est pas encore annulée."
+    },
+    "again": {
+      "button": "Lancer de nouveau",
+      "hint": "Lance une nouvelle exécution du flux tel qu’il est maintenant. Cette exécution reste telle quelle.",
+      "hintInputs": "Les entrées sont à saisir de nouveau.",
+      "readFailed": "Impossible de vérifier si ce flux peut être lancé de nouveau.",
+      "orgUnavailable": "L’organisation de l’exécution précédente n’est pas disponible. Choisissez l’organisation de la nouvelle exécution."
+    },
     "error": {
       "step_failed": "Une étape a échoué.",
       "rejected": "Un approbateur a refusé une étape.",
@@ -363,11 +394,26 @@
       },
       "input": "Entrée",
       "output": "Sortie",
+      "records": {
+        "script": "Script exécuté :",
+        "devices": {
+          "all": "Appareils :",
+          "sent": "Envoyé à :",
+          "failed": "Envoi impossible à :",
+          "skipped": "Ignorés, hors ligne :",
+          "leftOut": "Exclus, fenêtre de maintenance :",
+          "sentOrLeftOut": "Envoyé à, ou exclus en raison d’une fenêtre de maintenance :"
+        },
+        "more": "et {{number}} de plus, voir les données ci-dessous",
+        "none": "Aucun"
+      },
       "truncated": "La sortie a été raccourcie parce qu'elle était trop volumineuse.",
       "notReached": "Non atteinte",
       "pending": "En attente",
       "item": "Élément {{index}}",
-      "approver": "Approbateur : {{id}}",
+      "approver": "Approuvée par {{name}}",
+      "approverSelf": "Approuvée par vous",
+      "approverUnknown": "Approuvée par une autre personne (nom non disponible)",
       "attempt": "Tentative {{n}}",
       "show": "Afficher les détails",
       "hide": "Masquer les détails",
@@ -376,14 +422,13 @@
       "pruned": "Les détails ont été supprimés par la politique de conservation.",
       "redacted": "Les détails de l’étape ne sont pas accessibles avec votre niveau d’accès.",
       "aiUsage": "IA : {{input}} jetons en entrée, {{output}} en sortie, {{cost}}",
+      "costBelow": "moins de {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Exécution introuvable.",
     "alreadyTerminal": "Cette exécution est déjà terminée.",
     "loadFailed": "Impossible de charger cette exécution.",
-    "retry": "Réessayer",
     "version": "Révision {{version}}, publication n° {{seq}}",
-    "org": "Organisation : {{org}}",
     "waitingUntil": "En attente jusqu’à {{time}}",
     "queuedNote": "En file d’attente. En attente d’un emplacement d’exécution libre.",
     "paused": "Mises à jour en direct suspendues.",
@@ -401,7 +446,8 @@
     "runCancelled": "Exécution annulée",
     "draftSaved": "Brouillon enregistré",
     "draftDeleted": "Brouillon supprimé",
-    "saved": "Flux enregistré"
+    "saved": "Flux enregistré",
+    "cancelRequested": "Annulation demandée"
   },
   "disable": {
     "title_one": "Désactiver le flux",
@@ -865,11 +911,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "Nouvelle automatisation",
+    "titleNew": "Nouveau flux",
     "titleEdit": "Modifier {{name}}",
     "subtitle": "Créez le flux avec le formulaire ou modifiez directement son document. Les deux onglets modifient le même document.",
     "backToFlow": "Retour au flux",
     "tabs": {
+      "label": "Vues du flux",
       "form": "Formulaire",
       "document": "Document JSON"
     },
@@ -886,9 +933,12 @@
     "notFormShaped": "Le formulaire ne peut pas afficher tout le contenu de ce document ; il est donc en lecture seule ici. Modifiez plutôt le document.",
     "openDocument": "Ouvrir le document",
     "validateFailed": "Impossible de vérifier le document : {{message}}",
+    "validateNoReason": "le serveur n’a pas donné de raison",
     "conflict": "Quelqu'un d'autre a enregistré ce flux pendant que vous le modifiiez. Vos modifications sont toujours là. Rechargez pour obtenir la dernière version ; le rechargement supprime vos modifications.",
     "reload": "Recharger",
     "saveInvalid": "Le flux n'a pas été enregistré, car le document contient des erreurs. Corrigez les problèmes indiqués et enregistrez à nouveau.",
+    "parameterNames": "Un nom de paramètre est refusé, rien n'a donc été fait. Corrigez d'abord le nom signalé.",
+    "parameterNamesDocument": "Un nom de paramètre est refusé dans l'onglet Formulaire. Corrigez-le d'abord là-bas; d'ici là, ce document ne peut pas être modifié.",
     "notDraft": "Ce flux est activé, il ne peut donc pas être enregistré. Désactivez-le d'abord.",
     "webhookNext": "Enregistré. Les flux webhook s'activent depuis la page du flux : créez-y le secret du webhook, transmettez-le à l'expéditeur, puis activez le flux.",
     "webhookTabLink": "Ouvrir l'onglet Webhook",
@@ -939,7 +989,12 @@
         "choose": "Choisissez les appareils sur lesquels les actions s'exécutent. Tous les appareils n'est que le point de départ.",
         "keep": "Utiliser tous les appareils",
         "partnerWide": "Un flux pour toutes les organisations peut cibler tous les appareils, un groupe d'appareils pour toutes les organisations ou un filtre. Il ne peut pas cibler des appareils précis ni les groupes d'une seule organisation.",
-        "groupUnavailable": "Un groupe d'appareils choisi n'est pas disponible pour ce flux. Décochez-le pour le retirer."
+        "groupUnavailable": "Un groupe d'appareils choisi n'est pas disponible pour ce flux. Décochez-le pour le retirer.",
+        "namesFailed": "Les noms n'ont pas pu être lus.",
+        "hiddenDevices_one": "{{count}} appareil a été supprimé ou n'est pas visible pour vous.",
+        "hiddenDevices_other": "{{count}} appareils ont été supprimés ou ne sont pas visibles pour vous.",
+        "hiddenGroups_one": "{{count}} groupe d'appareils a été supprimé ou n'est pas visible pour vous.",
+        "hiddenGroups_other": "{{count}} groupes d'appareils ont été supprimés ou ne sont pas visibles pour vous."
       },
       "actions": {
         "title": "Actions à exécuter",
@@ -957,6 +1012,15 @@
         "parameterName": "Nom du paramètre",
         "parameterValue": "Valeur du paramètre",
         "parameterAdd": "Ajouter un paramètre",
+        "parameterNameTaken": "Un autre paramètre porte déjà ce nom.",
+        "parameterNameSame": "Sur l'appareil, ce nom est le même que {{name}}. Choisissez-en un autre.",
+        "parameterNameInvalid": "Commencez par une lettre ou un trait de soulignement. Utilisez ensuite uniquement des lettres, des chiffres, des traits de soulignement et des traits d'union.",
+        "parameterExtra": "Ne fait pas partie des paramètres propres au script.",
+        "parameterUnused": "Ce flux contient aussi la valeur {{value}}. Elle n'est pas utilisée.",
+        "parameterUnusedSecret": "Ce flux contient aussi sa propre valeur. Elle n'est ni affichée ici ni utilisée.",
+        "parameterDefault": "Par défaut : {{value}}",
+        "parameterEmpty": "Une valeur vide est envoyée à la place de la valeur par défaut.",
+        "parameterUnset": "Aucune valeur",
         "severityInfo": "Information",
         "severityWarning": "Avertissement",
         "severityCritical": "Critique",

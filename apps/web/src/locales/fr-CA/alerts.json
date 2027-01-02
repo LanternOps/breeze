@@ -94,8 +94,7 @@
         "builtin": "valeur par défaut intégrée",
         "legacy": "règle d'alerte"
       }
-    },
-    "refreshFailed": "Impossible d’actualiser cette alerte. Les renseignements affichés ne sont peut-être plus à jour."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Ouvrir la page de l’alerte",
@@ -110,7 +109,6 @@
     "deviceInformation": "Informations sur l’appareil",
     "device": "Dispositif",
     "alertRule": "Règle d’alerte",
-    "managedInConfigurationPolicies": "Géré dans les politiques de configuration",
     "triggered": "Déclenché",
     "acknowledged": "Acquittée",
     "by": "par",
@@ -152,6 +150,20 @@
     },
     "dismissHint": "Ignorer : retire cette alerte de la liste. Elle ne peut pas être réactivée; filtrez par statut pour la voir."
   },
+  "alertStale": {
+    "badge": "Appareil hors ligne",
+    "since": "Hors ligne depuis le {{date}}",
+    "explain": "Aucune nouvelle mesure n’arrive tant que l’appareil est hors ligne : cette alerte n’est peut-être plus à jour.",
+    "filter": "Non vérifiée tant que hors ligne",
+    "filterActive": "Alertes non vérifiées tant que hors ligne uniquement",
+    "yes": "oui",
+    "no": "non",
+    "summary_one": "{{count}} sur un appareil hors ligne",
+    "summary_other": "{{count}} sur des appareils hors ligne",
+    "notStaleCount_one": "{{count}} reste ouverte car l’appareil n’est plus hors ligne",
+    "notStaleCount_other": "{{count}} restent ouvertes car les appareils ne sont plus hors ligne",
+    "bulkResolve": "Une alerte dont l’appareil est revenu en ligne entre-temps reste ouverte. Une condition toujours vraie au retour de l’appareil déclenche une nouvelle alerte après la période de recharge. Une alerte sur un événement ne revient que s’il se produit de nouveau."
+  },
   "alertFilters": {
     "category": "Alerte",
     "ofDevice": "Appareil : {{name}}",
@@ -187,6 +199,8 @@
     "dismissPermanently": "Ignorer définitivement",
     "clearSelection": "Effacer la sélection",
     "selectAllAlerts": "Sélectionnez toutes les alertes",
+    "selectNewestMatching": "Sélectionner les {{max}} plus récentes sur {{total}} correspondantes",
+    "selectMatchingFailed": "Impossible de sélectionner les autres alertes. Seule cette page est sélectionnée.",
     "device": "Dispositif",
     "title": "Titre",
     "severity": "Gravité",
@@ -215,6 +229,7 @@
     "acknowledgeAlert": "Accusé de réception : {{title}}",
     "resolveAlert": "Résoudre : {{title}}",
     "suppressAlert": "Masquer : {{title}}",
+    "createTicketFor": "Créer un ticket : {{title}}",
     "dismissAlert": "Ignorer : {{title}}",
     "severityLabel": {
       "critical": "Critique",
@@ -483,6 +498,9 @@
     "failedBulkAction": "Impossible de {{action}} alertes",
     "skippedCount": "{{count}} sauté",
     "failedCount": "{{count}} échoué",
+    "changedCount": "{{count}} hors de l’action : modification par quelqu’un d’autre",
+    "bulkNothingSent": "Rien n’a été envoyé : quelqu’un d’autre a modifié ces alertes entre-temps.",
+    "bulkCheckFailed": "Rien n’a été envoyé : Breeze n’a pas pu vérifier si les alertes ont changé. Réessayez.",
     "noAlertsBulkActioned": "Pas d’alertes {{action}}{{extras}}",
     "alertsBulkActioned": "{{count}} alerte {{action}}{{extras}}",
     "bulkAction": {
@@ -506,6 +524,9 @@
     "bulkLeftOut_one": "{{count}} alerte est laissée de côté : elle a changé ou quitté la liste depuis la question.",
     "bulkLeftOut_other": "{{count}} alertes sont laissées de côté : elles ont changé ou quitté la liste depuis la question.",
     "bulkNoneLeft": "Aucune de ces alertes n’est restée telle qu’au moment de la question. Il n’y a rien à confirmer.",
+    "bulkOtherPages": "{{count}} d’entre elles n’est pas sur cette page.",
+    "bulkOtherPages_one": "{{count}} d’entre elles n’est pas sur cette page.",
+    "bulkOtherPages_other": "{{count}} d’entre elles ne sont pas sur cette page.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerte ?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertes ?",
     "subtitle": "Surveillez les alertes sur tous vos appareils. Les seuils se définissent dans <monitors>Moniteurs</monitors> ; déployez-les chez les clients avec <policies>Politiques de configuration</policies>.",
@@ -569,6 +590,7 @@
     "routing": {
       "everythingElse": "Tout le reste",
       "everythingElseHint": "Capte toute alerte qu'aucune ligne au-dessus ne couvre. Videz ses canaux pour « boîte de réception seulement ».",
+      "defaultNotShown": "Seules les personnes dont l’accès n’est pas limité à certains sites voient où vont ces alertes.",
       "inboxOnly": "Boîte de réception seulement",
       "deletedChannel": "Canal supprimé",
       "noLiveChannels": "Aucun canal existant",
@@ -589,6 +611,7 @@
       "editDefault": "Modifier « Tout le reste »",
       "priority": "Priorité (la plus basse s'exécute en premier)",
       "leaveEmptyForAll": "Laisser vide pour tout faire correspondre",
+      "siteMissing": "Choisissez au moins un de vos sites.",
       "defaultSaved": "Ligne « Tout le reste » enregistrée",
       "failedToSaveDefault": "Échec de l'enregistrement de la ligne « Tout le reste »",
       "deleteConfirm": "Supprimer la règle de routage « {{name}} » ?",
@@ -607,6 +630,7 @@
       "occurrenceLimit": "Une politique peut envoyer au maximum 50 notifications.",
       "new": "Nouvelle politique d'escalade",
       "edit": "Modifier la politique d'escalade",
+      "view": "Voir la politique d'escalade",
       "emptyTitle": "Aucune politique d'escalade pour l'instant",
       "emptyDescription": "Une politique envoie des notifications de relance tant qu'une alerte reste non acquittée.",
       "steps": "Étapes",
@@ -803,26 +827,13 @@
     "close": "Fermer",
     "couldnTCheckForExistingTicketsOn": "Impossible de vérifier s’il existe déjà des tickets pour cette alerte — un doublon pourrait être ouvert.",
     "openTicketNoNumberWarning": "Cette alerte a déjà un billet ouvert. Vous pouvez en créer un autre, mais cela risque de dupliquer le travail.",
-    "subject": "Sujet",
-    "description": "Description",
-    "priority": "Priorité",
-    "category": "Catégorie",
-    "none": "Aucun",
-    "categoriesCouldnTBeLoaded": "Les catégories n’ont pas pu être chargées.",
-    "retry": "Réessayer",
     "cancel": "Annuler",
     "failedToCreateTicket": "Impossible de créer un ticket",
     "ticketCreatedWithNumber": "Ticket {{ticket}} créé",
     "ticketCreated": "Ticket créé",
     "openTicketWarning": "Cette alerte a déjà ouvert le ticket {{ticket}}. En créer un autre est autorisé mais peut dupliquer le travail.",
     "creating": "Création…",
-    "createTicket": "Créer un ticket",
-    "priorityOption": {
-      "low": "Faible",
-      "normal": "Normal",
-      "high": "Élevée",
-      "urgent": "Urgent"
-    }
+    "createTicket": "Créer un ticket"
   },
   "notificationChannelForm": {
     "channelName": "Nom du canal",
@@ -833,6 +844,8 @@
     "channelTypeLocked": "Le type d’un canal ne peut pas être modifié. Créez plutôt un nouveau canal.",
     "emailConfiguration": "Configuration des courriels",
     "addRecipient": "Ajouter le destinataire",
+    "recipientNumber": "Destinataire {{number}}",
+    "phoneNumber": "Numéro de téléphone {{number}}",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Configuration de Slack",
     "webhookUrl": "URL du webhook",
@@ -1109,6 +1122,8 @@
     "endSuppression": "Ne plus masquer",
     "endSuppressionFor": "Ne plus masquer : {{title}}",
     "endSuppressionHint": "Ne plus masquer ; l’alerte est de nouveau ouverte",
+    "changeSuppression": "Modifier le masquage",
+    "changeSuppressionHint": "Choisir une autre fin pour le masquage",
     "suppressionEnded": "« {{title}} » n’est plus masquée",
     "suppressionEndedStatus": "« {{title}} » n’est plus masquée. État : {{status}}",
     "suppressedUntil": "Masquée jusqu’au {{date}}",

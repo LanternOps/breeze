@@ -57,6 +57,8 @@ type AppliesToPanelProps = {
   onDirtyChange: (dirty: boolean) => void;
   /** An Apply committed; the page re-reads the summary and reach. */
   onApplied: () => void;
+  /** Asked before an Apply writes; false leaves the draft as it is. */
+  beforeApply?: (payload: ApplyPayload) => Promise<boolean>;
   /**
    * Activation mode (W03d C3): the policy applies nowhere yet, and the footer
    * asks for the decision instead of offering Apply. Activate needs at least
@@ -87,6 +89,7 @@ export default function AppliesToPanel({
   reach,
   onDirtyChange,
   onApplied,
+  beforeApply,
   activation,
   suggestedOrg = null,
 }: AppliesToPanelProps) {
@@ -192,6 +195,10 @@ export default function AppliesToPanel({
     const sentKeys = keys;
     let applied = false;
     try {
+      if (beforeApply && !(await beforeApply(payload))) {
+        setApplying(false);
+        return;
+      }
       await applyAssignments(policyId, payload);
       applied = true;
     } catch (err) {

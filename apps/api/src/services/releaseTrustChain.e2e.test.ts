@@ -34,7 +34,7 @@ vi.mock('../db', () => ({
 // SCOPE WARNING: this mock is module-wide, so it also un-guards
 // releaseArtifactManifest.ts's `fetchSmallBuffer`, which imports the same
 // helper. Inert today — this suite never reaches
-// `verifyGithubReleaseArtifactBuffer`'s URL-fetching path — but a future e2e
+// `verifyGithubReleaseArtifactFile`'s URL-fetching path — but a future e2e
 // case added here would be silently unguarded. If you add one, assert its
 // guard semantics in `binarySync.redirect.test.ts` (which does NOT mock
 // urlSafety) rather than here.

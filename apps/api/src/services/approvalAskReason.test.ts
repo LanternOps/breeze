@@ -108,11 +108,6 @@ describe('approvalAskReason: reach', () => {
     expect(targetDeviceCount('create_incident', { affectedDeviceIds: [D1, '22222222-2222-4222-8222-222222222222'] }, ['affectedDeviceIds'])).toBe(0);
   });
 
-  it('applying a browser policy does not claim to change the policy', () => {
-    expect(call('manage_browser_policy', { action: 'update' }, sup)).toBe('changes_policy');
-    expect(call('manage_browser_policy', { action: 'apply' }, sup)).toBeNull();
-  });
-
   it.each(['system', 'elevated'] as const)('runs_as_admin: a script that runs as %s', (runAs) => {
     expect(call('run_script', { deviceIds: [D1] }, { ...four, deviceCount: 1, runAs })).toBe('runs_as_admin');
   });

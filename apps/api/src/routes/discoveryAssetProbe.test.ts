@@ -9,6 +9,8 @@ const SITE_DENIED = 'bbbbbbbb-0000-0000-0000-000000000002';
 // Depth of runOutsideDbContext calls in progress: the probe dispatch must run
 // outside the request's held DB context, where the relay refuses (#4142).
 const outsideDb = vi.hoisted(() => ({ depth: 0 }));
+// Transactions of the handler's own: how many are open now, and how many were opened.
+const ownDb = vi.hoisted(() => ({ open: 0, total: 0 }));
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(),
@@ -40,6 +42,11 @@ vi.mock('../db/schema', () => ({
 }));
 
 vi.mock('../middleware/auth', () => ({
+  withAuthDbAccessContext: async (_auth: unknown, fn: () => Promise<unknown>) => {
+    ownDb.open += 1;
+    ownDb.total += 1;
+    try { return await fn(); } finally { ownDb.open -= 1; }
+  },
   authMiddleware: vi.fn((c: any, next: any) => {
     const allowedSiteIds = c.req.header('x-restrict-site')
       ?.split(',')
@@ -139,6 +146,7 @@ function assetRow(overrides: Record<string, unknown> = {}) {
 
 const callOrder: string[] = [];
 let capturedUpdates: { values: any }[] = [];
+let stampedRows: { id: string }[] = [];
 let capturedDispatch: { agentId: string; command: any; opts: any } | null = null;
 
 describe('POST /discovery/assets/:id/probe', () => {
@@ -148,6 +156,9 @@ describe('POST /discovery/assets/:id/probe', () => {
     vi.clearAllMocks();
     callOrder.length = 0;
     capturedUpdates = [];
+    stampedRows = [{ id: ASSET_ID }];
+    ownDb.open = 0;
+    ownDb.total = 0;
     capturedDispatch = null;
 
     vi.mocked(db.update).mockImplementation((_table: any) => ({
@@ -156,7 +167,7 @@ describe('POST /discovery/assets/:id/probe', () => {
         return {
           where: (_cond: any) => {
             callOrder.push('update');
-            return Promise.resolve(undefined);
+            return { returning: () => Promise.resolve(stampedRows) };
           },
         };
       },
@@ -317,6 +328,37 @@ describe('POST /discovery/assets/:id/probe', () => {
 
     expect(res.status).toBe(200);
     expect(depthAtSend).toBeGreaterThan(0);
+  });
+
+  it('commits the stamp before the send, and holds no transaction while it waits (#14322)', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(selectChain([assetRow()]) as any);
+    vi.mocked(loadAssetSiteId).mockResolvedValueOnce(SITE_ALLOWED);
+    vi.mocked(selectNetworkExecutor).mockResolvedValueOnce({ agentId: 'agent-1' } as any);
+    const open: Record<string, [number, number]> = {};
+    vi.mocked(dispatchCommandToAgent).mockImplementationOnce(async () => {
+      open.send = [ownDb.open, ownDb.total];
+      return { status: 'sent', via: 'local' };
+    });
+    vi.mocked(awaitProbeResult).mockImplementationOnce(async () => {
+      open.wait = [ownDb.open, ownDb.total];
+      return { status: 'ok', responseMs: 5, error: null };
+    });
+
+    expect((await post()).status).toBe(200);
+    expect(open).toEqual({ send: [0, 1], wait: [0, 1] });
+  });
+
+  it('returns 409 PROBE_IN_FLIGHT when another click stamped the row first', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(selectChain([assetRow()]) as any);
+    vi.mocked(loadAssetSiteId).mockResolvedValueOnce(SITE_ALLOWED);
+    vi.mocked(selectNetworkExecutor).mockResolvedValueOnce({ agentId: 'agent-1' } as any);
+    stampedRows = [];
+
+    const res = await post();
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('PROBE_IN_FLIGHT');
+    expect(dispatchCommandToAgent).not.toHaveBeenCalled();
   });
 
   it('returns 200 with the resolved probe and a reachability object when the agent answers in time', async () => {

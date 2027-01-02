@@ -201,7 +201,6 @@ const EXPECTED_EMPTY_ALLOWLIST_ADMISSIONS: string[] = [
   // W01 (#6755)
   'get_backup_status',
   // W01 (#6755) follow-up
-  'get_browser_security',
   'get_catalog_item',
   'get_cis_compliance',
   'get_cis_device_report',

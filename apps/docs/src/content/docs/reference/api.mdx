@@ -84,7 +84,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/auth/refresh \
 | `GET` | `/devices/attention-counts?ids=…` | Open alert and ticket counts for up to 100 devices at once (the devices list's **Attention** column). Comma-separated ids; more than 100 is refused. |
 | `GET` | `/devices/:id/billing` | Which contract line, if any, bills this device. Requires **partner or system scope** plus both `devices:read` and `contracts:read`. Returns the covering contract and line with how it matched (organization-wide, site, role, or group), or a reason the device is not billable. A device-group evaluation failure is reported as an error rather than as "not covered". |
 | `DELETE` | `/devices/:id` | Decommission device |
-| `GET` | `/devices/:id/scripts` | The device's 50 most recent script runs, newest first. Requires `scripts:read`. From v0.133.0 each run carries `deliverBy`: the ISO time a run still waiting for delivery (`pending` or `queued`, command not yet sent) expires, or `null` once it was delivered or finished, or for an older command with no deadline. See [Script Execution History on a device](/features/scripts/#script-execution-history-on-a-device) |
+| `GET` | `/devices/:id/scripts` | The device's 50 most recent script runs, newest first. Requires `scripts:read`. From v0.133.0 each run carries `deliverBy`: the ISO time a run still waiting for delivery (`pending` or `queued`, command not yet sent) expires, or `null` once it was delivered or finished, or for an older command with no deadline. With `?output=excerpt` each run carries `excerpt`, one line of its output cut to 140 characters, in place of `stdout` and `stderr`; read those from `GET /scripts/executions/:id`. See [Script Execution History on a device](/features/scripts/#script-execution-history-on-a-device) |
 | `GET` | `/devices/:id/placement` | Physical placement (room, rack, rack unit, height in U). Requires `devices:read` |
 | `PUT` | `/devices/:id/placement` | Set the placement; an all-`null` body removes it. Requires `devices:write` and MFA |
 | `DELETE` | `/devices/:id/placement` | Remove the placement. Requires `devices:write` and MFA |
@@ -732,6 +732,7 @@ A rule matches an elevation candidate on one or more of these fields (`POST`/`PA
 | `GET` | `/software/catalog/search` | Search catalog |
 | `GET` | `/software/catalog/:id/versions` | List versions |
 | `POST` | `/software/catalog/:id/versions` | Add version |
+| `DELETE` | `/software/catalog/:id/versions/:versionId` | Delete a version; `409` for the latest one and for one that a deployment used |
 | `POST` | `/software/catalog/:id/versions/uploads` | Start a chunked installer upload (then `PUT` chunks and complete). The session belongs to the catalog item's owner; on a partner-wide package it ignores `?orgId` and requires full partner access |
 | `POST` | `/software/catalog/:id/versions/upload` | Single-request multipart installer upload, same ownership rules |
 | `GET` | `/software/catalog/:id` | Get software details |
@@ -1164,19 +1165,20 @@ Pax8 integration and ordering routes require partner or system scope plus `billi
 
 | Method | Path | MFA | Description |
 |---|---|---|---|
-| `GET` | `/pax8/integration` | No | Get the active integration and credential-presence/sync-status fields |
-| `POST` | `/pax8/integration` | Yes | Create or update the integration; queues an initial sync when active |
-| `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? | error? }` |
+| `GET` | `/pax8/integration` | No | Get the active integration and credential-presence/sync-status fields. While Pax8 is disconnected, `data` is `null` and `disconnected` holds `{ name, mappedOrganizations, linkedSubscriptions }` |
+| `POST` | `/pax8/integration` | Yes | Create or update the integration and queue a sync. After a disconnect it reactivates the same integration and needs both credentials. `isActive: false` is refused with `400` |
+| `POST` | `/pax8/integration/disconnect` | Yes | Delete the stored credentials and deactivate the integration; mappings, subscriptions, and orders stay. Returns `{ success, changed }`; `409` with code `PAX8_ORDER_OPEN` while an order has no answer from Pax8 |
+| `POST` | `/pax8/integration/test` | Yes | Test the active integration; returns `{ success, data? \| error? }` |
 | `POST` | `/pax8/sync` | Yes | Queue a company, subscription, and product sync; returns `{ queued, jobId, integrationId }` |
 | `GET` | `/pax8/companies` | No | List company mappings and non-PII ordering-readiness flags |
 | `POST` | `/pax8/companies/map` | Yes | Map, unmap, or ignore a Pax8 company |
 | `GET` | `/pax8/subscriptions` | No | List subscription observations, contract-line linkage, and Breeze billing quantities |
 | `POST` | `/pax8/subscriptions/link` | Yes | Link or re-point a subscription snapshot to a manual contract line |
 | `DELETE` | `/pax8/subscriptions/link` | Yes | Unlink a subscription snapshot (idempotent) |
-| `GET` | `/pax8/products` | No | List up to 200 active catalog items mapped to Pax8 products |
+| `GET` | `/pax8/products` | No | List active catalog items mapped to Pax8 products: the first 200, or a page with `search`, `productIds`, `page` and `limit` (at most 100), which adds `pagination.total` |
 | `GET` | `/pax8/products/:productId/provision-details` | No | Read live Pax8 provisioning-field metadata for a product |
 | `GET` | `/pax8/products/:productId/dependencies` | No | Read live Pax8 commitment/dependency rules for a product |
-| `GET` | `/pax8/orders` | No | List orders; optional `orgId` returns that organization's history |
+| `GET` | `/pax8/orders` | No | List orders; optional `orgId` returns that organization's history. The newest 100, or a page with `page` and `limit` (at most 100), which adds `pagination.total` |
 | `GET` | `/pax8/orders/:id` | No | Get `{ order, lines }` for an accessible order |
 | `POST` | `/pax8/orders` | Yes | Create or reuse the organization's mutable direct order |
 | `POST` | `/pax8/orders/:id/lines` | Yes | Stage a new subscription, quantity change, or cancellation on a mutable direct order |
@@ -1186,6 +1188,8 @@ Pax8 integration and ordering routes require partner or system scope plus `billi
 | `POST` | `/pax8/orders/:id/submit` | Yes | Claim and execute the order once; returns per-line outcomes |
 | `POST` | `/pax8/orders/:id/reconcile` | Yes | Read Pax8 state to classify uncertain writes; never issues a Pax8 write |
 | `GET` | `/pax8/drift?integrationId=:id` | No | List known Pax8 quantity observations that differ from linked Breeze manual quantities |
+
+While Pax8 is not connected, routes that need it answer `404` or `409` with code `PAX8_NOT_CONNECTED`. Orders and their history stay readable.
 
 #### Company mapping and subscription quantities
 
@@ -1386,7 +1390,7 @@ Core ticket CRUD follows the standard REST pattern under `/tickets`. The endpoin
 | `DELETE` | `/tickets/:id` | Soft-delete a ticket. Requires `tickets:manage`. Reversible; by-id operations on a deleted ticket return `404`. |
 | `POST` | `/tickets/:id/restore` | Restore a soft-deleted ticket. Requires `tickets:manage`. |
 | `GET` | `/tickets/:id/merge-preview`, `POST /tickets/:id/merge` | A merge involving a Breeze Assist request is refused with `MERGE_ASSIST_OWNER_MISMATCH` unless both tickets are requests from the same person on the same computer, sent since the computer was last enrolled or moved, and with `MERGE_ASSIST_REPLY_NONCE_CONFLICT` when both hold the same reply. |
-| `POST` | `/tickets/bulk` | Bulk `assign` / status change / `delete` across up to 100 ticket IDs. The `delete` action requires `tickets:manage`; `assign` and status changes require `tickets:write`. Returns per-ticket `updated`/`skipped`/`failed` counts. |
+| `POST` | `/tickets/bulk` | Change up to 100 tickets at once. `action` is `assign` (with `assigneeId`, or `null` to unassign), `status` (with `status`; not `resolved`), `priority` (with `priority`: `low`, `normal`, `high` or `urgent`), `category` (with `categoryId`, or `null` for no category), `type` (with `ticketType`: `incident`, `service_request`, `problem` or `change`) or `delete`. `delete` requires `tickets:manage`; the other actions require `tickets:write`. An unknown assignee or category is refused with `400` before any ticket is changed. Returns `updated`, `skipped` and `failed` counts, and `skippedReasons` with the number of tickets per reason code. A ticket that already has the status, priority, category or type is skipped with `UNCHANGED`. An id that is sent twice counts once. |
 | `POST` | `/tickets/:id/attachments` | Upload one file (`multipart/form-data`, field `file`) and get back a **pending** attachment. Requires `tickets:write`. |
 | `GET` | `/tickets/:id/attachments/:attachmentId/content` | Stream an attachment's bytes. Requires `tickets:read`. |
 | `DELETE` | `/tickets/:id/attachments/:attachmentId` | Delete an attachment and its bytes. `tickets:write` for your own pending upload or your own comment's file; `tickets:manage` for anyone else's. `409 ATTACHMENT_DELETE_INCOMPLETE` means the attachment changed while it was being deleted (for example, its ticket moved to another organization): reload the ticket. A delete of an attachment that another request already removed answers `404`. |
@@ -1532,7 +1536,7 @@ Customer approval of ticket work is off by default (`enabled: false`). From v0.1
 | `POST` | `/ai/sessions/:id/continue` | Start a linked continuation chat (on another model) that opens from a summary of this one (v0.121.0+) |
 | `GET` | `/ai/usage` | AI usage stats |
 | `GET` | `/ai/budget` | AI budget info |
-| `GET` | `/ai/admin/sessions` | Admin: list all sessions |
+| `GET` | `/ai/admin/sessions` | Admin: list all sessions, newest first. `sort` (`title`, `model`, `turns`, `cost`, `status`, `flaggedAt`, or `createdAt`) and `order` (`asc`, the default, or `desc`) choose another order |
 | `GET` | `/ai/admin/security-events` | Admin: security events |
 
 ### AI model registry
@@ -1631,7 +1635,6 @@ A few mounted route groups are documented on their feature pages rather than rep
 | `/s1`, `/huntress` | SentinelOne and Huntress EDR integration endpoints (credentials, mappings, webhooks, sync). See [EDR Integrations](/features/edr-integrations/). |
 | `/edr` | Provider-framework EDR integrations (Bitdefender GravityZone first): connections, company-to-organization mappings, and synced endpoints with their device links and open detection counts. API only in v0.122.1. See [EDR Integrations](/features/edr-integrations/). |
 | `/m365`, `/onedrive`, `/office-addin` | Microsoft 365 tenant connection, Graph sync, OneDrive helper, and Office add-in endpoints. See [Cloud Tenant Integrations (M365)](/features/identity-integrations/) and [OneDrive Helper](/features/onedrive-helper/). |
-| `/browser-security` | **Deprecated.** Browser extension inventory and policies. See [Browser Security](/features/browser-security/). |
 | `/integrations` | **Deprecated.** Communication, monitoring, ticketing, and legacy PSA settings. See [Check what an upgrade retires](/deploy/upgrades/#check-what-an-upgrade-retires). |
 | `/trust`, `/trust/access`, `/trust/attestation` | Public Trust Center endpoints: the published page payload, document access requests, and the signed attestation (`/trust/attestation/jwks.json`, `/trust/attestation/:partnerSlug[/:orgSlug]`). Unauthenticated. See [Trust Center](/security/trust-center/) and [Trust Center attestation](/security/trust-center-attestation/). |
 

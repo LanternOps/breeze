@@ -1,0 +1,13 @@
+{
+  // Service tests, first letters a and b.
+  "extends": "./tsconfig.tests.base.json",
+  "compilerOptions": { "tsBuildInfoFile": "./.tsbuild/tests-services-1.tsbuildinfo" },
+  "include": [
+    "src/services/a*.test.ts", "src/services/a*/**/*.test.ts",
+    "src/services/b*.test.ts", "src/services/b*/**/*.test.ts"
+  ],
+  "exclude": [
+    "node_modules", "dist"
+  ],
+  "references": [{ "path": "./tsconfig.src.json" }, { "path": "./tsconfig.tests.support.json" }]
+}

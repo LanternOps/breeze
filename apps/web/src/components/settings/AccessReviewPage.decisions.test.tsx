@@ -7,7 +7,7 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } })
+  useAuthStore: Object.assign((selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } }), { getState: () => ({ user: { id: 'u-me' } }) }),
 }));
 vi.mock('@/lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p1' }),
@@ -134,7 +134,7 @@ describe('deciding on one person in an access review', () => {
     });
     render(<AccessReviewPage />);
     const openReview = async (name: string) => fireEvent.click(
-      within((await screen.findByText(name)).closest('tr')!).getByRole('button', { name: 'Review' }));
+      within((await screen.findAllByText(name)).map((cell) => cell.closest('tr')).find(Boolean)!).getByRole('button', { name: 'Review' }));
     await openReview('Q4 Review');
     await screen.findByText('ada@example.test');
     fireEvent.click(within(row('ada')).getByRole('checkbox'));
@@ -249,8 +249,9 @@ describe('a window that is closed while an answer is awaited', () => {
   it('does not open by itself when its details arrive late', async () => {
     const release = hold('GET /access-reviews/rev-1');
     render(<AccessReviewPage />);
-    await screen.findByText('Q4 Review');
+    await screen.findAllByText('Q4 Review');
     view('Q4 Review');
+    await waitFor(() => expect(mocks.fetchWithAuth.mock.calls.some(([url]) => url === '/access-reviews/rev-1')).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: /(create|new).*review/i }));
     release();
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -326,7 +327,7 @@ describe('late answers', () => {
     });
     render(<AccessReviewPage />);
     for (const name of ['Q4 Review', 'Q5 Review']) {
-      fireEvent.click(within((await screen.findByText(name)).closest('tr')!).getByRole('button', { name: 'Review' }));
+      fireEvent.click(within((await screen.findAllByText(name)).map((cell) => cell.closest('tr')).find(Boolean)!).getByRole('button', { name: 'Review' }));
     }
     await screen.findByText('dee@example.test');
     release();
@@ -340,14 +341,14 @@ describe('the permissions of a person', () => {
   it('opens and closes the ones that are cut', async () => {
     items = [person('ada', { permissions: ['a:read', 'b:read', 'c:read', 'd:write', 'e:write'] })];
     await open();
-    expect(screen.queryByText('e:write')).toBeNull();
+    expect(screen.queryByText('e: Write')).toBeNull();
     const more = screen.getByRole('button', { name: '+2 more' });
     expect(more).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(more);
-    expect(screen.getByText('d:write')).toBeInTheDocument();
-    expect(screen.getByText('e:write')).toBeInTheDocument();
+    expect(screen.getByText('d: Write')).toBeInTheDocument();
+    expect(screen.getByText('e: Write')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
-    expect(screen.queryByText('e:write')).toBeNull();
+    expect(screen.queryByText('e: Write')).toBeNull();
   });
 });
 
@@ -369,8 +370,8 @@ describe('the due date of an access review', () => {
     vi.setSystemTime(new Date(now));
     review = { ...review, dueDate: due };
     await open();
-    // Once in the list, once in the window.
-    expect(screen.getAllByText(label)).toHaveLength(2);
+    expect(within(screen.getByTestId('access-reviews-table')).getByText(label)).toBeInTheDocument();
+    expect(within(reviewWindow()).getByText(label)).toBeInTheDocument();
   });
 
   it.each([
@@ -391,7 +392,7 @@ describe('the due date of an access review', () => {
       createdAt: '2019-12-01T00:00:00Z', completedAt: '2019-12-20T00:00:00Z'
     };
     const { unmount } = render(<AccessReviewList reviews={[done]} />);
-    expect(screen.getByText('Jan 1, 2020')).toBeInTheDocument();
+    expect(within(screen.getByTestId('access-reviews-table')).getByText('Jan 1, 2020')).toBeInTheDocument();
     expect(screen.queryByText(/overdue|remaining|due today/i)).toBeNull();
     unmount();
 

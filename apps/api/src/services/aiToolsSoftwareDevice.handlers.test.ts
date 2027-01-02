@@ -338,6 +338,15 @@ describe('manage_software_inventory', () => {
     expect(out.code).toBe('CONFLICT');
   });
 
+  it.each([
+    ['SOFTWARE_ANSWER_NOT_STORABLE', {}],
+    ['SOFTWARE_DEFAULT_LIST_OFF', { lists: ['Default Allowlist'] }],
+  ])('an approve that no list can hold keeps its code for the model: %s', async (code, details) => {
+    h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
+    h.approve.mockResolvedValue({ status: 409, body: { error: 'Nothing was saved.', code, ...details } });
+    expect(await run('manage_software_inventory', { action: 'approve', softwareName: 'Firefox' })).toEqual({ error: 'Nothing was saved.', code, ...details });
+  });
+
   it('#9635: a would-not-apply refusal keeps its code, winners and sameMode for the model', async () => {
     h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
     const winners = [{ policyId: 'p-allow', name: 'Default Allowlist', mode: 'allowlist', deviceCount: 2 }];
@@ -346,7 +355,9 @@ describe('manage_software_inventory', () => {
       body: { error: 'would apply to no devices', code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', sameMode: false, winners },
     });
     const out = await run('manage_software_inventory', { action: 'deny', softwareName: 'TeamViewer' });
-    expect(out).toMatchObject({ error: 'would apply to no devices', code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', sameMode: false, winners });
+    expect(out).toMatchObject({
+      error: 'Nothing was saved.', message: expect.stringContaining('apply to no device'), code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', sameMode: false, winners,
+    });
   });
 
   it('the holding org is refused, with the refusal that names it', async () => {

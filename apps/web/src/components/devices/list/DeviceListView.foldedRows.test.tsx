@@ -355,7 +355,7 @@ describe('DeviceListView: the link group reads never move a row (#14316)', () =>
     const { reads } = serveHeld(() => ({ rows: [...page(), guest(2)], total: 6 }));
     renderView({ gridCard: (row) => <div key={row.id} data-testid={`card-${row.id}`} /> });
     const card = await screen.findByTestId(`card-${uuid(2)}`);
-    const linesAbove = () => card.parentElement!.children.length;
+    const linesAbove = () => card.closest('[data-focus-row]')!.children.length;
     expect(screen.getByTestId(`${LIST}-grid-multiboot-member-${uuid(7)}`)).toHaveTextContent('Linked boot profile of mb-6');
     expect(linesAbove()).toBe(2);
     // The grid draws no offline mark, so it reads no multi-boot group.

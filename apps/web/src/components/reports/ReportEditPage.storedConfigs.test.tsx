@@ -136,7 +136,13 @@ describe('opening and saving a stored report changes nothing its generator reads
     }));
     render(<ReportEditPage reportId="rep-1" />);
     await screen.findByDisplayValue('Stored');
-    await screen.findByTestId('report-builder-submit');
+    const submit = await screen.findByTestId('report-builder-submit');
+    if (type === 'ai_org_narrative' || type === 'ai_fleet_design') {
+      // The API refuses an edit of these: the page says so in place of sending one.
+      expect(submit).toBeDisabled();
+      expect(screen.getByTestId('report-builder-blocked')).toHaveTextContent('AI schedule');
+      return;
+    }
     // Opening it is not an edit: leaving again must not ask (SF9).
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     const leave = new Event('beforeunload', { cancelable: true });

@@ -20,7 +20,11 @@ vi.mock('./CatalogItemsTab', async () => {
   };
 });
 const fetchMock = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchMock(...args) }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
+  fetchWithAuth: (...args: unknown[]) => fetchMock(...args),
+}));
 
 beforeEachSetup();
 function beforeEachSetup() {

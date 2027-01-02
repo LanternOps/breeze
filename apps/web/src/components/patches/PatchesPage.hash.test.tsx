@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // #9791 C: the Patches page reads its tab through the shared hash grammar
@@ -40,6 +41,7 @@ vi.mock('@breeze/shared', async (importOriginal) => ({
 }));
 
 import PatchesPage from './PatchesPage';
+import { editButton } from './ringListTestKit';
 import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
@@ -51,7 +53,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500) =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
 const activeTabText = () =>
-  screen.getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? '';
+  screen.getAllByRole('tab').find((b) => b.getAttribute('aria-selected') === 'true')?.textContent ?? '';
 
 describe('PatchesPage hash grammar (#9791 C)', () => {
   beforeEach(() => {
@@ -88,6 +90,26 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     expect(activeTabText()).toMatch(/compliance/i);
     // the page never rewrites a status deep link away
     expect(window.location.hash).toBe(hash);
+  });
+
+  it.each([
+    ['held-versions', 'held.q=acme&held.sort=version.desc'],
+    ['missing-apps', 'missing.q=acme'],
+    ['rings', 'rings.q=pilot&rings.sort=name.desc&rings.page=2'],
+    ['jobs', 'jobs.page=2&jobs.size=25'],
+    ['patches', 'patches.q=acme&patches.page=2'],
+    ['compliance', 'devices.sort=hostname.desc'],
+  ])('a click on the open tab %s leaves its list and the address as they are', async (tab, list) => {
+    window.history.replaceState({}, '', `/patches#${tab}&${list}`);
+    render(<PatchesPage />);
+    const open = await screen.findByTestId(`patch-tab-${tab}`);
+    await waitFor(() => expect(open).toHaveAttribute('aria-selected', 'true'));
+    await act(async () => {});
+    const before = window.location.hash;
+    for (const key of list.split('&')) expect(before).toContain(key.split('=')[0]);
+    fireEvent.click(open);
+    await act(async () => {});
+    expect(window.location.hash).toBe(before);
   });
 
   it('an empty hash is the compliance tab', async () => {
@@ -131,7 +153,7 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     await screen.findByTestId('missing-apps-list');
     fireEvent.click(screen.getByTestId('patch-tab-jobs'));
     await waitFor(() => expect(screen.queryByTestId('patch-tab-missing-apps')).toBeNull());
-    expect(window.location.hash).toBe('#jobs');
+    expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/);
   });
 
   it('lists Missing apps after Jobs once agents report them', async () => {
@@ -149,7 +171,7 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     await waitFor(() => expect(activeTabText().trim()).toMatch(/held versions/i));
     await screen.findByTestId('held-versions-tab');
     expect(window.location.hash).toBe('#held-versions');
-    const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    const labels = screen.getAllByRole('tab').map((b) => b.textContent?.trim());
     expect(labels.indexOf('Held versions')).toBe(labels.indexOf('Patches') + 1);
   });
 
@@ -258,14 +280,14 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
       window.history.replaceState({}, '', '/patches');
       render(<PatchesPage />);
       await screen.findByTestId('compliance-tab');
-      fireEvent.click(await screen.findByRole('button', { name: /vendor updates/i }));
+      fireEvent.click(await screen.findByRole('tab', { name: /vendor updates/i }));
       await waitFor(() => expect(window.location.hash).toBe('#vendor-updates'));
     });
   });
 
   describe('the Vendor updates tab with the feature off (#11249)', () => {
     const fleetCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/oem-updates/fleet'));
-    const tabLabels = () => screen.getAllByRole('button').map((b) => b.textContent ?? '');
+    const tabLabels = () => screen.getAllByRole('tab').map((b) => b.textContent ?? '');
 
     it('renders no Vendor updates tab', async () => {
       window.history.replaceState({}, '', '/patches');
@@ -323,13 +345,50 @@ describe('an open patch job in the address (#14905)', () => {
   it('opening a job writes its link, and closing it takes the link away and keeps the page of the list', async () => {
     window.history.replaceState({}, '', '/patches#jobs&jobs.page=2');
     render(<PatchesPage />);
-    fireEvent.click(await screen.findByTestId(`patch-job-row-${JOB}`));
+    fireEvent.click(within(await screen.findByTestId('patch-jobs-table')).getByRole('link', { name: 'Friday rollout' }));
     expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
-    expect(window.location.hash).toBe(`#jobs&jobs.page=2&job=${JOB}`);
+    expect(window.location.hash).toBe(`#jobs&jobs.page=2&jobs.size=25&job=${JOB}`);
 
     fireEvent.click(screen.getByRole('button', { name: /^close$/i }));
     await waitFor(() => expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument());
-    expect(window.location.hash).toBe('#jobs&jobs.page=2');
+    expect(window.location.hash).toBe('#jobs&jobs.page=2&jobs.size=25');
+  });
+
+  it('a patch in the job opens its details, and Back returns to the job with its search', async () => {
+    const PATCH = '44444444-4444-4444-8444-444444444444';
+    fetchMock.mockImplementation(async (input) => (String(input) === `/patches/jobs/${JOB}`
+      ? json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [{ id: 'r1', deviceId: 'd1', deviceHostname: 'HOST-1', patchId: PATCH, patchTitle: 'Update 1', status: 'failed' }] } })
+      : json({ data: [] })));
+    window.history.replaceState({ index: 1 }, '', `/patches#jobs&job=${JOB}&job.q=host`);
+    render(<PatchesPage />);
+    fireEvent.click(within(await screen.findByTestId('patch-job-detail-results-table')).getByRole('link', { name: 'Update 1' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url) === `/patches/${PATCH}`)).toBe(true));
+    expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument();
+
+    window.history.back();
+    expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
+    expect(window.location.hash).toContain('job.q=host');
+    fireEvent.click(screen.getByRole('button', { name: /^close$/i }));
+    await waitFor(() => expect(window.location.hash).not.toContain('job.'));
+  });
+
+  it('a patch of the job that is not in the catalog says so and leads back to the job', async () => {
+    const PATCH = '44444444-4444-4444-8444-444444444444';
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [{ id: 'r1', deviceId: 'd1', deviceHostname: 'HOST-1', patchId: PATCH, patchTitle: 'Update 1', status: 'failed' }] } });
+      if (url === `/patches/${PATCH}`) return { ...json({}), ok: false, status: 404 } as Response;
+      return json({ data: [] });
+    });
+    window.history.replaceState({ index: 1 }, '', `/patches#jobs&job=${JOB}`);
+    render(<PatchesPage />);
+    fireEvent.click(within(await screen.findByTestId('patch-job-detail-results-table')).getByRole('link', { name: 'Update 1' }));
+    const missing = await screen.findByTestId('patch-details-not-found');
+    expect(missing).toHaveTextContent('This patch is not in your catalog');
+    fireEvent.click(within(missing).getByRole('link', { name: 'Back to the patch job' }));
+    expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
+    expect(window.location.hash).toContain(`job=${JOB}`);
+    expect(window.location.hash).not.toContain('from-job');
   });
 
   it.each([`#jobs&job=${JOB}`, `#job=${JOB}`])('the link %s opens the job, and Back to the list closes it', async (hash) => {
@@ -338,18 +397,18 @@ describe('an open patch job in the address (#14905)', () => {
     render(<PatchesPage />);
     expect(await screen.findByRole('dialog', { name: 'Friday rollout' })).toBeInTheDocument();
     window.history.back();
-    await waitFor(() => expect(window.location.hash).toBe('#jobs'));
+    await waitFor(() => expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/));
     await waitFor(() => expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument());
   });
 
   it('Back closes a job that was opened from the list', async () => {
     window.history.replaceState({ index: 1 }, '', '/patches#jobs&jobs.page=2');
     render(<PatchesPage />);
-    fireEvent.click(await screen.findByTestId(`patch-job-row-${JOB}`));
+    fireEvent.click(within(await screen.findByTestId('patch-jobs-table')).getByRole('link', { name: 'Friday rollout' }));
     await screen.findByTestId('patch-job-detail-drawer');
     window.history.back();
     await waitFor(() => expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument());
-    expect(window.location.hash).toBe('#jobs&jobs.page=2');
+    expect(window.location.hash).toBe('#jobs&jobs.page=2&jobs.size=25');
   });
 });
 
@@ -373,19 +432,19 @@ describe('the chosen ring on the way through a job or the ring editor (#14905)',
   it.each([
     ['a job that is opened and closed', async () => {
       fireEvent.click(screen.getByTestId('patch-tab-jobs'));
-      fireEvent.click(await screen.findByTestId(`patch-job-row-${JOB}`));
+      fireEvent.click(within(await screen.findByTestId('patch-jobs-table')).getByRole('link', { name: 'Friday rollout' }));
       await settle();
       fireEvent.click(screen.getByRole('button', { name: /^close$/i }));
     }],
     ['a job that is left by Back', async () => {
       fireEvent.click(screen.getByTestId('patch-tab-jobs'));
-      fireEvent.click(await screen.findByTestId(`patch-job-row-${JOB}`));
+      fireEvent.click(within(await screen.findByTestId('patch-jobs-table')).getByRole('link', { name: 'Friday rollout' }));
       await settle();
       window.history.back();
     }],
     ['the ring editor and Cancel', async () => {
       fireEvent.click(screen.getByTestId('patch-tab-rings'));
-      fireEvent.click(await screen.findByTestId(`ring-edit-${RING}`));
+      fireEvent.click(await editButton(RING));
       await settle();
       fireEvent.click(await screen.findByRole('button', { name: /^cancel$/i }));
     }],

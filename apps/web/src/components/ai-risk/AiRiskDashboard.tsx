@@ -19,12 +19,15 @@ import { TierOverviewMatrix } from "./TierOverviewMatrix";
 import { ToolExecutionAnalytics } from "./ToolExecutionAnalytics";
 import { ApprovalHistoryFeed, ApprovalHistoryHeader, type ApprovalStatusFilter } from "./ApprovalHistoryFeed";
 import { RateLimitStatus } from "./RateLimitStatus";
-import { RejectionDenialLog, type DenialStatusFilter } from "./RejectionDenialLog";
+import { RejectionDenialLog, sessionOfEvent, type DenialStatusFilter } from "./RejectionDenialLog";
 import { ScriptProposalsPanel } from "./ScriptProposalsPanel";
 import type { ScriptProposalsMetrics } from "./ScriptProposalsPanel";
 import { ToolDiscoveryPanel } from "./ToolDiscoveryPanel";
-import { useHashTab } from "@/lib/useHashState";
+import { useConversations } from "./useConversations";
+import { parseHashGrammar } from "@/lib/hashParams";
+import { useHashState } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
+import { approvalEntryHref } from "./approvalEntryLink";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
 type TimeRange = "24h" | "7d" | "30d";
 interface ToolExecSummary {
@@ -203,18 +206,37 @@ export default function AiRiskDashboard() {
   usePageHistory();
   const { t } = useTranslation("security");
   // The selected tab lives in the URL hash (`#discovery`, ...); an empty or
-  // unknown hash keeps the guardrails default.
-  const [activeTab, setActiveTab] = useHashTab<Tab>(TAB_IDS, "guardrails");
+  // unknown hash keeps the guardrails default. An open conversation stands beside it.
+  const [activeTab, setActiveTab] = useHashState<Tab>("guardrails", (hash) => (parseHashGrammar(hash, TAB_IDS).tab as Tab | null) ?? undefined);
   const selectTab = (tab: Tab) => {
     window.location.hash = tab;
     setActiveTab(tab);
   };
-  // The hash names only a tab, so choosing an organization keeps it.
+  // Choosing an organization keeps the tab, and leaves an open conversation behind.
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
-  useEffect(() => keepHashAcrossOrgSwitch(() => activeTabRef.current), []);
+  // The approval entry that the address names (`approvalEntryHref`), until it was opened once.
+  const [linkedIntentId] = useHashState<string | null>(null, (hash) => {
+    const { tab, params } = parseHashGrammar(hash, TAB_IDS);
+    return (tab === "approvals" && params.intent?.[0]) || null;
+  });
+  const [openedIntentId, setOpenedIntentId] = useState<string | null>(null);
+  // Another organization can be the one that has it; once opened, a switch leaves it behind.
+  const wantedIntent = useRef<string | null>(null);
+  wantedIntent.current = linkedIntentId === openedIntentId ? null : linkedIntentId;
+  useEffect(() => keepHashAcrossOrgSwitch(() =>
+    wantedIntent.current ? approvalEntryHref(wantedIntent.current).split("#")[1]! : activeTabRef.current), []);
   const [timeRange, setTimeRange] = useState<TimeRange>("7d");
   const [approvalStatus, setApprovalStatus] = useState<ApprovalStatusFilter>("all");
+  const [rangeFor, setRangeFor] = useState<string | null>(null);
+  if (rangeFor !== linkedIntentId) {
+    // The entry can be older than the usual period, and have any status.
+    setRangeFor(linkedIntentId);
+    if (linkedIntentId) {
+      setTimeRange("30d");
+      setApprovalStatus("all");
+    }
+  }
   const [denialStatus, setDenialStatus] = useState<DenialStatusFilter>("all");
   // Bumped by Refresh, so that every read moves to a fresh window.
   const [refreshCount, setRefreshCount] = useState(0);
@@ -257,6 +279,17 @@ export default function AiRiskDashboard() {
   const proposals = useRead<ScriptMetricsData>(
     activeTab === "proposals" ? `/ai/admin/script-proposals-metrics?since=${since}` : null,
     read,
+  );
+
+  // The conversations behind the actions listed now.
+  const { conversationOf, drawer, notice, titlesIncomplete } = useConversations(
+    activeTab === "approvals" ? (approvals.data?.executions ?? []).map((e) => e.sessionId)
+    : activeTab === "denials" ? [
+        ...(denials.data?.executions ?? []).map((e) => e.sessionId),
+        ...(blocked.data?.data ?? []).flatMap((e) => sessionOfEvent(e) ?? []),
+      ]
+    : null,
+    TAB_IDS,
   );
 
   const executionSource = (execution: Read<ToolExecData>, testId: string): TabSource => ({
@@ -330,6 +363,7 @@ export default function AiRiskDashboard() {
                 testId={source.testId}
               />
             ))}
+            {notice}
             {draw({
               pending: sources.some((source) => source.read.loading && source.read.data === null),
               incomplete: failed.length > 0,
@@ -471,6 +505,9 @@ export default function AiRiskDashboard() {
                 requests={requests.data?.data ?? []}
                 incomplete={incomplete}
                 completeSince={completeSince}
+                conversationOf={conversationOf}
+                linkedIntentId={wantedIntent.current}
+                onLinkedOpened={setOpenedIntentId}
               />
             ),
           )}
@@ -488,6 +525,8 @@ export default function AiRiskDashboard() {
             completeSince={completeSince}
             filter={denialStatus}
             onFilterChange={setDenialStatus}
+            conversationOf={conversationOf}
+            titlesIncomplete={titlesIncomplete}
           />
         ))}
 
@@ -509,6 +548,7 @@ export default function AiRiskDashboard() {
         ))}
 
       {activeTab === "discovery" && <ToolDiscoveryPanel since={since} />}
+      {drawer}
     </div>
   );
 }

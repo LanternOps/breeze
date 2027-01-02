@@ -47,6 +47,12 @@ describe('ListPager', () => {
     expect(screen.getByTestId('p-range')).toHaveTextContent('51–100 of 3,214');
   });
 
+  // jsdom has no layout; the widest state (first, 1, …, 4 5 6, …, last) is about 450 px wide in one row.
+  it('lets its buttons wrap, so that the widest state fits a phone', () => {
+    setup({ page: 5, pageSize: 50, total: 1000 });
+    expect(screen.getByTestId('p-first').parentElement).toHaveClass('flex-wrap');
+  });
+
   it('last page ends at the total', () => {
     setup({ page: 65, pageRowCount: 14 });
     expect(screen.getByTestId('p-range')).toHaveTextContent('3,201–3,214 of 3,214');

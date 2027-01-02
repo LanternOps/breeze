@@ -13,6 +13,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth
 }));
 
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { follow, pressFilter, searchThreats, threatFilterKeys } from './threatFilterTestKit';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
@@ -35,6 +36,8 @@ const emptyListPayload = {
 beforeEach(() => {
   fetchWithAuth.mockReset();
   showToast.mockReset();
+  // Threats are ticked by people who may run commands on devices.
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }] } } as never);
   fetchWithAuth.mockResolvedValue(ok(emptyListPayload));
 });
 

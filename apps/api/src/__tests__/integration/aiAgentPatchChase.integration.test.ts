@@ -51,7 +51,7 @@ import { analyzeTable } from './explainAsBreezeApp';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   actionIntents, aiAgents, aiAgentRuns, configPolicyAssignments, configPolicyFeatureLinks, configPolicyPatchSettings,
-  configurationPolicies, devicePatches, devices, patches, patchJobResults, patchJobs, patchPolicies,
+  configurationPolicies, deviceCommands, devicePatches, devices, patches, patchJobResults, patchJobs, patchPolicies,
 } from '../../db/schema';
 import { buildAgentAuthContext } from '../../services/aiAgents/agentAuthContext';
 import { loadPatchEvidence, patchEvidenceRefs, type PatchEvidence } from '../../services/aiAgents/patchEvidence';
@@ -423,6 +423,12 @@ describe('rows that are not failed work', () => {
     const e = await evidenceFor(f);
     expect(e.sections.failedWork.rows).toEqual([]);
     expect(e.queuedOffline).toBe(1);
+
+    // The device has it now: it is at work on it, not waiting offline.
+    await getTestDb().insert(deviceCommands).values({
+      deviceId: f.deviceId, type: 'install_patches', status: 'sent', executedAt: new Date(), payload: { patchJobId: f.jobId },
+    });
+    expect((await evidenceFor(f)).queuedOffline).toBe(0);
     expect(patchEvidenceRefs(e).jobResultIds.size).toBe(0);
   });
 

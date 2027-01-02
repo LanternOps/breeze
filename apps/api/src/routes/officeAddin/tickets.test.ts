@@ -197,6 +197,7 @@ vi.mock('../../services/aiAgent', () => ({
 }));
 
 import { officeAddinTicketRoutes } from './tickets';
+import { TicketServiceError } from '../../services/ticketService';
 import { EmailDraftFailedError } from '../../services/officeAddin/aiEmailDraft';
 import { LlmUnavailableError } from '../../services/llm/llmUnavailableError';
 import { turnBindingFrom } from '../../services/aiModels/turnBinding';
@@ -361,6 +362,13 @@ beforeEach(() => {
 });
 
 describe('POST /tickets/from-email', () => {
+  it('answers 409 with the code when the service desk is off', async () => {
+    hoisted.createTicket.mockRejectedValue(Object.assign(new TicketServiceError('turned off', 409), { code: 'service_management_off' }));
+    const res = await post(baseBody);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'turned off', code: 'service_management_off' });
+  });
+
   it('creates an email-source ticket, stamps threading, and claims the message id', async () => {
     const res = await post(baseBody);
     expect(res.status).toBe(201);

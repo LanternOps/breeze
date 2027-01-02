@@ -132,6 +132,7 @@
     "error": "Hata",
     "exec": "Yönetici: {{duration}}ms",
     "noTier3ToolExecutionsFound": "Bu dönemde, görebildiğiniz araç çağrıları ve istekler arasında onay gerektiren eylem yok.",
+    "linkedMissing": "Açtığınız kayıt bu listede yok. Gösterilen kayıtlardan eski olabilir veya başka bir kuruluşa ait olabilir.",
     "pending": "Beklemede",
     "rejected": "Reddedildi",
     "status": {
@@ -141,6 +142,7 @@
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "rejected": "Reddedildi",
+      "refused": "Durduruldu",
       "expired": "Süresi doldu",
       "cancelled": "İptal edildi"
     },
@@ -182,10 +184,14 @@
     "error": "Hata",
     "failed": "Başarısız",
     "noRejectionsOrDenialsFound": "Görebildiğiniz çağrılar ve istekler arasında reddedilen, engellenen veya başarısız olan eylem bulunamadı.",
+    "noMatch": "Aramanızla eşleşen giriş yok.",
+    "newestSearched": "Yalnızca en yeni girişlerde arama yapıldı.",
+    "titlesIncomplete": "Tüm konuşma başlıkları bilinmiyor, bu yüzden burada bir giriş eksik olabilir.",
     "rejected": "Reddedildi",
     "rejectionsAndDenials": "Reddedilenler ve engellenenler",
     "stopped": "Durduruldu",
-    "search": "Ara...",
+    "search": "Araç, hata veya konuşma ara",
+    "searchNewest": "En yeni girişlerde araç, hata veya konuşma ara",
     "session": "Oturum",
     "status": "Durum",
     "timestamp": "Zaman Damgası",
@@ -211,13 +217,20 @@
   },
   "securityAdminAuditPage": {
     "adminAccountAudit": "Yönetici Hesabı Denetimi",
-    "admins": "Yöneticiler",
-    "all": "Hepsi",
-    "allOS": "Tüm İşletim Sistemi",
+    "administrators": "Yöneticiler",
+    "allAccounts": "Tüm hesaplar",
+    "namesNotSent": "Ad gönderilmedi",
+    "noAdministrators": "Bu cihazda yönetici yok",
+    "numberUnknown": "Yönetici sayısı bilinmiyor",
+    "leftOut": "Denetim bu cihazı kapsamıyor. Artık yönetilmeyen cihazları dışarıda bırakır.",
+    "moreThanTwo": "2’den fazla yönetici",
+    "days_one": "{{countLabel}} gün",
+    "days_other": "{{countLabel}} gün",
+    "unnamed_one": "Cihazın adını göndermediği {{countLabel}} yönetici daha.",
+    "unnamed_other": "Cihazın adlarını göndermediği {{countLabel}} yönetici daha.",
     "builtIn": "Dahili",
     "custom": "Özel",
     "default": "Varsayılan",
-    "defaultAccounts": "Varsayılan Hesaplar",
     "defaultAccts": "Varsayılan Hesaplar",
     "device": "Cihaz",
     "enabled": "Etkin",
@@ -225,21 +238,14 @@
     "lastLogin": "Son Giriş",
     "linux": "Linux",
     "loadFailed": "Yönetici hesapları yüklenemedi",
-    "countsFailed": "Sayılar yüklenemedi.",
     "macos": "macOS",
-    "next": "Sonraki",
     "no": "Hayır",
     "noDevicesFound": "Cihaz bulunamadı.",
-    "noIssues": "Sorun Yok",
     "none": "Hiçbiri",
-    "os": "İşletim Sistemi",
-    "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "passwordAge": "Şifre Yaşı",
-    "previous": "Önceki",
     "privilegedAccountReviewAcrossAllDevices": "Tüm cihazlarda ayrıcalıklı hesap incelemesi",
     "searchDevicesOrUsers": "Cihazları veya kullanıcıları arayın...",
     "stale": "Bayat",
-    "staleAccounts": "Eski Hesaplar",
     "staleAccts": "Eski Hesaplar",
     "totalAdmins": "Toplam Yöneticiler",
     "totalDevices": "Toplam Cihaz Sayısı",
@@ -251,7 +257,15 @@
     "withIssues": "Sorunlu",
     "yes": "Evet",
     "issueFilterLabel": "Sorun filtresi",
-    "osFilterLabel": "İşletim sistemi"
+    "osFilterLabel": "İşletim sistemi",
+    "allOs": "Tüm işletim sistemleri",
+    "devicesRead": "{{total}} cihazdan {{read}} tanesi okundu",
+    "readMore": "Devamını oku",
+    "oldLinkNoIssues": "Cihaz listesi yalnızca sorunsuz cihazları gösteremez.",
+    "oldLinkWithout": "Listeyi bu koşul olmadan aç",
+    "oldLinkNames": "Bu bağlantı “{{search}}” ifadesini hesap adlarında da arıyordu. Cihaz listesi yalnızca cihazlarda arar.",
+    "oldLinkAccounts": "Hesaplarda ara",
+    "noAccountMatches": "Eşleşen yönetici hesabı yok"
   },
   "securityAntivirusPage": {
     "active": "Aktif",
@@ -304,7 +318,6 @@
     "notReported": "Bildirilmedi",
     "detailsNotListed": "Bu cihaz, bu bağlantının açtığı liste sayfasında değil.",
     "openDevice": "Cihazı aç",
-    "securityReport": "Güvenlik raporu alındı",
     "totalsFailed": "Toplamlar yüklenemedi."
   },
   "securityEdrPage": {
@@ -314,23 +327,16 @@
     "notConnectedDescription": "Algılamalarını burada görmek için Entegrasyonlar altında {{provider}} bağlantısını kurun.",
     "huntressIncidents": "Huntress Olaylar",
     "sentineloneThreats": "SentinelOne Tehditleri",
-    "threatsAndIncidentsAcrossYourFleetFrom": "Filonuz genelinde SentinelOne ve Huntress kaynaklı tehditler ve olaylar.",
+    "description": "Bağladığınız EDR sağlayıcılarının cihazlarınızda bulduğu tehditler ve olaylar.",
     "iocScansLink": "Breeze IOC taramalarını mı arıyorsunuz? →"
   },
   "securityOtherEdr": {
     "tabLabel": "Diğer EDR",
     "statusError": "Diğer EDR sağlayıcıları denetlenemedi.",
     "title": "Diğer EDR algılamaları",
-    "loading": "Algılamalar yükleniyor...",
     "loadFailed": "Algılamalar yüklenemedi",
-    "showing": "{{total}} kayıttan {{from}}-{{to}} gösteriliyor",
     "refresh": "Yenile",
     "filters": {
-      "severity": "Önem derecesi",
-      "status": "Durum",
-      "provider": "Sağlayıcı",
-      "allSeverities": "Tüm önem dereceleri",
-      "allProviders": "Tüm sağlayıcılar",
       "openDefault": "Açık (varsayılan)",
       "allStatuses": "Tüm durumlar"
     },
@@ -370,7 +376,6 @@
     "never": "Hiçbir zaman",
     "coverageHeading": "Kapsam bilgisi",
     "emptyPartial": "Hiç algılama döndürülmedi. Kapsam eksik - yukarıdaki notlara bakın.",
-    "empty": "Filtrelerinizle eşleşen algılama yok.",
     "table": {
       "provider": "Sağlayıcı",
       "detection": "Algılama",
@@ -383,11 +388,44 @@
     "unnamedDetection": "Algılama",
     "detached": "Ayrılmış",
     "promoteToIncident": "Olaya yükselt",
-    "promoted": "Yükseltildi",
     "alreadyPromoted": "Zaten yükseltildi",
-    "promoteFailed": "Olay oluşturulamadı",
-    "previous": "Önceki",
-    "next": "Sonraki"
+    "promoteFailed": "Olay oluşturulamadı"
+  },
+  "edrFindings": {
+    "title": "Başlık",
+    "finding": "Bulgu",
+    "detections": "tespitler",
+    "classification": "Sınıflandırma",
+    "process": "İşlem",
+    "techniques": "MITRE teknikleri",
+    "resolvedAt": "Çözüldü",
+    "providerId": "Sağlayıcıdaki kimlik",
+    "description": "Açıklama",
+    "recommendation": "Öneri",
+    "gone": "Bu bulgu artık listede değil. Aşağıda ona dair son okunan bilgiler yer alıyor.",
+    "loadFailed": "Bulgu yüklenemedi",
+    "threatsLoadFailed": "Tehditler yüklenemedi",
+    "incidentsLoadFailed": "Olaylar yüklenemedi",
+    "notFoundTitle": "Bu bulgu listede değil",
+    "notFoundDescription": "Filtre onu dışarıda bırakıyor, sağlayıcısı artık bildirmiyor veya liste taranamayacak kadar uzun.",
+    "incidentUnsure": "Bir olay bu sağlayıcı kimliğini içeriyor, ancak başka bir bulguyla ilgili olabilir",
+    "openOnly": "Kapatılan tespitler gösterilmiyor. Görmek için bir durum seçin.",
+    "noneOpen": "Açık tespit yok.",
+    "detectionCount_one": "{{count}} tespit",
+    "detectionCount_other": "{{count}} tespit",
+    "showOpen_one": "{{provider}} için {{count}} açık tespiti göster",
+    "showOpen_other": "{{provider}} için {{count}} açık tespiti göster",
+    "onlyActive": "Yalnızca bağlı bir entegrasyonun etkin tehdidi karantinaya alınabilir",
+    "quarantineMessage": "SentinelOne dosyaları karantinaya taşır. Orada kimse açamaz ve onlara ihtiyaç duyan programlar çalışmaz olur.",
+    "withoutDevice_one": "{{count}} tehdidin Breeze tarafından bilinen bir cihazı yok.",
+    "withoutDevice_other": "{{count}} tehdidin Breeze tarafından bilinen bir cihazı yok.",
+    "quarantineRequested_one": "SentinelOne’dan {{count}} tehdidin karantinaya alınması istendi",
+    "quarantineRequested_other": "SentinelOne’dan {{count}} tehdidin karantinaya alınması istendi",
+    "quarantineRequestedSome": "{{total}} tehditten {{done}} tanesi için karantina istendi",
+    "refused": {
+      "nested": "Bulgu koşulları yalnızca grup dışında VE ile birleştirilebilir",
+      "notHere": "Bu liste buna göre filtrelenemez"
+    }
   },
   "securityEdrSummaryPanel": {
     "edrStatusUnavailable": "EDR durumu yüklenemedi",
@@ -452,10 +490,7 @@
   },
   "securityFirewallPage": {
     "coverage": "Kapsam",
-    "disabled": "Devre Dışı",
     "unknown": "Bilinmiyor",
-    "unknownFilterChip": "Güvenlik Duvarı Bilinmiyor",
-    "enabled": "Etkin",
     "firewall": "Güvenlik Duvarı",
     "firewallStatus": "Güvenlik Duvarı Durumu",
     "linux": "Linux",
@@ -468,32 +503,12 @@
   "securityHuntressIncidentList": {
     "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
     "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
-    "actions": "Eylemler",
-    "all": "hepsi",
-    "allSeverities": "Tüm önem dereceleri",
-    "allStatuses": "Tüm durumlar",
     "category": "Kategori",
-    "critical": "Kritik",
-    "device": "Cihaz",
-    "dismissed": "Görevden alındı",
-    "failedToCreateIncident": "Olay oluşturulamadı",
-    "high": "Yüksek",
     "huntressIncidents": "Huntress Olaylar",
-    "inProgress": "Devam ediyor",
     "incidentsMatchYourFilters": "{{count}} olay filtrelerinizle eşleşiyor",
-    "loadingFleetIncidents": "Filo olayları yükleniyor...",
-    "loadingHuntressIncidents": "Huntress olay yükleniyor...",
-    "low": "Düşük",
-    "medium": "Orta",
     "noHuntressIncidentsFound": "Huntress olay bulunamadı.",
-    "open": "Aç",
-    "promoteToIncident": "Olayı Tanıtın",
-    "refresh": "Yenile",
     "reported": "Rapor edildi",
-    "resolved": "Çözüldü",
     "searchIncidents": "Arama olayları",
-    "severity": "Önem",
-    "status": "Durum",
     "title": "Başlık"
   },
   "securityPasswordPolicyPage": {
@@ -537,20 +552,15 @@
     "totalDevices": "Toplam Cihaz Sayısı",
     "windows": "Windows",
     "details": "Ayrıntılar",
-    "unknown": "Bilinmiyor",
-    "unknownFilterChip": "Uyumluluk Bilinmiyor"
+    "unknown": "Bilinmiyor"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Öneri güncellenemedi.",
     "affectsOrgs": "{{count}} kuruluşu etkiliyor",
     "adminAccounts": "Yönetici Hesapları",
-    "allCategories": "Tüm kategoriler",
-    "allPriorities": "Tüm öncelikler",
-    "allStatuses": "Tüm durumlar",
     "antivirus": "Antivirüs",
     "completed": "Tamamlandı",
     "completeDone": "\"{{title}}\", {{org}} için tamamlandı olarak işaretlendi. Sonraki bir okuma sorunu hâlâ gösterirse yeniden açılır.",
-    "critical": "Kritik",
     "criticalHigh": "Açık kritik + yüksek",
     "devices": "Cihazlar: {{value}}",
     "dismiss": "Kapat",
@@ -560,14 +570,11 @@
     "encryption": "Şifreleme",
     "firewall": "Güvenlik Duvarı",
     "hideSteps": "Adımları gizle",
-    "high": "Yüksek",
     "impact": "Etki: {{value}}",
-    "low": "Düşük",
     "markComplete": "Tamamlandı Olarak İşaretle",
     "reopen": "Yeniden aç",
     "reopenDone": "\"{{title}}\", {{org}} için yeniden açık.",
     "reopensOnReading": "Tamamlanan bir öneri, sonraki bir okuma sorunu hâlâ gösterdiğinde yeniden açılır. Kapatılan öneri, siz yeniden açana kadar kapalı kalır.",
-    "medium": "Orta",
     "next": "Sonraki",
     "loadFailed": "Öneriler yüklenemedi",
     "urgentCountFailed": "Açık kritik ve yüksek öneriler sayılamadı.",
@@ -577,6 +584,21 @@
     "nothingToFixDescription": "Ölçülen cihazlar için bir öneri yok.",
     "open": "Aç",
     "openPage": "{{page}} sayfasını aç",
+    "recommendation": "Öneri",
+    "mixedCauses": "Bu sayı; etkin tehdidi, riskli açık bağlantı noktaları veya eski işletim sistemi olan cihazları birlikte sayar.",
+    "linksDiffer": "Bağlantılar cihazları şu anda bildirdikleri duruma göre, her listeyi adındaki koşula göre gösterir. Sayı son puandan gelir; bu yüzden listelerde sayının kapsadığından farklı cihazlar olabilir.",
+    "links": {
+      "unprotected": "Şu anda korumasız cihazlar",
+      "activeThreats": "Şu anda etkin tehditler",
+      "firewallOff": "Güvenlik duvarı şu anda kapalı cihazlar",
+      "unencrypted": "Şu anda şifrelenmemiş cihazlar",
+      "partlyEncrypted": "Şu anda kısmen şifrelenmiş cihazlar",
+      "passwordsNonCompliant": "Şu anda parola ilkesine uymayan cihazlar",
+      "manyAdmins": "Şu anda 2’den fazla yöneticisi olan cihazlar",
+      "adminAccounts": "Yönetici hesapları",
+      "defaultAccounts": "Varsayılan yönetici hesapları",
+      "criticalPatches": "Şu anda kritik yamaları eksik cihazlar"
+    },
     "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "passwordPolicy": "Şifre Politikası",
     "patchCompliance": "Yama Uyumluluğu",
@@ -634,37 +656,16 @@
   "securityS1ThreatList": {
     "disconnectedIntegration": "Bağlantısı kesilmiş entegrasyon",
     "disconnectedIntegrationTooltip": "Artık bağlı olmayan bir entegrasyondan eşitlendi",
-    "actions": "Eylemler",
-    "active": "Aktif",
-    "all": "hepsi",
-    "allSeverities": "Tüm önem dereceleri",
-    "allStatuses": "Tüm durumlar",
-    "critical": "Kritik",
-    "detected": "Algılandı",
-    "device": "Cihaz",
-    "endDate": "Bitiş tarihi",
-    "failedToCreateIncident": "Olay oluşturulamadı",
-    "high": "Yüksek",
-    "inProgress": "Devam ediyor",
-    "loadingFleetThreats": "Filo tehditleri yükleniyor...",
-    "loadingSentinelOneThreats": "SentinelOne tehditleri yükleniyor...",
-    "low": "Düşük",
-    "medium": "Orta",
     "noSentinelOneThreatsFound": "Hiçbir SentinelOne tehdidi bulunamadı.",
-    "promoteToIncident": "Olayı Tanıtın",
-    "quarantined": "Karantinaya alındı",
-    "refresh": "Yenile",
-    "resolved": "Çözüldü",
     "searchThreats": "Arama tehditleri",
     "sentineloneThreats": "SentinelOne Tehditleri",
-    "severity": "Önem",
-    "startDate": "Başlangıç tarihi",
-    "status": "Durum",
     "threat": "Tehdit",
     "threatsMatchYourFilters": "{{count}} tehditler filtrelerinizle eşleşiyor",
-    "unknownThreat": "Bilinmeyen tehdit",
-    "severityFilterLabel": "Önem derecesi",
-    "statusFilterLabel": "Durum"
+    "unknownThreat": "Bilinmeyen tehdit"
+  },
+  "securityScope": {
+    "all": "Tüm kuruluşlar birlikte",
+    "org": "Kuruluş: {{name}}"
   },
   "securityScoreDetailPage": {
     "a": "A",
@@ -831,6 +832,12 @@
     "activeScans": "Aktif taramalar",
     "allScanRequestsFailed": "Tüm {{count}} tarama istekleri başarısız oldu",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "{{device}} üzerindeki tarama iptal edilsin mi?",
+    "cancelMessage": "1 cihaz: tarama henüz başlamadı ve çalıştırılmayacak. Cihaz taramayı daha önce başlatırsa tamamlar ve Breeze bunu size bildirir.",
+    "keepScan": "Taramayı sürdür",
+    "scanAlreadyEnded": "Tarama zaten sona erdi.",
+    "scanOfSweep": "Bu tarama bir toplu taramanın parçası. Bunun yerine toplu taramayı iptal edin.",
+    "partOfSweep": "Toplu taramanın parçası",
     "customPath": "Özel yol",
     "customScan": "Özel tarama",
     "device": "Cihaz",
@@ -894,6 +901,12 @@
       "twice": "Liste bu alan için tek bir koşul kabul eder",
       "notHere": "Tehdit listeleri buna göre filtrelenemez",
       "days": "İlk gün son günden sonra"
+    }
+  },
+  "recommendationFilters": {
+    "refused": {
+      "nested": "Öncelik, kategori ve durum yalnızca VE ile birleştirilebilir",
+      "notHere": "Öneriler buna göre filtrelenemez"
     }
   },
   "threatActionDialog": {
@@ -1045,6 +1058,13 @@
     "patchCompliance": "Yama Uyumluluğu",
     "previousScore": "Önceki Skor",
     "scoreMovementOverTime": "Zaman içindeki hareketi puanlayın",
+    "compare": {
+      "label": "Karşılaştır",
+      "nobody": "Kuruluş yok",
+      "line": "{{name}}, genel",
+      "failed": "{{name}} eğilimi yüklenemedi.",
+      "noPoints": "{{name}} için bu dönemde ölçülmüş cihaz yok."
+    },
     "securityTrends": "Güvenlik Trendleri",
     "trend": "Trend",
     "unableToLoadTrendsData": "Trend verileri yüklenemiyor.",
@@ -1101,6 +1121,16 @@
     "trainingCompletion": "Eğitimin tamamlanması",
     "truePositive": "Gerçek pozitif",
     "truePositiveLabelSaved": "{{name}} için gerçek pozitif etiketi kaydedildi",
+    "auditLink": "Bu kişinin denetim günlüğündeki işlemleri",
+    "training": {
+      "assign": "Eğitim ata",
+      "question": "Breeze, {{name}} adlı kişinin güvenlik eğitimini alması gerektiğini kaydeder ve burada kanıtlarla birlikte gösterir. {{name}} adlı kişiye mesaj göndermez; haberi siz verin.",
+      "assigned": "Güvenlik eğitimi {{name}} adlı kişiye atandı. Breeze mesaj göndermedi.",
+      "already": "Bu eğitim {{name}} adlı kişiye kısa süre önce atanmıştı. Yeni bir kayıt yapılmadı.",
+      "failed": "Eğitim atanamadı",
+      "refused": "{{name}} kişisine eğitim atanamıyor: hesap kapalı ya da artık bu kuruluşta değil."
+    },
+    "otherOrganization": "Bu kişi {{organization}} kuruluşunda; üst bilgide seçili olan {{chosen}} kuruluşunda değil.",
     "userRisk": "Kullanıcı Riski",
     "userRiskScoringIsDisabledForThis": "Bu kuruluş için kullanıcı risk puanlaması devre dışı bırakıldı.",
     "factors": {
@@ -1148,8 +1178,11 @@
     "device": "Cihaz",
     "loadFailed": "Tehditler yüklenemedi",
     "malware": "Kötü amaçlı yazılım",
+    "matchingFilters": "Filtrelerle eşleşen",
     "next": "Sonraki",
     "noThreatsFound": "Tehdit bulunamadı.",
+    "notCountedForDevice": "Tek bir cihaz için sayılmaz",
+    "openThreat": "Tehdidi aç",
     "pageOfTotal": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
     "previous": "Önceki",
     "pup": "PUP",
@@ -1168,18 +1201,26 @@
     "vulnerabilities": "Tehditler",
     "quarantineSent": "Karantina isteği gönderildi, cihaz henüz onaylamadı",
     "removalSent": "Kaldırma isteği gönderildi, cihaz henüz onaylamadı",
+    "restoreSent": "Geri yükleme isteği gönderildi, cihaz henüz onaylamadı",
     "quarantineSentCount_one": "{{count}} tehdit için karantina isteği gönderildi. Cihaz bekleniyor.",
     "quarantineSentCount_other": "{{count}} tehdit için karantina isteği gönderildi. Her biri kendi cihazını bekliyor.",
     "removalSentCount_one": "{{count}} tehdit için kaldırma isteği gönderildi. Cihaz bekleniyor.",
     "removalSentCount_other": "{{count}} tehdit için kaldırma isteği gönderildi. Her biri kendi cihazını bekliyor.",
     "requestFailed": "İstek gönderilemedi",
+    "requestFailedFor": "“{{name}}” için istek başarısız oldu. Neden: {{reason}}",
     "requestsFailed_one": "{{count}} istek başarısız oldu ve tehdidi seçili kaldı. Neden: {{reason}}",
     "requestsFailed_other": "{{count}} istek başarısız oldu ve tehditleri seçili kaldı. Son neden: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Reddedildi: cihazın karar kaydı kullanılamıyor",
+    "endedWithAnother": "Erken sona erdi: Bu cihazdaki başka bir yükseltmenin bitmesi gerekiyordu.",
+    "notConfirmed": "Cihaz tarafından onaylanmadı.",
+    "notConfirmedYet": "Cihaz henüz onaylamadı.",
+    "notDispatchedInTime": "Zamanında gönderilmedi. Başlatılmayacak.",
+    "userDecisionPending": "Cihazda yanıt verilmedi",
     "userDeclined": "Cihazda reddedildi",
-    "userDecisionPending": "Cihazda yanıt verilmedi"
+    "waitingForDevice": "Cihaz henüz onaylamadı. Breeze denemeye devam ediyor.",
+    "waitingForOther": "Bu cihazdaki başka bir yükseltmenin bitmesi bekleniyor."
   },
   "pamRespond": {
     "withdrawnConflict": "Kullanıcı bu isteği cihazda geri çekti."
@@ -1261,7 +1302,9 @@
       "title": "Son kararlar",
       "empty": "Henüz kararlaştırılan bir istek yok.",
       "newest": "{{count}} yakın tarihli karar, en sonuncusu başta",
-      "partFailed": "Bazı kararlar okunamadı; bu yüzden burada daha yeni kararlar eksik olabilir."
+      "partFailed": "Bazı kararlar okunamadı; bu yüzden burada daha yeni kararlar eksik olabilir.",
+      "oldSince": "{{status}}: {{time}} itibarıyla",
+      "neverRead": "{{status}}: okunmadı"
     },
     "expires": {
       "expired": "süresi doldu"
@@ -1272,7 +1315,10 @@
     "description": "Filo genelinde yükseklik talepleri, onay kuralları ve denetim geçmişi.",
     "liveStatus": {
       "live": "Canlı",
-      "offline": "Çevrimdışı"
+      "offline": "Çevrimdışı",
+      "partial": "Kısmen güncel değil",
+      "polling": "Her {{seconds}} saniyede bir yenilenir",
+      "lastRead": "son okuma: {{time}}"
     },
     "tabs": {
       "overview": "Genel Bakış",
@@ -1290,12 +1336,23 @@
       "status": "Durum",
       "allStatuses": "Tüm durumlar",
       "flow": "Akış",
-      "allFlows": "Tüm akışlar"
+      "allFlows": "Tüm akışlar",
+      "search": "Kullanıcı, cihaz veya program ara",
+      "organization": "Organizasyon",
+      "allOrganizations": "Tüm organizasyonlar",
+      "orgNotApplied": "Bağlantı {{asked}} isteklerini soruyor, ancak sayfa {{shown}} isteklerini gösteriyor. Organizasyon filtresi uygulanmıyor.",
+      "removeOrg": "Bu filtreyi kaldır",
+      "device": "Cihaz: {{value}}",
+      "allDevices": "tümü",
+      "oneDevice": "bir cihaz",
+      "clearDevice": "Tüm cihazları göster"
     },
     "summary": {
-      "requestCount": "{{count}} istekler",
-      "requestCount_one": "{{count}} isteği",
-      "requestCount_other": "{{count}} istekler"
+      "requestCount": "{{count}} istek",
+      "requestCount_one": "{{count}} istek",
+      "requestCount_other": "{{count}} istek",
+      "onPage": "{{shown}} / {{loaded}}",
+      "pageOnly": "Arama ve organizasyon filtresi yalnızca bu sayfadaki isteklere bakar. Diğer filtrelere {{total}} istek uyuyor."
     },
     "empty": {
       "title": "Yükseltme isteği yok",
@@ -1393,7 +1450,7 @@
       "revoked": "Yükseklik iptal edildi"
     },
     "title": "Etkin yükseltmeyi iptal et",
-    "description": "<target>{{target}}</target> için <device>{{device}}</device> üzerinde yükselme penceresini hemen sonlandırır.",
+    "description": "<device>{{device}}</device> üzerinde <target>{{target}}</target> için verilen yükseltmeyi iptal eder. Erişim, cihaz bunu onayladığında sona erer.",
     "form": {
       "reasonRequired": "Sebep (gerekli)",
       "reasonPlaceholder": "Denetim takibine kaydedildi"
@@ -1405,13 +1462,13 @@
   },
   "pamPamRuleModal": {
     "days": {
-      "sun": "Güneş",
-      "mon": "Pazartesi",
-      "tue": "Salı",
+      "sun": "Paz",
+      "mon": "Pzt",
+      "tue": "Sal",
       "wed": "Çar",
       "thu": "Per",
-      "fri": "Cuma",
-      "sat": "Cumartesi"
+      "fri": "Cum",
+      "sat": "Cmt"
     },
     "notices": {
       "siteScopeReset": "Orijinal istekteki site seçilen kuruluşta kullanılamıyor — kapsam kuruluş geneline sıfırlandı."
@@ -1553,6 +1610,59 @@
       "enabled": "Etkin",
       "orgWide": "Kuruluş çapında"
     },
+    "criteria": {
+      "signer": {
+        "is": "İmzalayan: {{value}}",
+        "not": "İmzalı, ancak imzalayan şu değil: {{value}}"
+      },
+      "thumbprint": {
+        "is": "İmza sertifikası: {{value}}",
+        "not": "İmza sertifikası biliniyor ve şu değil: {{value}}"
+      },
+      "signerGroup": {
+        "is": "Şu gruptan biri imzalamış:",
+        "not": "İmzalı, ancak şu gruptan hiç kimse imzalamamış:"
+      },
+      "hash": {
+        "is": "Dosya karması: {{value}}",
+        "not": "Dosya karması biliniyor ve şu değil: {{value}}"
+      },
+      "path": {
+        "is": "Yol şununla eşleşir: {{value}}",
+        "not": "Yol biliniyor ve şununla eşleşmiyor: {{value}}"
+      },
+      "parent": {
+        "is": "Başlatan: {{value}}",
+        "not": "Bilinen bir program başlattı, ancak şu değil: {{value}}"
+      },
+      "commandLine": {
+        "is": "Komut satırı şunu içerir: {{value}}",
+        "not": "Komut satırı biliniyor ve şunu içermiyor: {{value}}"
+      },
+      "user": {
+        "is": "Kullanıcı: {{value}}",
+        "not": "Kullanıcı şu değil: {{value}}"
+      },
+      "adGroup": {
+        "is": "Kullanıcı şu AD grubunda: {{value}}",
+        "not": "Kullanıcının AD grupları biliniyor ve şunu içermiyor: {{value}}"
+      },
+      "tool": {
+        "is": "Yapay zekâ aracı: {{value}}",
+        "not": "Bir yapay zekâ aracı, ancak şu değil: {{value}}"
+      },
+      "riskTier": {
+        "is": "Risk katmanı: {{value}}",
+        "not": "Risk katmanı biliniyor ve şu değil: {{value}}"
+      },
+      "window": "{{start}} ile {{end}} arasında ({{timezone}})",
+      "windowOvernight": "00:00 ile {{end}} arasında ve {{start}} ile 24:00 arasında ({{timezone}})",
+      "windowInvalid": "Hiçbir zaman: {{start}} – {{end}} ({{timezone}}) zaman aralığı geçerli değil"
+    },
+    "names": {
+      "unread": "Ad okunamadı",
+      "failed": "Bazı site veya imzalayan grubu adları okunamadı."
+    },
     "deleteDialog": {
       "title": "PAM kuralını sil",
       "message": "\"{{name}}\" kuralı silinsin mi? Yükseklik istekleri artık bununla eşleşmeyecek.",
@@ -1590,7 +1700,14 @@
     },
     "deleteDialog": {
       "title": "İmzalayan grubunu sil",
-      "message": "\"{{name}}\" imzalayan grubu silinsin mi? Öncelikle buna atıfta bulunan kuralların güncellenmesi gerekir.",
+      "question": "\"{{name}}\" imzalayan grubu silinsin mi?",
+      "checking": "Onu kullanan kurallar aranıyor…",
+      "unused": "Görebildiğiniz hiçbir kural onu kullanmıyor.",
+      "usedBy": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "usedBy_one": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "usedBy_other": "{{count}} kural onu kullanıyor ve önce değiştirilmeli:",
+      "rulesFailed": "Onu kullanan kurallar okunamadı. Bir kuralın kullandığı grup silinmez.",
+      "openRules": "Kuralları aç",
       "confirm": "Grubu sil"
     },
     "modal": {
@@ -1670,22 +1787,22 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Bulgular getirilemedi",
-      "updateFinding": "Bulgu güncellenemedi",
-      "actionFailed": "İşlem başarısız oldu"
+      "updateFinding": "Bulgu güncellenemedi"
     },
     "filters": {
       "allTypes": "Tüm Türler",
       "allRisks": "Tüm Riskler",
       "allStatuses": "Tüm Durumlar",
-      "searchPlaceholder": "Dosya yollarını ara..."
+      "searchAll": "Tüm bulguların dosya yollarında ve cihazlarında ara",
+      "ofScan": "Yalnızca ilk olarak {{scan}} taramasının bulduğu bulgular",
+      "allScans": "Tüm taramaların bulgularını göster"
     },
     "actions": {
-      "remediateSelected": "Düzelt ({{count}})",
+      "remediate": "Düzelt",
       "acceptRiskTitle": "Riski Kabul Et",
-      "accept": "Kabul et",
-      "markFalsePositiveTitle": "Yanlış Pozitif Olarak İşaretle",
-      "fp": "FP"
+      "markFalsePositiveTitle": "Yanlış Pozitif Olarak İşaretle"
     },
+    "mayNotRun": "Cihazlarda eylem çalıştırma izniniz yok, bu yüzden tarama başlatamaz veya bulguları değiştiremezsiniz.",
     "table": {
       "filePath": "Dosya Yolu",
       "type": "Tür",
@@ -1694,24 +1811,21 @@
       "confidence": "Güven",
       "status": "Durum",
       "device": "Cihaz",
-      "lastSeen": "Son görülme",
-      "actions": "Eylemler"
+      "lastSeen": "Son görülme"
     },
     "empty": {
       "neverScannedTitle": "Henüz hiçbir şey taranmadı",
       "neverScannedDescription": "Cihazlarınızda hassas veri aramak için bir tarama başlatın.",
       "unfinishedTitle": "Henüz hiçbir tarama tamamlanmadı",
       "unfinishedDescription": "Bulgular bir tarama tamamlandığında görünür. Taramalar sekmesi neyin çalıştığını ve neyin başarısız olduğunu gösterir.",
+      "partlyTitle": "Okunan dosyalarda bir şey bulunamadı",
+      "partlyDescription": "Tamamlanan taramalardan en az biri hiç dosya okumadı, bazılarını atladı, erken durdu veya ne kadar okuduğunu bildirmedi. Sayılarını görmek için bir tarama açın.",
       "cleanTitle": "Hassas veri bulunamadı",
       "cleanDescription": "Tamamlanan taramalar, algılama sınıflarıyla eşleşen bir şey bulmadı.",
       "scansUnknown": "Bulgu yok ve Breeze bir taramanın çalışıp çalışmadığını kontrol edemedi",
       "goToScans": "Taramalara git",
-      "noSearchMatches": "Bu sayfada aramanızla eşleşen hiçbir bulgu yok."
-    },
-    "pagination": {
-      "showingSearch": "Bu sayfada {{pageCount}} / {{visible}} gösteriliyor (toplam {{total}})",
-      "showingTotal": "{{total}} bulgulardan {{visible}} gösteriliyor",
-      "pageOf": "Sayfa {{page}} / {{totalPages}}"
+      "searched": "Hiçbir bulgunun dosya yolunda veya cihaz adında “{{search}}” geçmiyor. Ayarlı filtreler de uygulanır.",
+      "clearSearch": "Aramayı ve filtreleri temizle"
     },
     "toasts": {
       "riskAccepted": "Risk kabul edildi",
@@ -1722,11 +1836,8 @@
     "errors": {
       "fetchPolicies": "Politikalar getirilemedi",
       "savePolicy": "Politika kaydedilemedi",
-      "saveFailed": "Kaydetme başarısız oldu",
       "deletePolicy": "Politika silinemedi",
-      "deleteFailed": "Silinemedi",
-      "updatePolicy": "Politika güncellenemedi",
-      "updateFailed": "Güncelleme başarısız oldu"
+      "updatePolicy": "Politika güncellenemedi"
     },
     "toasts": {
       "policyUpdated": "Politika güncellendi",
@@ -1736,12 +1847,16 @@
       "policyDeleted": "\"{{name}}\" Politikası silindi"
     },
     "heading": "Tarama Politikaları",
-    "descriptionPrefix": "Hassas veri tarama politikalarını yönetin. Hiyerarşik atama için şunu kullanın:",
-    "configurationPoliciesLink": "Yapılandırma Politikaları",
+    "description": "Zamanlanmış taramalar yalnızca bu sayfadaki politikalardan çalışır. Bir yapılandırma politikasının hassas veri ayarları tarama başlatmaz.",
     "actions": {
       "newPolicy": "Yeni Politika",
       "saving": "Kaydediliyor...",
       "update": "Güncelle"
+    },
+    "access": {
+      "noPermission": "Cihazları değiştirme izniniz yok, bu yüzden tarama politikası oluşturamaz, değiştiremez veya silemezsiniz.",
+      "partnerWide": "Bu politika tüm kuruluşlar için geçerlidir. Yalnızca tam iş ortağı erişimi olan biri değiştirebilir.",
+      "schedule": "Zamanlaması olan bir politika tarama başlatır. Açmak veya açıkken değiştirmek için cihazlarda eylem çalıştırma izni gerekir."
     },
     "form": {
       "editPolicy": "Politikayı Düzenle",
@@ -1749,6 +1864,7 @@
       "scope": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWidePolicyParenthetical": "(iş ortağı çapında politika)",
+      "chooseOrganization": "Bu politikanın ait olduğu kuruluşu seçin.",
       "thisOrganizationOnly": "Yalnızca bu kuruluş",
       "name": "Ad",
       "policyNamePlaceholder": "Politika adı",
@@ -1772,9 +1888,9 @@
       "name": "Ad",
       "detectionClasses": "Algılama Sınıfları",
       "schedule": "Program",
-      "active": "Aktif",
-      "actions": "Eylemler"
+      "active": "Aktif"
     },
+    "emptyNone": "Henüz politika yok.",
     "empty": "Henüz politika yok. Başlamak için bir tane oluşturun.",
     "badges": {
       "partnerWideTitle": "İş ortağı çapında politika — her kuruluştaki cihazları tarar",
@@ -1811,7 +1927,8 @@
       "afterCount": "Bu eylem, hedef cihazlardaki dosyaları değiştirebilir veya kaldırabilir."
     },
     "secondApproval": {
-      "notice": "Güvenli silme, ikinci bir onay belirteci gerektirir.",
+      "notice": "Güvenli silme ikinci bir onay jetonu gerektirebilir.",
+      "source": "Bu jetonu Breeze vermez. Breeze sunucunuzu yöneten kişiye sorun: jetonu o belirler ve gerekli olup olmadığına o karar verir. Gerekliyse, jeton eksik veya yanlış olduğunda hiçbir şey silinmez.",
       "approvalToken": "Onay Jetonu",
       "placeholder": "İkinci onay jetonunu girin"
     },
@@ -1843,7 +1960,41 @@
       "started": "Başlatıldı",
       "duration": "Süre"
     },
+    "detail": {
+      "title": "Tarama {{scan}}",
+      "open": "{{scan}} taramasını aç",
+      "loadFailed": "Tarama açılamadı",
+      "finished": "Bitiş",
+      "filesRead": "Okunan dosyalar",
+      "filesSkipped": "Atlanan dosyalar",
+      "otherOrganization": "Bu tarama {{organization}} kuruluşuna ait. Görmek için o kuruluşu seçin.",
+      "otherOrganizationUnnamed": "Bu tarama başka bir kuruluşa ait. Görmek için o kuruluşu seçin.",
+      "unfinished": "Tarama henüz bitmedi. Bittiğinde bulgularını görmek için yenileyin.",
+      "incomplete": "Bu tarama, cihazda istenen her şeye bakmadı.",
+      "unread": "Cihaz şunları okuyamadı:",
+      "moreUnread": "{{total}} konumun ilk {{shown}} tanesi listeleniyor.",
+      "failedTitle": "Neden başarısız oldu",
+      "reasons": {
+        "authorization_invalid": "Başlaması gerektiğinde tarama artık yetkili değildi.",
+        "device_org_changed": "Cihaz, tarama başlamadan önce başka bir kuruluşa taşındı.",
+        "requester_authority_revoked": "Bu taramanın sahibi olan kişinin artık taramayı çalıştırma izni yok.",
+        "requester_out_of_scope": "Bu taramanın sahibi olan kişinin artık bu cihaza erişimi yok.",
+        "queue_expired": "Tarama başlamak için çok uzun süre bekledi ve bırakıldı. Yeni bir tarama başlatın.",
+        "device": "Cihaz taramanın başarısız olduğunu bildirdi. Bir neden kaydedilmedi.",
+        "places": "Cihaz, politikadaki veya istekteki konumları tarayamadı.",
+        "none": "Bir neden kaydedilmedi."
+      },
+      "foundTitle": "İlk olarak bu taramanın buldukları",
+      "nothing": "Bu tarama hassas veri bulmadı.",
+      "nothingSoFar": "Tarama, baktığı yerlerde hiçbir şey bulmadı.",
+      "readNothing": "Bu tarama hiçbir dosya okumadı, bu yüzden cihazdaki veriler hakkında bir şey söylemez.",
+      "nothingNew": "Bu tarama yeni bir şey bulmadı.",
+      "alreadyKnown": "Taramanın eşleştiği bulgular: {{matched}}, yeni olanlar: {{listed}}. Diğerleri, onları ilk bulan önceki taramaya aittir.",
+      "showAll_one": "Bulguyu göster",
+      "showAll_other": "{{count}} bulgunun tümünü göster"
+    },
     "newest": "En yeni {{shown}} tarama gösteriliyor. Daha eskileri listelenmez.",
+    "emptyNone": "Henüz tarama yok.",
     "empty": "Henüz tarama yok. Başlamak için yeni bir tarama oluşturun."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -2030,6 +2181,11 @@
     "empty": {
       "title": "DNS entegrasyonu yapılandırılmadı",
       "description": "DNS sorgu günlüklerini almaya başlamak için desteklenen bir sağlayıcıya bağlanın."
+    },
+    "coverage": {
+      "with": "Etkin DNS entegrasyonu olan kuruluşlar: {{covered}} / {{total}}",
+      "sites": "Bir entegrasyon kuruluşun tamamı için kurulur. Tek bir siteyle sınırlandırılamaz.",
+      "without": "Etkin DNS entegrasyonu olmayan kuruluşlar: {{total}}"
     },
     "table": {
       "name": "İsim",
@@ -2268,6 +2424,17 @@
       "macos": "macOS",
       "linux": "Linux"
     },
+    "baselineFilter": {
+      "all": "Tüm temeller",
+      "unlisted": "Başka bir temel",
+      "failed": "Temeller yüklenemedi"
+    },
+    "scoreFilter": {
+      "all": "Tüm puanlar",
+      "low": "60'ın altında",
+      "medium": "60 ile 79 arası",
+      "high": "80 ve üzeri"
+    },
     "table": {
       "device": "Cihaz",
       "baseline": "Temel",
@@ -2287,6 +2454,13 @@
       "high": "yüksek",
       "critical": "kritik"
     },
+    "failedOnly": "Yalnızca başarısız olanları göster",
+    "status": {
+      "fail": "Başarısız",
+      "error": "Değerlendirilmedi",
+      "notApplicable": "Uygulanamaz",
+      "pass": "Başarılı"
+    },
     "noFailedFindings": "Başarısız bulgu yok.",
     "scanFailed": "Tarama başarısız oldu",
     "nothingEvaluated": "Tarama hiçbir denetimi değerlendirmedi.",
@@ -2298,7 +2472,9 @@
     "actions": {
       "newBaseline": "Yeni Temel",
       "edit": "Düzenle",
-      "triggerScan": "Taramayı Tetikle"
+      "triggerScan": "Taramayı Tetikle",
+      "editPartnerOnly": "Bu temeli yalnızca tüm kuruluşları yöneten bir kullanıcı düzenleyebilir.",
+      "scanInactive": "Bu temel etkin değil, bu yüzden taranamaz. Önce düzenleyip etkin duruma getirin."
     },
     "messages": {
       "triggerScanFailed": "Tarama tetiklenemedi",
@@ -2335,7 +2511,8 @@
     },
     "status": {
       "active": "Aktif",
-      "inactive": "Etkin değil"
+      "inactive": "Etkin değil",
+      "all": "Tüm durumlar"
     },
     "badges": {
       "allOrgs": "Tüm kuruluşlar",
@@ -2362,7 +2539,13 @@
       "level": "Seviye",
       "benchmarkVersion": "Karşılaştırma Sürümü",
       "enableScheduledScans": "Zamanlanmış taramaları etkinleştir",
-      "active": "Aktif"
+      "active": "Aktif",
+      "intervalHours": "Taramalar arasındaki saat"
+    },
+    "exclusions": {
+      "title_one": "{{count}} hariç tutulan denetim",
+      "title_other": "{{count}} hariç tutulan denetim",
+      "hint": "Bu temelin sonuçlarında sayılmaz. Kaydettiğinizde korunur."
     },
     "os": {
       "windows": "Windows",
@@ -2393,6 +2576,44 @@
       "thisOrganizationOnly": "Yalnızca bu kuruluş"
     }
   },
+  "cisHardeningCisBaselineDrawer": {
+    "title": "Başarısız denetimler",
+    "results": "Bu temelin sonuçlarını göster",
+    "nextScan": "Sonraki tarama",
+    "loading": "Başarısız denetimler yükleniyor...",
+    "partial": "{{total}} sonuç içinden en düşük puanlı {{shown}} sonuca göre.",
+    "back": "Tüm başarısız denetimler",
+    "devicesFailing": "{{checkId}} denetiminde başarısız olan cihazlar",
+    "noneFailing": "Bu sonuçlarda bu denetimde başarısız olan cihaz yok.",
+    "request": "İstek",
+    "devices_one": "{{count}} cihaz",
+    "devices_other": "{{count}} cihaz",
+    "noScored": "Bu temel çizgi için puanlı sonuç yok."
+  },
+  "cisHardeningCisRemediationRequest": {
+    "action": "Düzeltme iste",
+    "title": "{{checkId}} için düzeltme istensin mi?",
+    "message_one": "Bu denetimi düzeltmek için {{count}} cihaza bir istek kaydedilir:",
+    "message_other": "Bu denetimi düzeltmek için {{count}} cihaza birer istek kaydedilir:",
+    "approval": "İstek Düzeltmeler sekmesinde onaylanana kadar cihazda hiçbir şey değişmez.",
+    "devices": "İsteğin cihazları",
+    "leftOut": "İstek dışında bırakılanlar:",
+    "alreadyWaits": "Bu denetim için onay bekleyen bir istek zaten var.",
+    "otherOs": "Bu temel çizgi başka bir işletim sistemi içindir.",
+    "otherOwner": "Bu temel çizgi, cihazın kuruluşu için geçerli değildir.",
+    "waitingUnknown": "Bu denetim için onay bekleyen bir istek olup olmadığı bilinmiyor.",
+    "reason": "Neden (isteğe bağlı)",
+    "confirm": "Düzeltme iste",
+    "requested_one": "{{checkId}} düzeltmesi {{count}} cihaz için istendi. Düzeltmeler sekmesinde onay bekliyor.",
+    "requested_other": "{{checkId}} düzeltmesi {{count}} cihaz için istendi. İstekler Düzeltmeler sekmesinde onay bekliyor.",
+    "partial": "{{checkId}} düzeltmesi {{total}} cihazdan {{requested}} tanesi için istendi.",
+    "failed": "Düzeltme istenemedi",
+    "mfaRequired": "Düzeltme istemek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın.",
+    "refused": "Reddedilenler:",
+    "unsure": "{{devices}} için onay bilgisi gelmedi. İstek kaydedilmiş olabilir: yeniden istemeden önce Düzeltmeler sekmesine bakın.",
+    "notTried_one": "{{count}} cihaz denenmedi.",
+    "notTried_other": "{{count}} cihaz denenmedi."
+  },
   "cisHardeningCisRemediationsTab": {
     "title": "Düzeltmeler",
     "searchPlaceholder": "Kontrol, cihaz veya taban çizgisi arayın...",
@@ -2413,6 +2634,13 @@
       "pending": "Beklemede",
       "approved": "Onaylandı",
       "rejected": "Reddedildi"
+    },
+    "cancelled": {
+      "device_org_changed_before_dispatch": "Değişiklik gönderilmeden önce cihaz başka bir kuruluşa taşındı."
+    },
+    "returned": {
+      "approval_expired": "Değişiklik gönderilmeden önce onayın süresi doldu. Yeniden onaylayın.",
+      "approver_lacks_execute": "Onaylayan kişinin artık buna yetkisi yok. Yeniden onaylayın."
     },
     "actions": {
       "apply": "başvur",
@@ -2444,11 +2672,11 @@
       "approveFailed": "Düzeltme onaylanamadı",
       "rejectFailed": "Düzeltme reddedilemedi",
       "queueFailed": "Onay kaydedildi ancak düzeltme kuyruğa alınamadı. Yeniden onay bekliyor; tekrar deneyin.",
-      "mfaRequired": "Bir düzeltmeyi onaylamak veya reddetmek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın.",
-      "ownRequest": "Bu düzeltmeyi siz istediniz; başka bir kullanıcının onaylaması gerekir."
+      "mfaRequired": "Bir düzeltmeyi onaylamak veya reddetmek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın."
     },
     "detail": {
       "toggle": "Ayrıntıları aç/kapat",
+      "reason": "İsteğin nedeni",
       "approvedBy": "Onaylayan",
       "approvedAt": "Onay zamanı",
       "note": "Onay notu",
@@ -2552,8 +2780,7 @@
       "os": "İşletim Sistemi",
       "profile": "Profili",
       "active": "Aktif",
-      "updated": "Güncellendi",
-      "actions": "Eylemler"
+      "updated": "Güncellendi"
     },
     "emptyHint": "Cihazları bir taban çizgisiyle karşılaştırmak ve onu uygulamak için bir taban çizgisi oluşturun.",
     "os": {
@@ -2727,7 +2954,7 @@
     },
     "approvalRequired": {
       "title": "Onay Gerekli",
-      "description": "Bir temelin uygulanması, yürütmeden önce başka bir kullanıcının onayını gerektirir."
+      "description": "Temel uygulanmadan önce uygulama isteğinin onaylanması gerekir."
     },
     "emptyApprovals": {
       "title": "Onay talebi yok",
@@ -2740,7 +2967,6 @@
       "devices": "Cihazlar",
       "created": "Oluşturuldu",
       "expires": "Süresi doluyor",
-      "actions": "Eylemler",
       "requestedBy": "İsteyen"
     },
     "approvalFilters": {
@@ -2869,6 +3095,17 @@
       "busy_same_sweep": "Bu cihazlarda aynı toplu tarama hâlâ etkin.",
       "rule_set_not_eligible": "Cihazın işletim sistemi veya kuruluşu kural kümesinin kapsamı dışında."
     },
+    "cancelDialog": {
+      "title_one": "Bu toplu tarama {{count}} cihazda iptal edilsin mi?",
+      "title_other": "Bu toplu tarama {{count}} cihazda iptal edilsin mi?",
+      "titleMany_one": "{{count}} toplu tarama iptal edilsin mi?",
+      "titleMany_other": "{{count}} toplu tarama iptal edilsin mi?",
+      "message": "Taramasını henüz almamış cihazlar, örneğin çevrimdışı olanlar, taranmaz. Taramasını zaten almış olan bir cihaz taramayı tamamlar ve bulduklarını yine bildirir. İptal edilen bir toplu tarama sürdürülemez.",
+      "progress": "Bekleyen: {{queued}} · Dağıtılan veya çalışan: {{running}}",
+      "confirm": "Toplu taramayı iptal et",
+      "confirmMany": "Tüm toplu taramaları iptal et",
+      "keep": "Çalışmaya devam etsin"
+    },
     "dialog": {
       "title": "Cihazlarda IOC eşleşmesi tara",
       "ruleSets": "Kural kümeleri: {{names}}",
@@ -2935,11 +3172,13 @@
     },
     "panel": {
       "empty": "Henüz IOC toplu taraması yok. Bir tespit kuralı kümesinden başlatın.",
+      "loadFailed": "Toplu taramalar yüklenemedi",
       "refreshFailed": "Liste yenilenemedi. Gördükleriniz güncel olmayabilir.",
       "allSweeps": "Tüm toplu taramalar",
       "openGroup": "Grubu aç",
       "cancel": "İptal",
       "cancelAll": "Tümünü iptal et",
+      "groupCancelRefused": "Hiçbir şey iptal edilmedi. Bir grup yalnızca bütün olarak iptal edilir ve içindeki her toplu taramayı iptal etme yetkiniz yok. Diğerlerini tek tek iptal edebilirsiniz.",
       "resweep": "Güncel kurallarla yeniden tara",
       "rulesChanged": "Bu toplu tarama başladığından beri kurallar değişti",
       "queued": "Sırada: {{queued}}",
@@ -2996,6 +3235,11 @@
       "builtin": "Breeze (yerleşik)",
       "allOrgs": "Tüm kuruluşlar",
       "organization": "Kuruluş"
+    },
+    "filters": {
+      "searchScope": "Kural kümelerini ada veya açıklamaya göre arayın",
+      "notHere": "Kural kümeleri buna göre filtrelenemez",
+      "ownerNotKnown": "Kuruluş bilinmiyor"
     },
     "badges": {
       "builtin": "Yerleşik",
@@ -3076,10 +3320,12 @@
         "import": "IOC içe aktar",
         "test": "Dosya test et"
       },
-      "rename": "Kural kümesini yeniden adlandır",
+      "editDetails": "Adı ve açıklamayı düzenle",
       "enabled": "Etkin",
       "autoQuarantine": "Otomatik karantina",
       "autoQuarantineHelp": "Bu kümeyle tarama yapan her cihazda eşleşen dosyaları karantinaya taşı.",
+      "autoQuarantineOn": "Otomatik karantina açık.",
+      "autoQuarantineOff": "Otomatik karantina kapalı.",
       "deleteSet": "Sil",
       "deleteSetTitle": "Bu kural kümesi silinsin mi?",
       "deleteSetMessage": "Kuralları da silinir. Onu hâlâ listeleyen ilkeler bir sonraki taramada onu bulunamadı olarak kaydeder.",
@@ -3100,6 +3346,9 @@
       "errorLine": "Satır {{line}}:",
       "publishedVersion": "Yayımlanan sürüm {{version}}",
       "readOnlyBuiltin": "Yerleşik kural kümesi salt okunurdur. Kuralları Breeze sürümleriyle güncellenir.",
+      "readOnlyPermission": "Kural kümelerini değiştirme izniniz yok.",
+      "readOnlyPartnerWide": "Bu kural kümesi tüm kuruluşlar içindir. Onu değiştirme erişiminiz yok.",
+      "rulesNeedExecute": "Bu kural kümesinde otomatik karantina açık. Kurallarını değiştirmek devices:execute iznini gerektirir.",
       "refreshFailed": "Değişiklik gönderildi, ancak kural kümesi yeniden yüklenemedi. Gördükleriniz güncel olmayabilir."
     },
     "dialog": {
@@ -3190,7 +3439,6 @@
     },
     "a11y": {
       "editPolicy": "{{name}} ilkesini düzenle",
-      "deletePolicy": "{{name}} ilkesini sil",
       "togglePolicyActive": "Etkin: {{name}}"
     }
   },

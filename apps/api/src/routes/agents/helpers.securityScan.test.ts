@@ -56,6 +56,8 @@ vi.mock('../../db/schema', () => new Proxy({}, {
 }));
 
 vi.mock('../../services/redis', () => ({ getRedis: vi.fn(() => null) }));
+// The writer's own database steps are tested in services/deviceFacts/securityChanges.test.ts.
+vi.mock('../../services/deviceFacts/securityChanges', () => ({ withSecurityFactChanges: vi.fn((_deviceId: string, _orgId: string, write: () => Promise<unknown>) => write()) }));
 vi.mock('../../services/eventBus', () => ({
   publishEvent: vi.fn().mockResolvedValue(undefined),
 }));

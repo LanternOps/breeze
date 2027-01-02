@@ -16,6 +16,7 @@ vi.mock('@/lib/navigation', async (importOriginal) => ({
 }));
 
 import { orgSwitchKeptHash } from '@/lib/orgSwitch';
+import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import { answer, deferred, refuse, serve, settle, type Handler } from './readStatesTestKit';
@@ -80,10 +81,15 @@ const search = (text: string) => {
 const press = (action: 'Quarantine' | 'Remove') =>
   fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${action}( selected)?$`) }));
 const ticked = () => screen.queryAllByText('1 selected').filter((el) => !el.closest('[aria-live]'));
-const tick = () => fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getAllByRole('checkbox')[1]!);
+/** Ticks the first threat, as a person who may run commands on devices. */
+const tick = () => {
+  act(() => useAuthStore.setState({ user: { id: 'u1', permissions: ['read', 'execute'].map((action) => ({ resource: 'devices', action })) } } as never));
+  fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getAllByRole('checkbox')[1]!);
+};
 
 let routes: Record<string, Handler>;
 beforeEach(() => {
+  useAuthStore.setState({ user: null });
   navigateTo.mockReset();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   routes = { '/devices/options': devices, [LIST]: rows(['Emotet']) };

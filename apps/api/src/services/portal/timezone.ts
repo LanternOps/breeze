@@ -82,3 +82,15 @@ export async function resolvePartnerTimezone(
     row?.partnerSettings,
   );
 }
+
+/**
+ * The zone the partner has set, or null. The column's default is 'UTC', so 'UTC'
+ * there counts only when the settings key, which the web writes, names it too.
+ */
+export function configuredPartnerTimezone(column: string | null | undefined, settings: unknown): string | null {
+  const fromColumn = canonicalizeTimezone(column);
+  if (fromColumn !== null && fromColumn !== 'UTC') return fromColumn;
+  return settings && typeof settings === 'object'
+    ? canonicalizeTimezone((settings as Record<string, unknown>).timezone)
+    : null;
+}

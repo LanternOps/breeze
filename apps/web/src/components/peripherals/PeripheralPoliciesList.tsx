@@ -1,33 +1,35 @@
-import { useEffect, useRef, useState } from "react";
-import { Layers, Plus, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Plus, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
+import { useOrgStore } from "../../stores/orgStore";
 import PeripheralPolicyForm from "./PeripheralPolicyForm";
-import { FilterSelect } from "../shared/FilterSelect";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import AccessDenied from "../shared/AccessDenied";
 import { EmptyState } from "../shared/EmptyState";
 import { rowsIn } from "../security/readListBody";
-import { formatDate } from "../../lib/dateTimeFormat";
 import { formatNumber } from "../../lib/i18n/format";
 import { navigateTo } from "../../lib/navigation";
 import { ActionError, runAction } from "../../lib/runAction";
-import { markHistoryEntry } from "../../lib/replaceUrl";
-import { readChoice, readId, useHashParams } from "../../lib/useHashParams";
+import { markHistoryEntry, replaceUrl } from "../../lib/replaceUrl";
+import { useCloseWhenSiteLimited } from "../../lib/siteLimit";
+import { readId, useHashParams } from "../../lib/useHashParams";
 import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
-import { RowOrganization, useShowRowOrganization } from "../security/RowOrganization";
+import { oneValuePerField, valueOfField } from "../patches/oneValueFilter";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
-import HashLink from "../shared/HashLink";
-import { PERIPHERAL_TABS, policyHash, useMayChangePolicy, type PeripheralPolicy } from "./peripheralView";
-import { ErrorState, MissingValue, NoMatchState, ReadRegion, loadErrorFromThrown, readBody, useRead } from "../shared/states";
+import { FilterBar, useListFilterHash } from "../shared/filter";
+import { ObjectList, type ListQueryState, type ListSource, type ObjectAction } from "../shared/list";
+import OpenPolicy, { readStoredPolicy, storedPolicyUrl } from "./OpenPolicy";
+import { POLICY_COLUMNS, peripheralPolicyColumns } from "./peripheralPolicyColumns";
+import { POLICIES_HASH_PREFIX, POLICY_FILTER_VALUES, POLICY_LEGACY_KEYS, deviceClassLabel, policyActionLabel, peripheralPolicyFilterFields } from "./peripheralPolicyFilter";
+import { PERIPHERAL_TABS, useMayChangePolicy, viewOf, type PeripheralPolicy } from "./peripheralView";
+import { LoadErrorState, NoMatchState, loadErrorFromThrown, readBody, useRead } from "../shared/states";
 import { showToast } from "../shared/Toast";
 import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
-import { parseHashGrammar } from "../../lib/hashParams";
 
 /** The most policies one answer holds. */
 const MOST = 500;
 
-const CLASSES = ["storage", "all_usb", "bluetooth", "thunderbolt"] as const;
-const ACTIONS = ["allow", "block", "read_only", "alert"] as const;
 /** Set on the history entry of a policy that was opened from this list: closing it steps back to the list. */
 const OPENED_HERE = "peripheralPolicyOpenedFromList";
 
@@ -36,82 +38,62 @@ interface PolicyList {
   total: number;
 }
 
-const deviceClassBadge: Record<string, string> = {
-  storage: "bg-blue-500/20 text-blue-700 border-blue-500/40",
-  all_usb: "bg-purple-500/20 text-purple-700 border-purple-500/40",
-  bluetooth: "bg-indigo-500/20 text-indigo-700 border-indigo-500/40",
-  thunderbolt: "bg-amber-500/20 text-amber-700 border-amber-500/40",
-};
+const NO_POLICIES: PeripheralPolicy[] = [];
 
-const actionBadge: Record<string, string> = {
-  allow: "bg-success/15 text-success-ink border-success/30",
-  block: "bg-destructive/15 text-destructive-ink border-destructive/30",
-  read_only: "bg-warning/15 text-warning-ink border-warning/30",
-  alert: "bg-warning/15 text-warning-ink border-warning/30",
-};
-
-const storedPolicyUrl = (id: string) => `/peripherals/policies/${encodeURIComponent(id)}`;
-const readStoredPolicy = async (url: string, signal?: AbortSignal) =>
-  (await readBody<{ data: PeripheralPolicy }>(await fetchWithAuth(url, { signal }))).data;
-
-/** What an address shows: a tab, and on it a policy or none. */
-const viewOf = (hash: string) => {
-  const { tab, params } = parseHashGrammar(hash, PERIPHERAL_TABS);
-  return `${tab ?? "policies"}/${params.policy?.[0] ?? ""}`;
-};
-
-/**
- * The form of the policy that the address names, as it is stored now: a row of the list may
- * be older than a colleague's change, and saving it would undo that. It keeps the one it was
- * opened with; opened again, it is read again.
- */
-function OpenPolicy({ id, onClose }: { id: string; onClose: (refresh?: boolean) => void }) {
-  const { t } = useTranslation("peripherals");
-  const { mayChange } = useMayChangePolicy();
-  const stored = useRead(storedPolicyUrl(id), readStoredPolicy);
-  const opened = useRef<PeripheralPolicy | null>(null);
-  opened.current ??= stored.data;
-  if (opened.current) {
-    return mayChange(opened.current)
-      ? <PeripheralPolicyForm policy={opened.current} onClose={onClose} />
-      : <p role="status" className="text-sm text-muted-foreground">{t("peripheralPoliciesList.partnerWideOnly", { policy: opened.current.name })}</p>;
-  }
-  return stored.error && <ErrorState title={t("peripheralPoliciesList.openFailed")} onRetry={stored.reload} testId="peripheral-policy-open-error" />;
-}
+/** The server has applied the filter; the search is over the rows it sent. */
+const matchesSearch = (policy: PeripheralPolicy, { search }: ListQueryState): boolean =>
+  policy.name.toLowerCase().includes(search.trim().toLowerCase());
 
 export default function PeripheralPoliciesList() {
   const { t } = useTranslation("peripherals");
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
   // What POST /peripherals/policies asks for: it creates and updates.
-  const { mayWrite: canWrite, mayChange } = useMayChangePolicy();
-  const showOrg = useShowRowOrganization();
+  const { mayWrite: canWrite, siteLimited, mayChange } = useMayChangePolicy();
   const [creating, setCreating] = useState(false);
   const [switching, setSwitching] = useState<PeripheralPolicy | null>(null);
   const [busy, setBusy] = useState(false);
+  useCloseWhenSiteLimited(siteLimited, creating || switching !== null, () => {
+    setCreating(false);
+    setSwitching(null);
+  });
+  // A question is about a policy of the organization it was asked in.
+  useEffect(() => setSwitching(null), [currentOrgId]);
 
-  // The filters and the open policy are in the address: `#policies&action=block&policy=<id>`.
+  // The open policy and the list's own state are in the address: `#policies&policy=<id>&policies.sort=name.asc`.
   const [params, setParams] = useHashParams(PERIPHERAL_TABS);
-  const filterClass = readChoice(params, "class", CLASSES) ?? "";
-  const filterAction = readChoice(params, "action", ACTIONS) ?? "";
-  const filterActive = readChoice(params, "active", ["true", "false"]) ?? "";
   const openId = readId(params, "policy") ?? null;
-  const search = new URLSearchParams();
-  if (filterClass) search.set("deviceClass", filterClass);
-  if (filterAction) search.set("action", filterAction);
-  if (filterActive) search.set("isActive", filterActive);
-  const filtered = search.toString() !== "";
-  search.set("limit", String(MOST));
-  const read = useRead<PolicyList>(params && `/peripherals/policies?${search.toString()}`, async (url, signal) => {
-    const body = await readBody<PeripheralPolicy[] | { data?: PeripheralPolicy[]; pagination?: { total?: number } }>(await fetchWithAuth(url, { signal }));
+  const supports = useMemo(() => oneValuePerField(POLICY_FILTER_VALUES, t("peripheralPoliciesList.filterNotHere")), [t]);
+  const fields = useMemo(() => peripheralPolicyFilterFields(t), [t]);
+  const filterState = useListFilterHash({ hashPrefix: POLICIES_HASH_PREFIX, knownTabs: PERIPHERAL_TABS, legacyKeys: POLICY_LEGACY_KEYS, supports });
+  const query = new URLSearchParams();
+  for (const field of ["deviceClass", "action", "isActive"] as const) {
+    const value = valueOfField(filterState.filter, field);
+    if (value) query.set(field, value);
+  }
+  const filtered = query.size > 0;
+  query.set("limit", String(MOST));
+  // The organization is part of the question: policies read for another one never stand in for these.
+  const question = filterState.ready && !filterState.held ? JSON.stringify([currentOrgId, query.toString()]) : null;
+  const read = useRead<PolicyList>(question, async (_key, signal) => {
+    const body = await readBody<PeripheralPolicy[] | { data?: PeripheralPolicy[]; pagination?: { total?: number } }>(
+      await fetchWithAuth(`/peripherals/policies?${query.toString()}`, { signal }),
+    );
     const policies = Array.isArray(body) ? body : rowsIn(body.data);
     return { policies, total: (Array.isArray(body) ? undefined : body.pagination?.total) ?? policies.length };
   }, { keepOnFailure: ({ policies }) => policies.length > 0 });
-  const clearFilters = () => setParams({ class: null, action: null, active: null });
+  const policies = read.data?.policies ?? NO_POLICIES;
+  const total = read.data?.total ?? 0;
+  // The server sent the first ones only: an order of these would look like one of all.
+  const cut = total > policies.length;
 
   // Back and links ask before they drop what was typed into the form.
   const { register, leaveViewDialog } = useUnsavedForms({ view: `policies/${openId ?? ""}`, viewOf });
-  const inList = read.data?.policies.some(({ id }) => id === openId);
 
   const clicked = useRef<string | null>(null);
+  const handleOpen = useCallback((policyId: string, event: MouseEvent) => {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey) clicked.current = policyId;
+  }, []);
   useEffect(() => {
     if (openId && openId === clicked.current) markHistoryEntry({ [OPENED_HERE]: true });
     if (openId) clicked.current = null;
@@ -124,7 +106,15 @@ export default function PeripheralPoliciesList() {
       // At once: the form is gone before the step back is checked for unsaved ones.
       flushSync(() => setParams({ policy: null }));
       // The entry before this one is the list already: without this step the next Back would seem to do nothing.
-      if (openedHere) window.history.back();
+      if (openedHere) {
+        // That entry does not know the search, the filters and the order chosen beside the form. Before any other
+        // listener reads the address, it gets them.
+        const { pathname, search, hash } = window.location;
+        window.addEventListener("popstate", () => {
+          if (window.location.pathname === pathname) replaceUrl(`${pathname}${search}${hash}`);
+        }, { once: true, capture: true });
+        window.history.back();
+      }
     }
     if (refresh) read.reload();
   };
@@ -135,13 +125,15 @@ export default function PeripheralPoliciesList() {
     if (policy.isActive) return setSwitching(policy);
     if (asking.current) return;
     asking.current = true;
+    const askedFor = currentOrgId;
     try {
       const stored = await readStoredPolicy(storedPolicyUrl(policy.id));
+      if (useOrgStore.getState().currentOrgId !== askedFor) return;
       if (stored.isActive) read.reload();
       else setSwitching(stored);
     } catch (err) {
       // Null: the session ended, and the login page takes over.
-      if (loadErrorFromThrown(err)) showToast({ type: "error", message: t("peripheralPoliciesList.openFailed") });
+      if (loadErrorFromThrown(err) && useOrgStore.getState().currentOrgId === askedFor) showToast({ type: "error", message: t("peripheralPoliciesList.openFailed") });
     } finally {
       asking.current = false;
     }
@@ -173,102 +165,110 @@ export default function PeripheralPoliciesList() {
     }
   };
 
+  const columns = useMemo(() => peripheralPolicyColumns({
+    t,
+    orgName: (orgId) => organizations.find(({ id }) => id === orgId)?.name,
+    openId,
+    onOpen: handleOpen,
+    sortDisabledReason: cut ? t("peripheralPoliciesList.sortCut") : undefined,
+  }), [t, organizations, openId, handleOpen, cut]);
+
+  const actions: ObjectAction<PeripheralPolicy, never>[] = [{
+    id: "switch",
+    label: t("peripheralPoliciesList.switch.off"),
+    rowLabel: (policy) => (policy.isActive ? t("peripheralPoliciesList.switch.off") : t("peripheralPoliciesList.switch.on")),
+    accessibleName: (policy) => (policy.isActive
+      ? t("peripheralPoliciesList.switch.offNamed", { name: policy.name })
+      : t("peripheralPoliciesList.switch.onNamed", { name: policy.name })),
+    permission: "organizations:write",
+    primary: true,
+    surfaces: ["row"],
+    visibleFor: mayChange,
+    appliesTo: () => true,
+    run: async (targets) => {
+      const policy = targets.mode === "ids" ? policies.find(({ id }) => id === targets.ids[0]) : undefined;
+      if (policy) await askSwitch(policy);
+    },
+  }];
+
+  const source: ListSource<PeripheralPolicy, never> = {
+    kind: "static", whole: true, rows: policies, supports, matches: matchesSearch,
+    loading: read.loading,
+    error: read.data === null ? read.error : null,
+    staleError: read.data === null ? null : read.error,
+    onRetry: read.reload,
+  };
+  const failure = read.error && (
+    <LoadErrorState error={read.error} onRetry={read.reload} title={t("peripheralPoliciesList.errors.fetch")} testId="peripheral-policies-error" />
+  );
+  const noMatch = (
+    <NoMatchState object={t("common:stateParts.objects.peripheralPolicies")} onClearFilters={filterState.clearFilters} testId="peripheral-policies-no-match" />
+  );
+
   return (
     <div className="space-y-4">
-      {/* Filter bar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <FilterSelect
-          label={t("peripheralPoliciesList.classFilterLabel")}
-          value={filterClass}
-          onChange={(e) => setParams({ class: e.target.value || null })}
-          className="h-9"
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={read.reload}
+          aria-label={t("common:actions.refresh")}
+          className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
         >
-          <option value="">{t("peripheralPoliciesList.allClasses")}</option>
-          <option value="storage">
-            {t("peripheralPoliciesList.classes.storage")}
-          </option>
-          <option value="all_usb">
-            {t("peripheralPoliciesList.classes.all_usb")}
-          </option>
-          <option value="bluetooth">
-            {t("peripheralPoliciesList.classes.bluetooth")}
-          </option>
-          <option value="thunderbolt">
-            {t("peripheralPoliciesList.classes.thunderbolt")}
-          </option>
-        </FilterSelect>
-        <FilterSelect
-          label={t("peripheralPoliciesList.actionFilterLabel")}
-          value={filterAction}
-          onChange={(e) => setParams({ action: e.target.value || null })}
-          className="h-9"
-        >
-          <option value="">{t("peripheralPoliciesList.allActions")}</option>
-          <option value="allow">
-            {t("peripheralPoliciesList.actions.allow")}
-          </option>
-          <option value="block">
-            {t("peripheralPoliciesList.actions.block")}
-          </option>
-          <option value="read_only">
-            {t("peripheralPoliciesList.actions.read_only")}
-          </option>
-          <option value="alert">
-            {t("peripheralPoliciesList.actions.alert")}
-          </option>
-        </FilterSelect>
-        <FilterSelect
-          label={t("peripheralPoliciesList.statusFilterLabel")}
-          value={filterActive}
-          onChange={(e) => setParams({ active: e.target.value || null })}
-          className="h-9"
-        >
-          <option value="">{t("peripheralPoliciesList.allStatus")}</option>
-          <option value="true">{t("common:states.active")}</option>
-          <option value="false">{t("common:states.inactive")}</option>
-        </FilterSelect>
-        <div className="ml-auto flex gap-2">
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+        </button>
+        {canWrite && (
           <button
             type="button"
-            onClick={read.reload}
-            aria-label={t("common:actions.refresh")}
-            className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
+            onClick={() => setCreating(true)}
+            data-testid="peripheral-policies-create"
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
           >
-            <RefreshCw className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {t("peripheralPoliciesList.createPolicy")}
           </button>
-          {canWrite && (
-            <button
-              type="button"
-              onClick={() => setCreating(true)}
-              data-testid="peripheral-policies-create"
-              className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              <Plus className="h-4 w-4" />
-              {t("peripheralPoliciesList.createPolicy")}
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Above the table: what it says of a policy that cannot be opened is not below 500 rows. */}
       <UnsavedFormsContext.Provider value={register}>
-        {canWrite && openId
+        {openId
           ? <OpenPolicy key={openId} id={openId} onClose={handleFormClose} />
-          : creating && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
+          : creating && canWrite && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
       </UnsavedFormsContext.Provider>
 
-      {/* Table */}
-      <ReadRegion
-        read={read}
+      {cut && (
+        <p className="text-sm text-warning-ink" data-testid="peripheral-policies-cut">
+          {t("peripheralPoliciesList.more", { shown: formatNumber(policies.length), total: formatNumber(total) })}
+        </p>
+      )}
+      <ObjectList<PeripheralPolicy, never>
+        listId="peripheral-policies"
+        hashPrefix={POLICIES_HASH_PREFIX}
         label={t("peripheralPage.tabs.policies")}
-        errorTitle={t("peripheralPoliciesList.errors.fetch")}
-        layout="rows"
-        testId="peripheral-policies"
-      >
-        {({ policies, total }) => policies.length === 0 ? (
-          filtered ? (
-            <NoMatchState object={t('common:stateParts.objects.peripheralPolicies')} onClearFilters={clearFilters} testId="peripheral-policies-no-match" />
-          ) : (
+        object={t("common:stateParts.objects.peripheralPolicies")}
+        columns={columns}
+        defaultColumns={POLICY_COLUMNS}
+        source={source}
+        // An order saved or linked earlier does not apply to a part of the policies.
+        sortAllowed={() => !cut}
+        filterState={filterState}
+        getRowId={(policy) => policy.id}
+        getRowLabel={(policy) => policy.name}
+        rowSelection={false}
+        actions={actions}
+        toolbar={(list) => (
+          <FilterBar
+            state={list}
+            fields={fields}
+            supports={supports}
+            advanced={false}
+            search={{ scope: cut ? t("peripheralPoliciesList.searchCut") : t("peripheralPoliciesList.search"), wait: false }}
+            testId="peripheral-policies-filter"
+          />
+        )}
+        states={{
+          // The server leaves out what the filter does not match, so no row at all can be its doing.
+          empty: filtered || filterState.search !== "" ? noMatch : (
             <EmptyState
               title={t("peripheralPoliciesList.empty")}
               testId="peripheral-policies-none"
@@ -283,134 +283,17 @@ export default function PeripheralPoliciesList() {
                 </button>
               )}
             />
-          )
-        ) : (
-      <div className="space-y-2">
-      {openId && !inList && !canWrite && <p role="status" className="text-sm text-muted-foreground">{t("peripheralPoliciesList.notListed")}</p>}
-      <div className="rounded-lg border bg-card shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y">
-              <thead className="bg-muted/40">
-                <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">{t("common:labels.name")}</th>
-                  {showOrg && <th className="px-4 py-3">{t("common:labels.organization")}</th>}
-                  <th className="px-4 py-3">
-                    {t("peripheralPoliciesList.columns.deviceClass")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("peripheralPoliciesList.columns.action")}
-                  </th>
-                  <th className="px-4 py-3">{t("common:states.active")}</th>
-                  <th className="px-4 py-3">
-                    {t("peripheralPoliciesList.columns.exceptions")}
-                  </th>
-                  <th className="px-4 py-3">
-                    {t("peripheralPoliciesList.columns.created")}
-                  </th>
-                  {canWrite && <th className="sticky right-0 bg-muted px-4 py-3"><span className="sr-only">{t("common:labels.actions")}</span></th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {policies.map((policy) => (
-                  <tr
-                    key={policy.id}
-                    aria-current={policy.id === openId ? "true" : undefined}
-                    className="text-sm transition hover:bg-muted/30 aria-[current=true]:bg-primary/5"
-                  >
-                    <td className="px-4 py-3 font-medium">
-                      <div className="flex items-center gap-2">
-                        {mayChange(policy)
-                          ? <HashLink hash={policyHash(policy.id, window.location.hash)} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) clicked.current = policy.id; }} className="text-primary hover:underline">{policy.name}</HashLink>
-                          : <span>{policy.name}</span>}
-                        {policy.orgId === null && (
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
-                            title={t("peripheralPoliciesList.partnerWideTitle")}
-                            data-testid="peripheral-policy-partner-wide-badge"
-                          >
-                            <Layers className="h-3 w-3" />
-                            {t("peripheralPoliciesList.allOrgs")}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    {showOrg && (
-                      <td className="px-4 py-3">
-                        {policy.orgId === null ? <MissingValue reason="notApplicable" /> : <RowOrganization orgId={policy.orgId} />}
-                      </td>
-                    )}
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${deviceClassBadge[policy.deviceClass] ?? "bg-muted text-muted-foreground"}`}
-                      >
-                        {t(
-                          /* i18n-dynamic */ `peripheralPoliciesList.classes.${policy.deviceClass}`,
-                          {
-                            defaultValue: policy.deviceClass.replace("_", " "),
-                          },
-                        )}{" "}
-                        {/* i18n-dynamic */}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${actionBadge[policy.action] ?? "bg-muted text-muted-foreground"}`}
-                      >
-                        {t(/* i18n-dynamic */ `peripheralPoliciesList.actions.${policy.action}`, {
-                          defaultValue: policy.action.replace("_", " "),
-                        })}{" "}
-                        {/* i18n-dynamic */}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${policy.isActive ? "bg-success/15 text-success-ink border-success/30" : "bg-muted text-muted-foreground border-border"}`}
-                      >
-                        {policy.isActive
-                          ? t("common:labels.yes")
-                          : t("common:labels.no")}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {policy.exceptions?.length ?? 0}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {policy.createdAt
-                        ? formatDate(policy.createdAt)
-                        : <MissingValue reason="unknown" />}
-                    </td>
-                    {canWrite && (
-                      <td className="sticky right-0 whitespace-nowrap bg-card px-4 py-1.5 text-right">
-                        {mayChange(policy) && (
-                          <button
-                            type="button"
-                            onClick={() => void askSwitch(policy)}
-                            aria-label={t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${policy.isActive ? "offNamed" : "onNamed"}`, { name: policy.name })}
-                            data-testid={`peripheral-policy-switch-${policy.id}`}
-                            className="inline-flex h-8 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
-                          >
-                            {t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${policy.isActive ? "off" : "on"}`)}
-                          </button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-      </div>
-      {total > policies.length && (
-        <p className="text-sm text-muted-foreground">
-          {t("peripheralPoliciesList.more", { shown: formatNumber(policies.length), total: formatNumber(total) })}
-        </p>
-      )}
-      </div>
-        )}
-      </ReadRegion>
+          ),
+          noMatch,
+          error: failure,
+          timeout: failure,
+          forbidden: <AccessDenied testId="peripheral-policies-denied" />,
+        }}
+        testId="peripheral-policies"
+      />
 
       {leaveViewDialog}
-      {switching && (
+      {switching && canWrite && (
         <ConfirmDialog
           open
           variant="warning"
@@ -421,8 +304,8 @@ export default function PeripheralPoliciesList() {
           message={[
             t(/* i18n-dynamic */ `peripheralPoliciesList.switch.${switching.isActive ? "offMessage" : "onMessage"}`, {
               name: switching.name,
-              deviceClass: t(/* i18n-dynamic */ `peripheralPoliciesList.classes.${switching.deviceClass}`),
-              action: t(/* i18n-dynamic */ `peripheralPoliciesList.actions.${switching.action}`),
+              deviceClass: deviceClassLabel(t, switching.deviceClass),
+              action: policyActionLabel(t, switching.action),
             }),
             switching.orgId === null ? t("peripheralPoliciesList.switch.everyOrganization") : "",
           ].filter(Boolean).join(" ")}

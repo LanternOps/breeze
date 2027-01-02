@@ -64,6 +64,27 @@ describe('BreakGlassCodePopover', () => {
       expect(screen.queryByTestId('isolation-show-code')).toBeNull();
       expect(fetchWithAuth).not.toHaveBeenCalled();
     });
+    it('moves with the keyboard, and the panel carries the name of its tab', () => {
+      render(<BreakGlassCodePopover deviceId="device-1" isolationId="episode-1" releaseTokenAvailable />);
+      expect(screen.getByRole('tablist', { name: 'Network isolation' })).toBeInTheDocument();
+      expect(screen.getByRole('tabpanel', { name: 'Break-glass code' })).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByTestId('isolation-tab-code'), { key: 'ArrowRight' });
+      expect(screen.getByTestId('isolation-tab-token')).toHaveFocus();
+      expect(screen.getByRole('tabpanel', { name: 'Release token' })).toContainElement(screen.getByTestId('isolation-issue-token'));
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+    });
+    it('two devices on one page: each panel carries the name of its own tab', () => {
+      const { container } = render(<>
+        <BreakGlassCodePopover deviceId="device-1" isolationId="episode-1" releaseTokenAvailable />
+        <BreakGlassCodePopover deviceId="device-2" isolationId="episode-2" releaseTokenAvailable />
+      </>);
+      const ids = [...container.querySelectorAll('[id]')].map((el) => el.id);
+      expect(ids).toHaveLength(6);
+      expect(new Set(ids).size).toBe(ids.length);
+      fireEvent.click(screen.getAllByTestId('isolation-tab-token')[1]!);
+      expect(screen.getByRole('tabpanel', { name: 'Break-glass code' })).toContainElement(screen.getByTestId('isolation-show-code'));
+      expect(screen.getByRole('tabpanel', { name: 'Release token' })).toContainElement(screen.getByTestId('isolation-issue-token'));
+    });
     it('codesDisabled hides the code button, shows the note and the token UI', () => {
       render(<BreakGlassCodePopover deviceId="device-1" isolationId="episode-1" releaseTokenAvailable codesDisabled />);
       expect(screen.queryByTestId('isolation-show-code')).toBeNull();

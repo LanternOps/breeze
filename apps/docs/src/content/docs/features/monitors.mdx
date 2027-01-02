@@ -65,6 +65,7 @@ when the condition clears. The current set (source of truth:
 | Container image out of date | A running container image has been behind its registry tag for 7 days | Low |
 | No successful backup in 48 hours | A device that runs backups has had no successful backup in 48 hours | High |
 | Backups failing repeatedly | Two backups in a row fail on a device | High |
+| Failed logon burst | Windows records 20 or more failed logons (event 4625) on a device within 60 minutes | High |
 
 The two backup monitors are the exception to "attach them yourself": when a
 configuration policy gets a **Backup** feature, Breeze attaches both to that
@@ -246,6 +247,28 @@ monitor that lists IDs. The agent still collects only the events its collection
 policy allows (for example, the Security log keeps a fixed set of audit IDs), so an
 ID that is not collected cannot raise an alert.
 
+### Failed Windows logons
+
+The built-in **Failed logon burst** monitor counts Windows Security event 4625
+(an account failed to log on) per device. Attach it to the policy that covers your
+RDS gateways and other servers that accept logons from the internet. Like most
+built-ins it does nothing until you attach it.
+
+- The device's Event Logs policy must collect the Security category at Warning
+  level or lower. Windows must audit failed logons.
+- The agent sends Security events in batches, every 15 minutes by default and at
+  most 50 per batch. The alert can therefore arrive some minutes after the burst
+  starts, and the count in it can be lower than the real number. During a long
+  attack the batches fall behind, so the alert can clear before the attack ends.
+- **On a busy server the alert may never fire.** The agent reads the oldest events
+  first and can be up to 24 hours behind. On a server that already gets more than
+  about 200 collected Security events an hour, new failed logons are older than the
+  60 minute window when they arrive, so they are not counted. An RDS gateway that is
+  open to the internet is the likely case. Do not rely on this monitor alone there.
+- The alert shows the count, not the source address or account. Open the device's
+  event log to see the messages.
+- Raise the threshold on servers where many failed logons are normal.
+
 ### Clears when
 
 By default an alert clears when its trigger stops matching. For an event-log
@@ -351,11 +374,30 @@ audit log as `alert_rule.update`. Through the API, send
 `PATCH /alerts/rules/:id/active` with `{ "isActive": false }`. Any other legacy rule
 returns `410 Gone`.
 
+Search the built-in alerts by name or organization, filter them by severity and
+status, and sort them by any column. **Severity** is in the column chooser. Without
+`alerts:write` the **Active** column shows the status as text. The legacy rules under
+**Needs conversion** have the same search and filters. Each list keeps its own search,
+filters and page in the address, apart from those of the monitors above.
+
 ## Device Monitoring and recurrence
 
 Open a device's **Monitoring** tab (`#monitoring`) to see effective monitor, kind,
 source policy, healthy/breaching/unknown state, open episode and escalation status.
 No evidence means unknown. Disabled winning attachments remain visible.
+
+A monitor's **Activity** tab lists every device the monitor covers, with its state
+on each device. The number of devices on the **Settings** tab opens the same list.
+Filter it by state, escalation, status, OS or site, open the row menu for device
+actions and **Reset escalation**, or tick devices to run a script on them.
+**Show episodes** opens the breach episodes of one device.
+
+For a monitor of every organization the list also names the organization of each
+device, and the site filter tells sites of the same name apart. Devices that were
+removed, or that you cannot open, are listed separately: they cannot be ticked and
+have no device actions. Breeze looks at the first 1,000 devices by name that the
+monitor's policies are assigned to, and lists those that the monitor covers. When
+there are more devices than that, it says that the list may not be complete.
 
 Recurrence counts breach episodes rather than repeated samples of one continuous
 breach. When escalation pauses responses, **Reset escalation** clears the latch and
@@ -379,6 +421,12 @@ Monitor CRUD, attachments, device tests and activity live under
 `/monitor-definitions`. Conversion routes live under
 `/monitor-definitions/conversion`. The device view reads `/devices/:id/monitors`;
 escalation reset posts to `/monitor-definitions/:id/devices/:deviceId/reset`.
+
+`GET /monitor-definitions/:id/devices` answers `{ data, hasMore }`, ordered by device
+name. Each row names the device and its organization (`deviceId`, `deviceName`, `orgId`)
+and gives the state of the monitor on it. The route looks at 1,000 devices at most and
+leaves out those that the monitor does not apply to, so `data` can be shorter. `hasMore`
+is `true` when there are devices that it did not look at.
 
 If a monitor does not appear on a device, check policy assignment, role/OS filters,
 inheritance and enabled state. If notifications are missing, inspect the resolved

@@ -59,7 +59,7 @@
     "react-redux": "^9.3.1"
   },
   "devDependencies": {
-    "@types/react": "~19.3.3",
+    "@types/react": "~19.3.4",
     "typescript": "~5.9.2",
     "vitest": "^4.1.12"
   },

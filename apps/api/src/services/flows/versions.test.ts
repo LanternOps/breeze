@@ -808,6 +808,17 @@ describe('disableFlow', () => {
     expect(await disableFlow(auth(), FLOW_ID)).toEqual({ ok: false, error: 'flow_not_found' });
   });
 
+  it.each([
+    ['one site', { allowedSiteIds: ['site-1'] }],
+    ['no site at all', { allowedSiteIds: [] }],
+    ['exact devices', { allowedDeviceIds: ['device-1'] }],
+  ])('a caller limited to %s cannot disable a flow, which works across the organization', async (_label, limit) => {
+    queues.select.push([row({ status: 'enabled', enabledPublicationSeq: 1 })]);
+    expect(await disableFlow(auth(limit as Partial<AuthContext>), FLOW_ID)).toEqual({ ok: false, error: 'delegation_scope_restricted' });
+    expect(callsOf('update')).toHaveLength(0);
+    expect(writeAuditEvent).not.toHaveBeenCalled();
+  });
+
   it('a selected-access partner user cannot disable a partner-wide flow', async () => {
     queues.select.push([row({ orgId: null, partnerId: PARTNER, status: 'enabled', enabledPublicationSeq: 1 })]);
     expect(await disableFlow(partnerAuth('selected'), FLOW_ID)).toEqual({ ok: false, error: 'partner_wide_forbidden' });

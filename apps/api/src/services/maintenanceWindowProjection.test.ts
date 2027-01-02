@@ -163,6 +163,23 @@ describe('projectNextConfigPolicyWindow (pure)', () => {
     expect(fall?.startsAt).toEqual(new Date('2026-11-01T05:30:00Z'));
   });
 
+  // #12676: ahead of UTC, the wall digits read as UTC are already past the change.
+  it.each([
+    ['Europe/Berlin', '02:30', '2026-10-24T22:00:00Z', '2026-10-25T00:30:00Z'],
+    ['Australia/Lord_Howe', '01:45', '2026-04-04T13:00:00Z', '2026-04-04T14:45:00Z'],
+    ['Pacific/Auckland', '02:30', '2026-04-04T10:00:00Z', '2026-04-04T13:30:00Z'],
+  ])('opens on the first of two equal local times in %s', (timezone, windowStart, from, startsAt) => {
+    const s = settings({ timezone, windowStart });
+    expect(projectNextConfigPolicyWindow(s, new Date(from))?.startsAt).toEqual(new Date(startsAt));
+    expect(isInMaintenanceWindow(s as never, new Date(startsAt)).active).toBe(true);
+  });
+
+  it('opens at the change when the local time is skipped ahead of UTC', () => {
+    // Berlin 2026-03-29 02:00 -> 03:00: 02:30 does not exist.
+    const w = projectNextConfigPolicyWindow(settings({ timezone: 'Europe/Berlin', windowStart: '02:30' }), new Date('2026-03-28T22:00:00Z'));
+    expect(w?.startsAt).toEqual(new Date('2026-03-29T01:00:00Z'));
+  });
+
   // #9574: the configured weekday / day of month.
   it('projects the next occurrence on the configured weekday', () => {
     // 2026-11-18 is a Wednesday; the next Friday is 2026-11-20.

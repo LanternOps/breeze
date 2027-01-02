@@ -16,8 +16,7 @@ import {
   ONEDRIVE_DEFAULT_COLUMNS,
   ONEDRIVE_INCLUDE,
   ONEDRIVE_LIST_ID,
-  onedriveColumns,
-  onedriveFilterFields,
+  onedriveDeviceColumn,
   onedrivePreset,
   onedriveQuickFilters,
   onedriveTilesRequest,
@@ -68,7 +67,8 @@ function OneDriveEmpty() {
  * the switcher's scope (`POST /devices/query/counts`, the list's query): the
  * total is the list's total, and each other tile is the list's total under its
  * quick filter. A click on a tile puts exactly that set in the list. The
- * list's own filters and search do not narrow the tiles. Ticked
+ * list's own filters and search do not narrow the tiles. The columns and
+ * filters are the OneDrive facts of every device list (`ownFacts`). Ticked
  * rows (or "all matching", with the projection and preset) get the Devices
  * list's bulk actions through the Devices page's own handlers
  * (`HostedDeviceList`, #13852); after one the list reads again and so do the
@@ -109,8 +109,7 @@ function ScopedOneDriveFleetPage({ context }: { context: DeviceListContext }) {
   );
 
   const preset = useMemo(() => onedrivePreset(t), [t]);
-  const columns = useMemo(() => onedriveColumns(t), [t]);
-  const filterFields = useMemo(() => onedriveFilterFields(t), [t]);
+  const columns = useMemo(() => [onedriveDeviceColumn(t)], [t]);
   const quickFilters = useMemo(() => onedriveQuickFilters(t), [t]);
   const emptyState = useMemo(() => <OneDriveEmpty />, []);
   const tileFilter = useOneDriveTileFilter(quickFilters);
@@ -194,9 +193,9 @@ function ScopedOneDriveFleetPage({ context }: { context: DeviceListContext }) {
           label: preset.label,
           preset,
           include: ONEDRIVE_INCLUDE,
+          ownFacts: 'onedrive',
           extraColumns: columns,
           defaultColumns: ONEDRIVE_DEFAULT_COLUMNS,
-          filterFields,
           quickFilters,
           onAccessDenied: setListDenied,
           emptyState,

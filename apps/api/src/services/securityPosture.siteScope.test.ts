@@ -27,6 +27,7 @@ vi.mock('../db', async () => {
     const b: Record<string, unknown> = {
       from: (table: unknown) => { state.froms.push(table); return b; },
       innerJoin: (table: unknown) => { state.joins.push(table); return b; },
+      innerJoinLateral: (table: unknown) => { state.joins.push(table); return b; },
       leftJoin: (table: unknown) => { state.joins.push(table); return b; },
       where: (condition: unknown) => { state.wheres.push(condition); return b; },
       groupBy: (...columns: unknown[]) => { state.groupBys.push(columns); return b; },

@@ -66,6 +66,12 @@ vi.mock('../../services/terminalLogout', () => ({
   }),
 }));
 
+const deliberateSignOutState = vi.hoisted(() => ({ ended: [] as string[], late: [] as unknown[][] }));
+vi.mock('../../services/deliberateSignOut', () => ({
+  endSignedOutDesktops: (userId: string) => { deliberateSignOutState.ended.push(userId); },
+  recordLateDeliberateSignOut: async (...args: unknown[]) => { deliberateSignOutState.late.push(args); return true; },
+}));
+
 const ticketState = vi.hoisted(() => ({ valid: true }));
 vi.mock('../../services/terminalLogoutTicket', () => ({
   issueTerminalLogoutTicket: vi.fn(() => 'signed.ticket.value'),
@@ -932,6 +938,43 @@ describe('GET /cf-access-login', () => {
       })]);
       expect(cookieState.cleared).toBe(true);
       expect(transitionState.replacement).toBeNull();
+    });
+
+    it.each([
+      ['{"trigger":"user_request"}', true, 'user_request'],
+      ['{"trigger":"inactivity"}', false, 'inactivity'],
+      [undefined, false, 'not_stated'],
+    ])('with the body %s ends the desktops only when the person asked, and audits which it was', async (body, deliberate, signOut) => {
+      envState.terminalPreparation = true;
+      transitionState.bindingValue = 'c1-binding';
+      Object.assign(deliberateSignOutState, { ended: [], late: [] });
+
+      const res = await cfAccessRedirectLoginRoutes.request('http://api.example/cf-access-logout/prepare', {
+        method: 'POST', headers: csrfHeaders, body,
+      });
+
+      expect(res.status).toBe(200);
+      expect(terminalLogoutState.prepareCalls).toEqual([expect.objectContaining({ deliberate })]);
+      expect(deliberateSignOutState).toEqual({ ended: deliberate ? ['user-1'] : [], late: [] });
+      expect(auditState.audits).toEqual([expect.objectContaining({
+        action: 'user.logout', actorId: 'user-1', result: 'success', details: { signOut, method: 'cf_access' },
+      })]);
+    });
+
+    it('counts the request of the person although another sign-out was first', async () => {
+      envState.terminalPreparation = true;
+      transitionState.bindingValue = 'c1-binding';
+      Object.assign(deliberateSignOutState, { ended: [], late: [] });
+      terminalLogoutState.prepareError = new Error('binding is retired');
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const res = await cfAccessRedirectLoginRoutes.request('http://api.example/cf-access-logout/prepare', {
+        method: 'POST', headers: csrfHeaders, body: '{"trigger":"user_request"}',
+      });
+
+      expect(res.status).toBe(503);
+      expect(deliberateSignOutState).toEqual({ ended: ['user-1'], late: [['user-1', 4]] });
+      errSpy.mockRestore();
     });
 
     it('never returns a navigation URL when PostgreSQL preparation fails', async () => {

@@ -4,7 +4,7 @@
   "empty": {
     "title": "No flows yet",
     "body": "A flow is a saved list of steps that Breeze follows the same way on every run. It can start on a schedule, on an event, from a webhook, or when you start it. Use a flow when the work has several steps, needs an approval, or calls other tools. It uses no AI unless a step asks for it. To run a script on a schedule, a job is simpler.",
-    "how": "Build one with New automation, ask Breeze AI to draft it, or move an existing job from the Jobs page.",
+    "how": "Build one with New flow, ask Breeze AI to draft it, or move an existing job from the Jobs page.",
     "jobsLink": "Go to Jobs"
   },
   "list": {
@@ -25,11 +25,13 @@
   "bulk": {
     "tableLabel": "Flows",
     "open": "Open",
+    "viewRuns": "View runs",
     "deleteDraft": "Delete draft",
     "deleteDraftMessage_one": "Delete {{count}} draft? This cannot be undone.",
     "deleteDraftMessage_other": "Delete {{count}} drafts? This cannot be undone.",
     "enableTitle": "Enable flows",
     "enableReadFailed": "Could not load the flow, so it was not enabled.",
+    "runReadFailed": "Could not load the flow, so it was not started.",
     "enableWaiting_one": "{{waiting}} of the {{total}} selected flows has a step that needs approval. It will wait for a person at that step on every run. To approve steps in advance, enable the flow on its own.",
     "enableWaiting_other": "{{waiting}} of the {{total}} selected flows have a step that needs approval. They will wait for a person at that step on every run. To approve steps in advance, enable each flow on its own.",
     "enableNoneWaiting": "None of the {{total}} selected flows has a step that needs approval.",
@@ -69,12 +71,19 @@
     "schedule": "Schedule",
     "event": "Event",
     "webhook": "Webhook",
-    "manual": "Manual"
+    "manual": "Manual",
+    "unknown": "A start this version does not know"
   },
   "detail": {
     "back": "Back to flows",
     "trigger": "Trigger",
     "inputs": "Inputs",
+    "inputType": {
+      "string": "Text",
+      "number": "Number",
+      "boolean": "Yes or no",
+      "uuid": "ID"
+    },
     "steps": "Steps",
     "version": "Revision {{version}}",
     "quietPeriod": "Quiet period: {{duration}}",
@@ -96,6 +105,7 @@
     "slug": "Slug"
   },
   "step": {
+    "numbered": "Step {{n}}: {{what}}",
     "tool": "Tool",
     "tier": "Tier {{tier}}",
     "approval": "Approval",
@@ -123,7 +133,7 @@
     },
     "notify": {
       "channel": "Channel: {{channel}}",
-      "openDelivery": "Open delivery settings"
+      "chooseScope": "(choose {{scope}} in the header to open it)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,7 +257,7 @@
     "invalidUuid": "{{name}} must be a valid ID.",
     "inputsInvalid": "Some inputs are not valid:",
     "notEnabled": "This flow is not enabled, so it cannot be run.",
-    "delegationScopeRestricted": "Your access is limited to some sites, so you cannot run a flow that works across the whole organization.",
+    "delegationScopeRestricted": "Your access is limited to some sites, so you cannot run, stop or disable a flow that works across the whole organization.",
     "interactiveUserRequired": "Only a signed-in person can start a manual run. Sign in to the web app and try again.",
     "orgForbidden": "You do not have access to that organization.",
     "notManual": "This flow does not run manually. It starts from its trigger."
@@ -311,9 +321,30 @@
   "runDetail": {
     "title": "Flow run",
     "object": "flow run",
-    "back": "Back to runs",
     "awaitingApproval": "This run is paused until someone approves a step.",
     "openApprovals": "Open approvals",
+    "openRequest": "Open the request",
+    "openRequestOfItem": "Open the request of {{step}}, item {{index}}",
+    "cancel": {
+      "title": "Cancel this run of {{flow}}?",
+      "message": "The run for {{org}} stops and cannot be continued. What its steps have done is not undone.",
+      "done": "Already over",
+      "underWay": "Under way",
+      "notStarted": "Not started yet",
+      "none": "None",
+      "mayFinish": "What this step is doing now may still finish.",
+      "requestWithdrawn": "If its approval request is still open, it is withdrawn. An action that was approved already may still finish.",
+      "keep": "Keep the run",
+      "meanwhile": "A step may start or finish before the run stops.",
+      "requested": "Cancellation requested. The run is not cancelled yet."
+    },
+    "again": {
+      "button": "Start again",
+      "hint": "Starts a new run of the flow as it is now. This run stays as it is.",
+      "hintInputs": "The inputs are entered again.",
+      "readFailed": "Could not check whether this flow can be started again.",
+      "orgUnavailable": "The organization of the earlier run is not available. Choose the organization for the new run."
+    },
     "error": {
       "step_failed": "A step failed.",
       "rejected": "An approver rejected a step.",
@@ -363,11 +394,26 @@
       },
       "input": "Input",
       "output": "Output",
+      "records": {
+        "script": "Script:",
+        "devices": {
+          "all": "Devices:",
+          "sent": "Sent to:",
+          "failed": "Could not be sent to:",
+          "skipped": "Skipped, offline:",
+          "leftOut": "Left out, maintenance window:",
+          "sentOrLeftOut": "Sent to, or left out for a maintenance window:"
+        },
+        "more": "and {{number}} more, see the data below",
+        "none": "None"
+      },
       "truncated": "Output was shortened because it was too large.",
       "notReached": "Not reached",
       "pending": "Pending",
       "item": "Item {{index}}",
-      "approver": "Approver: {{id}}",
+      "approver": "Approved by {{name}}",
+      "approverSelf": "Approved by you",
+      "approverUnknown": "Approved by another user (name not available)",
       "attempt": "Attempt {{n}}",
       "show": "Show details",
       "hide": "Hide details",
@@ -376,14 +422,13 @@
       "pruned": "Details were removed by the retention policy.",
       "redacted": "Step details aren't available with your access.",
       "aiUsage": "AI: {{input}} in, {{output}} out tokens, {{cost}}",
+      "costBelow": "less than {{amount}}",
       "httpStatus": "HTTP {{status}}"
     },
     "notFound": "Run not found.",
     "alreadyTerminal": "This run has already finished.",
     "loadFailed": "Could not load this run.",
-    "retry": "Retry",
     "version": "Revision {{version}} (publication {{seq}})",
-    "org": "Organization: {{org}}",
     "waitingUntil": "Waiting until {{time}}",
     "queuedNote": "Queued. Waiting for a free run slot.",
     "paused": "Live updates paused.",
@@ -401,7 +446,8 @@
     "runCancelled": "Run cancelled",
     "draftSaved": "Draft saved",
     "draftDeleted": "Draft deleted",
-    "saved": "Flow saved"
+    "saved": "Flow saved",
+    "cancelRequested": "Cancellation requested"
   },
   "disable": {
     "title_one": "Disable flow",
@@ -865,11 +911,12 @@
     }
   },
   "flowEditor": {
-    "titleNew": "New automation",
+    "titleNew": "New flow",
     "titleEdit": "Edit {{name}}",
     "subtitle": "Build the flow with the form, or edit its document directly. Both tabs edit the same document.",
     "backToFlow": "Back to the flow",
     "tabs": {
+      "label": "Views of the flow",
       "form": "Form",
       "document": "Document"
     },
@@ -886,9 +933,12 @@
     "notFormShaped": "The form can't show everything in this document, so it is read-only here. Edit the document instead.",
     "openDocument": "Open the document",
     "validateFailed": "Could not check the document: {{message}}",
+    "validateNoReason": "the server gave no reason",
     "conflict": "Someone else saved this flow while you were editing. Your changes are still here. Reload to get the latest version; reloading discards your changes.",
     "reload": "Reload",
     "saveInvalid": "The flow was not saved because the document has errors. Fix the issues listed and save again.",
+    "parameterNames": "A parameter name is refused, so nothing was done. Correct the marked name first.",
+    "parameterNamesDocument": "A parameter name on the Form tab is refused. Correct it there first; until then this document cannot be changed.",
     "notDraft": "This flow is enabled, so it can't be saved. Disable it first.",
     "webhookNext": "Saved. Webhook flows are enabled from the flow page: create the webhook secret there, give it to the sender, then enable the flow.",
     "webhookTabLink": "Open the Webhook tab",
@@ -939,7 +989,12 @@
         "choose": "Choose which devices the actions run on. All devices is only the starting point.",
         "keep": "Use all devices",
         "partnerWide": "A flow for all organizations can target all devices, a device group for all organizations, or a filter. It cannot target specific devices or one organization's groups.",
-        "groupUnavailable": "A chosen device group is not available to this flow. Untick it to remove it."
+        "groupUnavailable": "A chosen device group is not available to this flow. Untick it to remove it.",
+        "namesFailed": "The names could not be read.",
+        "hiddenDevices_one": "{{count}} device was removed or is not visible to you.",
+        "hiddenDevices_other": "{{count}} devices were removed or are not visible to you.",
+        "hiddenGroups_one": "{{count}} device group was removed or is not visible to you.",
+        "hiddenGroups_other": "{{count}} device groups were removed or are not visible to you."
       },
       "actions": {
         "title": "Actions",
@@ -957,6 +1012,15 @@
         "parameterName": "Parameter name",
         "parameterValue": "Parameter value",
         "parameterAdd": "Add a parameter",
+        "parameterNameTaken": "Another parameter already has this name.",
+        "parameterNameSame": "On the device this is the same name as {{name}}. Choose another one.",
+        "parameterNameInvalid": "Start with a letter or an underscore. Then use only letters, digits, underscores and hyphens.",
+        "parameterExtra": "Not one of the script's own parameters.",
+        "parameterUnused": "This flow also holds the value {{value}}. It is not used.",
+        "parameterUnusedSecret": "This flow also holds a value of its own. It is not shown here and not used.",
+        "parameterDefault": "Default: {{value}}",
+        "parameterEmpty": "An empty value is sent in place of the default.",
+        "parameterUnset": "No value",
         "severityInfo": "Info",
         "severityWarning": "Warning",
         "severityCritical": "Critical",

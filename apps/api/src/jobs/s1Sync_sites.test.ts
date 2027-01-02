@@ -92,7 +92,7 @@ vi.mock('../services/secretCrypto', () => ({
 
 vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
-vi.mock('../services/eventBus', () => ({ publishEvent: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../services/eventOutbox', () => ({ stageEvents: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../services/sentinelOne/metrics', () => ({
   recordS1ActionDispatch: vi.fn(),
   recordS1ActionPollTransition: vi.fn(),

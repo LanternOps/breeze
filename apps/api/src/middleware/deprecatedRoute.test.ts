@@ -11,7 +11,6 @@ vi.mock('./auth', () => ({
   withAuthDbAccessContext: vi.fn(),
 }));
 
-import { browserSecurityRoutes } from '../routes/browserSecurity';
 import { integrationRoutes } from '../routes/integrations';
 import { patchPolicyRoutes } from '../routes/patchPolicies';
 import { pluginRoutes } from '../routes/plugins';
@@ -97,7 +96,6 @@ describe('announced routers answer with deprecation headers', () => {
     ['/script-library', scriptLibraryRoutes, '/categories', 'script-library-endpoints'],
     ['/patch-policies', patchPolicyRoutes, '', 'patch-policies-endpoints'],
     ['/plugins', pluginRoutes, '/catalog', 'plugins-endpoints'],
-    ['/browser-security', browserSecurityRoutes, '/extensions', 'browser-security-endpoints'],
   ] as const)('%s', async (mount, router, path, entryId) => {
     const app = new Hono().route(mount, router);
     const res = await app.request(`${mount}${path}`);

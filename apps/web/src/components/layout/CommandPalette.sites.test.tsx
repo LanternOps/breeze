@@ -22,8 +22,8 @@ const SITE_2 = '44444444-4444-4444-8444-444444444444';
 const org = (id: string, name: string) => ({ id, name, partnerId: 'partner-1', status: 'active' }) as Organization;
 
 const SITE_RESULTS = [
-  { type: 'sites', id: SITE_1, title: 'Harbor Branch', orgId: ORG_A, orgName: 'Acme', href: `/settings/sites/${SITE_1}` },
-  { type: 'sites', id: SITE_2, title: 'Harbor Branch East', orgId: ORG_B, orgName: 'Vega Corp', href: `/settings/sites/${SITE_2}` },
+  { type: 'sites', id: SITE_1, title: 'Harbor Branch', orgId: ORG_A, orgName: 'Acme', href: `/sites/${SITE_1}` },
+  { type: 'sites', id: SITE_2, title: 'Harbor Branch East', orgId: ORG_B, orgName: 'Vega Corp', href: `/sites/${SITE_2}` },
 ];
 
 function open() {
@@ -66,7 +66,7 @@ describe('CommandPalette — sites as results (#14526)', () => {
     expect(within(siteRow).getByTestId('palette-item-org').textContent).toBe('Vega Corp');
 
     fireEvent.click(within(section).getByText('Harbor Branch'));
-    expect(navigateToMock).toHaveBeenCalledWith(`/settings/sites/${SITE_1}`);
+    expect(navigateToMock).toHaveBeenCalledWith(`/sites/${SITE_1}`);
   });
 
   it("each site offers Devices, Policies, Details sub-results linking to the record's tabs", async () => {
@@ -98,11 +98,30 @@ describe('CommandPalette — sites as results (#14526)', () => {
     const rows = within(await screen.findByTestId('palette-section-sites')).getAllByTestId('palette-sub-result');
     fireEvent.click(rows[index]!);
 
-    expect(navigateToMock).toHaveBeenCalledWith(`/settings/sites/${SITE_1}#${hash}`);
+    expect(navigateToMock).toHaveBeenCalledWith(`/sites/${SITE_1}#${hash}`);
+  });
+
+  it('opens the record directly when an older server answers with the former address', async () => {
+    respondWith([{ ...SITE_RESULTS[0], href: `/settings/sites/${SITE_1}` }]);
+    open();
+    search('harbor');
+
+    const section = await screen.findByTestId('palette-section-sites');
+    fireEvent.click(within(section).getAllByTestId('palette-sub-result')[1]!);
+    expect(navigateToMock).toHaveBeenLastCalledWith(`/sites/${SITE_1}#policies`);
+  });
+
+  it('opens the record itself from the former address', async () => {
+    respondWith([{ ...SITE_RESULTS[0], href: `/settings/sites/${SITE_1}` }]);
+    open();
+    search('harbor');
+
+    fireEvent.click(within(await screen.findByTestId('palette-section-sites')).getByText('Harbor Branch'));
+    expect(navigateToMock).toHaveBeenLastCalledWith(`/sites/${SITE_1}`);
   });
 
   it('a site tab on the open record switches the tab by hash, without a navigation', async () => {
-    window.history.replaceState(null, '', `/settings/sites/${SITE_1}#details`);
+    window.history.replaceState(null, '', `/sites/${SITE_1}#details`);
     open();
     search('harbor');
 

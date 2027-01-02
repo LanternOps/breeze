@@ -295,8 +295,23 @@ describe('DR detail reads — current and historical site visibility', () => {
       [{ id: 'e1', planId: 'p1', orgId: 'org-1', results }],
       [PLAN],
       [{ planId: 'p1', devices: ['dev-a'] }],
-      [{ planId: 'p1', devices: ['dev-a'] }],
       [{ id: 'dev-a', siteId: 'site-A' }, { id: 'dev-b', siteId: 'site-B' }],
+    ]);
+    const parsed = JSON.parse(await handlerFor('get_dr_execution_status')({ executionId: 'e1' }, makeAuth(['site-A'])));
+    expect(parsed).toEqual({ error: 'Execution not found or access denied' });
+  });
+
+  it('denies an execution whose recorded group holds a hidden device', async () => {
+    const results = {
+      plannedGroups: [], groupResults: [], queuedCommands: [], failedDispatches: [],
+      definition: { version: 1, groups: [{ id: 'g1', name: 'Tier 1', sequence: 0, devices: ['dev-b'] }] },
+    };
+    seqSelect([
+      [{ id: 'e1', planId: 'p1', orgId: 'org-1', results }],
+      [PLAN],
+      [{ planId: 'p1', devices: ['dev-a'] }],
+      [{ id: 'dev-a', siteId: 'site-A' }],
+      [{ id: 'dev-b', siteId: 'site-B' }],
     ]);
     const parsed = JSON.parse(await handlerFor('get_dr_execution_status')({ executionId: 'e1' }, makeAuth(['site-A'])));
     expect(parsed).toEqual({ error: 'Execution not found or access denied' });
@@ -305,7 +320,7 @@ describe('DR detail reads — current and historical site visibility', () => {
   it('denies malformed legacy execution results', async () => {
     seqSelect([
       [{ id: 'e1', planId: 'p1', orgId: 'org-1', results: { plannedGroups: [{ restoreConfig: { x: 1 } }] } }],
-      [PLAN], [{ planId: 'p1', devices: ['dev-a'] }], [{ planId: 'p1', devices: ['dev-a'] }],
+      [PLAN], [{ planId: 'p1', devices: ['dev-a'] }],
     ]);
     const parsed = JSON.parse(await handlerFor('get_dr_execution_status')({ executionId: 'e1' }, makeAuth(['site-A'])));
     expect(parsed.error).toMatch(/access denied/i);

@@ -6,6 +6,10 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { listRowSelection } from '../shared/list/rowSelection';
+import { SelectPageBox, SelectRowBox } from '../shared/list/SelectBoxes';
+import { useListSelection } from '../shared/list/useListSelection';
 
 type ScriptTag = {
   id: string;
@@ -18,6 +22,9 @@ type ScriptItem = {
   name: string;
   tags: string[];
 };
+
+const scriptId = (script: ScriptItem) => script.id;
+const scriptName = (script: ScriptItem) => script.name;
 
 type ScriptTagManagerProps = {
   tags?: ScriptTag[];
@@ -36,7 +43,6 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
   const [scripts, setScripts] = useState<ScriptItem[]>(externalScripts ?? []);
   const [loading, setLoading] = useState(!externalTags && !externalScripts);
   const [error, setError] = useState<string>();
-  const [selectedScriptIds, setSelectedScriptIds] = useState<Set<string>>(new Set());
   const [bulkTagIds, setBulkTagIds] = useState<Set<string>>(new Set());
   const [newTagName, setNewTagName] = useState('');
   const [newTagColor, setNewTagColor] = useState('#22c55e');
@@ -147,17 +153,10 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
     return usage;
   }, [scripts]);
 
-  const toggleScriptSelection = (scriptId: string) => {
-    setSelectedScriptIds(prev => {
-      const next = new Set(prev);
-      if (next.has(scriptId)) {
-        next.delete(scriptId);
-      } else {
-        next.add(scriptId);
-      }
-      return next;
-    });
-  };
+  const presentIds = useMemo(() => new Set(scripts.map(scriptId)), [scripts]);
+  const selection = useListSelection<ScriptItem>({ getRowId: scriptId, resetKey: 'scripts', presentIds });
+  const ticks = listRowSelection(selection, { rows: scripts, getRowId: scriptId, rowLabel: scriptName });
+  const chosen = scripts.filter(script => selection.isSelected(script.id));
 
   const toggleBulkTag = (tagId: string) => {
     setBulkTagIds(prev => {
@@ -223,7 +222,7 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
   };
 
   const handleBulkAssign = async () => {
-    if (selectedScriptIds.size === 0 || bulkTagIds.size === 0) return;
+    if (chosen.length === 0 || bulkTagIds.size === 0) return;
 
     setSaving(true);
     try {
@@ -231,10 +230,7 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
       // Note: When a proper tags API exists, this would be a batch update
       const selectedTags = Array.from(bulkTagIds);
 
-      for (const scriptId of selectedScriptIds) {
-        const script = scripts.find(s => s.id === scriptId);
-        if (!script) continue;
-
+      for (const script of chosen) {
         const updatedTags = Array.from(new Set([...script.tags, ...selectedTags]));
 
         // Convert tag IDs to tag names for API
@@ -243,7 +239,7 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
           .filter(Boolean);
 
         // Update script with new tags
-        const response = await fetchWithAuth(`/scripts/${scriptId}`, {
+        const response = await fetchWithAuth(`/scripts/${script.id}`, {
           method: 'PUT',
           body: JSON.stringify({ tags: tagNames })
         });
@@ -254,14 +250,15 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
             return;
           }
           // Continue with local update even if API fails
-          console.warn(`Failed to update tags for script ${scriptId}`);
+          console.warn(`Failed to update tags for script ${script.id}`);
         }
       }
 
       // Update local state
+      const assignedIds = new Set(chosen.map(scriptId));
       setScripts(prev =>
         prev.map(script => {
-          if (!selectedScriptIds.has(script.id)) return script;
+          if (!assignedIds.has(script.id)) return script;
           const combined = new Set([...script.tags, ...selectedTags]);
           return { ...script, tags: Array.from(combined) };
         })
@@ -390,6 +387,12 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
           <div className="rounded-lg border bg-muted/20 p-4">
             <h3 className="text-sm font-semibold">{t('scriptTagManager.sections.bulkAssign')}</h3>
             <p className="mt-1 text-xs text-muted-foreground">{t('scriptTagManager.bulkDescription')}</p>
+            {scripts.length > 0 && (
+              <div className="mt-3">
+                <SelectPageBox selection={ticks} testId="script-tags-select-all" label={t('common:list.selection.selectAll')} />
+                <span role="status" className="sr-only">{selection.announcement}</span>
+              </div>
+            )}
             <div className="mt-3 space-y-2 max-h-60 overflow-y-auto">
               {scripts.length === 0 ? (
                 <div className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
@@ -400,17 +403,12 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
                   <label
                     key={script.id}
                     className={cn(
-                      'flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm cursor-pointer',
-                      selectedScriptIds.has(script.id) && 'border-primary/40 bg-primary/5'
+                      'flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm cursor-pointer select-none',
+                      selection.isSelected(script.id) && 'border-primary/40 bg-primary/5'
                     )}
                   >
                     <span className="truncate">{script.name}</span>
-                    <input
-                      type="checkbox"
-                      checked={selectedScriptIds.has(script.id)}
-                      onChange={() => toggleScriptSelection(script.id)}
-                      className="h-4 w-4"
-                    />
+                    <SelectRowBox row={script} id={script.id} selection={ticks} testId={`script-tags-select-${script.id}`} />
                   </label>
                 ))
               )}
@@ -437,7 +435,7 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
             <button
               type="button"
               onClick={handleBulkAssign}
-              disabled={selectedScriptIds.size === 0 || bulkTagIds.size === 0 || saving}
+              disabled={chosen.length === 0 || bulkTagIds.size === 0 || saving}
               className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -447,37 +445,21 @@ export default function ScriptTagManager({ tags: externalTags, scripts: external
         </div>
       </div>
 
-      {tagToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h3 className="text-lg font-semibold text-red-600">{t('scriptTagManager.deleteDialog.title')}</h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('scriptTagManager.deleteDialog.confirmPrefix')}{' '}
-              <span className="font-medium">{tagToDelete.name}</span>{' '}
-              {t('scriptTagManager.deleteDialog.confirmSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setTagToDelete(null)}
-                disabled={deleteLoading}
-                className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteTag}
-                disabled={deleteLoading}
-                className="inline-flex items-center gap-2 rounded-md bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-50"
-              >
-                {deleteLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                {t('common:actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={tagToDelete !== null}
+        onClose={() => setTagToDelete(null)}
+        onConfirm={() => void handleDeleteTag()}
+        title={t('scriptTagManager.deleteDialog.title')}
+        message={
+          <>
+            {t('scriptTagManager.deleteDialog.message', { name: tagToDelete?.name })}{' '}
+            {t('scriptTagManager.usedOn', { count: (tagToDelete && tagUsage[tagToDelete.id]) || 0 })}.
+          </>
+        }
+        confirmLabel={t('common:actions.delete')}
+        isLoading={deleteLoading}
+        confirmTestId="script-tag-delete-confirm"
+      />
     </div>
   );
 }

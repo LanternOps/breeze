@@ -98,7 +98,7 @@ describe('revokeClientFamilies (integration)', () => {
 
     const result = await revokeClientFamilies(clientId, { kind: 'partner', partnerId: partner.id });
 
-    expect(result).toEqual({ grants: 1, refreshTokens: 0 });
+    expect(result).toEqual({ grants: 1, refreshTokens: 0, affectedPeople: 1 });
     expect((await grantRow('grant-code-only'))?.revokedAt).not.toBeNull();
     // Grant marker is live — bearer auth would reject an already-minted JWT.
     expect(await isGrantRevoked('grant-code-only')).toBe(true);

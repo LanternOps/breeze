@@ -21,12 +21,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../services/invoiceEvents', () => ({ emitInvoiceEvent: vi.fn().mockResolvedValue(undefined) }));
 
 import { auditLogs, devices, users } from '../../db/schema';
+import { deviceQueryRoutes } from '../../routes/devices/query';
+import { deviceQueryCountsRoutes } from '../../routes/devices/queryCounts';
+import { deviceQueryExportRoutes } from '../../routes/devices/queryExport';
 import { invoiceSettingsRoutes } from '../../routes/invoices/settings';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { getAuditRetryQueueDepth, runWithAuditRequestTracking } from '../../services/auditService';
 import { authMiddleware } from '../../middleware/auth';
 import { resolveFallbackOrgId } from '../../services/auditFallbackOrg';
+import { READ_ONLY_POST_PATHS } from '../../services/auditFallbackReadPosts';
 import { createAccessToken } from '../../services/jwt';
 import type { AuthContext } from '../../middleware/auth';
 import { createOrganization, createPartner, createSite, setupTestEnvironment } from './db-utils';
@@ -46,9 +50,9 @@ const mwEnd = indexSource.indexOf('\n});', methodAt) + 2;
 if (helpersStart < 0 || helpersEnd < helpersStart || methodAt < 0) {
   throw new Error('index.ts layout changed: cannot locate the fallback audit middleware');
 }
-const fallbackAudit = new Function('writeAuditEvent', 'runWithAuditRequestTracking', 'resolveFallbackOrgId',
+const fallbackAudit = new Function('writeAuditEvent', 'runWithAuditRequestTracking', 'resolveFallbackOrgId', 'READ_ONLY_POST_PATHS',
   transpile(`${indexSource.slice(helpersStart, helpersEnd)}\nreturn ${indexSource.slice(mwStart, mwEnd)};`),
-)(writeAuditEvent, runWithAuditRequestTracking, resolveFallbackOrgId) as MiddlewareHandler;
+)(writeAuditEvent, runWithAuditRequestTracking, resolveFallbackOrgId, READ_ONLY_POST_PATHS) as MiddlewareHandler;
 
 // A mutating route that writes no audit of its own and whose org is not in
 // the URL — the shape of a partner-level config write (catalog, templates) or
@@ -61,6 +65,9 @@ function buildApp() {
   api.use('*', fallbackAudit);
   api.post('/catalog/__fallback-probe', authMiddleware, (c) => c.json({ data: { ok: true } }, 201));
   api.route('/software-inventory', softwareInventoryRemovalRoutes);
+  api.route('/devices', deviceQueryRoutes);
+  api.route('/devices', deviceQueryCountsRoutes);
+  api.route('/devices', deviceQueryExportRoutes);
   api.route('/', invoiceSettingsRoutes);
   return new Hono().route('/api/v1', api);
 }
@@ -299,5 +306,37 @@ describe('fallback audit rows that resolve no org (real database, breeze_app)', 
     await awaitAuditRows(read, 1);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect((await read()).map((row) => row.path)).toEqual([PROBE_PATH]);
+  });
+
+  it('writes no row for a device list query or its counts, and one for the export of the same list (#15634)', async () => {
+    const env = await setupTestEnvironment({
+      scope: 'organization',
+      rolePermissions: [{ resource: 'devices', action: 'read' }],
+    });
+    await seedDevice(env.organization.id);
+    const app = buildApp();
+    const query = { scope: { orgIds: [env.organization.id] }, class: 'agent', page: 1, pageSize: 25 };
+    // The export comes last: its row has landed, so an earlier one would have too.
+    for (const [path, body] of [
+      ['query', query],
+      ['query/counts', { query, counts: [{ key: 'all' }] }],
+      ['query/export', { query, columns: ['hostname'] }],
+    ] as const) {
+      const res = await app.request(`/api/v1/devices/${path}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+    }
+    const read = () => getTestDb()
+      .select({ action: auditLogs.action, path: sql<string>`${auditLogs.details}->>'path'` })
+      .from(auditLogs)
+      .where(eq(auditLogs.actorId, env.user.id));
+    await awaitAuditRows(read, 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await read()).toEqual([
+      { action: 'api.post.devices.query.export', path: '/api/v1/devices/query/export' },
+    ]);
   });
 });

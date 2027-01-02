@@ -249,6 +249,21 @@ describe('organizations list: archived organizations', () => {
     expect(screen.getByTestId('org-board-state-no-match')).toBeInTheDocument();
   });
 
+  it('after a restore without an answer, the next one waits until the organizations are read again', async () => {
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG, DRAINING_ORG], onRestore: () => ({ body: null, status: 502 }) });
+    await open('#filter=archived');
+    const late = holdAnswers((url) => url.startsWith('/orgs/organizations?') && !ofArchive(url));
+    fireEvent.click(desktop().getByTestId(`org-board-menu-${ARCHIVED_ORG.id}`));
+    fireEvent.click(screen.getByTestId(`org-board-action-restore-${ARCHIVED_ORG.id}`));
+    await flush(400);
+    // An older answer would take the next restored organization out of the list again.
+    const next = () => screen.getByTestId(`org-board-action-restore-${DRAINING_ORG.id}`);
+    fireEvent.click(desktop().getByTestId(`org-board-menu-${DRAINING_ORG.id}`));
+    expect(next()).toHaveAttribute('aria-disabled', 'true');
+    await late.release();
+    expect(next()).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('a new search does not say "no match" before the archive was asked', async () => {
     mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG] });
     await open('#filter=archived&q=nobody');

@@ -4,6 +4,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { Drawer } from '../shared/Drawer';
 import { AuditCorrectionMark, useAuditCorrectionText } from './AuditCorrectionMark';
+import { AuditOrganization } from './AuditOrganization';
 import { AuditResultChip } from './AuditResultChip';
 
 export type AuditActionResult = 'success' | 'failure' | 'denied' | 'dispatched';
@@ -17,6 +18,10 @@ export type AuditCorrection = {
 
 export type AuditLogEntry = {
   id: string;
+  /** Null on an entry without an organization; absent when the answer does not say whose it is. */
+  orgId?: string | null;
+  /** Beside a null `orgId`: of the whole partner, or of the platform itself. An older server does not say. */
+  scope?: 'partner' | 'platform';
   timestamp: string;
   action: string;
   resource: string;
@@ -118,6 +123,12 @@ export default function AuditLogDetail({ entry, isOpen, onClose, onOpenEntry, ti
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.timestamp')}</span>{' '}
               {formatDateTime(entry.timestamp, { timeZone: timezone })}
             </p>
+            {entry.orgId !== undefined && (
+              <p data-testid="audit-detail-organization" className="wrap-break-word">
+                <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.organization')}</span>{' '}
+                <AuditOrganization orgId={entry.orgId} scope={entry.scope} />
+              </p>
+            )}
             <p>
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.action')}</span>{' '}
               {formatAuditAction(entry.action)}{' '}
@@ -125,7 +136,8 @@ export default function AuditLogDetail({ entry, isOpen, onClose, onOpenEntry, ti
             </p>
             <p data-testid="audit-detail-result">
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.result')}</span>{' '}
-              <AuditResultChip result={entry.result} />
+              {/* The stored `failure` of a correcting entry is about the entry it corrects. */}
+              {corrects ? correctionText.label(corrects.outcome) : <AuditResultChip result={entry.result} />}
             </p>
             <p>
               <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.resource')}</span> {entry.resource}{' '}

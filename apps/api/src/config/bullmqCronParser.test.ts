@@ -9,6 +9,9 @@ import { describe, expect, it } from 'vitest';
  * cron-parser 5 API, the same change BullMQ 6 made, and a pnpm override supplies
  * the version. Delete the patch, the override and this file with the BullMQ 6
  * upgrade (#10016).
+ *
+ * The patch also carries a fix for connections that are closed while they start:
+ * see bullmqCloseWhileStarting.test.ts.
  */
 const FIRST_FIXED = '5.10.1';
 

@@ -2,17 +2,21 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PsaConnectionsPage from './PsaConnectionsPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { isOff, psaEdit, psaRow, psaRowAction } from './psaListTestKit';
 
-// `useAuthStore` is a zustand selector hook; the page reads only
-// `user.canManagePartnerWide` from it (epic #2135 ownerScope gate).
-const authUser: { canManagePartnerWide?: boolean } = {};
+// The page reads `user.canManagePartnerWide` (epic #2135 ownerScope gate), the lists read whose settings they use.
+const signIn = (canManagePartnerWide?: boolean) =>
+  useAuthStore.setState({ user: { id: 'u1', canManagePartnerWide } as never, preferencesUnread: false });
+beforeEach(() => {
+  signIn();
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/integrations/psa');
+});
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn(),
-  resolveApiOrigin: vi.fn(() => 'https://us.2breeze.app'),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authUser }),
 }));
 
 // Default: org scope, so the ownerScope selector stays hidden and every
@@ -20,6 +24,7 @@ vi.mock('../../stores/auth', () => ({
 const jwtClaims: { scope?: string; partnerId?: string | null } = { scope: 'organization', partnerId: null };
 vi.mock('@/lib/authScope', () => ({
   getJwtClaims: () => jwtClaims,
+  useJwtClaims: () => ({ status: 'resolved', claims: jwtClaims }),
 }));
 
 // The page reads its create-time ownerScope default from the shared hook
@@ -78,7 +83,7 @@ function installFetchRouter(routes: Record<string, unknown>, recorded: RecordedR
       return makeResponse(routes[key]);
     }
     if (url.startsWith('/psa/tickets')) {
-      return makeResponse({ data: [] });
+      return makeResponse({ data: [], pagination: { total: 0 } });
     }
     throw new Error(`Unexpected fetchWithAuth call: ${key}`);
   });
@@ -109,7 +114,8 @@ describe('PsaConnectionsPage alert tickets', () => {
         'GET /psa/connections': {
           data: [{ id: 'c-1', provider: 'connectwise', name: 'CW Prod', status: 'active' }],
         },
-        'GET /psa/tickets?limit=25': {
+        'GET /psa/tickets?page=1&limit=50&includeCounts=true': {
+          pagination: { total: 1 },
           data: [{
             id: 'm-1',
             psaId: 'c-1',
@@ -130,9 +136,9 @@ describe('PsaConnectionsPage alert tickets', () => {
 
     render(<PsaConnectionsPage />);
 
-    const ticketLink = await screen.findByRole('link', { name: 'CW-8841' });
-    expect(screen.getByText('CW Prod')).toBeInTheDocument();
-    expect(within(ticketLink.closest('tr') as HTMLElement).getByText('ConnectWise')).toBeInTheDocument();
+    const ticket = await psaRow('CW-8841');
+    expect(await psaRow('CW Prod')).toBeInTheDocument();
+    expect(within(ticket).getByText('ConnectWise')).toBeInTheDocument();
   });
 
   it('says that the tickets could not be read, not that there are none, and reads them again on Retry', async () => {
@@ -144,8 +150,8 @@ describe('PsaConnectionsPage alert tickets', () => {
 
     render(<PsaConnectionsPage />);
 
-    const retry = await screen.findByTestId('psa-tickets-error-retry');
-    expect(screen.getByText('CW Prod')).toBeInTheDocument();
+    const retry = await screen.findByTestId('psa-tickets-state-retry');
+    expect(await psaRow('CW Prod')).toBeInTheDocument();
     expect(screen.queryByText('No PSA tickets')).toBeNull();
     fail = false;
     fireEvent.click(retry);
@@ -168,7 +174,7 @@ describe('PsaConnectionsPage alert tickets', () => {
       'POST /psa/connections/c1/test': { success: true, message: 'Credentials verified', warning: 'not resumed' },
     }, []);
     render(<PsaConnectionsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }));
+    fireEvent.click(await psaEdit());
     fireEvent.click(await screen.findByTestId('psa-test-connection'));
     expect(await screen.findByTestId('psa-test-warning')).toHaveTextContent(/alert tickets are still paused/i);
   });
@@ -260,7 +266,7 @@ describe('PsaConnectionsPage round-trip contract', () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
 
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
 
     // Prefill comes from the nested server response, not flat fields.
     const nameInput = await screen.findByLabelText(/connection name/i);
@@ -283,10 +289,6 @@ describe('PsaConnectionsPage round-trip contract', () => {
     expect(request.method).toBe('PATCH');
     expect(request.body).toEqual({
       name: 'Renamed',
-      credentials: {
-        baseUrl: 'https://acme.atlassian.net',
-        username: 'admin@acme.com',
-      },
       // #9947: stored sync keys are neither echoed back nor overwritten — the
       // server-side PATCH merge keeps whatever is already stored.
       settings: {
@@ -297,9 +299,7 @@ describe('PsaConnectionsPage round-trip contract', () => {
     // the server-side merge keeps the stored values.
     const body = request.body as Record<string, unknown>;
     expect(body).not.toHaveProperty('provider');
-    expect(body.credentials).not.toHaveProperty('apiToken');
-    expect(body.credentials).not.toHaveProperty('password');
-    expect(body.credentials).not.toHaveProperty('clientSecret');
+    expect(body).not.toHaveProperty('credentials');
   });
 
   it('renders the ConnectWise-specific credential fields and nests them in the payload', async () => {
@@ -369,7 +369,7 @@ describe('PsaConnectionsPage round-trip contract', () => {
     const user = userEvent.setup();
     render(<PsaConnectionsPage />);
 
-    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await user.click(await psaEdit());
 
     const testButton = await screen.findByTestId('psa-test-connection');
     expect(testButton).toBeEnabled();
@@ -392,7 +392,7 @@ describe('PsaConnectionsPage round-trip contract', () => {
       // Restore the org-scope default the rest of the file assumes.
       jwtClaims.scope = 'organization';
       jwtClaims.partnerId = null;
-      delete authUser.canManagePartnerWide;
+      signIn();
       ownerScopeState.isPartnerScope = false;
       ownerScopeState.defaultOwnerScope = 'organization';
       orgStoreState.organizations = [];
@@ -402,7 +402,7 @@ describe('PsaConnectionsPage round-trip contract', () => {
     function asPartnerAdmin() {
       jwtClaims.scope = 'partner';
       jwtClaims.partnerId = 'p-1';
-      authUser.canManagePartnerWide = true;
+      signIn(true);
       ownerScopeState.isPartnerScope = true;
       ownerScopeState.defaultOwnerScope = 'partner';
     }
@@ -422,8 +422,8 @@ describe('PsaConnectionsPage round-trip contract', () => {
 
       render(<PsaConnectionsPage />);
 
-      await screen.findByText('MSP Jira');
-      expect(screen.getAllByTestId('partner-wide-badge')).toHaveLength(1);
+      expect(within(await psaRow('MSP Jira')).getByTestId('partner-wide-badge')).toBeInTheDocument();
+      expect(within(await psaRow('Customer Zendesk')).queryByTestId('partner-wide-badge')).toBeNull();
     });
 
     it('hides the ownerScope selector for an org-scope user', async () => {
@@ -558,7 +558,7 @@ describe('PsaConnectionsPage round-trip contract', () => {
       // the server's new 403 as an error toast.
       jwtClaims.scope = 'partner';
       jwtClaims.partnerId = 'p-1';
-      authUser.canManagePartnerWide = false;
+      signIn(false);
       ownerScopeState.isPartnerScope = true;
       installFetchRouter(
         {
@@ -571,16 +571,16 @@ describe('PsaConnectionsPage round-trip contract', () => {
 
       render(<PsaConnectionsPage />);
 
-      await screen.findByText('MSP Jira');
-      expect(screen.getByTestId('psa-connection-edit')).toBeDisabled();
-      expect(screen.getByTestId('psa-connection-toggle')).toBeDisabled();
-      expect(screen.getByTestId('psa-connection-delete')).toBeDisabled();
+      const row = await psaRow('MSP Jira');
+      expect(isOff(psaRowAction(row, 'Edit'))).toBe(true);
+      expect(isOff(psaRowAction(row, 'Pause'))).toBe(true);
+      expect(isOff(psaRowAction(row, 'Delete'))).toBe(true);
     });
 
     it('leaves row actions enabled on an ORG-owned row for the same restricted user', async () => {
       jwtClaims.scope = 'partner';
       jwtClaims.partnerId = 'p-1';
-      authUser.canManagePartnerWide = false;
+      signIn(false);
       ownerScopeState.isPartnerScope = true;
       installFetchRouter(
         {
@@ -593,9 +593,11 @@ describe('PsaConnectionsPage round-trip contract', () => {
 
       render(<PsaConnectionsPage />);
 
-      await screen.findByText('Customer Zendesk');
-      expect(screen.getByTestId('psa-connection-edit')).toBeEnabled();
-      expect(screen.getByTestId('psa-connection-delete')).toBeEnabled();
+      const row = await psaRow('Customer Zendesk');
+      expect(psaRowAction(row, 'Edit')).not.toBeNull();
+      expect(isOff(psaRowAction(row, 'Edit'))).toBe(false);
+      expect(psaRowAction(row, 'Delete')).not.toBeNull();
+      expect(isOff(psaRowAction(row, 'Delete'))).toBe(false);
     });
 
     it('leaves row actions enabled on a partner-wide row for a FULL partner admin', async () => {
@@ -611,15 +613,17 @@ describe('PsaConnectionsPage round-trip contract', () => {
 
       render(<PsaConnectionsPage />);
 
-      await screen.findByText('MSP Jira');
-      expect(screen.getByTestId('psa-connection-edit')).toBeEnabled();
-      expect(screen.getByTestId('psa-connection-delete')).toBeEnabled();
+      const row = await psaRow('MSP Jira');
+      expect(psaRowAction(row, 'Edit')).not.toBeNull();
+      expect(isOff(psaRowAction(row, 'Edit'))).toBe(false);
+      expect(psaRowAction(row, 'Delete')).not.toBeNull();
+      expect(isOff(psaRowAction(row, 'Delete'))).toBe(false);
     });
 
     it('hides the selector for a partner user without the partner-wide capability', async () => {
       jwtClaims.scope = 'partner';
       jwtClaims.partnerId = 'p-1';
-      authUser.canManagePartnerWide = false;
+      signIn(false);
       ownerScopeState.isPartnerScope = true;
       ownerScopeState.defaultOwnerScope = 'partner';
       installFetchRouter({ 'GET /psa/connections': { data: [] } }, []);
@@ -644,8 +648,8 @@ describe('PsaConnectionsPage round-trip contract', () => {
 
     render(<PsaConnectionsPage />);
 
-    await screen.findByRole('button', { name: /^edit$/i });
-    expect(screen.queryByRole('button', { name: /sync now/i })).toBeNull();
+    await psaEdit();
+    expect(psaRowAction(await psaRow('Primary'), 'Sync now')).toBeNull();
   });
   it('does not promise ticket sync in the page copy or the connection form (#9655)', async () => {
     const user = userEvent.setup();
@@ -690,7 +694,7 @@ describe('PsaConnectionsPage alert ticketing card mount', () => {
     ownerScopeState.isPartnerScope = true;
     installFetchRouter({ 'GET /psa/connections': { data: connections } }, []);
     render(<PsaConnectionsPage />);
-    await screen.findByText('MSP Jira');
+    await psaRow('MSP Jira');
     expect(screen.getByTestId('alert-ticketing-card-cw-partner')).toBeInTheDocument();
     expect(screen.queryByTestId('alert-ticketing-card-cw-org')).toBeNull();
     expect(screen.queryByTestId('alert-ticketing-card-jira-partner')).toBeNull();
@@ -700,7 +704,7 @@ describe('PsaConnectionsPage alert ticketing card mount', () => {
     ownerScopeState.isPartnerScope = false;
     installFetchRouter({ 'GET /psa/connections': { data: connections } }, []);
     render(<PsaConnectionsPage />);
-    await screen.findByText('MSP Jira');
+    await psaRow('MSP Jira');
     expect(screen.queryByTestId('alert-ticketing-card-cw-partner')).toBeNull();
   });
 });

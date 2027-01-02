@@ -2,6 +2,7 @@ import { useRecordPageContext } from '@/hooks/useRecordPageContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { createStore } from 'zustand/vanilla';
 import { cn } from '@/lib/utils';
 import { customerTicketNumber, type TicketTemplateVars } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -44,7 +45,7 @@ import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { onTimerChanged, onBillingChanged } from '../../lib/timerActions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { usePageItemName } from '../layout/usePageItemName';
+import { useOpenedRecord } from '../layout/usePageItemName';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 
 interface Props {
@@ -107,7 +108,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const [callerRevision, setCallerRevision] = useState(0);
   // The focus view and the standalone page name the browser tab; an embedded
   // preview must not relabel its host page.
-  usePageItemName((namesPage ?? expanded) && ticket ? [ticket.internalNumber, ticket.subject].filter(Boolean).join(' ') : undefined);
+  useOpenedRecord((namesPage ?? expanded) && ticket ? {
+    path: `/tickets/${ticket.id}`,
+    title: t('pages:titles.ticketsDetail'),
+    name: [ticket.internalNumber, ticket.subject].filter(Boolean).join(' '),
+    orgId: ticket.orgId,
+  } : null);
   useRecordPageContext(ticket ? { kind: 'ticket', id: ticket.id, orgId: ticket.orgId, label: [ticket.internalNumber ?? ticket.id.slice(0, 8), ticket.subject].filter(Boolean).join(' ') } : null);
   const [loading, setLoading] = useState(true);
   /** Why there is no ticket to show. */
@@ -115,9 +121,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   /** The ticket on screen could not be read again. */
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [resolveOpen, setResolveOpen] = useState(false);
-  const [resolutionNote, setResolutionNote] = useState('');
+  // What is typed in the resolve and pending forms. Only the open form subscribes,
+  // so a key does not render the thread; kept here because it outlives the form
+  // (Cancel keeps the note, and so does a reload that takes the ticket away).
+  const [resolutionNote] = useState(() => createStore(() => ''));
+  const [pendingReason] = useState(() => createStore(() => ''));
   const [pendingOpen, setPendingOpen] = useState<'pending' | 'on_hold' | null>(null);
-  const [pendingReason, setPendingReason] = useState('');
   // When the user picks a custom-status row (config path), its id is stashed so
   // the gated resolve/pending POST sends {statusId}; null means the core path.
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null);
@@ -393,9 +402,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   useEffect(() => {
     setTicket(null);
     setResolveOpen(false);
-    setResolutionNote('');
+    resolutionNote.setState('');
     setPendingOpen(null);
-    setPendingReason('');
+    pendingReason.setState('');
     setPendingStatusId(null);
     setResolveDraftId(null);
     setDeleteOpen(false);
@@ -412,7 +421,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       if (!formOpenWhenLeavingRef.current || saving.has(ticketId)) return;
       showToast({ type: 'warning', message: stableT('ticketWorkbench.toast.statusChangeNotSaved') });
     };
-  }, [ticketId, stableT]);
+  }, [ticketId, stableT, resolutionNote, pendingReason]);
 
   // Opens the resolve form and, when an active `resolution_note` AI draft
   // exists, prefills the note field from it and remembers its id so
@@ -428,9 +437,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     const draft = aiDraftsRef.current.find((d) => d.kind === 'resolution_note');
     setResolveDraftId(draft ? draft.id : null);
     if (draft) {
-      setResolutionNote((prev) => (prev.trim() ? prev : draft.content));
+      resolutionNote.setState((prev) => (prev.trim() ? prev : draft.content));
     }
-  }, [aiDraftsRef, setFocusTab]);
+  }, [aiDraftsRef, resolutionNote, setFocusTab]);
 
   // Page-level `e` shortcut: open the inline resolve form (UI brief: `e` opens
   // the resolution-note form). The token a fresh workbench mounts with is an
@@ -697,9 +706,9 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // ActionError's status to tell a draft-related 409 apart from any other
   // resolve failure — `mutate` swallows that down to a bare boolean.
   const submitResolve = useCallback(async () => {
-    if (!resolutionNote.trim()) return;
+    const note = resolutionNote.getState().trim();
+    if (!note) return;
     const target = pendingStatusId ? { statusId: pendingStatusId } : { status: 'resolved' as const };
-    const note = resolutionNote.trim();
     const body = { ...target, resolutionNote: note, ...(resolveDraftId ? { aiDraftId: resolveDraftId } : {}) };
     const saving = savingStatusRef.current;
     saving.add(ticketId);
@@ -746,14 +755,14 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     if (resolveDraftId) setAiDrafts((prev) => prev.filter((d) => d.id !== resolveDraftId));
     if (!stillOpen) return; // the form on screen is the next ticket's
     setResolveOpen(false);
-    setResolutionNote('');
+    resolutionNote.setState('');
     setPendingStatusId(null);
     setResolveDraftId(null);
   }, [afterMutation, config, pendingStatusId, refetchAiDrafts, resolutionNote, resolveDraftId, resolveToast, runAction, setAiDrafts, t, ticketId]);
 
   const submitPending = useCallback(async () => {
     if (!pendingOpen) return;
-    const reason = pendingReason.trim();
+    const reason = pendingReason.getState().trim();
     const target = pendingStatusId ? { statusId: pendingStatusId } : { status: pendingOpen };
     const saving = savingStatusRef.current;
     saving.add(ticketId);
@@ -762,7 +771,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     if (!ok) return; // keep the form open and the typed reason intact on failure
     if (currentTicketIdRef.current !== ticketId) return; // the form on screen is the next ticket's
     setPendingOpen(null);
-    setPendingReason('');
+    pendingReason.setState('');
     setPendingStatusId(null);
   }, [mutate, pendingOpen, pendingReason, pendingStatusId, t, ticketId]);
 
@@ -999,7 +1008,6 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             resolve={{
               open: resolveOpen,
               note: resolutionNote,
-              setNote: setResolutionNote,
               noteRef: resolveNoteRef,
               onCancel: () => { setResolveOpen(false); setPendingStatusId(null); },
               onSubmit: () => void submitResolve(),
@@ -1007,8 +1015,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             pending={{
               open: pendingOpen,
               reason: pendingReason,
-              setReason: setPendingReason,
-              onCancel: () => { setPendingOpen(null); setPendingReason(''); setPendingStatusId(null); },
+              onCancel: () => { setPendingOpen(null); pendingReason.setState(''); setPendingStatusId(null); },
               onSubmit: () => void submitPending(),
             }}
             checklistConfirm={checklistConfirm}

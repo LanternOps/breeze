@@ -6,7 +6,8 @@ import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
 import { isolationUpgradeFloorRefusal } from './networkIsolation/upgradeFloor';
 import { agentOsFloorRefusal, commandOsFloorComponent } from './agentOsFloorCommands';
-import { type DR_RUN_STOPPED, drRunDeliveryRefusal, needsDrRunCheck, type REHEARSAL_NOT_SUPPORTED } from './drRehearsalDelivery';
+import type { RemovalRule } from './softwarePolicyService';
+import { DR_COMMAND_TOO_LATE, DR_COMMAND_TOO_LATE_MESSAGE, type DR_RUN_STOPPED, drRunDeliveryRefusal, needsDrRunCheck, type REHEARSAL_NOT_SUPPORTED } from './drRehearsalDelivery';
 import type { OsFloorHoldReason } from './agentOsFloor';
 import {
   commandStoredAsCancelled,
@@ -28,12 +29,14 @@ import { DRAIN_CLAIM_TYPE_ALLOWLIST } from './drainClaimAllowlist';
 import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibility';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { ALL_PATCHES_LEFT_OUT_BY_DECISION } from './patchDecisionLeftOut';
+import { claimOrder } from './commandOlderInFlight';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
 import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
 import type { UserPermissions } from './permissions';
 import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
 import { threatRestoreDeliveryCancel, THREAT_RESTORE_NOT_SUPPORTED_CANCEL_REASON } from './threatActions';
+import { deploymentIdOfInstall, lockInstallRowsOfCommands } from './softwareInstallRowLock';
 import {
   AUTHORIZATION_REVOKED_REASON,
   loadSubjectAuthorities,
@@ -101,6 +104,8 @@ export type ClaimCancelReason =
    * (services/softwareUninstallRevalidation.ts).
    */
   | 'removal_no_longer_applies'
+  /** The deployment an install belongs to was cancelled for the device (services/softwareInstallRevalidation.ts). */
+  | 'deployment_cancelled'
   /**
    * #12321: the row carries the server-only BitLocker-suspend key without the
    * server's say-so: not marked `bitlocker_suspend`, not a restart, or the
@@ -138,6 +143,8 @@ export type ClaimCancelReason =
   | typeof REHEARSAL_NOT_SUPPORTED
   /** A restore command of a DR run that a person stopped (same module). */
   | typeof DR_RUN_STOPPED
+  /** A restore of a DR run that its device did not collect in time (services/drRehearsalDelivery.ts). */
+  | typeof DR_COMMAND_TOO_LATE
   /** The row carries its own absolute expiry and it has passed. */
   | 'expired'
   /** A type that REQUIRES revalidation had none registered — fail closed. */
@@ -158,6 +165,12 @@ export type ClaimCancelReason =
 /** Why a claim candidate was withheld this heartbeat but left `pending`. */
 export type ClaimHoldReason =
   | 'held_maintenance_suppression'
+  /** The end of an elevation that waits for another one on the device (services/pamCleanupHold.ts). */
+  | 'held_other_elevation_open'
+  /** A new elevation that waits for the end of another one on its way to the device (services/pamCleanupHold.ts). */
+  | 'held_cleanup_first'
+  /** An install of a patch run whose site has no free place for it (services/patchSiteInstalls.ts). */
+  | 'held_site_installs'
   /** A feature-gated type whose feature is currently dark; recoverable when re-enabled. */
   | 'held_feature_disabled'
   | 'power_state_barrier'
@@ -173,7 +186,13 @@ export type ClaimHoldReason =
    * #15086: an older command of its group may still be on its way to the agent
    * (services/commandOlderInFlight.ts). Only a claim asks for it, never a reconcile re-send.
    */
-  | 'behind_older_command';
+  | 'behind_older_command'
+  /**
+   * An install the claim would cancel, whose deployment result row another
+   * transaction holds. The claim holds the command, so it may not wait for the
+   * row ({@link holdInstallsWithBusyRow}). Judged again at the next claim.
+   */
+  | 'install_row_busy';
 
 /**
  * The device facts claim-time eligibility needs. Deliberately NOT carrying a
@@ -361,7 +380,8 @@ export type TypeHoldRow = {
   payload: unknown;
   createdBy: string | null;
 };
-export type TypeHold = (row: TypeHoldRow) => Promise<boolean>;
+/** `true` holds for maintenance; another reason is named. */
+export type TypeHold = (row: TypeHoldRow) => Promise<boolean | ClaimHoldReason>;
 
 export const typeHolds: Record<string, TypeHold> = {};
 
@@ -405,8 +425,24 @@ export type CommandRevalidationRow = {
   /** What each software policy removes from the device, by policy id, shared the same way (softwareUninstallRevalidation.ts). */
   policyRemovalsOnDevice?: Map<string, Promise<PolicyRemovals | null>>;
 };
-/** The titles (trimmed, lower case) a policy removes from a device now, and whether a rule limits a title to some versions. */
-export type PolicyRemovals = { titles: ReadonlyArray<{ name: string; version: string }>; versionLimited: (name: string) => boolean };
+/**
+ * What a policy removes from a device now. `rule` is the rule that made the
+ * finding behind the uninstall, null when no rule names the title, undefined
+ * for a command from before commands named one. `vendor` and `catalogId` say
+ * which copy the uninstall is for, and count with `rule`. All texts are trimmed
+ * and folded (the name with `foldRuleName`), except those of the rule.
+ */
+export type PolicyRemovals = {
+  stillRemoves: (uninstall: {
+    name: string;
+    version: string;
+    vendor: string;
+    catalogId: string;
+    rule: RemovalRule | null | undefined;
+  }) => boolean;
+  /** Whether a title that is still removed has to wait first, as the policy, its rules and the finding are now. */
+  mustWait: PolicyRemovals['stillRemoves'];
+};
 /** `permissions` null: no membership to judge the requester on. */
 export type RequesterOnDevice = { orgId: string; siteId: string; permissions: UserPermissions | null };
 
@@ -530,6 +566,7 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // (services/deviceActionCommandRevalidation.ts). A lost registration cancels
   // rather than delivering on stale authority.
   'reboot',
+  'cancel_reboot',
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',
@@ -543,6 +580,9 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
   'repair_package',
   'verify_packages',
+  // An elevation goes out only while it is still wanted and inside its window
+  // (services/pamApplyRevalidation.ts).
+  'pam_apply_v2',
   // #15470: a CIS fix waits for its device for days (deviceActionCommandRevalidation.ts).
   'apply_cis_remediation',
 ]);
@@ -713,7 +753,7 @@ export async function prepareCommandRevalidations(
         inArray(deviceCommands.type, types),
       ),
     )
-    .orderBy(deviceCommands.createdAt)
+    .orderBy(...claimOrder()) // as the claim, so that both take the same rows first
     .limit(PREPARE_ROW_LIMIT));
   if (rows.length === 0) return NO_PREPARATION;
 
@@ -785,6 +825,7 @@ export async function revalidateCommandForDelivery(
     if (refusal) return refusal;
   }
   const drRunRefusal = await drRunDeliveryRefusal(reader, row);
+  if (drRunRefusal === DR_COMMAND_TOO_LATE) return { cancel: drRunRefusal, detail: {}, error: DR_COMMAND_TOO_LATE_MESSAGE };
   if (drRunRefusal) return drRunRefusal;
   const revalidate = commandRevalidations[row.type];
   if (!revalidate) {
@@ -840,6 +881,28 @@ export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId
     )) as unknown as Array<{ active: boolean | null }>;
     return rows[0]?.active === true;
   });
+}
+
+/**
+ * A cancel of an install also ends its deployment result row. The order is row,
+ * then command, and the claim already holds the command, so it takes the rows
+ * without waiting, before it writes anything. An install whose row is busy moves
+ * from `cancelled` to `held` and stays `pending`, untouched. The locks last
+ * until the claim's transaction ends, so the cancel below never waits either.
+ */
+async function holdInstallsWithBusyRow(
+  tx: Tx,
+  rows: readonly ClaimCandidate[],
+  cancelled: ClaimCancellation[],
+  held: ClaimPartition['held'],
+): Promise<void> {
+  const refused = new Set(cancelled.map(({ id }) => id));
+  const installs = rows.filter((row) => refused.has(row.id) && deploymentIdOfInstall(row) !== null);
+  if (installs.length === 0) return;
+  const locks = await lockInstallRowsOfCommands(tx, installs.map(({ id }) => id), { skipLocked: true });
+  const isBusy = ({ id }: { id: string }) => locks.get(id)?.kind === 'busy';
+  held.push(...cancelled.filter(isBusy).map(({ id }) => ({ id, reason: 'install_row_busy' as const })));
+  cancelled.splice(0, cancelled.length, ...cancelled.filter((c) => !isBusy(c)));
 }
 
 /**
@@ -1207,7 +1270,7 @@ export async function partitionClaimable(
 
     const hold = typeHolds[row.type];
     if (hold) {
-      let holdIt: boolean;
+      let holdIt: boolean | ClaimHoldReason;
       try {
         // A hold reads the maintenance window through the ambient `db`, so it
         // runs in its own savepoint with the ambient executor rebound to that
@@ -1243,13 +1306,16 @@ export async function partitionClaimable(
         continue;
       }
       if (holdIt) {
-        held.push({ id: row.id, reason: 'held_maintenance_suppression' });
+        held.push({ id: row.id, reason: holdIt === true ? 'held_maintenance_suppression' : holdIt });
         continue;
       }
     }
 
     claimable.push(row);
   }
+
+  // Before the order rule, which must know what really ends here.
+  await holdInstallsWithBusyRow(tx, rows, cancelled, held);
 
   // Before the barrier: a command that waits does not go out, so it must not
   // keep a restart waiting.

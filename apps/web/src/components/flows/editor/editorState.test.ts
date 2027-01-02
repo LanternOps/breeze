@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { compileFlowForm, sameFlowDocument, type FlowFormValues } from '@breeze/shared';
+import type { FlowPrefill } from '@/lib/flowPrefill';
 import {
   documentToText,
   editorFromDocument,
+  editorFromText,
   editorFromValues,
+  flowValuesFromPrefill,
+  hashWithTab,
   isEditableStatus,
   newFlowValues,
+  stepsToShow,
   parseDocumentText,
   withFormValues,
   withSavedDocument,
@@ -147,5 +152,63 @@ describe('editorState', () => {
       const typed = withFormValues(state, { ...formValues, name: 'Typed meanwhile' });
       expect(withSavedDocument(typed, sent, savedWithIds())).toBe(typed);
     });
+  });
+});
+
+describe('the choice of a run dialog (#15671)', () => {
+  const prefill: FlowPrefill = {
+    owner: { scope: 'organization', orgId: 'org-1' },
+    script: { id: SCRIPT, name: 'Clean' },
+    target: { type: 'devices', items: [{ id: 'd1', name: 'PC-01' }, { id: 'd2', name: 'PC-02' }] },
+    flowName: 'Clean on 2 devices',
+    from: '/devices',
+  };
+
+  it('fills a new flow with it: every night in the given time zone, offline devices wait', () => {
+    expect(flowValuesFromPrefill({ ...prefill, parameters: { days: 7 }, runAs: 'user' }, 'Asia/Tokyo')).toEqual({
+      ...newFlowValues('Asia/Tokyo'),
+      name: 'Clean on 2 devices',
+      target: { kind: 'target', target: { type: 'devices', deviceIds: ['d1', 'd2'] } },
+      actions: [{ type: 'run_script', scriptId: SCRIPT, parameters: { days: 7 }, runAs: 'user', whenOffline: 'queue' }],
+    });
+  });
+
+  it('writes no identity and no parameters that the dialog did not give', () => {
+    const [action] = flowValuesFromPrefill({ ...prefill, parameters: {} }, 'UTC').actions;
+    expect(action).toEqual({ type: 'run_script', scriptId: SCRIPT, whenOffline: 'queue' });
+  });
+
+  it('names groups, and chooses nothing for an empty list', () => {
+    expect(flowValuesFromPrefill({ ...prefill, target: { type: 'groups', items: [{ id: 'g1', name: 'Kiosks' }] } }, 'UTC').target)
+      .toEqual({ kind: 'target', target: { type: 'groups', groupIds: ['g1'] } });
+    expect(flowValuesFromPrefill({ ...prefill, target: { type: 'devices', items: [] } }, 'UTC').target).toEqual({ kind: 'unset' });
+  });
+
+  it('a stored text opens as it was typed: in the form, locked, or not JSON', () => {
+    const shaped = JSON.stringify(compileFlowForm(formValues));
+    expect(editorFromText(shaped)).toMatchObject({ text: shaped, formLocked: null, formValues });
+    const other = JSON.stringify({ ...compileFlowForm(formValues), limits: { monthlyRuns: 5 } });
+    expect(editorFromText(other)).toMatchObject({ text: other, formValues: null });
+    expect(editorFromText('{ "name": ')).toEqual({ text: '{ "name": ', formValues: null, formLocked: 'invalid_document', formText: null });
+  });
+
+  it('changes the tab in the address and keeps its other keys', () => {
+    expect(hashWithTab('', 'document')).toBe('#document');
+    expect(hashWithTab('#form', 'document')).toBe('#document');
+    expect(hashWithTab('#from=@ab', 'document')).toBe('#document&from=@ab');
+    expect(hashWithTab('#document&from=@ab', 'form')).toBe('#form&from=@ab');
+  });
+});
+
+describe('stepsToShow', () => {
+  it('takes only objects with a tool, and leaves out what a list cannot print', () => {
+    expect(stepsToShow({ steps: [null, 3, 'x', [], { id: 'a' }, { tool: 1 }, { id: {}, tool: 'notify', input: null, when: {}, forEach: {}, timeoutSec: 'x' }] }))
+      .toEqual([{ id: '1', tool: 'notify', input: {} }]);
+    for (const doc of [null, 3, [], {}, { steps: null }, { steps: {} }]) expect(stepsToShow(doc)).toEqual([]);
+  });
+
+  it('keeps a whole step as it is', () => {
+    const step = { id: 'a', tool: 'run_script', input: { scriptId: 's' }, when: 'x', forEach: { items: 'y' }, timeoutSec: 5, approval: 'default' };
+    expect(stepsToShow({ steps: [step] })).toEqual([step]);
   });
 });

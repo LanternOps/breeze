@@ -11,7 +11,7 @@ import type { ParkedDeviceRow } from './UnassignedDevicesPage';
 import '../../lib/i18n';
 
 /** The largest batch POST /pre-assignment/devices/assign-bulk accepts. */
-export const MAX_BATCH = 50;
+const MAX_BATCH = 50;
 
 const LIST_ID = 'devices.unassigned';
 const DEFAULT_COLUMNS = ['hostname', 'os', 'serial', 'mac', 'deployKey', 'parkedAt', 'lastSeen'];
@@ -25,6 +25,8 @@ const timeOf = (value: string | null): number | null => {
 export interface UnassignedDevicesListProps {
   /** Every device waiting in the holding area (GET /pre-assignment/devices). */
   devices: ParkedDeviceRow[];
+  /** The deploy key the devices are narrowed to; null for all. */
+  keyName?: string | null;
   loading: boolean;
   loadError: string | null;
   onRefresh(): void;
@@ -44,7 +46,7 @@ export interface UnassignedDevicesListProps {
  * whole holding area is at most 50 devices, so the list sorts and pages it in
  * the browser.
  */
-export function UnassignedDevicesList({ devices, loading, loadError, onRefresh, onAssign, onAssignBatch, deployKeysHref }: UnassignedDevicesListProps) {
+export function UnassignedDevicesList({ devices, keyName = null, loading, loadError, onRefresh, onAssign, onAssignBatch, deployKeysHref }: UnassignedDevicesListProps) {
   const { t } = useTranslation('devices');
   const never = t('unassignedDevices.never');
 
@@ -63,7 +65,7 @@ export function UnassignedDevicesList({ devices, loading, loadError, onRefresh, 
   }, [t, never, deployKeysHref]);
 
   // No `permission` on either action: who may assign is the holding-area routes' rule
-  // (the read above already answered 403 to anyone else), as on the page table.
+  // (the read above already answered 403 to anyone else).
   const actions = useMemo<ObjectAction<ParkedDeviceRow, unknown>[]>(() => [
     {
       id: 'assign',
@@ -122,7 +124,9 @@ export function UnassignedDevicesList({ devices, loading, loadError, onRefresh, 
         </>
       )}
       states={{
-        empty: (
+        empty: keyName !== null ? (
+          <EmptyState icon={<Inbox className="h-7 w-7" />} title={t('unassignedDevices.noneOfKey', { name: keyName })} testId="parked-devices-empty" />
+        ) : (
           <EmptyState
             icon={<Inbox className="h-7 w-7" />}
             title={t('unassignedDevices.empty')}

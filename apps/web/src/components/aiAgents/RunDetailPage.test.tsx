@@ -28,7 +28,7 @@ vi.mock('../shared/Toast', async (importOriginal) => ({
 
 import { PATCH_PLAN_REFUSAL_REASONS } from '@breeze/shared';
 import RunDetailPage from './RunDetailPage';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { exportReport } from '../reports/reportExport';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
@@ -36,6 +36,8 @@ import * as dateTimeFormat from '@/lib/dateTimeFormat';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 
 const fetchMock = vi.mocked(fetchWithAuth);
+/** Opens the menu with the actions of the run. */
+const openMore = async () => { fireEvent.click(await screen.findByTestId('run-detail-more')); };
 const exportReportMock = vi.mocked(exportReport);
 
 const json = (payload: unknown, ok = true, status = 200): Response =>
@@ -309,7 +311,9 @@ describe('RunDetailPage', () => {
     // UI critique finding #7 — the h1 now reads "<agent> run", not the bare
     // agent name (see the "document title and heading" describe block below
     // for the rest of that finding's coverage).
-    expect(screen.getByText('Triage run')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Triage run' })).toBeInTheDocument();
+    // The list of runs is the way up, as on every record page.
+    expect(screen.getByRole('link', { name: 'Agent runs' })).toHaveAttribute('href', '/ai-agents/runs');
     expect(screen.getByText('WKS-01')).toBeInTheDocument();
   });
 
@@ -1127,9 +1131,27 @@ describe('RunDetailPage empty states', () => {
     render(<RunDetailPage runId="missing" />);
 
     await waitFor(() => expect(screen.getByTestId('run-detail-not-found')).toBeInTheDocument());
-    expect(screen.getByText('Run not found.')).toBeInTheDocument();
+    expect(screen.getByText('This agent run was not found')).toBeInTheDocument();
     expect(screen.getByText(/deleted|out of date/i)).toBeInTheDocument();
     expect(screen.getByText('Back to runs')).toHaveAttribute('href', '/ai-agents/runs');
+  });
+
+  it('a refusal is neither gone nor a failed load, and has a way back', async () => {
+    mockEndpoints({ detailOk: false, detailStatus: 403 });
+    render(<RunDetailPage runId="run-1" />);
+    expect(await screen.findByTestId('run-detail-forbidden')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-detail-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('run-detail-forbidden-action')).toHaveAttribute('href', '/ai-agents/runs');
+  });
+
+  it('a run that could not be read can be asked for again', async () => {
+    mockEndpoints({ detailOk: false, detailStatus: 500 });
+    render(<RunDetailPage runId="run-1" />);
+    const box = await screen.findByTestId('run-detail-error');
+    expect(box).toHaveTextContent('Could not load this run.');
+    mockEndpoints();
+    fireEvent.click(within(box).getByRole('button'));
+    expect(await screen.findByTestId('run-detail-page')).toBeInTheDocument();
   });
 
   it('renders a description in the empty trace/ledger/intents sections instead of a bare line', async () => {
@@ -1197,6 +1219,25 @@ describe('RunDetailPage live polling', () => {
     expect(screen.queryByTestId('run-detail-refresh-failed')).not.toBeInTheDocument();
   });
 
+  it.each([[404, 'run-detail-not-found'], [403, 'run-detail-forbidden']])(
+    'an update answered with %i takes the run from the screen, says so and ends the polling',
+    async (status, state) => {
+      mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const } });
+      render(<RunDetailPage runId="run-1" />);
+      const settle = () => act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); });
+      await settle();
+      mockEndpoints({ detailOk: false, detailStatus: status });
+      await act(async () => { vi.advanceTimersByTime(5_000); });
+      await settle();
+      expect(screen.getByTestId(state)).toBeInTheDocument();
+      expect(screen.queryByTestId('run-detail-page')).not.toBeInTheDocument();
+      const calls = fetchMock.mock.calls.length;
+      await act(async () => { vi.advanceTimersByTime(15_000); });
+      await settle();
+      expect(fetchMock.mock.calls.length).toBe(calls);
+    },
+  );
+
   it('never flips the page back to the full-page loading state while polling', async () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const } });
     render(<RunDetailPage runId="run-1" />);
@@ -1257,64 +1298,82 @@ describe('RunDetailPage live polling', () => {
     expect(fetchMock.mock.calls.length).toBe(callsAfterLoad);
   });
 
-  // Review finding P2-2 (#4187 critique): overlapping poll responses must
-  // apply in request order, not resolution order.
-  it('discards a stale poll response that resolves after a newer one', async () => {
-    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const } });
-    render(<RunDetailPage runId="run-1" />);
-
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    expect(screen.getByTestId('run-detail-header')).toHaveTextContent('Running');
-
-    let resolveOlder!: (value: Response) => void;
-    let resolveNewer!: (value: Response) => void;
-    const detailResponses = [
-      new Promise<Response>((resolve) => {
-        resolveOlder = resolve;
-      }),
-      new Promise<Response>((resolve) => {
-        resolveNewer = resolve;
-      }),
-    ];
-    let call = 0;
+  const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+  const tick = async () => { await act(async () => { vi.advanceTimersByTime(5_000); }); await settle(); };
+  /** Each read of the run waits until the test answers it. */
+  function slowReads() {
+    const answers: Array<(response: Response) => void> = [];
     fetchMock.mockImplementation((url: string) => {
-      if (url.startsWith('/ai/agents/runs/')) {
-        return detailResponses[call++] ?? Promise.resolve(json({ data: RUN_DETAIL }));
-      }
-      if (url.startsWith('/ai/agents/exposure-budget')) {
-        return Promise.resolve(json({ data: BUDGET }));
+      if (url === '/ai/agents/runs/run-1') return new Promise<Response>((resolve) => { answers.push(resolve); });
+      if (url === '/ai/agents/runs/run-1/cancel') {
+        return Promise.resolve(json({ data: { runId: 'run-1', status: 'cancelled', previousStatus: 'running' } }));
       }
       return Promise.resolve(json({ data: [] }));
     });
+    return answers;
+  }
+  const showRunning = async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const, finishedAt: null } });
+    render(<RunDetailPage runId="run-1" />);
+    await settle();
+    expect(screen.getByTestId('run-detail-header')).toHaveTextContent('Running');
+  };
 
-    // Two poll ticks fire back to back (5s cadence while running) before
-    // either response resolves.
-    await act(async () => {
-      vi.advanceTimersByTime(5_000);
-      await Promise.resolve();
-    });
-    await act(async () => {
-      vi.advanceTimersByTime(5_000);
-      await Promise.resolve();
-    });
+  it.each([
+    ['the end of the run', json({ data: RUN_DETAIL }), () => expect(screen.getByTestId('run-detail-header')).toHaveTextContent('Completed')],
+    ['a refusal', json({}, false, 403), () => expect(screen.getByTestId('run-detail-forbidden')).toBeInTheDocument()],
+  ])('shows %s also when the answer takes longer than the time between two updates', async (_what, answer, shown) => {
+    await showRunning();
+    const answers = slowReads();
+    await tick();
+    await tick();
+    await tick();
+    // One read at a time: an update waits for the one before it.
+    expect(answers).toHaveLength(1);
+    answers[0]!(answer);
+    await settle();
+    shown();
+  });
 
-    // Resolve the NEWER request first with a fresh status, then the OLDER
-    // request with a stale one — the stale one must not win.
-    resolveNewer(json({ data: { ...RUN_DETAIL, status: 'completed' as const } }));
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    resolveOlder(json({ data: { ...RUN_DETAIL, status: 'running' as const } }));
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+  it('goes on with the next update once a slow one has answered', async () => {
+    await showRunning();
+    const answers = slowReads();
+    await tick();
+    await tick();
+    answers[0]!(json({ data: { ...RUN_DETAIL, status: 'running', finishedAt: null } }));
+    await settle();
+    await tick();
+    expect(answers).toHaveLength(2);
+  });
 
-    expect(screen.getByTestId('run-detail-header')).toHaveTextContent('Completed');
+  // Review finding P2-2 (#4187 critique): answers apply in the order of the requests, not of their arrival.
+  it('the read after a Stop goes at once, and wins over an update that was under way', async () => {
+    await showRunning();
+    const answers = slowReads();
+    await tick();
+    expect(answers).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('run-detail-more'));
+    fireEvent.click(screen.getByTestId('run-stop-button'));
+    fireEvent.click(screen.getByTestId('run-stop-confirm'));
+    await settle();
+    expect(answers).toHaveLength(2);
+    // The update that was overtaken answers first: the newer read is still under way.
+    answers[0]!(json({ data: { ...RUN_DETAIL, status: 'running', finishedAt: null } }));
+    await settle();
+    await tick();
+    expect(answers).toHaveLength(2);
+    answers[1]!(json({ data: { ...RUN_DETAIL, status: 'cancelled' } }));
+    await settle();
+    expect(screen.getByTestId('run-detail-status')).toHaveTextContent('Cancelled');
+  });
+
+  it('reads a change of the state out once, and says nothing when the run is first shown', async () => {
+    await showRunning();
+    expect(document.querySelector('[data-status-change]')).toBeEmptyDOMElement();
+    mockEndpoints({ detail: RUN_DETAIL });
+    await tick();
+    expect(document.querySelector('[data-status-change]')).toHaveTextContent(/^Completed$/);
+    expect(document.querySelectorAll('[data-testid="run-detail-page"] [aria-live="polite"]')).toHaveLength(1);
   });
 });
 
@@ -1841,7 +1900,7 @@ describe('RunDetailPage hero layout at lg', () => {
     expect(body).toContainElement(screen.getByTestId('run-detail-meta'));
     // The metadata grid gets a bounded width at lg so it reads as a distinct
     // second column rather than stretching across the newly-freed space.
-    expect(screen.getByTestId('run-detail-meta').className).toContain('lg:w-72');
+    expect(screen.getByTestId('run-detail-meta').closest('.lg\\:w-72')).not.toBeNull();
   });
 
   it('does not force the two-column body when there is no summary to sit beside', async () => {
@@ -1849,7 +1908,7 @@ describe('RunDetailPage hero layout at lg', () => {
     render(<RunDetailPage runId="run-1" />);
 
     await waitFor(() => expect(screen.getByTestId('run-detail-meta')).toBeInTheDocument());
-    expect(screen.getByTestId('run-detail-meta').className).not.toContain('lg:w-72');
+    expect(screen.getByTestId('run-detail-meta').closest('.lg\\:w-72')).toBeNull();
   });
 
   it('caps the sweep summary at a readable measure', async () => {
@@ -2128,10 +2187,8 @@ describe('RunDetailPage document title and heading', () => {
     await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
     const h1 = screen.getByRole('heading', { level: 1 });
     expect(h1).toHaveTextContent('Triage run');
-    expect(document.title).toContain('Triage');
-    expect(document.title).toContain('Run');
+    expect(document.title).toContain('Triage run');
     expect(document.title).toContain('2026');
-    expect(document.title).not.toBe('Run Detail');
   });
 
   it('shows the started time as visible secondary text next to the h1', async () => {
@@ -2932,14 +2989,17 @@ describe('RunDetailPage stop control', () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status, finishedAt: null } });
     render(<RunDetailPage runId="run-1" />);
     await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
+    await openMore();
     expect(screen.getByTestId('run-stop-button')).toHaveTextContent('Stop');
+    // Beside the title, in the menu that every record page has.
+    expect(screen.getByTestId('run-detail-more')).toHaveAttribute('aria-haspopup', 'menu');
   });
 
   it.each(['completed', 'failed', 'cancelled'] as const)('offers no Stop for a %s run', async (status) => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status } });
     render(<RunDetailPage runId="run-1" />);
     await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
-    expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('run-detail-more')).not.toBeInTheDocument();
   });
 
   it('offers no Stop to a viewer without ai_agents:write', async () => {
@@ -2947,7 +3007,7 @@ describe('RunDetailPage stop control', () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running', finishedAt: null } });
     render(<RunDetailPage runId="run-1" />);
     await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
-    expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('run-detail-more')).not.toBeInTheDocument();
   });
 
   it('asks first, then POSTs the cancel and re-reads the run', async () => {
@@ -2957,7 +3017,7 @@ describe('RunDetailPage stop control', () => {
       cancel: json({ data: { runId: 'run-1', status: 'cancelled', previousStatus: 'running' } }),
     });
     render(<RunDetailPage runId="run-1" />);
-    await waitFor(() => expect(screen.getByTestId('run-stop-button')).toBeInTheDocument());
+    await openMore();
 
     fireEvent.click(screen.getByTestId('run-stop-button'));
     // Nothing is sent until the person confirms.
@@ -2973,14 +3033,68 @@ describe('RunDetailPage stop control', () => {
     const cancelCall = fetchMock.mock.calls.find(([url]) => url === CANCEL_URL);
     expect(cancelCall?.[1]?.method).toBe('POST');
     await waitFor(() => expect(detailGets().length).toBeGreaterThan(getsBefore));
-    await waitFor(() => expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByTestId('run-detail-more')).not.toBeInTheDocument());
     expect(screen.getByTestId('run-detail-stop-reason')).toHaveTextContent('Stopped by a person');
+  });
+
+  it('takes the question away when the run is gone by the next update', async () => {
+    vi.useFakeTimers();
+    try {
+      const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+      mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running', finishedAt: null } });
+      render(<RunDetailPage runId="run-1" />);
+      await settle();
+      fireEvent.click(screen.getByTestId('run-detail-more'));
+      fireEvent.click(screen.getByTestId('run-stop-button'));
+      await settle();
+      expect(screen.getByTestId('run-stop-dialog')).toBeInTheDocument();
+      mockEndpoints({ detailOk: false, detailStatus: 404 });
+      await act(async () => { vi.advanceTimersByTime(5_000); });
+      await settle();
+      expect(screen.getByTestId('run-detail-not-found')).toBeInTheDocument();
+      expect(screen.queryByTestId('run-stop-dialog')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe('while the question is open', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+    const becomes = async (over: Record<string, unknown>) => {
+      mockEndpoints({ detail: { ...RUN_DETAIL, finishedAt: null, ...over } });
+      await act(async () => { vi.advanceTimersByTime(5_000); });
+      await settle();
+    };
+    const ask = async () => {
+      mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running', finishedAt: null } });
+      render(<RunDetailPage runId="run-1" />);
+      await settle();
+      fireEvent.click(screen.getByTestId('run-detail-more'));
+      fireEvent.click(screen.getByTestId('run-stop-button'));
+      await settle();
+      expect(screen.getByTestId('run-stop-dialog')).not.toHaveTextContent('approver');
+    };
+
+    it('closes when the run ends', async () => {
+      await ask();
+      await becomes({ status: 'completed' });
+      expect(screen.getByTestId('run-detail-page')).toBeInTheDocument();
+      expect(screen.queryByTestId('run-stop-dialog')).not.toBeInTheDocument();
+    });
+
+    it('speaks of the approver once the run waits for an approval', async () => {
+      await ask();
+      await becomes({ status: 'awaiting_approval' });
+      expect(screen.getByTestId('run-stop-dialog')).toHaveTextContent('approver');
+    });
   });
 
   it('tells the person that pending approvals are left for an approver', async () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status: 'awaiting_approval', finishedAt: null } });
     render(<RunDetailPage runId="run-1" />);
-    await waitFor(() => expect(screen.getByTestId('run-stop-button')).toBeInTheDocument());
+    await openMore();
     fireEvent.click(screen.getByTestId('run-stop-button'));
     expect(await screen.findByTestId('run-stop-dialog')).toHaveTextContent('approver');
   });
@@ -2992,13 +3106,13 @@ describe('RunDetailPage stop control', () => {
       cancel: json({ error: 'Run is not live', code: 'run_not_live', status: 'cancelled' }, false, 409),
     });
     render(<RunDetailPage runId="run-1" />);
-    await waitFor(() => expect(screen.getByTestId('run-stop-button')).toBeInTheDocument());
+    await openMore();
     const getsBefore = detailGets().length;
     fireEvent.click(screen.getByTestId('run-stop-button'));
     fireEvent.click(await screen.findByTestId('run-stop-confirm'));
 
     await waitFor(() => expect(detailGets().length).toBeGreaterThan(getsBefore));
-    await waitFor(() => expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByTestId('run-detail-more')).not.toBeInTheDocument());
     expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'error')).toBe(false);
     expect(screen.getByTestId('run-detail-stop-reason')).toHaveTextContent('Stopped because the agent was switched off');
   });
@@ -3074,9 +3188,11 @@ describe('RunDetailPage records', () => {
 describe('RunDetailPage names and times', () => {
   it('names and links the organization of the run', async () => {
     useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Example Dental' } as Organization] });
+    // The header links an organization only for one who may open it.
+    useAuthStore.setState({ tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: 'partner' }))}.s` } as never });
     mockEndpoints({ detail: RUN_DETAIL });
     render(<RunDetailPage runId="run-1" />);
-    const link = within(await screen.findByTestId('run-detail-meta')).getByRole('link', { name: 'Example Dental' });
+    const link = within(await screen.findByTestId('run-detail-header')).getByRole('link', { name: /Example Dental/ });
     expect(link).toHaveAttribute('href', '/organizations/org-1');
   });
 
@@ -3232,7 +3348,7 @@ describe('RunDetailPage run again', () => {
     await screen.findByTestId('run-detail-header');
     expect(screen.queryByTestId('run-again-button')).not.toBeInTheDocument();
     // Nor an empty row of actions under the title.
-    expect(screen.getByTestId('run-detail-header').querySelector('.md\\:justify-end')).toBeNull();
+    expect(screen.queryByTestId('run-detail-actions')).not.toBeInTheDocument();
   });
 
   it('is not offered to a viewer without ai_agents:write', async () => {

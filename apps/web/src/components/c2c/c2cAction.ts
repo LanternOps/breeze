@@ -1,5 +1,8 @@
+import { getOrgScope } from '@/hooks/useOrgScope';
+import { i18n } from '@/lib/i18n';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 
 /**
@@ -15,6 +18,8 @@ export type C2cOutcome<T> =
   | { kind: 'signedOut' };
 
 export interface C2cActionOptions {
+  /** The organization that the request writes to. */
+  orgId: string;
   request: () => Promise<Response>;
   errorFallback: string;
   /** Says that the result is not known, and names the record. */
@@ -22,8 +27,23 @@ export interface C2cActionOptions {
   successMessage?: string;
 }
 
+/**
+ * A message about `orgId`. Once the page shows another organization, it says whose it is:
+ * a connection of the first one would read as one of the second.
+ */
+function messageFor(orgId: string): (message: string) => string {
+  const organization = useOrgStore.getState().organizations.find((entry) => entry.id === orgId)?.name;
+  return (message) => {
+    if (getOrgScope().orgId === orgId) return message;
+    return organization
+      ? i18n.t('common:longTail.c2c.C2CDashboard.inOrganization', { organization, message })
+      : i18n.t('common:longTail.c2c.C2CDashboard.inAnotherOrganization', { message });
+  };
+}
+
 /** One write of the Cloud Backup page, sent once, with its outcome shown. */
 export async function runC2cAction<T extends object>(options: C2cActionOptions): Promise<C2cOutcome<T>> {
+  const toastText = messageFor(options.orgId);
   try {
     const data = await runAction<T>({
       request: options.request,
@@ -31,6 +51,7 @@ export async function runC2cAction<T extends object>(options: C2cActionOptions):
       successMessage: options.successMessage,
       parseSuccess: (body) => requireApiAnswer(body) as T,
       suppressErrorToast: isUnknownOutcome,
+      toastText,
     });
     return { kind: 'done', data };
   } catch (err) {
@@ -39,10 +60,10 @@ export async function runC2cAction<T extends object>(options: C2cActionOptions):
       return { kind: 'refused', message: err.message };
     }
     if (!(err instanceof ActionError)) {
-      handleActionError(err, options.errorFallback);
+      handleActionError(err, toastText(options.errorFallback));
       return { kind: 'refused', message: options.errorFallback };
     }
-    showToast({ type: 'warning', message: options.unknownMessage });
+    showToast({ type: 'warning', message: toastText(options.unknownMessage) });
     return { kind: 'unknown' };
   }
 }

@@ -26,6 +26,11 @@ export const thClass = 'px-4 py-3 font-semibold';
 export const tbodyClass = 'divide-y';
 export const rowClass = 'transition-colors hover:bg-muted/40';
 export const tdClass = 'px-4 py-3';
+/** The column with the row's actions stays in view while a narrow table scrolls sideways. */
+export const thActionsClass = `${thClass} sticky right-0 bg-muted`;
+export const tdActionsClass = `${tdClass} sticky right-0 bg-card whitespace-nowrap text-right`;
+/** Below each other until the table is wide, so that they leave room for the row. */
+export const actionsClass = 'inline-flex flex-col items-end gap-1.5 2xl:flex-row 2xl:items-center';
 
 export const inputClass = 'w-full rounded-md border bg-background px-3 py-2 text-sm shadow-xs';
 /** Denser input for long forms (the rule modal) where vertical space is scarce. */

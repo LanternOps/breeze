@@ -198,8 +198,10 @@ type has one layout.
 - **What a record page asks the layout for, in place of a workaround:** its old
   tab ids and test ids (`tabIdPrefix`, `tabStripTestId`, `testIds`), a long title
   (`heading.clamp`), a line under a menu action (`hint`), a primary action that the
-  scope line describes (`describedByScopeLine`), and a click on the open tab that
-  clears its selection (`clearSelectionOnReselect`). Focus after an action, the
+  scope line describes (`describedByScopeLine`), a click on the open tab that
+  clears its selection (`clearSelectionOnReselect`), a header and tabs that stay in
+  view over a long document (`pinned`), and a tab whose editor outlives a switch
+  (`keepMounted`). Focus after an action, the
   space between banners, and Back and Forward are the layout's own.
 - **A record is the complete home for its object.** Everything attached to the
   object is a tab on its record or a link from it. Nothing about a device, a
@@ -222,7 +224,7 @@ that belongs to this object missing from its record?
   A docked part of a record links to its record and yields to it when that
   record is open. The dock never owns a work queue, a second editor for
   something already on screen, or an action available only there.
-- Never `window.confirm`, never a hand-written `fixed inset-0` panel.
+- Never `window.confirm`, `window.prompt` or `window.alert`, never a hand-written `fixed inset-0` panel.
 
 *Test:* is every overlay one of the shared three, used for its purpose?
 Can the user finish the work on the record, leave and return without losing a
@@ -270,6 +272,7 @@ this table decides the English noun it translates.
 | **Keep removing** | a blocklist rule's flag (`autoRemove`) that uninstalls the application from every device the list governs whenever it is found, while enforcement is on; the removal dialog's checkbox and the inventory action | auto-remove, auto-uninstall for one application | In the policy editor the same flag is the rule's **Uninstall when found** toggle. **Auto-uninstall** is the policy-level option that covers every rule. **Stop removing** turns the flag off. |
 | **Found again** | a device where a removal cleared the application and the inventory reports it again | Removed, reinstalled | Read from the current inventory, never stored. "Reinstalled" claims a cause Breeze does not know. |
 | **Waiting for a maintenance window** | an automatic uninstall that is queued and that a maintenance window holds until the window ends | Held, Suppressed, plain Queued | Decided on the server by the claim path's own rule. A person's removal never waits for a window. **Remove from devices** on a title (Software Inventory) replaces the waiting uninstall. |
+| **Stale** (alert) | an open alert that gets no new readings because its device is offline | outdated, orphaned, suspended | Derived on the server (`services/alertStaleness.ts`), never stored. The word is for the API and the code: the row and the alert say **Device offline** with the time, and the filter is called **Not checked while offline**. An alert the server can still check while the device is offline is not stale. |
 | **Not reported** | a value that could exist and that the device or service has not sent | N/A, -, Unknown, blank | Drawn by `MissingValue` (`components/shared/states/`): the words in a column with a "Not reported" filter, a dash elsewhere, always the words for screen readers. **Unknown** is a value that arrived and that Breeze cannot read; **None** is a known empty value. |
 | **Not applicable** | a value this kind of object does not have, such as the agent version of a network asset | N/A, Not reported | Always a dash, with the words for screen readers. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
@@ -335,7 +338,7 @@ reading `main` at 607be48c40, not from a browser, unless it says otherwise.
 | S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly. An assignment takes a dynamic group, also a partner-wide one. Because the rule uses installed software, the group is accepted for patching, monitors and backup and refused for software policy, automation, remote access and maintenance (#9900). |
 | S6 | pin that group to the dashboard as a count that opens the list | 5, 6, 13 | Fails: the dashboard is a fixed layout (#13117, #6721) |
 | S7 | queue a script for an offline device from the device's own page and see it waiting | 8, 9 | Fails: the button is disabled there, though the list queues it (#13116) |
-| S8 | schedule the same script weekly from the dialog that runs it now | 8 | Fails: scheduling starts over in Automations |
+| S8 | schedule the same script weekly from the dialog that runs it now | 8 | Passes. Run in a browser on 2026-12-29 on a local stack at `eab7326f94` (#15676): **Schedule…** in the run dialog opens the flow editor with the script and its devices or group filled in, from the Devices list, a device's page, the devices of an application, Device groups, the Scripts list and "Run again". The weekly time is chosen in the editor, and Back returns to the list with the same devices ticked. `e2e-tests/tests/schedule-script.spec.ts` repeats it for the Devices list, Device groups and the Scripts list. |
 | S9 | from a printer row, open the printer's own web page through the proxy | 3 | Not checked; the printers page is in delivery (#13085) |
 | S10 | find custom fields by typing "UDF", and Automations by typing "jobs" | 4, 11 | Fails: no synonym support found in the palette (#12210) |
 | S11 | set up DNS security for some organizations and see on its page which organizations and sites it covers | 10 | Not checked. A customer could not tell how to scope it. |
@@ -433,6 +436,10 @@ baseline and fails only on new ones:
 - no new component that renders its own table of devices (rule 1): every device
   list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
   enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
+- no new component that renders its own table of network assets (rule 1): every
+  list of network assets mounts `NetworkAssetListView`
+  (`apps/web/src/components/networkAssets/NetworkAssetListView.tsx`);
+  enforced by `no-new-network-asset-tables.test.ts`;
 - no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
   `no-local-missing-value.test.ts`;
 - every page is in the nav registry or redirects (rule 11).
@@ -462,6 +469,7 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
    shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
    a new offender or a stale entry fails): `no-window-confirm`,
+   `no-window-prompt` (also `window.alert`),
    `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
    with a `[param]` segment are exempt). Not built: the table-of-devices guard

@@ -13,6 +13,9 @@ import {
 } from './fleet';
 export const TIME_EVIDENCE_HEADER =
   'Observed synchronization reported by the Breeze agent; days without a report are listed as gaps.';
+// The last columns of both files. New columns go after these: a reader may go by position.
+const NAME_COLUMNS = ['display_name', 'removed'];
+const nameValues = (r: FleetTimeRow) => [r.displayName, r.status === 'decommissioned'];
 const DAY_MS = 86_400_000;
 const EXPORT_CHUNK = 100;
 // One O(N) pass over the fleet stream, grouped so each chunk is one CSV write
@@ -76,7 +79,7 @@ export async function* exportCurrentTimeCsv(
   filters: FleetTimeFilters,
   auth: AuthContext,
 ): AsyncGenerator<string> {
-  yield `${TIME_EVIDENCE_HEADER}\r\n${csvRow(['device_id', 'hostname', 'org_id', 'organization', 'site', 'state', 'health', 'stale', 'received_at', 'collected_at', 'finding_codes', 'domain_dns', 'domain_role', 'source', 'source_kind', 'sync_type', 'last_successful_sync_at', 'expected_timezone', 'timezone_windows_id'])}\r\n`;
+  yield `${TIME_EVIDENCE_HEADER}\r\n${csvRow(['device_id', 'hostname', 'org_id', 'organization', 'site', 'state', 'health', 'stale', 'received_at', 'collected_at', 'finding_codes', 'domain_dns', 'domain_role', 'source', 'source_kind', 'sync_type', 'last_successful_sync_at', 'expected_timezone', 'timezone_windows_id', ...NAME_COLUMNS])}\r\n`;
   for await (const rows of fleetChunks(filters, auth)) {
     yield rows
       .map((r) => {
@@ -101,6 +104,7 @@ export async function* exportCurrentTimeCsv(
           v.status?.lastSuccessfulSyncAt,
           v.timezone?.expected?.iana,
           v.timezone?.windowsId,
+          ...nameValues(r),
         ]);
       })
       .join('\r\n') + '\r\n';
@@ -113,7 +117,7 @@ export async function* exportHistoryTimeCsv(
 ): AsyncGenerator<string> {
   const q = historyTimeQuerySchema.parse({ ...filters, ...range }),
     days = evidenceDays(q.from, q.to);
-  yield `${TIME_EVIDENCE_HEADER}\r\n${csvRow(['device_id', 'hostname', 'org_id', 'organization', 'site', 'day', 'evidence_state', 'worst_health', 'finding_codes', 'source', 'source_kind', 'sync_type', 'last_successful_sync_at', 'snapshot_count', 'expected_timezone', 'timezone_windows_id'])}\r\n`;
+  yield `${TIME_EVIDENCE_HEADER}\r\n${csvRow(['device_id', 'hostname', 'org_id', 'organization', 'site', 'day', 'evidence_state', 'worst_health', 'finding_codes', 'source', 'source_kind', 'sync_type', 'last_successful_sync_at', 'snapshot_count', 'expected_timezone', 'timezone_windows_id', ...NAME_COLUMNS])}\r\n`;
   for await (const rows of fleetChunks(filters, auth)) {
     const daily = await db
       .select({ row: deviceTimeDaily })
@@ -157,6 +161,7 @@ export async function* exportHistoryTimeCsv(
             row?.snapshotCount ?? 0,
             row?.expectedTimezone,
             row?.timezoneWindowsId,
+            ...nameValues(device),
           ]),
         );
       }

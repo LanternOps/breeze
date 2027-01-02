@@ -110,6 +110,33 @@ describe('time-relative rules', () => {
     expect(queued).not.toContain(id);
   });
 
+  runDb('a device change whose own evaluation was lost reaches the group within the hour', async () => {
+    const f = await setup();
+    const res = await call(f, 'POST', '/groups', {
+      name: unique('plain'), type: 'dynamic', filterConditions: group({ field: 'hostname', operator: 'startsWith', value: 'moved-' }),
+    });
+    const id = res.body.data.id as string;
+    // The new name is stored, and nothing asked for an evaluation.
+    await withSystemDbAccessContext(() => db.update(devices).set({ hostname: 'moved-1' }).where(eq(devices.id, f.db1)));
+    const reasons = async () => {
+      const queued: Array<[string, string]> = [];
+      await runTimeRelativeGroupSweep({ enqueueOrg: async (groupId, reason) => { queued.push([groupId, reason]); }, enqueuePartner: async () => undefined });
+      return queued.filter(([groupId]) => groupId === id).map(([, reason]) => reason);
+    };
+    const evaluatedMinutesAgo = (minutes: number) => withSystemDbAccessContext(() => db.update(deviceGroups)
+      .set({ evaluatedAt: new Date(Date.now() - minutes * 60_000) }).where(eq(deviceGroups.id, id)));
+
+    await evaluatedMinutesAgo(59);
+    expect(await reasons()).toEqual([]);
+    await evaluatedMinutesAgo(61);
+    expect(await reasons()).toEqual(['age_backstop']);
+    await processOrgGroupEvaluation({ groupId: id, reason: 'age_backstop' });
+    expect(await members(id)).toEqual([f.db1]);
+    // Evaluated just now, by a second job as well: nothing left to do.
+    expect(await processOrgGroupEvaluation({ groupId: id, reason: 'age_backstop' })).toMatchObject({ added: 0, removed: 0 });
+    expect(await reasons()).toEqual([]);
+  });
+
   runDb('a group that reads pending is queued by the sweep after the initial stamp has already run', async () => {
     const f = await setup();
     const [inserted] = await withSystemDbAccessContext(() => db.insert(deviceGroups).values({

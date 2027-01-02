@@ -21,14 +21,13 @@ export default function DnsEventFilterBar({ filters, onChange }: {
 
   return (
     <div className="flex flex-wrap items-start gap-2" data-testid="dns-events-filters">
-      <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-auto">
-        <SearchBox
-          value={filters.domain ?? ''}
-          onChange={(domain) => onChange({ domain: domain.trim() || null })}
-          scope={t('dnsSecurityDnsSecurityEventsTab.filters.domain')}
-          testId="dns-events-domain"
-        />
-      </div>
+      <SearchBox
+        value={filters.domain ?? ''}
+        onChange={(domain) => onChange({ domain: domain.trim() || null })}
+        scope={t('dnsSecurityDnsSecurityEventsTab.filters.domain')}
+        testId="dns-events-domain"
+        framed
+      />
       <DnsRangeSelect value={filters.range} onChange={onChange} testId="dns-events-window" />
       <FilterSelect
         label={t('dnsSecurityDnsSecurityEventsTab.table.action')}

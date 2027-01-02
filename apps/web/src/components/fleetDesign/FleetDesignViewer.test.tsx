@@ -1,6 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FleetDesignOutcome } from '@breeze/shared';
+
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', () => ({ fetchWithAuth, registerOrgIdProvider: vi.fn() }));
+
 import FleetDesignViewer from './FleetDesignViewer';
 import { useDesignSelection } from './useDesignSelection';
 
@@ -9,7 +13,7 @@ import { useDesignSelection } from './useDesignSelection';
  *  exercises the actual auto-select rules, not a mock of them. */
 function Harness({ outcome, unavailable, deviceNames }: { outcome: FleetDesignOutcome; unavailable?: string[]; deviceNames?: Record<string, string> }) {
   const selection = useDesignSelection(new Set());
-  return <FleetDesignViewer outcome={outcome} selection={selection} unavailable={unavailable} deviceNames={deviceNames} />;
+  return <FleetDesignViewer outcome={outcome} selection={selection} unavailable={unavailable} deviceNames={deviceNames} orgId="org-1" />;
 }
 
 const OUTCOME: FleetDesignOutcome = {
@@ -225,5 +229,53 @@ describe('monitor-shaped rule proposals (W05c2 Task 15)', () => {
     // Not sent (gone, or not for this reader): a word, never the id.
     expect(screen.getByRole('link', { name: 'A device', hidden: true })).toHaveAttribute('href', '/devices/d5');
     expect(screen.queryByText('d5')).toBeNull();
+  });
+});
+
+describe('The devices of a role', () => {
+  const A = '11111111-1111-4111-8111-111111111111';
+  const B = '22222222-2222-4222-8222-222222222222';
+  const outcome: FleetDesignOutcome = {
+    ...OUTCOME,
+    sections: {
+      ...OUTCOME.sections,
+      functions: [{ ...OUTCOME.sections.functions[0]!, deviceIds: [A, B] }],
+      unsure: {
+        ...OUTCOME.sections.unsure,
+        lowConfidenceFunctions: [{ functionKey: 'custom:kiosk', label: 'Kiosk', deviceIds: [B], confidence: 0.4, evidence: [] }],
+      },
+    },
+  };
+  beforeEach(() => {
+    fetchWithAuth.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: [{ id: A, hostname: 'ws-01' }, { id: B, hostname: 'ws-02' }] }) });
+  });
+
+  it('opens from their number, by name, without choosing the role', async () => {
+    render(<Harness outcome={outcome} />);
+    // The names are asked for only when someone opens the list.
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    const checkbox = screen.getByTestId('fleet-design-item-functions:shared_workstation-checkbox');
+    const chosen = (checkbox as HTMLInputElement).checked;
+    fireEvent.click(screen.getByText('2 devices · 90% confidence'));
+    const list = await screen.findByTestId('fleet-design-devices-shared_workstation');
+    expect(await within(list).findByRole('link', { name: 'ws-01' })).toHaveAttribute('href', `/devices/${A}`);
+    expect(within(list).getAllByRole('link')).toHaveLength(2);
+    expect((checkbox as HTMLInputElement).checked).toBe(chosen);
+    expect(fetchWithAuth.mock.calls[0]![1]).toMatchObject({ orgIdOverride: 'org-1' });
+  });
+
+  it('opens for a role the design is not sure of too', async () => {
+    render(<Harness outcome={outcome} />);
+    fireEvent.click(screen.getByText('1 devices · 40% confidence'));
+    const list = await screen.findByTestId('fleet-design-devices-custom:kiosk');
+    expect(await within(list).findByRole('link', { name: 'ws-02' })).toHaveAttribute('href', `/devices/${B}`);
+  });
+
+  it('keeps the links when the names cannot be read', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    render(<Harness outcome={outcome} />);
+    fireEvent.click(screen.getByText('2 devices · 90% confidence'));
+    const list = await screen.findByTestId('fleet-design-devices-shared_workstation');
+    await waitFor(() => expect(within(list).getAllByRole('link')).toHaveLength(2));
   });
 });

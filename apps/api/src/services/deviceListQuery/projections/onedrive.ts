@@ -23,6 +23,9 @@
  * endpoint) does, so the projection adds no read the caller could not make
  * there.
  *
+ * `onedrive.kfmShare` orders by the share of the reported folders that are
+ * redirected, which is no value of its own: the page has both counts.
+ *
  * Sort keys are read without the projection's lateral: one join of the
  * matching devices (`list_candidates`) to their state rows, and the lateral
  * runs for the page's rows only. A filter on a plain column is an `EXISTS` test
@@ -49,6 +52,7 @@ import type { DeviceListOneDriveProjection } from '@breeze/shared';
 import { devices, onedriveDeviceState } from '../../../db/schema';
 import { FilterValueError } from '../../filterEngine';
 import { LIST_CANDIDATES } from '../candidates';
+import { nameExpr } from '../sort';
 import type { DeviceListProjection, DeviceListProjectionFilterField } from './index';
 
 /** The alias of the projection's lateral join in the page statement. */
@@ -146,9 +150,24 @@ const sortValue = (name: ValueName): SQL =>
   sql`SELECT c.id, ${VALUES[name](onRow)} AS sort_value
     FROM ${sql.raw(LIST_CANDIDATES)} c LEFT JOIN ${onedriveDeviceState} ods ON ${stateOf(sql`c.id`, sql`c.org_id`)}`;
 
+const KFM_SHARE_KEY = 'onedrive.kfmShare';
+
+/**
+ * The place of each candidate by the share of its folders that are redirected,
+ * equal shares by the name shown, then by id. The list orders by one value and
+ * then by id, so the place carries the name. NULL, last in both directions,
+ * without a share: no state row, no folder, or a count stored as unknown.
+ */
+const kfmSharePlace = (): SQL =>
+  sql`SELECT k.id, CASE WHEN k.share IS NOT NULL THEN row_number() OVER (ORDER BY k.share ASC NULLS LAST, k.name ASC NULLS LAST, k.id ASC) END AS sort_value
+    FROM (SELECT c.id, ${VALUES.kfmRedirected(onRow)}::double precision / nullif(${VALUES.kfmFolders(onRow)}, 0) AS share, ${nameExpr()} AS name
+      FROM ${sql.raw(LIST_CANDIDATES)} c
+      LEFT JOIN ${onedriveDeviceState} ods ON ${stateOf(sql`c.id`, sql`c.org_id`)}
+      LEFT JOIN ${devices} ON ${devices.id} = c.id) k`;
+
 /** The SQL type of each sort key's value (a typed NULL for network and manual rows in a class union). */
 export const ONEDRIVE_SORT_KEY_TYPES: Readonly<Record<string, string>> = Object.freeze(
-  Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { type }]) => [key, type])),
+  { ...Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { type }]) => [key, type])), [KFM_SHARE_KEY]: 'bigint' },
 );
 
 // ---------------------------------------------------------------------------
@@ -310,7 +329,10 @@ export const onedriveProjection: DeviceListProjection & {
     lastReportedAt: sql`to_char(${VALUES.lastReportedAt(page)}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
   },
   empty: ONEDRIVE_PROJECTION_EMPTY,
-  candidateSortKeys: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { value }]) => [key, () => sortValue(value)])),
+  candidateSortKeys: {
+    ...Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { value }]) => [key, () => sortValue(value)])),
+    [KFM_SHARE_KEY]: kfmSharePlace,
+  },
   sortKeyTypes: ONEDRIVE_SORT_KEY_TYPES,
   filterRead: () => stateRead(ONEDRIVE_FILTER_ALIAS),
   filterFields: {

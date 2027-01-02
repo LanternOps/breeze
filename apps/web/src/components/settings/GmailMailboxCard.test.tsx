@@ -22,7 +22,7 @@ vi.mock('../../lib/permissions', () => ({
   }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login' }));
+vi.mock('../../lib/authScope', () => ({ loginPathWithNext: () => '/login', useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p-1' } }) }));
 vi.mock('../shared/Toast', () => ({ showToast }));
 
 vi.mock('../../lib/runAction', () => {

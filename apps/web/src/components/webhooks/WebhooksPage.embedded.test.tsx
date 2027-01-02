@@ -35,7 +35,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (input: string | URL | Request) => {
     const url = String(input);
-    if (url.endsWith('/deliveries')) return jsonResponse({ data: [] });
+    if (url.includes('/deliveries')) return jsonResponse({ data: [], pagination: { total: 0 } });
     return jsonResponse({ data: [WEBHOOK] });
   });
 });

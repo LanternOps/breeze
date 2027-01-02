@@ -187,7 +187,7 @@ export const automationRuns = pgTable('automation_runs', {
    * `event:<eventId>`, or `<configPolicyAutomationId>:schedule:<slot>`). A
    * replayed trigger job conflicts on the partial unique indexes below and
    * reuses the existing run. NULL for manual, webhook and subject-response
-   * runs, which are never deduplicated this way.
+   * runs, which are never deduplicated this way (webhook runs: the digests below).
    */
   occurrenceKey: varchar('occurrence_key', { length: 255 }),
   /**
@@ -221,6 +221,13 @@ export const automationRuns = pgTable('automation_runs', {
    */
   executionClaimedBy: text('execution_claimed_by'),
   executionClaimedAt: timestamp('execution_claimed_at', { withTimezone: true }),
+  /**
+   * The signed webhook delivery that started this run: the digest of its
+   * verified signature (unique per automation) and of the sender's event id
+   * (compared inside the signature window). NULL on every other run.
+   */
+  webhookSignatureDigest: varchar('webhook_signature_digest', { length: 64 }),
+  webhookEventDigest: varchar('webhook_event_digest', { length: 64 }),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   automationOccurrenceUnique: uniqueIndex('automation_runs_automation_occurrence_uq')
@@ -243,6 +250,16 @@ export const automationRuns = pgTable('automation_runs', {
   configPolicyStartedIdx: index('automation_runs_config_policy_started_idx')
     .on(table.configPolicyId, table.startedAt.desc(), table.id.desc())
     .where(sql`${table.automationId} IS NULL`),
+  webhookSignatureUnique: uniqueIndex('automation_runs_webhook_signature_uq')
+    .on(table.automationId, table.webhookSignatureDigest)
+    .where(sql`${table.automationId} IS NOT NULL AND ${table.webhookSignatureDigest} IS NOT NULL`),
+  webhookEventIdx: index('automation_runs_webhook_event_idx')
+    .on(table.automationId, table.webhookEventDigest, table.createdAt)
+    .where(sql`${table.webhookEventDigest} IS NOT NULL`),
+  // jobs/automationRunSweep.ts and jobs/policyRemediationRunSweep.ts: the runs that have not ended.
+  runningCreatedIdx: index('automation_runs_running_created_idx')
+    .on(table.createdAt, table.id)
+    .where(sql`${table.status} = 'running'`),
   executionClaimCheck: check(
     'automation_runs_execution_claim_chk',
     sql`(${table.executionClaimedBy} IS NULL) = (${table.executionClaimedAt} IS NULL)`,

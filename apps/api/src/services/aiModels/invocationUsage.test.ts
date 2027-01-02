@@ -559,6 +559,14 @@ describe('W09: provider-failure observation', () => {
     }
   });
 
+  it('a reply cut off by a broken stream is not output (SDK 0.3.339+ emits the partial text, then the error)', () => {
+    const obs = newSdkTurnObservation();
+    observeSdkMessage(obs, { type: 'assistant', aborted: true, message: { content: [{ type: 'text', text: 'PARTIAL ANS' }] } });
+    expect(obs.sawOutput).toBe(false);
+    observeSdkMessage(obs, { type: 'assistant', error: 'server_error', message: { content: [{ type: 'text', text: 'API Error: Connection to the API was lost' }] } });
+    expect(obs).toMatchObject({ sawOutput: false, providerFailure: { cause: 'server_error', terminal: true } });
+  });
+
   it('a streamed content block start is output (the user may already be reading it)', () => {
     const obs = newSdkTurnObservation();
     observeSdkMessage(obs, { type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } });

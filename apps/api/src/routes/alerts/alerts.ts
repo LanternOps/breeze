@@ -37,6 +37,7 @@ import {
   buildUnsuppressAlertCas,
 } from '../../services/alertService';
 import { acknowledgeAlert } from '../../services/alertActions';
+import { noticesDueAfterSnooze, putOffBySnooze } from '../../services/alertNotices/marks';
 import { isAlertStale, staleAlertColumn, staleAlertCondition, staleAlertFields, staleAlertFilter } from '../../services/alertStaleness';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { publishEvent } from '../../services/eventBus';
@@ -1424,11 +1425,19 @@ alertsRoutes.post(
     const restoredStatus = requestedStatus ?? (alert.acknowledgedAt ? 'acknowledged' : 'active');
     const [updated] = await db
       .update(alerts)
-      .set({ status: restoredStatus, suppressedUntil: null })
+      .set({
+        status: restoredStatus, suppressedUntil: null,
+        ...(restoredStatus === 'active' ? { noticesDueAt: noticesDueAfterSnooze(alerts) } : {}),
+      })
       .where(buildUnsuppressAlertCas(alertId))
       .returning();
     if (!updated) {
       return c.json({ error: ALERT_UNSUPPRESS_CAS_LOST_MESSAGE }, 409);
+    }
+    if (restoredStatus === 'active') {
+      await db.update(alertNotifications).set({ dueAt: sql`now()` }).where(and(
+        eq(alertNotifications.alertId, alertId), ne(alertNotifications.status, 'sent'), putOffBySnooze(alertNotifications.dueAt),
+      ));
     }
 
     await emitAlertStateFeedback({

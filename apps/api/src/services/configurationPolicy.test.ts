@@ -5,6 +5,8 @@ const { resolveOwnedAutomationReferencesMock } = vi.hoisted(() => ({
   resolveOwnedAutomationReferencesMock: vi.fn(),
 }));
 
+// The order of the row locks is checked against Postgres (configPolicyChangeLockOrder.integration.test.ts).
+vi.mock('./configPolicyRowLock', () => ({ lockConfigPolicies: vi.fn(async () => undefined) }));
 vi.mock('./automationReferenceAuthorization', () => ({
   AutomationReferenceAuthorizationError: class AutomationReferenceAuthorizationError extends Error {
     readonly code = 'unknown_or_unauthorized_reference';

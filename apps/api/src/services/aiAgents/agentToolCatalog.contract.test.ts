@@ -196,13 +196,13 @@ const W04_AGENT_CAPABILITY: Readonly<Record<string, string>> = {
   manage_processes: 'scripts_commands', manage_scheduled_tasks: 'scripts_commands', registry_operations: 'scripts_commands',
   trigger_agent_restart: 'endpoint_agent', trigger_agent_upgrade: 'endpoint_agent',
   manage_software_policy: 'patching_software', remediate_software_violation: 'patching_software',
-  manage_browser_policy: 'config_policies', manage_peripheral_policy: 'config_policies',
+  manage_peripheral_policy: 'config_policies',
   configure_network_baseline: 'network', acknowledge_network_device: 'network',
 };
 
 describe('W04 security/device-ops writes in the agent catalog (#6758)', () => {
-  it('pins all 19 W04 tools', () => {
-    expect(Object.keys(W04_AGENT_CAPABILITY)).toHaveLength(19);
+  it('pins all 18 W04 tools', () => {
+    expect(Object.keys(W04_AGENT_CAPABILITY)).toHaveLength(18);
   });
 
   it.each(Object.entries(W04_AGENT_CAPABILITY))('%s is agent-reachable under %s', (name, capability) => {

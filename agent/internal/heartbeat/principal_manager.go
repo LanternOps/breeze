@@ -115,6 +115,20 @@ func (m *principalTokenManager) setMintAllowedLocked(allowed bool) {
 	}
 }
 
+// serverAnswersAgain ends the wait that an outage built up, so a person whose
+// credential ran out meanwhile gets a new one now and not after the longest
+// backoff (#14414). Waits for any other reason stay.
+func (m *principalTokenManager) serverAnswersAgain() {
+	m.mu.Lock()
+	for _, s := range m.ownerStates {
+		if s.unavailable {
+			s.resetFailures()
+		}
+	}
+	m.mu.Unlock()
+	m.poke()
+}
+
 func (m *principalTokenManager) poke() {
 	select {
 	case m.wake <- struct{}{}:
@@ -408,7 +422,8 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 			m.queueRevokeLocked(res.IssuanceID)
 		}
 	}
-	if errors.Is(err, ErrDeferred) {
+	unavailable := errors.Is(err, ErrDeferred) || errors.Is(err, errPrincipalServerUnavailable)
+	if unavailable {
 		m.refundAttemptLocked(state, started)
 	}
 	var limited *principalRateLimit
@@ -421,6 +436,7 @@ func (m *principalTokenManager) mint(l *principalLease, generation uint64) {
 		m.poke()
 	case authorized && (err != nil || !expires.After(now)):
 		state.recordFailure(now)
+		state.unavailable = unavailable
 		log.Warn("assist credential mint failed; will retry")
 	}
 	m.finishMintLocked(l)

@@ -34,9 +34,9 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { captureException } from '../services/sentry';
 import { getBullMQConnection, getRedis } from '../services/redis';
 import { enqueueOrReplaceStale } from '../services/bullmqUtils';
-import { createAuditLog } from '../services/auditService';
+import { insertAuditLogInTransaction } from '../services/auditService';
 import { invalidateOrgDeviceCount } from '../services/agentOrgRateLimit';
-import { purgeRemovedDevice, DeviceLifecycleError, type PurgeResult } from '../services/deviceLifecycle';
+import { purgeRemovedDevice, DeviceLifecycleError } from '../services/deviceLifecycle';
 import { listDeviceScreenshotStorageKeys } from '../services/screenshotStorage';
 import { removeScreenshotFiles } from '../services/screenshotFiles';
 import { attachWorkerObservability } from './workerObservability';
@@ -151,13 +151,6 @@ export async function enqueueDeviceBulkPurge(
 /** What one device's purge attempt produced. `code === null` means purged. */
 interface PurgeOneOutcome {
   code: BulkPurgeSkipCode | null;
-  /** From `PurgeResult` — read under the lock. Null when nothing was purged. */
-  linkGroupId: string | null;
-  linkGroupDissolved: boolean;
-  /** From `PurgeResult`; 0 when nothing was purged. */
-  detachedTopologyAlerts?: number;
-  /** From `PurgeResult` (#11153); absent when nothing was purged. */
-  uninstallState?: PurgeResult['uninstallState'];
 }
 
 /**
@@ -172,14 +165,13 @@ interface PurgeOneOutcome {
  * live requester: general queued-requester revocation is a separate policy;
  * this worker's obligation is never to exceed the authority accepted at enqueue.
  *
- * Returns the service's `PurgeResult` fields rather than discarding them: a
- * purge that dissolves a link group unlinks SIBLING devices that were never in
- * this selection, and the audit entry below is the only place that can record
- * it. Discarding it is how a 200-device run silently re-shapes groups nobody
- * asked it to touch.
+ * The audit row carries the service's `PurgeResult` fields: a purge that
+ * dissolves a link group unlinks SIBLING devices that were never in this
+ * selection, and that row is the only place that can record it.
  */
 async function purgeOne(
   target: DeviceBulkPurgeTarget,
+  request: Pick<DeviceBulkPurgeJobPayload, 'jobId' | 'actorUserId' | 'actorEmail'>,
   allowedSiteIds?: readonly string[],
 ): Promise<PurgeOneOutcome> {
   const { screenshotStorageKeys, ...outcome } = await runOutsideDbContext(() =>
@@ -190,23 +182,42 @@ async function purgeOne(
             sql`SELECT org_id FROM devices WHERE id = ${target.deviceId} FOR UPDATE`,
           )) as unknown as Array<{ org_id: string }>;
           const row = Array.isArray(rows) ? rows[0] : undefined;
-          if (!row) return { code: 'NOT_FOUND', linkGroupId: null, linkGroupDissolved: false };
+          if (!row) return { code: 'NOT_FOUND' };
           if (row.org_id !== target.orgId) {
-            return { code: 'ORG_CHANGED', linkGroupId: null, linkGroupDissolved: false };
+            return { code: 'ORG_CHANGED' };
           }
 
           // #8117 — under the devices row lock (which also blocks a concurrent
           // capture's FK check), so the key list is complete.
           const keys = await listDeviceScreenshotStorageKeys(tx, target.deviceId);
           const purged = await purgeRemovedDevice(tx, target.deviceId, allowedSiteIds);
-          return {
-            code: null,
-            linkGroupId: purged.linkGroupId,
-            linkGroupDissolved: purged.linkGroupDissolved,
-            detachedTopologyAlerts: purged.detachedTopologyAlerts,
-            uninstallState: purged.uninstallState,
-            screenshotStorageKeys: keys,
-          };
+          // The devices row is permanently gone after this, and the audit row is
+          // the ONLY durable record that it happened: they commit together.
+          await insertAuditLogInTransaction(tx, {
+            orgId: target.orgId,
+            actorType: 'user',
+            actorId: request.actorUserId,
+            actorEmail: request.actorEmail,
+            action: 'device.permanent_delete',
+            resourceType: 'device',
+            resourceId: target.deviceId,
+            resourceName: target.hostname,
+            details: {
+              bulkJobId: request.jobId,
+              bulk: true,
+              // #2138/#2308 — present only when the device WAS in a group, so
+              // the field means something wherever it appears.
+              ...(purged.linkGroupId
+                ? { linkGroupId: purged.linkGroupId, linkGroupDissolved: purged.linkGroupDissolved }
+                : {}),
+              ...(purged.detachedTopologyAlerts ? { detachedTopologyAlerts: purged.detachedTopologyAlerts } : {}),
+              // #11153 — bulk never forces; the state is what let it through.
+              force: false,
+              uninstallState: purged.uninstallState,
+            },
+            result: 'success',
+          });
+          return { code: null, screenshotStorageKeys: keys };
         });
       } catch (err) {
         // Translate only AFTER the transaction rejects. Some lifecycle
@@ -216,7 +227,7 @@ async function purgeOne(
         if (err instanceof DeviceLifecycleError) {
           // DEVICE_LIMIT_REACHED is a restore-only refusal; purge never admits.
           const code = err.code === 'DEVICE_LIMIT_REACHED' ? 'ERROR' : err.code;
-          return { code, linkGroupId: null, linkGroupDissolved: false };
+          return { code };
         }
         throw err;
       }
@@ -260,7 +271,7 @@ export async function processDeviceBulkPurgeJob(
   for (const [index, target] of targets.entries()) {
     let outcome: PurgeOneOutcome;
     try {
-      outcome = await purgeOne(target, authorization.allowedSiteIds);
+      outcome = await purgeOne(target, payload, authorization.allowedSiteIds);
     } catch (err) {
       // One device's failure must not abort the other 499 — but it must not be
       // silent either: the operator was told the whole selection was accepted.
@@ -269,7 +280,7 @@ export async function processDeviceBulkPurgeJob(
         err,
       );
       captureException(err);
-      outcome = { code: 'ERROR', linkGroupId: null, linkGroupDissolved: false };
+      outcome = { code: 'ERROR' };
     }
 
     const { code } = outcome;
@@ -278,39 +289,6 @@ export async function processDeviceBulkPurgeJob(
     } else {
       result.purged.push(target.deviceId);
       touchedOrgs.add(target.orgId);
-      try {
-        // The devices row is permanently gone, so this audit entry is the ONLY
-        // durable record that the deletion happened.
-        await createAuditLog({
-          orgId: target.orgId,
-          actorType: 'user',
-          actorId: payload.actorUserId,
-          actorEmail: payload.actorEmail,
-          action: 'device.permanent_delete',
-          resourceType: 'device',
-          resourceId: target.deviceId,
-          resourceName: target.hostname,
-          details: {
-            bulkJobId: payload.jobId,
-            bulk: true,
-            // #2138/#2308 — present only when the device WAS in a group, so
-            // the field means something wherever it appears.
-            ...(outcome.linkGroupId
-              ? {
-                  linkGroupId: outcome.linkGroupId,
-                  linkGroupDissolved: outcome.linkGroupDissolved,
-                }
-              : {}),
-            ...(outcome.detachedTopologyAlerts ? { detachedTopologyAlerts: outcome.detachedTopologyAlerts } : {}),
-            // #11153 — bulk never forces; the state is what let it through.
-            force: false,
-            ...(outcome.uninstallState ? { uninstallState: outcome.uninstallState } : {}),
-          },
-          result: 'success',
-        });
-      } catch (err) {
-        console.error('[DeviceBulkPurge] audit write failed:', err);
-      }
     }
 
     await job.updateProgress({ done: index + 1, total: targets.length });

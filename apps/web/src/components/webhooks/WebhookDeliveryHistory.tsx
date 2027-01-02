@@ -1,11 +1,16 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CheckCircle, XCircle, Clock, RotateCcw } from 'lucide-react';
 import { CHIP_TONE } from '../shared/chipTones';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { useOrgStore } from '../../stores/orgStore';
-import { EntityLink } from '../shared/EntityLink';
+import { OrgName } from '../scripts/ScriptScope';
+import { ColumnChooser, useListPreferences, type ListColumn } from '../shared/list';
+import { ListCards } from '../shared/list/ListCards';
+import { ListTable, resolveColumns } from '../shared/list/ListTable';
+import { EmptyState } from '../shared/states';
+import { webhookEventLabel } from './webhookEventLabel';
 
 export type WebhookDeliveryStatus = 'success' | 'failed' | 'pending' | 'waiting';
 
@@ -58,8 +63,17 @@ export function normalizeDelivery(raw: Record<string, unknown>): WebhookDelivery
 }
 
 type WebhookDeliveryHistoryProps = {
+  /** One page of them. */
   deliveries: WebhookDelivery[];
+  /** How many there are on all pages; without it, `deliveries` is all there is. */
+  total?: number;
+  /** The way to the other pages, drawn under the table. */
+  pager?: ReactNode;
+  /** Another page is being read: these rows are the former ones. */
+  busy?: boolean;
   onRetry?: (delivery: WebhookDelivery) => void | Promise<void>;
+  /** A retry was sent and its delivery is not read yet; turns every Retry off. */
+  retryLocked?: boolean;
   timezone?: string;
   showOrganization?: boolean;
   /** Why no delivery can be retried now; turns every Retry off. */
@@ -105,12 +119,44 @@ function ResponseCell({ delivery }: { delivery: WebhookDelivery }) {
   );
 }
 
+function StatusCell({ delivery, timezone }: { delivery: WebhookDelivery; timezone?: string }) {
+  const { t } = useTranslation('common');
+  const Icon = statusIcons[delivery.status];
+  return (
+    <>
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium',
+          statusStyles[delivery.status]
+        )}
+      >
+        <Icon className="h-3.5 w-3.5" aria-hidden />
+        {t(/* i18n-dynamic */ `longTail.webhooks.WebhookDeliveryHistory.status.${delivery.status}`)}
+      </span>
+      {(delivery.status === 'pending' || delivery.status === 'waiting') && (
+        <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+          {Boolean(delivery.attempt) && (
+            <p>{t('longTail.webhooks.WebhookDeliveryHistory.attempts', { count: delivery.attempt })}</p>
+          )}
+          {delivery.nextAttemptAt && (
+            <p>
+              {t('longTail.webhooks.WebhookDeliveryHistory.nextTry', {
+                time: formatTimestamp(delivery.nextAttemptAt, timezone)
+              })}
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The organization a delivery is about. The API sends its id; the name is the one in the caller's own list. */
 function DeliveryOrganization({ orgId }: { orgId: string }) {
   const { t } = useTranslation('common');
   const name = useOrgStore(state => state.organizations.find(org => org.id === orgId)?.name);
   const listed = useOrgStore(state => state.organizationsLoaded);
-  if (name) return <EntityLink kind="org" id={orgId} name={name} tone="muted" />;
+  if (name) return <OrgName orgId={orgId} name={name} />;
   return listed
     ? <>{t('longTail.webhooks.WebhookDeliveryHistory.organizationNotListed')}</>
     : <>{t('longTail.webhooks.WebhookDeliveryHistory.organizationNameUnavailable')}</>;
@@ -122,9 +168,22 @@ function formatTimestamp(value: string, timezone?: string) {
   return formatDateTime(date, { timeZone: timezone });
 }
 
+const COLUMNS = ['timestamp', 'event', 'organization', 'status', 'response'];
+const NO_CONTEXT = { scope: 'org', orgId: null, permissions: new Set<string>() } as const;
+// The server has one order, the newest first, and takes no other.
+const noSort = () => {};
+
+/**
+ * One page of the deliveries of a webhook. The page that owns the webhook reads them, keeps the page number
+ * and the rows while the next page is read; so the parts of the shared list are used here, not the list.
+ */
 export default function WebhookDeliveryHistory({
   deliveries,
+  total = deliveries.length,
+  pager,
+  busy = false,
   onRetry,
+  retryLocked = false,
   timezone,
   showOrganization = false,
   retryDisabledReason,
@@ -143,104 +202,91 @@ export default function WebhookDeliveryHistory({
     }
   };
 
+  const label = t('longTail.webhooks.WebhookDeliveryHistory.title');
+  const columns: ListColumn<WebhookDelivery>[] = [
+    {
+      id: 'timestamp', label: t('longTail.webhooks.WebhookDeliveryHistory.headers.timestamp'), card: 'subtitle',
+      cell: (delivery) => <span className="text-muted-foreground">{formatTimestamp(delivery.timestamp, timezone)}</span>,
+    },
+    {
+      id: 'event', label: t('longTail.webhooks.WebhookDeliveryHistory.headers.event'), card: 'title', locked: true,
+      cell: (delivery) => <span className="break-words font-medium" title={delivery.event}>{webhookEventLabel(delivery.event, t)}</span>,
+    },
+    {
+      id: 'organization', label: t('longTail.webhooks.ownership.organization'), available: () => showOrganization,
+      cell: (delivery) => (delivery.orgId ? <DeliveryOrganization orgId={delivery.orgId} /> : t('longTail.webhooks.ownership.test')),
+    },
+    { id: 'status', label: t('common:labels.status'), cell: (delivery) => <StatusCell delivery={delivery} timezone={timezone} /> },
+    {
+      id: 'response', label: t('longTail.webhooks.WebhookDeliveryHistory.headers.response'),
+      cell: (delivery) => <div className="text-muted-foreground"><ResponseCell delivery={delivery} /></div>,
+    },
+  ];
+  const prefs = useListPreferences({ listId: 'webhook-deliveries', columnIds: COLUMNS, defaultColumns: COLUMNS, lockedColumns: ['event'] });
+  const visible = new Set(prefs.visibleColumnIds);
+  const { shown, chooserItems } = resolveColumns(columns, prefs.preferences.columns.map((column) => column.id), visible, NO_CONTEXT);
+
+  const renderRetry = onRetry && ((delivery: WebhookDelivery) => {
+    const isRetrying = retryingId === delivery.id;
+    return (
+      <span title={retryDisabledReason}>
+        <button
+          type="button"
+          onClick={() => handleRetry(delivery)}
+          disabled={delivery.status !== 'failed' || isRetrying || busy || retryLocked || Boolean(retryDisabledReason)}
+          className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+          {isRetrying ? t('longTail.webhooks.WebhookDeliveryHistory.retrying') : t('common:actions.retry')}
+        </button>
+      </span>
+    );
+  });
+
+  const drawn = { columns: shown, rows: deliveries, getRowId: (delivery: WebhookDelivery) => delivery.id, sort: null, renderRowActions: renderRetry };
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div>
-        <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhookDeliveryHistory.title')}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t('longTail.webhooks.WebhookDeliveryHistory.deliveryAttempts', { count: deliveries.length })}
-        </p>
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold">{label}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t('longTail.webhooks.WebhookDeliveryHistory.deliveryAttempts', { count: total })}
+          </p>
+        </div>
+        {deliveries.length > 0 && (
+          <ColumnChooser
+            items={chooserItems}
+            visibleIds={visible}
+            onToggle={prefs.toggleColumn}
+            onMove={(id, direction) => prefs.moveColumn(id, direction, new Set(shown.map((column) => column.id)))}
+            onReset={prefs.resetColumns}
+            testId="webhook-deliveries-columns"
+          />
+        )}
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('longTail.webhooks.WebhookDeliveryHistory.headers.timestamp')}</th>
-              <th className="px-4 py-3">{t('longTail.webhooks.WebhookDeliveryHistory.headers.event')}</th>
-              {showOrganization && <th className="px-4 py-3">{t('longTail.webhooks.ownership.organization')}</th>}
-              <th className="px-4 py-3">{t('common:labels.status')}</th>
-              <th className="px-4 py-3">{t('longTail.webhooks.WebhookDeliveryHistory.headers.response')}</th>
-              {onRetry && <th className="px-4 py-3 text-right">{t('longTail.webhooks.WebhookDeliveryHistory.headers.action')}</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {deliveries.length === 0 ? (
-              <tr>
-                <td colSpan={4 + Number(Boolean(onRetry)) + Number(showOrganization)} className="px-4 py-12 text-center" data-testid="webhook-deliveries-empty">
-                  <p className="text-sm text-muted-foreground">
-                    {hasCountedDeliveries
-                      ? t('longTail.webhooks.WebhookDeliveryHistory.emptyAfterRetention')
-                      : t('longTail.webhooks.WebhookDeliveryHistory.empty')}
-                  </p>
-                </td>
-              </tr>
-            ) : (
-              deliveries.map(delivery => {
-                const Icon = statusIcons[delivery.status];
-                const isRetrying = retryingId === delivery.id;
-
-                return (
-                  <tr key={delivery.id} className="transition hover:bg-muted/40">
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      {formatTimestamp(delivery.timestamp, timezone)}
-                    </td>
-                    <td className="px-4 py-3 text-sm font-medium">{delivery.event}</td>
-                    {showOrganization && (
-                      <td className="px-4 py-3 text-sm text-muted-foreground">
-                        {delivery.orgId ? <DeliveryOrganization orgId={delivery.orgId} /> : t('longTail.webhooks.ownership.test')}
-                      </td>
-                    )}
-                    <td className="px-4 py-3 text-sm">
-                      <span
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium',
-                          statusStyles[delivery.status]
-                        )}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                        {t(/* i18n-dynamic */ `longTail.webhooks.WebhookDeliveryHistory.status.${delivery.status}`)}
-                      </span>
-                      {(delivery.status === 'pending' || delivery.status === 'waiting') && (
-                        <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-                          {Boolean(delivery.attempt) && (
-                            <p>{t('longTail.webhooks.WebhookDeliveryHistory.attempts', { count: delivery.attempt })}</p>
-                          )}
-                          {delivery.nextAttemptAt && (
-                            <p>
-                              {t('longTail.webhooks.WebhookDeliveryHistory.nextTry', {
-                                time: formatTimestamp(delivery.nextAttemptAt, timezone)
-                              })}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-muted-foreground">
-                      <ResponseCell delivery={delivery} />
-                    </td>
-                    {onRetry && (
-                    <td className="px-4 py-3 text-right">
-                      <span title={retryDisabledReason}>
-                      <button
-                        type="button"
-                        onClick={() => handleRetry(delivery)}
-                        disabled={delivery.status !== 'failed' || isRetrying || Boolean(retryDisabledReason)}
-                        className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        {isRetrying ? t('longTail.webhooks.WebhookDeliveryHistory.retrying') : t('common:actions.retry')}
-                      </button>
-                      </span>
-                    </td>
-                    )}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      {deliveries.length === 0 ? (
+        <EmptyState
+          title={hasCountedDeliveries
+            ? t('longTail.webhooks.WebhookDeliveryHistory.emptyAfterRetention')
+            : t('longTail.webhooks.WebhookDeliveryHistory.empty')}
+          testId="webhook-deliveries-empty"
+        />
+      ) : (
+        <div className={cn(busy && 'opacity-60')} aria-busy={busy}>
+          <ListTable
+            {...drawn}
+            label={label}
+            onSort={noSort}
+            // The rows that are drawn: the page number is not known here.
+            total={deliveries.length}
+            offset={0}
+            cards={<ListCards {...drawn} onSortChange={noSort} testId="webhook-deliveries-cards" />}
+            testId="webhook-deliveries-table"
+          />
+        </div>
+      )}
+      {pager}
+    </section>
   );
 }

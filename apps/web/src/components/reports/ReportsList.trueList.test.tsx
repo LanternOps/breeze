@@ -11,7 +11,7 @@ const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   useAuthStore: (selector: (s: { user: { canManagePartnerWide: boolean } }) => unknown) =>
-    selector({ user: { canManagePartnerWide: false } }),
+    selector({ user: { canManagePartnerWide: false, permissions: [{ resource: '*', action: '*' }] } as never }),
 }));
 vi.mock('./reportExport', () => ({ exportReport: vi.fn(), downloadBlob: vi.fn(), getBrowserTimezone: () => 'UTC' }));
 vi.mock('../shared/Toast', () => ({ showToast }));
@@ -63,6 +63,12 @@ const openRuns = async () => {
   fireEvent.click(await screen.findByTestId('reports-tab-runs'));
 };
 
+const deleteFirst = async () => {
+  fireEvent.click(await screen.findByTestId('report-actions-rep-1'));
+  fireEvent.click(screen.getByTestId('report-delete-rep-1'));
+  fireEvent.click(await screen.findByTestId('report-delete-confirm'));
+};
+
 describe('Saved Reports says when it is cut (F1)', () => {
   it('shows how many of how many, and loads the rest', async () => {
     server.reports = range(73).map((n) => report(n));
@@ -80,7 +86,7 @@ describe('Saved Reports says when it is cut (F1)', () => {
     render(<ReportsList />);
     expect(await screen.findByTestId('reports-list-cut')).not.toHaveTextContent('filter');
     fireEvent.click(screen.getByRole('button', { name: 'Multi-org' }));
-    expect(screen.getByTestId('reports-list-cut')).toHaveTextContent('The filter looks only in the reports shown.');
+    expect(screen.getByTestId('reports-list-cut')).toHaveTextContent('look only at the reports shown');
   });
 
   it('keeps the loaded rows after a delete, and reads again when rows moved between pages', async () => {
@@ -88,9 +94,8 @@ describe('Saved Reports says when it is cut (F1)', () => {
     render(<ReportsList />);
     fireEvent.click(await screen.findByTestId('reports-list-cut-more'));
     await screen.findByTestId('report-row-rep-100');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     server.onDelete = () => { server.reports = server.reports.slice(1); return {}; };
-    fireEvent.click(screen.getByTestId('report-delete-rep-1'));
+    await deleteFirst();
     await waitFor(() => expect(screen.queryByTestId('report-row-rep-1')).toBeNull());
     expect(await screen.findByTestId('reports-list-cut')).toHaveTextContent('Showing 100 of 119');
   });
@@ -181,7 +186,8 @@ describe('Recent Runs', () => {
       return answer(url, init);
     });
     render(<ReportsList />);
-    fireEvent.click(await screen.findByTitle('Generate now'));
+    fireEvent.click(await screen.findByTestId(/^report-actions-/));
+    fireEvent.click(screen.getByTestId(/^report-generate-/));
     fireEvent.click(await screen.findByTestId('reports-tab-runs'));
     fireEvent.click(await screen.findByTestId('reports-runs-cut-more'));
     await waitFor(() => expect(release).toBeDefined());
@@ -232,18 +238,16 @@ describe('the last email in the row (F4)', () => {
 });
 
 describe('delete says what happened (F5)', () => {
-  beforeEach(() => { vi.spyOn(window, 'confirm').mockReturnValue(true); });
-
   it('a deleted report is confirmed by name', async () => {
     render(<ReportsList />);
-    fireEvent.click(await screen.findByTestId('report-delete-rep-1'));
+    await deleteFirst();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Report "Report 1" deleted.' })));
   });
 
   it('a refusal gives the reason of the server', async () => {
     server.onDelete = () => ({ status: 409, body: { error: 'This report is in use' } });
     render(<ReportsList />);
-    fireEvent.click(await screen.findByTestId('report-delete-rep-1'));
+    await deleteFirst();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('This report is in use') })));
     expect(screen.getByTestId('report-row-rep-1')).toBeInTheDocument();
   });

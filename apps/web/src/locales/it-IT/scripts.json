@@ -46,6 +46,12 @@
       "everyMinute": "Ogni minuto",
       "everyNMinutes": "Ogni {{count}} minuti",
       "everyHourAtMinute": "Ogni ora al minuto {{minute}}",
+      "everyDayAt": "Ogni giorno alle {{times}}",
+      "onWeekdays": "Ogni {{days}} alle {{times}}",
+      "onMonthDay": "Il giorno {{day}} di ogni mese alle {{times}}",
+      "onMonthDays": "Nei giorni {{days}} di ogni mese alle {{times}}",
+      "exceptShortMonths": "{{schedule}}, tranne nei mesi senza quel giorno",
+      "skippingMissingDays": "{{schedule}}; i giorni che un mese non ha vengono saltati",
       "timezone": "Fuso orario: {{timezone}}",
       "quickPresets": "Preset rapidi:",
       "presets": {
@@ -246,12 +252,14 @@
     },
     "title": "Attività",
     "summary": "{{shown}} di {{total}} attività",
+    "object": "attività",
+    "sortCut": "È stata letta solo una parte delle attività, quindi non possono essere ordinate.",
     "searchPlaceholder": "Cerca attività...",
     "filters": {
       "allTriggers": "Tutti i trigger",
-      "allStatus": "Tutti gli stati",
       "triggerLabel": "Tipo di trigger",
-      "statusLabel": "Stato"
+      "statusLabel": "Stato",
+      "notHere": "Questo elenco può essere filtrato solo per uno stato alla volta."
     },
     "trigger": {
       "schedule": "Pianificazione",
@@ -263,7 +271,7 @@
       "trigger": "Trigger",
       "lastRun": "Ultima esecuzione"
     },
-    "empty": "Nessuna attività trovata. Prova a modificare la ricerca o i filtri.",
+    "empty": "Qui non ci sono ancora attività.",
     "read": {
       "reading": "Lettura delle attività: finora {{read}} di {{total}}.",
       "limit": "Le {{read}} attività modificate più di recente, su {{total}}. Ricerca, schede e filtri cercano solo in queste.",
@@ -276,21 +284,16 @@
       "emptyPart": "Nessun risultato nelle {{read}} attività lette. Può essercene uno nelle altre."
     },
     "partnerWideTitle": "Attività a livello di partner: si applica a ogni organizzazione",
+    "partnerWideLocked": "Questa attività si applica a ogni organizzazione. Solo una persona con accesso a tutte può modificarla o eseguirla.",
     "allOrgs": "A livello di partner",
     "managedByAgent": "Gestita da un agente AI",
     "managedByAgentHint": "Questa attività è gestita dal suo agente AI. Configura invece l’agente.",
+    "runDisabled": "Questa attività è disattivata. Attivala per eseguirla.",
     "never": "Mai",
     "actions": {
-      "runNow": "Esegui ora",
       "runHistory": "Cronologia esecuzioni",
       "runNowNamed": "Esegui «{{name}}» ora",
-      "editNamed": "Modifica «{{name}}»",
-      "moreNamed": "Altre azioni per «{{name}}»",
       "enabledNamed": "«{{name}}» è abilitata"
-    },
-    "pagination": {
-      "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
-      "page": "Pagina {{page}} di {{total}}"
     },
     "movedToFlows": "{{formatted}} altre spostate in Flussi",
     "movedToFlows_one": "{{formatted}} altra spostata in Flussi",
@@ -445,13 +448,11 @@
     "title": "Attività",
     "description": "Attività pianificate, su richiesta, via webhook e basate su eventi.",
     "actions": {
-      "new": "Nuova attività",
-      "deleting": "Eliminazione..."
+      "new": "Nuova attività"
     },
     "deleteDialog": {
       "title": "Elimina attività",
-      "confirmPrefix": "Vuoi davvero eliminare",
-      "confirmSuffix": "Questa azione non può essere annullata."
+      "message": "Eliminare “{{name}}”? Questa azione non può essere annullata."
     },
     "tabs": {
       "ariaLabel": "Tipi di attività",
@@ -463,6 +464,7 @@
     },
     "run": {
       "started": "Esecuzione di “{{name}}” avviata.",
+      "noDevices": "“{{name}}” non è stata eseguita su alcun dispositivo: al momento la destinazione non ne contiene.",
       "starting": "Avvio in corso…",
       "view": "Visualizza esecuzione",
       "noAnswer": "Nessuna risposta per l’esecuzione di “{{name}}”. Potrebbe essere stata avviata: controlla la cronologia delle esecuzioni prima di eseguirla di nuovo.",
@@ -529,17 +531,20 @@
       "queued": "Lo script è in coda per l'invio al dispositivo",
       "queuedAwaitingPickup": "Nessuna sessione attiva dell'agente lo ha ancora preso in carico. Lo script verrà consegnato al prossimo contatto dell'agente del dispositivo.",
       "deviceOffline": "Il dispositivo è offline. Lo script verrà consegnato quando si riconnetterà.",
+      "notPickedUp": "Il dispositivo non ha preso in carico questa esecuzione in tempo.",
       "cancelling": "Interruzione richiesta: in attesa di conferma dal dispositivo.",
       "cancelled": "È stato interrotto sul dispositivo",
       "cancelledBeforeDelivery": "Annullato prima di raggiungere il dispositivo: non è stato eseguito nulla"
     },
     "fields": {
       "startedAt": "Avviato il",
+      "requestedAt": "Richiesto il",
       "duration": "Durata",
       "durationNotRun": "Non eseguito",
       "exitCode": "Codice di uscita",
       "completedAt": "Completato il",
-      "runAs": "Contesto di esecuzione"
+      "runAs": "Contesto di esecuzione",
+      "parameters": "Parametri"
     },
     "status": {
       "running": "In esecuzione...",
@@ -592,27 +597,56 @@
     "headers": {
       "script": "Script",
       "started": "Avviato",
+      "completed": "Completato",
       "duration": "Durata",
-      "exitCode": "Codice di uscita"
+      "exitCode": "Codice di uscita",
+      "lastOutput": "Ultimo output"
     },
     "empty": "Nessuna esecuzione trovata. Prova a modificare i filtri.",
+    "noneYet": "Questo script non è ancora stato eseguito.",
+    "object": "esecuzioni di script",
     "requested": "Richiesta {{time}}",
+    "expires": "Scade {{when}}",
     "pageOnly": {
       "note": "Ricerca, periodo, ordinamento e “Interruzione” riguardano solo le {{count}} esecuzioni di questa pagina: {{shown}} mostrate. Gli altri stati vengono cercati in tutte le esecuzioni.",
       "empty": "Nessuna esecuzione in questa pagina corrisponde. Può essercene una nelle altre pagine."
     },
     "actions": {
       "viewDetails": "Visualizza dettagli",
-      "runAgainOn": "Esegui di nuovo su {{device}}",
       "stop": "Interrompi",
       "forceStop": "Interrompi immediatamente",
       "confirmStopTitle": "Interrompere questa esecuzione?",
-      "confirmStopMessage": "Breeze chiederà al dispositivo di interrompere {{script}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante.",
-      "confirmStopOnDevice": "Breeze chiederà al dispositivo di interrompere {{script}} su {{device}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante."
+      "confirmStopOnDevice": "Stai per interrompere {{script}} su {{device}}.",
+      "stopRules": "Un’esecuzione che il dispositivo non ha ancora ricevuto non verrà avviata. Altrimenti Breeze chiede al dispositivo di interromperla, il che può richiedere alcuni secondi. A un dispositivo offline la richiesta arriva se torna online entro 2 ore. “Interrompi immediatamente” salta il periodo di tolleranza: il dispositivo termina il processo appena riceve la richiesta."
     },
     "errors": {
       "noLongerCancellable": "Questa esecuzione è già terminata e non può più essere interrotta.",
       "cancelFailed": "Impossibile interrompere l'esecuzione."
+    },
+    "stopMany": {
+      "action": "Interrompi esecuzioni",
+      "title_one": "Interrompere {{count}} esecuzione?",
+      "title_other": "Interrompere {{count}} esecuzioni?",
+      "message": "Stai per interrompere {{script}} su questi dispositivi.",
+      "messageOnDevice": "Stai per interrompere questi script su {{device}}.",
+      "states": "In corso: {{running}}. In attesa del dispositivo: {{waiting}}. Dispositivo offline: {{offline}}.",
+      "hasEnded": "Questa esecuzione è terminata.",
+      "result": "Interruzione di {{script}}: {{result}}",
+      "resultOnDevice": "Interruzione delle esecuzioni su {{device}}: {{result}}",
+      "asked_one": "Interruzione richiesta per {{count}} esecuzione.",
+      "asked_other": "Interruzione richiesta per {{count}} esecuzioni.",
+      "stopped_one": "{{count}} interrotta.",
+      "stopped_other": "{{count}} interrotte.",
+      "alreadyStopping_one": "{{count}} era già in fase di interruzione.",
+      "alreadyStopping_other": "{{count}} erano già in fase di interruzione.",
+      "ended_one": "{{count}} era già terminata.",
+      "ended_other": "{{count}} erano già terminate.",
+      "unconfirmed_one": "{{count}} senza conferma dell’interruzione.",
+      "unconfirmed_other": "{{count}} senza conferma dell’interruzione.",
+      "failed_one": "{{count}} non è stata interrotta: {{reason}}",
+      "failed_other": "{{count}} non sono state interrotte: {{reason}}",
+      "noAnswer_one": "Nessuna risposta per {{count}}: l’interruzione potrebbe essere stata richiesta. Controllane lo stato.",
+      "noAnswer_other": "Nessuna risposta per {{count}}: l’interruzione potrebbe essere stata richiesta. Controllane lo stato."
     }
   },
   "scriptAiInput": {
@@ -688,7 +722,7 @@
     },
     "deleteDialog": {
       "title": "Elimina categoria",
-      "description": "La categoria e le relative sottocategorie verranno rimosse. Gli script resteranno disponibili ma senza categoria."
+      "message": "Eliminare \"{{name}}\" e le relative sottocategorie? Gli script restano, ma senza categoria."
     },
     "status": {
       "active": "Attivo",
@@ -704,7 +738,9 @@
     },
     "toast": {
       "created": "Script creato",
-      "saved": "Script salvato"
+      "saved": "Script salvato",
+      "duplicated": "Copia creata. Ora stai modificando la copia.",
+      "copyMade": "Copia creata. Si trova nell’elenco degli script."
     },
     "object": "script",
     "actions": {
@@ -716,6 +752,11 @@
       "saveChanges": "Salva modifiche"
     },
     "runUnsaved": "Salva le modifiche per eseguire lo script: l'esecuzione usa la versione salvata.",
+    "duplicateUnsaved": {
+      "title": "Duplicare senza le tue modifiche?",
+      "message": "La copia riprende la versione salvata di questo script. Le modifiche non salvate vanno perse, perché la pagina passa alla copia.",
+      "confirm": "Scarta e duplica"
+    },
     "breadcrumb": {
       "scripts": "Script",
       "new": "Nuovo script",
@@ -804,6 +845,15 @@
       "partiallyAdmitted": "Alcuni dispositivi sono stati ammessi e messi in coda. Esamina le destinazioni rimanenti.",
       "rejected": "Nessun dispositivo è stato ammesso. Esamina i motivi qui sotto.",
       "queued": "In coda",
+      "notQueued": {
+        "excluded": "Escluso",
+        "suppressed": "Saltato",
+        "denied": "Rifiutato"
+      },
+      "judged": {
+        "excluded": "Il server ha escluso questo dispositivo dall'esecuzione",
+        "suppressed": "Il server ha saltato questo dispositivo"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Dispositivo non trovato o non accessibile",
         "site_access_denied": "Non hai accesso al sito di questo dispositivo",
@@ -846,6 +896,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "Per {{formatted}} dispositivo non si sa se lo script è arrivato e non viene inviato di nuovo",
+      "deliveryUnknown_other": "Per {{formatted}} dispositivi non si sa se lo script è arrivato e non viene inviato di nuovo",
       "runsWhenOnline": "Viene eseguito quando il dispositivo è online",
       "someRunWhenOnline": "{{formatted}} dispositivi su {{total}} non sono online: lo script verrà eseguito lì appena lo saranno",
       "someRunWhenOnline_one": "{{formatted}} dispositivo su {{total}} non è online: lo script verrà eseguito lì appena lo sarà",
@@ -869,6 +921,7 @@
       "tooManyGroups": "Un'esecuzione può avere al massimo {{max}} gruppi come destinazione.",
       "countingMembers": "Conteggio dei membri...",
       "countFailed": "Impossibile contare i membri dei gruppi selezionati. Il server verifica il limite durante l'esecuzione.",
+      "detailsFailed": "Impossibile leggere quali di questi dispositivi corrispondono al sistema operativo dello script e quali sono offline.",
       "summaryUnique": "{{count}} dispositivo/i univoco/i nei gruppi selezionati",
       "summaryCompatible": "{{count}} possono eseguire questo script (sistema operativo compatibile)",
       "summaryOffline": "{{count}} di questi sono offline e verranno eseguiti quando il dispositivo sarà online",
@@ -878,6 +931,7 @@
       "warningsTitle": "Note del server",
       "confirmDescription": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono messi in coda e iniziano subito.",
       "confirmDescriptionOffline": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e {{offline}} dispositivo/i offline verranno eseguiti quando tornano online.",
+      "confirmDescriptionUnknown": "Esegui “{{name}}” su {{groups}} gruppo/i di dispositivi come {{runAs}}. Gli script vengono accodati ora: i dispositivi online iniziano subito e i dispositivi offline verranno eseguiti quando tornano online.",
       "confirmMembers": "In questo momento {{count}} dispositivo/i univoco/i fanno parte di questi gruppi; l'appartenenza viene riletta alla conferma.",
       "confirmMembersUnknown": "Il numero di dispositivi non è ancora noto; l'appartenenza viene letta alla conferma.",
       "errors": {
@@ -898,11 +952,9 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Impossibile recuperare lo script",
-      "fetchExecutions": "Impossibile recuperare le esecuzioni",
       "openRun": "Impossibile aprire l’esecuzione di questo link.",
       "execute": "Impossibile eseguire lo script"
     },
-    "loading": "Caricamento esecuzioni...",
     "actions": {
       "backToScripts": "Torna agli script",
       "runScript": "Esegui script"
@@ -972,6 +1024,18 @@
       "source": "Origine",
       "fallbackValue": "Valore di riserva"
     },
+    "validation": {
+      "nameRequired": "Il nome dello script è obbligatorio",
+      "categoryRequired": "La categoria è obbligatoria",
+      "osRequired": "Seleziona almeno un sistema operativo",
+      "contentRequired": "Il contenuto dello script è obbligatorio",
+      "timeoutRequired": "Inserisci un valore di timeout",
+      "timeoutWhole": "Il timeout deve essere un numero intero",
+      "timeoutMin": "Il timeout deve essere di almeno 1 secondo",
+      "timeoutMax": "Il timeout non può superare 1 ora (3600 secondi)",
+      "exitCodeWhole": "Il codice di uscita deve essere un intero non negativo",
+      "exitCodeDuplicate": "Codice di uscita {{code}} duplicato"
+    },
     "categoriesUnread": "Non è stato possibile caricare le categorie degli altri script, quindi sono disponibili solo quelle standard.",
     "placeholders": {
       "name": "Cancella file temporanei",
@@ -1008,6 +1072,7 @@
       "suppressHint": "Sopprimi avviso - il codice di uscita viene trattato come informativo, nessun incidente generato."
     },
     "keyboardSave": "{{shortcut}} per salvare",
+    "savedWithMore": "Salvato. Le modifiche fatte durante il salvataggio non sono ancora salvate.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
@@ -1210,8 +1275,7 @@
     "bulkDescription": "Seleziona gli script, quindi scegli i tag da applicare.",
     "deleteDialog": {
       "title": "Elimina tag",
-      "confirmPrefix": "Eliminare il tag",
-      "confirmSuffix": "? Questo lo rimuoverà da tutti gli script."
+      "message": "Eliminare il tag \"{{name}}\"? Verrà rimosso da tutti gli script."
     }
   },
   "scriptTemplateGallery": {
@@ -1236,31 +1300,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Impossibile recuperare le versioni dello script",
-      "generic": "Si è verificato un errore",
-      "rollback": "Impossibile eseguire il rollback dello script",
-      "rollbackFailed": "Rollback non riuscito"
+      "fetch": "Impossibile recuperare le versioni dello script"
     },
-    "currentVersion": "Versione corrente",
     "loading": "Caricamento cronologia versioni...",
-    "title": "Cronologia versioni",
-    "description": "Traccia le revisioni degli script e confronta le modifiche.",
-    "activeVersion": "Versione attiva:",
-    "empty": "Nessuna cronologia versioni disponibile.",
-    "actions": {
-      "rollback": "Rollback",
-      "rollingBack": "Rollback in corso...",
-      "confirmRollback": "Conferma rollback"
-    },
-    "compare": {
-      "title": "Confronta versioni",
-      "onlyOne": "È disponibile una sola versione. Apporta modifiche per vedere le differenze.",
-      "selectTwo": "Seleziona due versioni per visualizzare una differenza."
-    },
-    "rollbackDialog": {
-      "title": "Rollback script",
-      "confirmPrefix": "Ripristina alla versione",
-      "confirmSuffix": "Questa diventerà la revisione attiva."
+    "version": "Versione {{number}}",
+    "showEarlier_one": "Mostra {{count}} versione precedente",
+    "showEarlier_other": "Mostra {{count}} versioni precedenti",
+    "hideEarlier": "Nascondi versioni precedenti",
+    "sameText": "Stesso testo dello script della versione corrente",
+    "differentText": "Il testo dello script è diverso dalla versione corrente",
+    "openProposal": "Apri la proposta",
+    "nameUnavailable": "Nome non disponibile",
+    "approvalMethod": {
+      "supervised_self": "approvato dalla persona che lo ha richiesto",
+      "four_eyes": "approvato da una seconda persona",
+      "unattended_reviewer_gated": "eseguito senza supervisione dopo una revisione dell’IA",
+      "direct_ui": "salvato nella console",
+      "automation": "eseguito da un’automazione",
+      "unattended_mcp_principal": "eseguito senza supervisione tramite MCP"
     }
   },
   "scriptsPage": {
@@ -1321,8 +1378,6 @@
     "importButton": "Importa bundle",
     "exportTitle": "Esporta bundle di script",
     "exportDescription": "Seleziona gli script da scaricare come bundle JSON portatile.",
-    "selectAll": "Seleziona tutto",
-    "clearSelection": "Annulla selezione",
     "exportSelected": "Esporta {{count}} selezionati",
     "exportEmpty": "Nessuno script disponibile per l'esportazione.",
     "incomplete": "Questo elenco non è completo: mostra {{shown}} script e ce ne sono altri. “Seleziona tutto” prende solo gli script mostrati.",
@@ -1420,11 +1475,10 @@
     "evidenceErased": "Prove della revisione eliminate"
   },
   "scriptProposalDetail": {
-    "loading": "Caricamento…",
     "loadError": "Impossibile caricare questa proposta.",
     "object": "proposta di script",
+    "pageName": "Proposta di script",
     "evidenceErased": "Le prove di revisione di questa proposta sono state cancellate (l'organizzazione di origine è stata unita o il periodo di conservazione è scaduto). L'esecuzione dello script risultante è ancora visibile nella cronologia del dispositivo.",
-    "statusLabel": "Stato",
     "riskTierLabel": "Livello di rischio",
     "reviewSummaryLabel": "Riepilogo del revisore",
     "savedScript": "Salvato nella libreria",
@@ -1432,15 +1486,19 @@
     "noReview": "Per questo script non è registrata alcuna revisione IA.",
     "dangerousPatterns": "Modelli pericolosi trovati nello script",
     "scanHits": "Perché la scansione di sicurezza ha rifiutato lo script",
+    "findingLine": "(riga {{line}})",
+    "claim": {
+      "exitCode": "Lo script termina con il codice di uscita {{code}}",
+      "serviceRunning": "Il servizio “{{name}}” è in esecuzione",
+      "processAbsent": "Il processo “{{name}}” non è in esecuzione",
+      "fileExists": "Il file “{{path}}” esiste",
+      "outputMatches": "L’output corrisponde a “{{pattern}}”"
+    },
     "runs": "Esecuzioni",
     "noRuns": "Questo script non è stato eseguito su nessun dispositivo che puoi vedere.",
     "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
     "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
     "deviceUnnamed": "Dispositivo senza nome",
-    "riskLow": "Basso",
-    "riskMedium": "Medio",
-    "riskHigh": "Alto",
-    "riskCritical": "Critico",
     "reviewInApprovals": "Rivedi in Approvazioni",
     "status": {
       "proposed": "In attesa di revisione",
