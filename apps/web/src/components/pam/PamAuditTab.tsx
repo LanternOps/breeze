@@ -21,11 +21,12 @@ import {
   Pager,
   RequestDevice,
   RiskTierBadge,
+  RowCard,
+  RowCards,
   StatusBadge,
   btnGhostClass,
   selectClass,
   tableClass,
-  tableWrapClass,
   tbodyClass,
   tdClass,
   tdDeviceClass,
@@ -40,6 +41,7 @@ import { DEFAULT_AUDIT_FILTERS, parseAuditHash, readDay, writeAuditHash, type Au
 import { useHashState } from '@/lib/useHashState';
 import { pushUrl, replaceUrl } from '@/lib/replaceUrl';
 import ReadFailed from '../shared/ReadFailed';
+import { CardField, ResponsiveTable } from '../shared/ResponsiveTable';
 import { NoMatchState, ReadRegion } from '../shared/states';
 import { useElevationRequests, type OnRead } from './useLiveRead';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
@@ -241,6 +243,42 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
     }
   };
 
+  // In the table and in a card the same parts have test ids of their own.
+  const target = (r: ElevationRequest, testId: string) => (
+    <div className="flex items-center gap-1.5 max-sm:justify-end">
+      <span className="truncate" title={requestTarget(t, r)}>
+        {requestTarget(t, r)}
+      </span>
+      {r.flowType === 'ai_tool_action' && r.riskTier != null && (
+        <RiskTierBadge
+          tier={r.riskTier}
+          testId={`${testId}-risk-tier-${r.id}`}
+          title={t('pamPamAuditTab.table.riskTierTitle', {
+            defaultValue: 'Risk tier {{tier}}',
+            tier: r.riskTier,
+          })}
+        />
+      )}
+    </div>
+  );
+  const state = (r: ElevationRequest, testId: string) => {
+    const attribution = decisionAttribution(t, r);
+    return (
+      <>
+        <StatusBadge status={r.status} />
+        {attribution && (
+          <div
+            className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground"
+            data-testid={`${testId}-decided-by-${r.id}`}
+            title={attribution}
+          >
+            {attribution}
+          </div>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -352,7 +390,8 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
       ) : rows.length === 0 ? (
         <EmptyState icon={ScrollText} title={t('pamPamRequestsTab.empty.title')} testId="pam-audit-none" />
       ) : (
-        <div className={tableWrapClass}>
+        <ResponsiveTable
+          table={(
           <table className={tableClass}>
             <thead className={theadClass}>
               <tr className={theadRowClass}>
@@ -365,9 +404,7 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
               </tr>
             </thead>
             <tbody className={tbodyClass}>
-              {rows.map((r) => {
-                const attribution = decisionAttribution(t, r);
-                return (
+              {rows.map((r) => (
                 <tr key={r.id} className={rowClass} data-testid={`pam-audit-row-${r.id}`}>
                   <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
                     {formatDateTime(r.requestedAt)}
@@ -377,43 +414,33 @@ export default function PamAuditTab({ liveTick, onRead }: { liveTick: number; on
                   </td>
                   <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
                   <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate" title={requestTarget(t, r)}>
-                        {requestTarget(t, r)}
-                      </span>
-                      {r.flowType === 'ai_tool_action' && r.riskTier != null && (
-                        <RiskTierBadge
-                          tier={r.riskTier}
-                          testId={`pam-audit-risk-tier-${r.id}`}
-                          title={t('pamPamAuditTab.table.riskTierTitle', {
-                            defaultValue: 'Risk tier {{tier}}',
-                            tier: r.riskTier,
-                          })}
-                        />
-                      )}
-                    </div>
+                    {target(r, 'pam-audit')}
                   </td>
                   <td className={tdClass}>
-                    <StatusBadge status={r.status} />
-                    {attribution && (
-                      <div
-                        className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground"
-                        data-testid={`pam-audit-decided-by-${r.id}`}
-                        title={attribution}
-                      >
-                        {attribution}
-                      </div>
-                    )}
+                    {state(r, 'pam-audit')}
                   </td>
                   <td className={`${tdClass} whitespace-nowrap`}>
                     <FlowCell flowType={r.flowType} />
                   </td>
                 </tr>
-                );
-              })}
+              ))}
             </tbody>
           </table>
-        </div>
+          )}
+          cards={(
+            <RowCards>
+              {rows.map((r) => (
+                <RowCard key={r.id} id={r.id} testId={`pam-audit-card-${r.id}`} title={<RequestDevice request={r} showOrg={showOrg} />}>
+                  <CardField label={t('pamPamAuditTab.table.user')}>{r.subjectUsername}</CardField>
+                  <CardField label={t('pamPamAuditTab.table.target')}>{target(r, 'pam-card-audit')}</CardField>
+                  <CardField label={t('pamPamAuditTab.table.requested')}>{formatDateTime(r.requestedAt)}</CardField>
+                  <CardField label={t('pamPamAuditTab.table.status')}>{state(r, 'pam-card-audit')}</CardField>
+                  <CardField label={t('pamPamAuditTab.table.flow')}><FlowCell flowType={r.flowType} /></CardField>
+                </RowCard>
+              ))}
+            </RowCards>
+          )}
+        />
       )}
       </div>
         )}

@@ -20,6 +20,7 @@ import {
 import { requestTarget } from './requestTarget';
 import { DeviceCell } from '../shared/list';
 import { STICKY_HEAD_SHADE } from '../shared/list/parts';
+import { CardActions, DataCard } from '../shared/ResponsiveTable';
 
 /**
  * Shared presentational vocabulary for the /pam console. Class constants and
@@ -77,6 +78,34 @@ export function RequestDevice({ request: r, showOrg }: { request: ElevationReque
       {showOrg && <div className="truncate text-xs"><RowOrganization orgId={r.orgId} /></div>}
     </>
   );
+}
+
+/** On a card nothing is cut: a name or a path goes on in the next line. */
+const READ_WHOLE = '[&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:[word-break:normal]';
+
+/** A row on a phone: what it is about, its fields, and the same buttons as in the table. */
+export function RowCard({ id, testId, title, actions, children }: {
+  id: string;
+  testId: string;
+  title: ReactNode;
+  /** Null for a person or a row without any: then no bar is drawn. */
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li data-testid={testId}>
+      <DataCard rowId={id} className={READ_WHOLE}>
+        <div className="font-medium">{title}</div>
+        <div className="mt-2 space-y-1">{children}</div>
+        {actions && <CardActions className="flex flex-wrap justify-end gap-2">{actions}</CardActions>}
+      </DataCard>
+    </li>
+  );
+}
+
+/** The cards of a list, for `ResponsiveTable`. */
+export function RowCards({ children }: { children: ReactNode }) {
+  return <ul role="list" className="space-y-2">{children}</ul>;
 }
 
 /** Who asks for what on which device: what a button of the request's row adds to its name. */

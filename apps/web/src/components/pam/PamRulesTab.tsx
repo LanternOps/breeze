@@ -15,6 +15,7 @@ import { useListFocus } from '../shared/list/useListFocus';
 import { useMayChange } from '../settings/PermissionFieldset';
 import { useUnsavedForm } from '../settings/unsavedForms';
 import ReadFailed from '../shared/ReadFailed';
+import { CardField, ResponsiveTable } from '../shared/ResponsiveTable';
 import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ErrorState, OrgRequiredState, ReadRegion, StateRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
@@ -25,6 +26,8 @@ import PamRuleModal from './PamRuleModal';
 import { type PamRule, type PamUnmatchedVerdict, VERDICT_KEYS } from './types';
 import {
   EmptyState,
+  RowCard,
+  RowCards,
   Switch,
   actionsClass,
   btnGhostClass,
@@ -33,7 +36,6 @@ import {
   btnPrimaryClass,
   selectClass,
   tableClass,
-  tableWrapClass,
   tbodyClass,
   tdActionsClass,
   tdClass,
@@ -327,6 +329,119 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
     }
   };
 
+  // In the table and in a card the same parts have test ids of their own.
+  const name = (rule: PamRule, testId: string) => (
+    <>
+      <div className="font-medium" data-testid={`${testId}-rule-name-${rule.id}`}>
+        {rule.name}
+      </div>
+      {rule.description && (
+        <div className="mt-0.5 max-w-[240px] truncate text-xs text-muted-foreground" title={rule.description}>
+          {rule.description}
+        </div>
+      )}
+    </>
+  );
+  const organization = (rule: PamRule) =>
+    rule.orgId === null ? t('pamPamRequestsTab.filters.allOrganizations') : <RowOrganization orgId={rule.orgId} />;
+  const criteria = (rule: PamRule, testId: string) => (
+    <div className="flex items-start gap-1.5">
+      <RuleCriteria rule={rule} groupNames={groupNames} />
+      {rule.matchRiskTierStale && (
+        <span
+          data-testid={`${testId}-rule-stale-tier-${rule.id}`}
+          title={
+            rule.matchRiskTierValidTiers && rule.matchRiskTierValidTiers.length > 0
+              ? t('pamPamRulesTab.staleTierBadge.tooltipWithTiers', {
+                  defaultValue:
+                    'Risk tier {{tier}} no longer matches anything this rule can select, so it can never match. Tiers currently in use: {{tiers}}.',
+                  tier: rule.matchRiskTier,
+                  tiers: rule.matchRiskTierValidTiers.join(', '),
+                })
+              : t('pamPamRulesTab.staleTierBadge.tooltip', {
+                  defaultValue:
+                    'Risk tier {{tier}} no longer matches anything this rule can select, so it can never match.',
+                  tier: rule.matchRiskTier,
+                })
+          }
+          className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400"
+        >
+          <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+          {t('pamPamRulesTab.staleTierBadge.label', { defaultValue: 'Stale' })}
+        </span>
+      )}
+    </div>
+  );
+  const site = (rule: PamRule) =>
+    rule.siteId ? <NamedById id={rule.siteId} read={siteNames} /> : t('pamPamRulesTab.table.orgWide', { defaultValue: 'Org-wide' });
+  const verdict = (rule: PamRule, testId: string) => (
+    <div className="flex items-center gap-1.5 max-sm:flex-wrap max-sm:justify-end">
+      <span>{t(/* i18n-dynamic */ VERDICT_KEYS[rule.verdict])}</span>
+      {rule.suspendedVerdict && (
+        <span
+          data-testid={`${testId}-rule-suspended-badge-${rule.id}`}
+          title={t('pamPamRulesTab.suspendedBadge.tooltip', {
+            defaultValue:
+              'This rule auto-approved matching requests before an upgrade. It now requires manual approval until an admin re-approves it.',
+          })}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400"
+        >
+          <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+          {t('pamPamRulesTab.suspendedBadge.label', {
+            defaultValue: 'Auto-approve suspended — re-approve',
+          })}
+        </span>
+      )}
+    </div>
+  );
+  const enabledSwitch = (rule: PamRule, testId: string) => (
+    <Switch
+      checked={rule.enabled}
+      onToggle={() => void toggleEnabled(rule)}
+      testId={`${testId}-rule-toggle-${rule.id}`}
+      ariaLabel={`${t('pamPamRulesTab.table.enabled')}: ${rule.name}`}
+      disabled={!canManage}
+      ariaDisabled={waiting.has(`toggle:${rule.id}`)}
+      title={whyLocked}
+    />
+  );
+  const buttons = (rule: PamRule, testId: string) => (
+    <>
+      {rule.suspendedVerdict && (
+        <button
+          type="button"
+          onClick={() => void reapproveRule(rule)}
+          aria-disabled={waiting.has(`reapprove:${rule.id}`) || undefined}
+          data-testid={`${testId}-rule-reapprove-${rule.id}`}
+          aria-label={`${t('pamPamRulesTab.actions.reapprove')}: ${rule.name}`}
+          className={btnPrimaryClass}
+        >
+          {t('pamPamRulesTab.actions.reapprove', { defaultValue: 'Re-approve' })}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => setEditing(rule)}
+        data-testid={`${testId}-rule-edit-${rule.id}`}
+        // Not the switch: a second press there would turn the rule on or off.
+        data-focus-first
+        aria-label={`${t('common:actions.edit')}: ${rule.name}`}
+        className={btnOutlineClass}
+      >
+        {t('common:actions.edit', { defaultValue: 'Edit' })}
+      </button>
+      <button
+        type="button"
+        onClick={() => setDeleteTarget(rule)}
+        data-testid={`${testId}-rule-delete-${rule.id}`}
+        aria-label={`${t('common:actions.delete')}: ${rule.name}`}
+        className={btnOutlineDestructiveClass}
+      >
+        {t('common:actions.delete', { defaultValue: 'Delete' })}
+      </button>
+    </>
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -489,148 +604,76 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
           })}
         />
       ) : (
-        <div className={tableWrapClass}>
-          <table className={tableClass}>
-            <thead className={theadClass}>
-              <tr className={theadRowClass}>
-                <th className={thClass}>{t('pamPamRulesTab.table.priority', { defaultValue: 'Priority' })}</th>
-                <th className={thClass}>{t('pamPamRulesTab.table.name', { defaultValue: 'Name' })}</th>
-                {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
-                <th className={thClass}>{t('pamPamRulesTab.table.criteria', { defaultValue: 'Criteria' })}</th>
-                <th className={thClass}>{t('pamPamRulesTab.table.scope', { defaultValue: 'Scope' })}</th>
-                <th className={thClass}>{t('pamPamRulesTab.table.verdict', { defaultValue: 'Verdict' })}</th>
-                <th className={`${thActionsClass} text-right`}>{t('pamPamRulesTab.table.enabled', { defaultValue: 'Enabled' })}</th>
-              </tr>
-            </thead>
-            <tbody className={tbodyClass}>
-              {rules.map((rule) => (
-                <tr key={rule.id} className={rowClass} data-focus-row={rule.id} data-testid={`pam-rule-row-${rule.id}`}>
-                  <td className={`${tdClass} tabular-nums text-muted-foreground`}>{rule.priority}</td>
-                  <td className={tdClass}>
-                    <div className="font-medium" data-testid={`pam-rule-name-${rule.id}`}>
-                      {rule.name}
-                    </div>
-                    {rule.description && (
-                      <div className="mt-0.5 max-w-[240px] truncate text-xs text-muted-foreground" title={rule.description}>
-                        {rule.description}
-                      </div>
-                    )}
-                  </td>
-                  {showOrg && (
-                    <td className={tdClass}>
-                      {rule.orgId === null ? t('pamPamRequestsTab.filters.allOrganizations') : <RowOrganization orgId={rule.orgId} />}
-                    </td>
-                  )}
-                  <td className={`${tdClass} min-w-[220px] max-w-[320px] text-xs text-muted-foreground`} data-testid={`pam-rule-criteria-${rule.id}`}>
-                    <div className="flex items-start gap-1.5">
-                      <RuleCriteria rule={rule} groupNames={groupNames} />
-                      {rule.matchRiskTierStale && (
-                        <span
-                          data-testid={`pam-rule-stale-tier-${rule.id}`}
-                          title={
-                            rule.matchRiskTierValidTiers && rule.matchRiskTierValidTiers.length > 0
-                              ? t('pamPamRulesTab.staleTierBadge.tooltipWithTiers', {
-                                  defaultValue:
-                                    'Risk tier {{tier}} no longer matches anything this rule can select, so it can never match. Tiers currently in use: {{tiers}}.',
-                                  tier: rule.matchRiskTier,
-                                  tiers: rule.matchRiskTierValidTiers.join(', '),
-                                })
-                              : t('pamPamRulesTab.staleTierBadge.tooltip', {
-                                  defaultValue:
-                                    'Risk tier {{tier}} no longer matches anything this rule can select, so it can never match.',
-                                  tier: rule.matchRiskTier,
-                                })
-                          }
-                          className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                        >
-                          <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
-                          {t('pamPamRulesTab.staleTierBadge.label', { defaultValue: 'Stale' })}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td
-                    className={`${tdClass} max-w-[240px] text-xs text-muted-foreground`}
-                    data-testid={`pam-rule-scope-${rule.id}`}
-                  >
-                    {rule.siteId
-                      ? <NamedById id={rule.siteId} read={siteNames} />
-                      : t('pamPamRulesTab.table.orgWide', { defaultValue: 'Org-wide' })}
-                  </td>
-                  <td className={`${tdClass} whitespace-nowrap`}>
-                    <div className="flex items-center gap-1.5">
-                      <span>{t(/* i18n-dynamic */ VERDICT_KEYS[rule.verdict])}</span>
-                      {rule.suspendedVerdict && (
-                        <span
-                          data-testid={`pam-rule-suspended-badge-${rule.id}`}
-                          title={t('pamPamRulesTab.suspendedBadge.tooltip', {
-                            defaultValue:
-                              'This rule auto-approved matching requests before an upgrade. It now requires manual approval until an admin re-approves it.',
-                          })}
-                          className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                        >
-                          <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
-                          {t('pamPamRulesTab.suspendedBadge.label', {
-                            defaultValue: 'Auto-approve suspended — re-approve',
-                          })}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className={tdActionsClass}>
-                    <div className={actionsClass}>
-                      <Switch
-                        checked={rule.enabled}
-                        onToggle={() => void toggleEnabled(rule)}
-                        testId={`pam-rule-toggle-${rule.id}`}
-                        ariaLabel={`${t('pamPamRulesTab.table.enabled')}: ${rule.name}`}
-                        disabled={!canManage}
-                        ariaDisabled={waiting.has(`toggle:${rule.id}`)}
-                        title={whyLocked}
-                      />
-                      {rule.suspendedVerdict && canManage && (
-                        <button
-                          type="button"
-                          onClick={() => void reapproveRule(rule)}
-                          aria-disabled={waiting.has(`reapprove:${rule.id}`) || undefined}
-                          data-testid={`pam-rule-reapprove-${rule.id}`}
-                          aria-label={`${t('pamPamRulesTab.actions.reapprove')}: ${rule.name}`}
-                          className={btnPrimaryClass}
-                        >
-                          {t('pamPamRulesTab.actions.reapprove', { defaultValue: 'Re-approve' })}
-                        </button>
-                      )}
-                      {canManage && (
-                        <button
-                          type="button"
-                          onClick={() => setEditing(rule)}
-                          data-testid={`pam-rule-edit-${rule.id}`}
-                          // Not the switch: a second press there would turn the rule on or off.
-                          data-focus-first
-                          aria-label={`${t('common:actions.edit')}: ${rule.name}`}
-                          className={btnOutlineClass}
-                        >
-                          {t('common:actions.edit', { defaultValue: 'Edit' })}
-                        </button>
-                      )}
-                      {canManage && (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(rule)}
-                          data-testid={`pam-rule-delete-${rule.id}`}
-                          aria-label={`${t('common:actions.delete')}: ${rule.name}`}
-                          className={btnOutlineDestructiveClass}
-                        >
-                          {t('common:actions.delete', { defaultValue: 'Delete' })}
-                        </button>
-                      )}
-                    </div>
-                  </td>
+        <ResponsiveTable
+          table={(
+            <table className={tableClass}>
+              <thead className={theadClass}>
+                <tr className={theadRowClass}>
+                  <th className={thClass}>{t('pamPamRulesTab.table.priority', { defaultValue: 'Priority' })}</th>
+                  <th className={thClass}>{t('pamPamRulesTab.table.name', { defaultValue: 'Name' })}</th>
+                  {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
+                  <th className={thClass}>{t('pamPamRulesTab.table.criteria', { defaultValue: 'Criteria' })}</th>
+                  <th className={thClass}>{t('pamPamRulesTab.table.scope', { defaultValue: 'Scope' })}</th>
+                  <th className={thClass}>{t('pamPamRulesTab.table.verdict', { defaultValue: 'Verdict' })}</th>
+                  <th className={`${thActionsClass} text-right`}>{t('pamPamRulesTab.table.enabled', { defaultValue: 'Enabled' })}</th>
                 </tr>
+              </thead>
+              <tbody className={tbodyClass}>
+                {rules.map((rule) => (
+                  <tr key={rule.id} className={rowClass} data-focus-row={rule.id} data-testid={`pam-rule-row-${rule.id}`}>
+                    <td className={`${tdClass} tabular-nums text-muted-foreground`}>{rule.priority}</td>
+                    <td className={tdClass}>
+                      {name(rule, 'pam')}
+                    </td>
+                    {showOrg && (
+                      <td className={tdClass}>
+                        {organization(rule)}
+                      </td>
+                    )}
+                    <td className={`${tdClass} min-w-[220px] max-w-[320px] text-xs text-muted-foreground`} data-testid={`pam-rule-criteria-${rule.id}`}>
+                      {criteria(rule, 'pam')}
+                    </td>
+                    <td
+                      className={`${tdClass} max-w-[240px] text-xs text-muted-foreground`}
+                      data-testid={`pam-rule-scope-${rule.id}`}
+                    >
+                      {site(rule)}
+                    </td>
+                    <td className={`${tdClass} whitespace-nowrap`}>
+                      {verdict(rule, 'pam')}
+                    </td>
+                    <td className={tdActionsClass}>
+                      <div className={actionsClass}>
+                        {enabledSwitch(rule, 'pam')}
+                        {canManage && buttons(rule, 'pam')}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          cards={(
+            <RowCards>
+              {rules.map((rule) => (
+                <RowCard
+                  key={rule.id}
+                  id={rule.id}
+                  testId={`pam-rule-card-${rule.id}`}
+                  title={name(rule, 'pam-card')}
+                  actions={canManage ? buttons(rule, 'pam-card') : null}
+                >
+                  {showOrg && <CardField label={t('common:labels.organization')}>{organization(rule)}</CardField>}
+                  <CardField label={t('pamPamRulesTab.table.priority')}>{rule.priority}</CardField>
+                  <CardField label={t('pamPamRulesTab.table.criteria')}>{criteria(rule, 'pam-card')}</CardField>
+                  <CardField label={t('pamPamRulesTab.table.scope')}>{site(rule)}</CardField>
+                  <CardField label={t('pamPamRulesTab.table.verdict')}>{verdict(rule, 'pam-card')}</CardField>
+                  <CardField label={t('pamPamRulesTab.table.enabled')}>{enabledSwitch(rule, 'pam-card')}</CardField>
+                </RowCard>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </RowCards>
+          )}
+        />
       )}
       </div>
           );

@@ -20,13 +20,14 @@ import {
   EmptyState,
   ErrorAlert,
   RequestDevice,
+  RowCard,
+  RowCards,
   StatusBadge,
   TableSkeleton,
   actionsClass,
   requestName,
   btnOutlineDestructiveClass,
   tableClass,
-  tableWrapClass,
   tbodyClass,
   tdClass,
   tdDeviceClass,
@@ -48,6 +49,7 @@ import { usePermissions } from '../../lib/permissions';
 import { EntityLink } from '../shared/EntityLink';
 import { useListFocus } from '../shared/list/useListFocus';
 import HashLink from '../shared/HashLink';
+import { CardField, ResponsiveTable } from '../shared/ResponsiveTable';
 import { AccessDenied, ErrorState } from '../shared/states';
 import { MissingValue } from '../shared/states/MissingValue';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
@@ -285,6 +287,18 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
   const noneDecided = !!data && recent.length === 0 && data.old.length === 0;
   const isFirstRun = noneDecided && data.active.length === 0 && data.pendingTotal === 0;
 
+  const revokeButton = (r: ElevationRequest, testId: string) => (
+    <button
+      type="button"
+      onClick={() => setRevoking(r)}
+      data-testid={testId}
+      aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(t, r)}`}
+      className={btnOutlineDestructiveClass}
+    >
+      {t('pamPamRequestsTab.actions.revoke')}
+    </button>
+  );
+
   return (
     <div className="space-y-6">
       {denied && <AccessDenied testId="pam-overview-denied" />}
@@ -377,58 +391,71 @@ export default function PamOverviewTab({ liveTick, onRead }: { liveTick: number;
                 })}
               />
             ) : (
-              <div className={tableWrapClass}>
-                <table className={tableClass}>
-                  <thead className={theadClass}>
-                    <tr className={theadRowClass}>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.device', { defaultValue: 'Device' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.user', { defaultValue: 'User' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.target', { defaultValue: 'Target' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.flow', { defaultValue: 'Flow' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.status', { defaultValue: 'Status' })}</th>
-                      <th className={thClass}>{t('pamPamOverviewTab.table.expires', { defaultValue: 'Expires' })}</th>
-                      {canRevoke && <th className={thActionsClass} />}
-                    </tr>
-                  </thead>
-                  <tbody className={tbodyClass}>
-                    {data.active.map((r) => (
-                      <tr key={r.id} className={rowClass} data-focus-row={r.id} data-testid={`pam-active-row-${r.id}`}>
-                        <td className={tdDeviceClass}>
-                          <RequestDevice request={r} showOrg={showOrg} />
-                        </td>
-                        <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
-                        <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(t, r)}>
-                          {requestTarget(t, r)}
-                        </td>
-                        <td className={`${tdClass} whitespace-nowrap`}>{t(/* i18n-dynamic */ FLOW_KEYS[r.flowType])}</td>
-                        <td className={tdClass}>
-                          <StatusBadge status={r.status} />
-                        </td>
-                        <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
-                          {r.expiresAt ? <ExpiresIn at={r.expiresAt} /> : '—'}
-                        </td>
-                        {canRevoke && (
-                          <td className={tdActionsClass}>
-                            {ACTIVE_STATUSES.includes(r.status) && (
-                              <div className={actionsClass}>
-                                <button
-                                  type="button"
-                                  onClick={() => setRevoking(r)}
-                                  data-testid={`pam-active-revoke-${r.id}`}
-                                  aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(t, r)}`}
-                                  className={btnOutlineDestructiveClass}
-                                >
-                                  {t('pamPamRequestsTab.actions.revoke')}
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        )}
+              <ResponsiveTable
+                table={(
+                  <table className={tableClass}>
+                    <thead className={theadClass}>
+                      <tr className={theadRowClass}>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.device', { defaultValue: 'Device' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.user', { defaultValue: 'User' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.target', { defaultValue: 'Target' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.flow', { defaultValue: 'Flow' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.status', { defaultValue: 'Status' })}</th>
+                        <th className={thClass}>{t('pamPamOverviewTab.table.expires', { defaultValue: 'Expires' })}</th>
+                        {canRevoke && <th className={thActionsClass} />}
                       </tr>
+                    </thead>
+                    <tbody className={tbodyClass}>
+                      {data.active.map((r) => (
+                        <tr key={r.id} className={rowClass} data-focus-row={r.id} data-testid={`pam-active-row-${r.id}`}>
+                          <td className={tdDeviceClass}>
+                            <RequestDevice request={r} showOrg={showOrg} />
+                          </td>
+                          <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
+                          <td className={`${tdClass} max-w-[200px] 2xl:max-w-[280px] truncate`} title={requestTarget(t, r)}>
+                            {requestTarget(t, r)}
+                          </td>
+                          <td className={`${tdClass} whitespace-nowrap`}>{t(/* i18n-dynamic */ FLOW_KEYS[r.flowType])}</td>
+                          <td className={tdClass}>
+                            <StatusBadge status={r.status} />
+                          </td>
+                          <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
+                            {r.expiresAt ? <ExpiresIn at={r.expiresAt} /> : '—'}
+                          </td>
+                          {canRevoke && (
+                            <td className={tdActionsClass}>
+                              {ACTIVE_STATUSES.includes(r.status) && (
+                                <div className={actionsClass}>
+                                  {revokeButton(r, `pam-active-revoke-${r.id}`)}
+                                </div>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                cards={(
+                  <RowCards>
+                    {data.active.map((r) => (
+                      <RowCard
+                        key={r.id}
+                        id={r.id}
+                        testId={`pam-active-card-${r.id}`}
+                        title={<RequestDevice request={r} showOrg={showOrg} />}
+                        actions={canRevoke && ACTIVE_STATUSES.includes(r.status) ? revokeButton(r, `pam-card-active-revoke-${r.id}`) : null}
+                      >
+                        <CardField label={t('pamPamOverviewTab.table.user')}>{r.subjectUsername}</CardField>
+                        <CardField label={t('pamPamOverviewTab.table.target')}>{requestTarget(t, r)}</CardField>
+                        <CardField label={t('pamPamOverviewTab.table.expires')}>{r.expiresAt ? <ExpiresIn at={r.expiresAt} /> : '—'}</CardField>
+                        <CardField label={t('pamPamOverviewTab.table.status')}><StatusBadge status={r.status} /></CardField>
+                        <CardField label={t('pamPamOverviewTab.table.flow')}>{t(/* i18n-dynamic */ FLOW_KEYS[r.flowType])}</CardField>
+                      </RowCard>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                  </RowCards>
+                )}
+              />
             )}
           </section>
 

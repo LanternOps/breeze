@@ -22,13 +22,14 @@ import {
   FlowCell,
   Pager,
   RiskTierBadge,
+  RowCard,
+  RowCards,
   StatusBadge,
   actionsClass,
   requestName,
   btnOutlineClass,
   btnOutlineDestructiveClass,
   tableClass,
-  tableWrapClass,
   tbodyClass,
   tdClass,
   tdUserClass,
@@ -40,6 +41,7 @@ import {
   rowClass,
 } from './ui';
 import ReadFailed from '../shared/ReadFailed';
+import { CardField, ResponsiveTable } from '../shared/ResponsiveTable';
 import { NoMatchState, ReadRegion } from '../shared/states';
 import { useElevationRequests, type OnRead } from './useLiveRead';
 import PamRequestFilters from './PamRequestFilters';
@@ -183,6 +185,177 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
   const matching = (rows: ElevationRequest[]) => rows.filter((r) =>
     (!orgId || r.orgId === orgId) && (!needle || searchText(t, r, orgNames.get(r.orgId)).includes(needle)));
 
+  const device = (r: ElevationRequest) => (
+    <DeviceCell
+      device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname, orgId: r.orgId, orgName: orgNames.get(r.orgId) }}
+      showOrg={severalOrgs}
+    />
+  );
+  // In the table and in a card the same parts have test ids of their own.
+  const target = (r: ElevationRequest, testId: string) => {
+    const file = programFile(r);
+    return (
+      <>
+        <div className="flex items-center gap-1.5 max-sm:justify-end">
+          <span className="truncate" title={requestTarget(t, r)}>
+            {file ?? requestTarget(t, r)}
+          </span>
+          {r.flowType === 'ai_tool_action' && r.riskTier != null && (
+            <RiskTierBadge
+              tier={r.riskTier}
+              testId={`${testId}-risk-tier-${r.id}`}
+              title={t('pamPamRequestsTab.table.riskTierTitle', {
+                defaultValue: 'Risk tier {{tier}}',
+                tier: r.riskTier,
+              })}
+            />
+          )}
+        </div>
+        {file && (
+          <div className="mt-0.5 truncate text-xs text-muted-foreground" title={requestTarget(t, r)} data-testid={`${testId}-request-path-${r.id}`}>
+            {requestTarget(t, r)}
+          </div>
+        )}
+        {r.reason && (
+          <div className="mt-0.5 truncate text-xs text-muted-foreground" title={r.reason}>
+            {r.reason}
+          </div>
+        )}
+        {r.remediationApproval && (
+          <div className="text-left">
+            <RemediationApprovalSummary
+              record={r.remediationApproval}
+              request={r}
+              matchesCurrent={r.remediationApprovalMatchesCurrent ?? null}
+              compact
+            />
+          </div>
+        )}
+        {r.targetExecutableSigner && (
+          <div className="mt-0.5 truncate text-xs text-muted-foreground">
+            {t('pamPamRequestsTab.table.signer', {
+              defaultValue: 'Signer: {{signer}}',
+              signer: r.targetExecutableSigner,
+            })}
+          </div>
+        )}
+      </>
+    );
+  };
+  const state = (r: ElevationRequest, testId: string) => {
+    const attribution = decisionAttribution(t, r);
+    // Policy/rule denials already name their source — the raw
+    // "Blocked by…" string is then redundant.
+    const showDenialReason = r.decisionSource === 'human' || r.decisionSource == null;
+    return (
+      <>
+        <StatusBadge status={r.status} />
+        {attribution && (
+          <div
+            className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground"
+            data-testid={`${testId}-decided-by-${r.id}`}
+            title={attribution}
+          >
+            {attribution}
+          </div>
+        )}
+        {showDenialReason && r.denialReason && (
+          <div className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground" title={r.denialReason}>
+            {r.denialReason}
+          </div>
+        )}
+        {r.status === 'withdrawn' && withdrawReasonLabel(t, r.withdrawnReason) && (
+          <div
+            className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground"
+            data-testid={`${testId}-withdraw-reason-${r.id}`}
+            title={withdrawReasonLabel(t, r.withdrawnReason) ?? undefined}
+          >
+            {withdrawReasonLabel(t, r.withdrawnReason)}
+          </div>
+        )}
+        {notInEffectLabel(t, r.status, r.enforcementReason) && (
+          <div
+            className="mt-0.5 max-w-[180px] truncate text-xs text-destructive"
+            data-testid={`${testId}-enforcement-reason-${r.id}`}
+            title={notInEffectLabel(t, r.status, r.enforcementReason) ?? undefined}
+          >
+            {notInEffectLabel(t, r.status, r.enforcementReason)}
+          </div>
+        )}
+        {r.status === 'revoked' && r.endedWithAnother && (
+          <div
+            className="mt-0.5 max-w-[180px] text-xs text-muted-foreground"
+            data-testid={`${testId}-ended-with-another-${r.id}`}
+          >
+            {t('pamEnforcement.endedWithAnother', {
+              defaultValue: 'Ended early: another elevation on this device had to end.',
+            })}
+          </div>
+        )}
+        {openCleanupLabel(t, r) && (
+          <div
+            className="mt-0.5 max-w-[180px] text-xs text-destructive"
+            data-testid={`${testId}-open-cleanup-${r.id}`}
+          >
+            {openCleanupLabel(t, r)}
+          </div>
+        )}
+        {r.deviceUnableAt && (
+          <div
+            className="mt-0.5 max-w-[180px] truncate text-xs text-destructive"
+            data-testid={`${testId}-device-unable-${r.id}`}
+            title={r.deviceUnableDetail ?? undefined}
+          >
+            {deviceUnableLabel(t, r.deviceUnableReason)}
+          </div>
+        )}
+      </>
+    );
+  };
+  const canRespond = (r: ElevationRequest) => r.status === 'pending' && canApprove;
+  const canRevoke = (r: ElevationRequest) => (ACTIVE_STATUSES as readonly string[]).includes(r.status) && canApprove;
+  const buttons = (r: ElevationRequest, testId: string) => (
+    <>
+      {canRespond(r) && (
+        <button
+          type="button"
+          onClick={() => setResponding(r)}
+          data-testid={`${testId}-respond-btn-${r.id}`}
+          data-focus-first
+          aria-label={`${t('pamPamRequestsTab.actions.respond')}: ${requestName(t, r)}`}
+          className={btnOutlineClass}
+        >
+          {t('pamPamRequestsTab.actions.respond', { defaultValue: 'Respond' })}
+        </button>
+      )}
+      {canRevoke(r) && (
+        <button
+          type="button"
+          onClick={() => setRevoking(r)}
+          data-testid={`${testId}-revoke-btn-${r.id}`}
+          aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(t, r)}`}
+          className={btnOutlineDestructiveClass}
+        >
+          {t('pamPamRequestsTab.actions.revoke', { defaultValue: 'Revoke' })}
+        </button>
+      )}
+      {canManage && (
+        <button
+          type="button"
+          onClick={() => setRuleDraft(r)}
+          data-testid={`${testId}-create-rule-btn-${r.id}`}
+          aria-label={`${t('pamPamRequestsTab.actions.rule')}: ${requestName(t, r)}`}
+          title={t('pamPamRequestsTab.actions.ruleTitle', {
+            defaultValue: 'Create a PAM rule pre-filled from this request',
+          })}
+          className={btnOutlineClass}
+        >
+          {t('pamPamRequestsTab.actions.rule', { defaultValue: 'Rule…' })}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-4">
       <PamRequestFilters
@@ -271,193 +444,69 @@ export default function PamRequestsTab({ liveTick, onRead }: { liveTick: number;
           </p>
         </EmptyState>
       ) : (
-        <div className={tableWrapClass}>
-          <table className={tableClass}>
-            <thead className={theadClass}>
-              <tr className={theadRowClass}>
-                <th className={thClass}>{t('pamPamRequestsTab.table.requested', { defaultValue: 'Requested' })}</th>
-                <th className={thClass}>{t('pamPamRequestsTab.table.device', { defaultValue: 'Device' })}</th>
-                <th className={thClass}>{t('pamPamRequestsTab.table.user', { defaultValue: 'User' })}</th>
-                <th className={thClass}>{t('pamPamRequestsTab.table.target', { defaultValue: 'Target' })}</th>
-                <th className={thClass}>{t('pamPamRequestsTab.table.status', { defaultValue: 'Status' })}</th>
-                <th className={thClass}>{t('pamPamRequestsTab.table.flow', { defaultValue: 'Flow' })}</th>
-                <th className={thActionsClass} />
-              </tr>
-            </thead>
-            <tbody className={tbodyClass}>
-              {requests.map((r) => {
-                const canRespond = r.status === 'pending' && canApprove;
-                const canRevoke = (ACTIVE_STATUSES as readonly string[]).includes(r.status) && canApprove;
-                const attribution = decisionAttribution(t, r);
-                const file = programFile(r);
-                // Policy/rule denials already name their source — the raw
-                // "Blocked by…" string is then redundant.
-                const showDenialReason =
-                  r.decisionSource === 'human' || r.decisionSource == null;
-                return (
-                  <tr key={r.id} className={`${rowClass} align-top`} data-focus-row={r.id} data-testid={`pam-request-row-${r.id}`}>
-                    <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
-                      {formatDateTime(r.requestedAt)}
-                    </td>
-                    <td className={`${tdClass} max-w-44 font-medium 2xl:max-w-72`}>
-                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname, orgId: r.orgId, orgName: orgNames.get(r.orgId) }} showOrg={severalOrgs} />
-                  </td>
-                    <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
-                    <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate" title={requestTarget(t, r)}>
-                          {file ?? requestTarget(t, r)}
-                        </span>
-                        {r.flowType === 'ai_tool_action' && r.riskTier != null && (
-                          <RiskTierBadge
-                            tier={r.riskTier}
-                            testId={`pam-risk-tier-${r.id}`}
-                            title={t('pamPamRequestsTab.table.riskTierTitle', {
-                              defaultValue: 'Risk tier {{tier}}',
-                              tier: r.riskTier,
-                            })}
-                          />
-                        )}
-                      </div>
-                      {file && (
-                        <div className="mt-0.5 truncate text-xs text-muted-foreground" title={requestTarget(t, r)} data-testid={`pam-request-path-${r.id}`}>
-                          {requestTarget(t, r)}
+        <ResponsiveTable
+          table={(
+            <table className={tableClass}>
+              <thead className={theadClass}>
+                <tr className={theadRowClass}>
+                  <th className={thClass}>{t('pamPamRequestsTab.table.requested', { defaultValue: 'Requested' })}</th>
+                  <th className={thClass}>{t('pamPamRequestsTab.table.device', { defaultValue: 'Device' })}</th>
+                  <th className={thClass}>{t('pamPamRequestsTab.table.user', { defaultValue: 'User' })}</th>
+                  <th className={thClass}>{t('pamPamRequestsTab.table.target', { defaultValue: 'Target' })}</th>
+                  <th className={thClass}>{t('pamPamRequestsTab.table.status', { defaultValue: 'Status' })}</th>
+                  <th className={thClass}>{t('pamPamRequestsTab.table.flow', { defaultValue: 'Flow' })}</th>
+                  <th className={thActionsClass} />
+                </tr>
+              </thead>
+              <tbody className={tbodyClass}>
+                {requests.map((r) => (
+                    <tr key={r.id} className={`${rowClass} align-top`} data-focus-row={r.id} data-testid={`pam-request-row-${r.id}`}>
+                      <td className={`${tdClass} min-w-28 tabular-nums text-muted-foreground`}>
+                        {formatDateTime(r.requestedAt)}
+                      </td>
+                      <td className={`${tdClass} max-w-44 font-medium 2xl:max-w-72`}>
+                        {device(r)}
+                      </td>
+                      <td className={tdUserClass} title={r.subjectUsername}>{r.subjectUsername}</td>
+                      <td className={`${tdClass} max-w-[160px] 2xl:max-w-[280px]`}>
+                        {target(r, 'pam')}
+                      </td>
+                      <td className={tdClass}>
+                        {state(r, 'pam')}
+                      </td>
+                      <td className={`${tdClass} whitespace-nowrap`}>
+                        <FlowCell flowType={r.flowType} />
+                      </td>
+                      <td className={tdActionsClass}>
+                        <div className={actionsClass}>
+                          {buttons(r, 'pam')}
                         </div>
-                      )}
-                      {r.reason && (
-                        <div className="mt-0.5 truncate text-xs text-muted-foreground" title={r.reason}>
-                          {r.reason}
-                        </div>
-                      )}
-                      {r.remediationApproval && (
-                        <RemediationApprovalSummary
-                          record={r.remediationApproval}
-                          request={r}
-                          matchesCurrent={r.remediationApprovalMatchesCurrent ?? null}
-                          compact
-                        />
-                      )}
-                      {r.targetExecutableSigner && (
-                        <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {t('pamPamRequestsTab.table.signer', {
-                            defaultValue: 'Signer: {{signer}}',
-                            signer: r.targetExecutableSigner,
-                          })}
-                        </div>
-                      )}
-                    </td>
-                    <td className={tdClass}>
-                      <StatusBadge status={r.status} />
-                      {attribution && (
-                        <div
-                          className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground"
-                          data-testid={`pam-decided-by-${r.id}`}
-                          title={attribution}
-                        >
-                          {attribution}
-                        </div>
-                      )}
-                      {showDenialReason && r.denialReason && (
-                        <div className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground" title={r.denialReason}>
-                          {r.denialReason}
-                        </div>
-                      )}
-                      {r.status === 'withdrawn' && withdrawReasonLabel(t, r.withdrawnReason) && (
-                        <div
-                          className="mt-0.5 max-w-[180px] truncate text-xs text-muted-foreground"
-                          data-testid={`pam-withdraw-reason-${r.id}`}
-                          title={withdrawReasonLabel(t, r.withdrawnReason) ?? undefined}
-                        >
-                          {withdrawReasonLabel(t, r.withdrawnReason)}
-                        </div>
-                      )}
-                      {notInEffectLabel(t, r.status, r.enforcementReason) && (
-                        <div
-                          className="mt-0.5 max-w-[180px] truncate text-xs text-destructive"
-                          data-testid={`pam-enforcement-reason-${r.id}`}
-                          title={notInEffectLabel(t, r.status, r.enforcementReason) ?? undefined}
-                        >
-                          {notInEffectLabel(t, r.status, r.enforcementReason)}
-                        </div>
-                      )}
-                      {r.status === 'revoked' && r.endedWithAnother && (
-                        <div
-                          className="mt-0.5 max-w-[180px] text-xs text-muted-foreground"
-                          data-testid={`pam-ended-with-another-${r.id}`}
-                        >
-                          {t('pamEnforcement.endedWithAnother', {
-                            defaultValue: 'Ended early: another elevation on this device had to end.',
-                          })}
-                        </div>
-                      )}
-                      {openCleanupLabel(t, r) && (
-                        <div
-                          className="mt-0.5 max-w-[180px] text-xs text-destructive"
-                          data-testid={`pam-open-cleanup-${r.id}`}
-                        >
-                          {openCleanupLabel(t, r)}
-                        </div>
-                      )}
-                      {r.deviceUnableAt && (
-                        <div
-                          className="mt-0.5 max-w-[180px] truncate text-xs text-destructive"
-                          data-testid={`pam-device-unable-${r.id}`}
-                          title={r.deviceUnableDetail ?? undefined}
-                        >
-                          {deviceUnableLabel(t, r.deviceUnableReason)}
-                        </div>
-                      )}
-                    </td>
-                    <td className={`${tdClass} whitespace-nowrap`}>
-                      <FlowCell flowType={r.flowType} />
-                    </td>
-                    <td className={tdActionsClass}>
-                      <div className={actionsClass}>
-                        {canRespond && (
-                          <button
-                            type="button"
-                            onClick={() => setResponding(r)}
-                            data-testid={`pam-respond-btn-${r.id}`}
-                            data-focus-first
-                            aria-label={`${t('pamPamRequestsTab.actions.respond')}: ${requestName(t, r)}`}
-                            className={btnOutlineClass}
-                          >
-                            {t('pamPamRequestsTab.actions.respond', { defaultValue: 'Respond' })}
-                          </button>
-                        )}
-                        {canRevoke && (
-                          <button
-                            type="button"
-                            onClick={() => setRevoking(r)}
-                            data-testid={`pam-revoke-btn-${r.id}`}
-                            aria-label={`${t('pamPamRequestsTab.actions.revoke')}: ${requestName(t, r)}`}
-                            className={btnOutlineDestructiveClass}
-                          >
-                            {t('pamPamRequestsTab.actions.revoke', { defaultValue: 'Revoke' })}
-                          </button>
-                        )}
-                        {canManage && (
-                          <button
-                            type="button"
-                            onClick={() => setRuleDraft(r)}
-                            data-testid={`pam-create-rule-btn-${r.id}`}
-                            aria-label={`${t('pamPamRequestsTab.actions.rule')}: ${requestName(t, r)}`}
-                            title={t('pamPamRequestsTab.actions.ruleTitle', {
-                              defaultValue: 'Create a PAM rule pre-filled from this request',
-                            })}
-                            className={btnOutlineClass}
-                          >
-                            {t('pamPamRequestsTab.actions.rule', { defaultValue: 'Rule…' })}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      </td>
+                    </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          cards={(
+            <RowCards>
+              {requests.map((r) => (
+                <RowCard
+                  key={r.id}
+                  id={r.id}
+                  testId={`pam-request-card-${r.id}`}
+                  title={device(r)}
+                  actions={canRespond(r) || canRevoke(r) || canManage ? buttons(r, 'pam-card') : null}
+                >
+                  <CardField label={t('pamPamRequestsTab.table.user')}>{r.subjectUsername}</CardField>
+                  <CardField label={t('pamPamRequestsTab.table.target')}>{target(r, 'pam-card')}</CardField>
+                  <CardField label={t('pamPamRequestsTab.table.requested')}>{formatDateTime(r.requestedAt)}</CardField>
+                  <CardField label={t('pamPamRequestsTab.table.status')}>{state(r, 'pam-card')}</CardField>
+                  <CardField label={t('pamPamRequestsTab.table.flow')}><FlowCell flowType={r.flowType} /></CardField>
+                </RowCard>
+              ))}
+            </RowCards>
+          )}
+        />
       )}
       </div>
           );

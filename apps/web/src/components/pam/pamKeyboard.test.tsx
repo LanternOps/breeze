@@ -11,6 +11,9 @@ import type { ElevationRequest, PamRule, PamSignerGroup } from './types';
 import { confirmLeave } from '@/lib/unsavedWork';
 import { useOrgStore } from '../../stores/orgStore';
 import { fetchWithAuth } from '../../stores/auth';
+import { onDesktop } from './desktopTestKit';
+
+onDesktop();
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
