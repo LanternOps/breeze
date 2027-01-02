@@ -135,13 +135,13 @@ export class DevicesPage extends BasePage {
     ]);
   }
 
-  /** Delete is in the menu of the row and asks first. Returns the status of the answer. */
+  /** Delete is in the menu of the row and asks first, by the name of the asset. Returns the status of the answer. */
   async deleteManualAsset(id: string): Promise<number> {
     await this.manualMenu(id).click();
     await this.manualDeleteAction(id).click();
     const [response] = await Promise.all([
       this.page.waitForResponse((r) => r.url().includes(`/devices/manual/${id}`) && r.request().method() === 'DELETE'),
-      this.page.getByTestId('confirm-bulk-delete-manual').click(),
+      this.page.getByTestId('confirm-device-action').click(),
     ]);
     return response.status();
   }

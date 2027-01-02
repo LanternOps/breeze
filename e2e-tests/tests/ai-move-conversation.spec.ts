@@ -194,9 +194,14 @@ test.describe('AI chat: move conversations between the side panel and the AI Ass
     await expect.poll(() => streamsOf(reqs, seed.A)).toBe(1);
 
     // T17a: the open panel (fixed, 400 px, no backdrop on lg+) used to cover
-    // the header's "Continue in side panel"; the workspace now reserves its width.
+    // the header's "Continue in side panel"; the page's frame now keeps its width free.
     await chat.openPanel();
-    await expect(ws.root()).toHaveClass(/(^|\s)lg:pr-\[400px\](\s|$)/);
+    await expect
+      .poll(async () => {
+        const [room, dock] = await Promise.all([ws.root().boundingBox(), chat.dock().boundingBox()]);
+        return room && dock ? Math.ceil(room.x + room.width) <= Math.floor(dock.x) : null;
+      }, { message: 'the workspace ends where the open panel begins' })
+      .toBe(true);
     await ws.continueInPanel().click();
 
     await expect(chat.openInAssistant()).toBeVisible();
