@@ -870,11 +870,25 @@
       "submit": "Créer une organisation",
       "created": "{{name}} ajoutée. Sa ligne indique ce qu'il reste à configurer."
     },
+    "changeStatus": {
+      "title": "Changer le statut",
+      "description": "Choisissez le nouveau statut pour {{name}}. Le changement prend effet immédiatement.",
+      "currentTarget": "Statut actuel : {{status}}",
+      "submit": "Changer le statut",
+      "updated": "Statut de {{name}} modifié.",
+      "confirm": {
+        "suspended": "Suspendre {{name}} ? Ses appareils cessent de signaler et ne peuvent plus être gérés, et ses utilisateurs ne peuvent plus se connecter. Les contrats et les factures continuent. Les clés d'API et les autorisations OAuth cessent de fonctionner et ne sont pas restaurées plus tard. Vous pouvez le réactiver depuis le filtre Suspendu.",
+        "offboarding": "Placer {{name}} en sortie ? Ses utilisateurs sont déconnectés et l'agent est désinstallé de ses appareils. Une fois terminé, l'organisation devient perdue, et votre personnel ne peut pas la récupérer. Pour garder la possibilité de la restaurer, archivez-la plutôt.",
+        "reactivate": "Réactiver {{name}} ? Ses appareils peuvent signaler à nouveau et votre personnel peut le gérer. Les clés d'API et les autorisations OAuth qui ont été coupées doivent être recréées.",
+        "move": "{{name}} passera à {{target}}."
+      }
+    },
     "errors": {
       "fetchOrganizations": "Impossible de récupérer des organisations",
       "generic": "Une erreur s’est produite",
       "saveOrder": "Impossible d’enregistrer l’ordre organisationnel",
-      "saveOrganization": "Impossible d’enregistrer l’organisation"
+      "saveOrganization": "Impossible d’enregistrer l’organisation",
+      "saveStatus": "Échec du changement de statut"
     },
     "unchecked": {
       "title_one": "{{count}} organisation n’a pas pu être vérifiée",

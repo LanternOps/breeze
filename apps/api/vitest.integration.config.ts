@@ -280,6 +280,11 @@ export default defineConfig({
       // and that the endpoint no longer 500s (and no longer rolls the
       // 'reported' flip back) when that org is null.
       'src/routes/approvalsReportSuspiciousPartnerScope.integration.test.ts',
+      // #16016 — real-RLS proof that the status filter reaches a suspended
+      // org (outside accessibleOrgIds) for a partner caller, and that the
+      // reach boundary fails closed. Registered in both configs like its
+      // siblings above.
+      'src/routes/orgsStatusFilter.integration.test.ts',
       // Co-located real-DB integration test for the create-path atomicity +
       // tenant isolation (Task 7): injects a DB-level fault into the
       // intent_created outbox insert to prove {intent insert + fan-out + outbox}

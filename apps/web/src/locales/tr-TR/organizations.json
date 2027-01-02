@@ -870,11 +870,25 @@
       "submit": "Kuruluş oluştur",
       "created": "{{name}} eklendi. Satırı sırada ne kurulacağını gösterir."
     },
+    "changeStatus": {
+      "title": "Durumu değiştir",
+      "description": "{{name}} için yeni durumu seçin. Değişiklik hemen etkili olur.",
+      "currentTarget": "Geçerli durum: {{status}}",
+      "submit": "Durumu değiştir",
+      "updated": "{{name}} durumu değiştirildi.",
+      "confirm": {
+        "suspended": "{{name}} askıya alınsın mı? Cihazları raporlamayı durdurur ve yönetilemez, kullanıcıları oturum açamaz. Sözleşmeler ve faturalar devam eder. API anahtarları ve OAuth izinleri çalışmayı durdurur ve sonra geri yüklenmez. Askıya Alınan filtresinden yeniden etkinleştirebilirsiniz.",
+        "offboarding": "{{name}} çıkışa alınsın mı? Kullanıcılarının oturumu kapanır ve ajan cihazlarından kaldırılır. Tamamlandığında organizasyon churned olur ve personeliniz onu geri getiremez. Geri yükleme seçeneğini korumak istiyorsanız bunun yerine arşivleyin.",
+        "reactivate": "{{name}} yeniden etkinleştirilsin mi? Cihazları yeniden raporlayabilir ve personeliniz onu yönetebilir. Kesilen API anahtarları ve OAuth izinleri yeniden oluşturulmalı.",
+        "move": "{{name}} {{target}} durumuna geçecek."
+      }
+    },
     "errors": {
       "fetchOrganizations": "Kuruluşlar getirilemedi",
       "generic": "Bir hata oluştu",
       "saveOrder": "Kuruluş sırası kaydedilemedi",
-      "saveOrganization": "Kuruluş kaydedilemedi"
+      "saveOrganization": "Kuruluş kaydedilemedi",
+      "saveStatus": "Durum değiştirilemedi"
     },
     "unchecked": {
       "title_one": "{{count}} kuruluş denetlenemedi",

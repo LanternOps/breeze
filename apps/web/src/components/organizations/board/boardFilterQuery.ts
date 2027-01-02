@@ -114,6 +114,22 @@ export function wantsArchived(entry: Entry | null): boolean {
   return valuesOf(entry).includes('archived') !== without;
 }
 
+/**
+ * The statuses the filter positively asks for (equals/in), minus the board's
+ * default visible set (active/trial) and the derived `archived` state (which
+ * `wantsArchived` handles through its own read). Non-empty means the list read
+ * must carry them: the partner's accessible set covers active/trial only, so a
+ * suspended (or churned/offboarding) row is otherwise invisible and its filter
+ * chip matches nothing. Mirrors `wantsArchived`.
+ */
+export function extraStatuses(entry: Entry | null): string[] {
+  if (entry === null) return [];
+  if (isGroup(entry)) return entry.conditions.flatMap(extraStatuses);
+  if (entry.field !== 'status') return [];
+  if (entry.operator !== 'equals' && entry.operator !== 'in') return [];
+  return [...new Set(valuesOf(entry).filter((value): value is string => typeof value === 'string' && value !== 'active' && value !== 'trial' && value !== 'archived'))];
+}
+
 // ---- links from before the list had the shared address form ----
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

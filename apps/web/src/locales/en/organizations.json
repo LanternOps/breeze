@@ -876,11 +876,25 @@
       "submit": "Create organization",
       "created": "{{name}} added. Its row shows what to set up next."
     },
+    "changeStatus": {
+      "title": "Change status",
+      "description": "Pick the new status for {{name}}. The change takes effect immediately.",
+      "currentTarget": "Current status: {{status}}",
+      "submit": "Change status",
+      "updated": "Status of {{name}} changed.",
+      "confirm": {
+        "suspended": "{{name}} will be suspended: its devices stop reporting and can't be managed, and its users can't sign in. Contracts and invoices continue. API keys and OAuth grants stop working and are not restored later. You can reactivate it from the Suspended filter.",
+        "offboarding": "{{name}} will be offboarded: its users are signed out and the agent is uninstalled from its devices. When that is done the organization becomes churned, and your staff can't bring it back. To keep the option of restoring it, archive it instead.",
+        "reactivate": "{{name}} will be reactivated: its devices can report again and your staff can manage it. API keys and OAuth grants that were cut must be created again.",
+        "move": "{{name}} will move to {{target}}."
+      }
+    },
     "errors": {
       "fetchOrganizations": "Failed to fetch organizations",
       "generic": "An error occurred",
       "saveOrder": "Failed to save organization order",
-      "saveOrganization": "Failed to save organization"
+      "saveOrganization": "Failed to save organization",
+      "saveStatus": "Failed to change status"
     },
     "unchecked": {
       "title_one": "{{count}} organization could not be checked",

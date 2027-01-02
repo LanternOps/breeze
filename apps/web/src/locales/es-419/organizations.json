@@ -870,11 +870,25 @@
       "submit": "Crear organización",
       "created": "{{name}} agregada. Su fila muestra qué configurar a continuación."
     },
+    "changeStatus": {
+      "title": "Cambiar estado",
+      "description": "Elige el nuevo estado para {{name}}. El cambio tiene efecto inmediato.",
+      "currentTarget": "Estado actual: {{status}}",
+      "submit": "Cambiar estado",
+      "updated": "Estado de {{name}} cambiado.",
+      "confirm": {
+        "suspended": "¿Suspender {{name}}? Sus dispositivos dejan de reportar y no se pueden gestionar, y sus usuarios no pueden iniciar sesión. Los contratos y las facturas continúan. Las claves de API y los permisos de OAuth dejan de funcionar y no se restauran más adelante. Puedes reactivarlo desde el filtro Suspendido.",
+        "offboarding": "¿Enviar {{name}} a la salida? Sus usuarios cierran sesión y el agente se desinstala de sus dispositivos. Cuando eso termine, la organización se marcará como perdida, y tu personal no puede recuperarla. Para mantener la opción de restaurarla, archívala en su lugar.",
+        "reactivate": "¿Reactivar {{name}}? Sus dispositivos pueden reportar de nuevo y tu personal puede gestionarlo. Las claves de API y los permisos de OAuth que se cortaron deben crearse de nuevo.",
+        "move": "{{name}} pasará a {{target}}."
+      }
+    },
     "errors": {
       "fetchOrganizations": "No se han podido recuperar las organizaciones",
       "generic": "Se produjo un error",
       "saveOrder": "No se pudo guardar el orden de la organización",
-      "saveOrganization": "No se pudo guardar la organización"
+      "saveOrganization": "No se pudo guardar la organización",
+      "saveStatus": "Error al cambiar el estado"
     },
     "unchecked": {
       "title_one": "No se pudo verificar {{count}} organización",

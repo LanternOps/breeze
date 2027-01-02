@@ -870,11 +870,25 @@
       "submit": "Crea organizzazione",
       "created": "{{name}} aggiunta. La riga mostra cosa configurare adesso."
     },
+    "changeStatus": {
+      "title": "Cambia stato",
+      "description": "Scegli il nuovo stato per {{name}}. La modifica ha effetto immediato.",
+      "currentTarget": "Stato attuale: {{status}}",
+      "submit": "Cambia stato",
+      "updated": "Stato di {{name}} modificato.",
+      "confirm": {
+        "suspended": "Sospendere {{name}}? I suoi dispositivi smettono di segnalare e non possono essere gestiti, e i suoi utenti non possono accedere. I contratti e le fatture continuano. Le chiavi API e le concessioni OAuth smettono di funzionare e non vengono ripristinate in seguito. Puoi riattivarlo dal filtro Sospeso.",
+        "offboarding": "Mettere {{name}} in offboarding? I suoi utenti vengono disconnessi e l'agente viene disinstallato dai suoi dispositivi. Una volta completato, l'organizzazione diventa churned, e il tuo personale non può ripristinarla. Per mantenere la possibilità di ripristinarla, archiviala invece.",
+        "reactivate": "Riattivare {{name}}? I suoi dispositivi possono segnalare di nuovo e il tuo personale può gestirlo. Le chiavi API e le concessioni OAuth che sono state interrotte devono essere create di nuovo.",
+        "move": "{{name}} passerà a {{target}}."
+      }
+    },
     "errors": {
       "fetchOrganizations": "Impossibile recuperare le organizzazioni",
       "generic": "Si è verificato un errore",
       "saveOrder": "Impossibile salvare l'ordine delle organizzazioni",
-      "saveOrganization": "Impossibile salvare l'organizzazione"
+      "saveOrganization": "Impossibile salvare l'organizzazione",
+      "saveStatus": "Cambio stato non riuscito"
     },
     "unchecked": {
       "title_one": "Non è stato possibile verificare {{count}} organizzazione",

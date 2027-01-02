@@ -870,11 +870,25 @@
       "submit": "Organisation erstellen",
       "created": "{{name}} hinzugefügt. Die Zeile zeigt, was als Nächstes einzurichten ist."
     },
+    "changeStatus": {
+      "title": "Status ändern",
+      "description": "Wähle den neuen Status für {{name}}. Die Änderung wirkt sofort.",
+      "currentTarget": "Aktueller Status: {{status}}",
+      "submit": "Status ändern",
+      "updated": "Status von {{name}} geändert.",
+      "confirm": {
+        "suspended": "{{name}} wird ausgesetzt: seine Geräte melden sich nicht mehr und können nicht verwaltet werden, und seine Benutzer können sich nicht anmelden. Verträge und Rechnungen laufen weiter. API-Schlüssel und OAuth-Grants funktionieren nicht mehr und werden später nicht wiederhergestellt. Du kannst es über den Filter „Ausgesetzt“ reaktivieren.",
+        "offboarding": "{{name}} wird offboarded: seine Benutzer werden abgemeldet und der Agent von seinen Geräten deinstalliert. Danach wird die Organisation gekündigt, und dein Personal kann sie nicht zurückholen. Wenn du die Option behalten willst, sie wiederherzustellen, archiviere sie stattdessen.",
+        "reactivate": "{{name}} wird reaktiviert: seine Geräte können sich wieder melden und dein Personal kann sie verwalten. API-Schlüssel und OAuth-Grants, die gekappt wurden, müssen neu erstellt werden.",
+        "move": "{{name}} wird zu {{target}} verschoben."
+      }
+    },
     "errors": {
       "fetchOrganizations": "Organisationen konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten",
       "saveOrder": "Organisationsreihenfolge konnte nicht gespeichert werden",
-      "saveOrganization": "Die Organisation konnte nicht gespeichert werden"
+      "saveOrganization": "Die Organisation konnte nicht gespeichert werden",
+      "saveStatus": "Statusänderung fehlgeschlagen"
     },
     "unchecked": {
       "title_one": "{{count}} Organisation konnte nicht geprüft werden",

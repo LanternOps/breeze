@@ -85,7 +85,7 @@ describe('OrganizationsBoardPage — row menu', () => {
     render(<OrganizationsBoardPage />);
     await flush();
     const menu = openMenu(ALPHA.id);
-    expect(itemIds(menu)).toEqual(['openRecord', 'contact', 'newTicket', 'workHere', 'settings', 'archive', 'merge']);
+    expect(itemIds(menu)).toEqual(['openRecord', 'contact', 'newTicket', 'workHere', 'settings', 'changeStatus', 'archive', 'merge']);
     const contact = menu.getByTestId(/^org-board-action-contact-/);
     expect(contact).toHaveTextContent('Contact Jane Doe');
     expect(contact).toHaveTextContent('jane@alpha.test · +1 555 0100');
