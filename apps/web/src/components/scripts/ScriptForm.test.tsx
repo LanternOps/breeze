@@ -78,6 +78,9 @@ import ScriptForm from './ScriptForm';
 import { confirmLeave } from '@/lib/unsavedWork';
 import { useAuthStore } from '@/stores/auth';
 
+const EVERY_RIGHT = [{ resource: '*', action: '*' }];
+beforeEach(() => { useAuthStore.setState({ user: { id: 'u-1', permissions: EVERY_RIGHT } } as never); });
+
 describe('ScriptForm Monaco lifecycle (issue #1186)', () => {
   beforeEach(() => {
     editorInstances.length = 0;
@@ -1297,5 +1300,22 @@ describe('ScriptForm says what it could not read, and keeps what was chosen', ()
     const alert = screen.getByTestId('script-save-error');
     expect(alert).toHaveTextContent('A secret cannot be used here');
     expect(alert.closest('[role="alert"]')!.parentElement!.parentElement).toContainElement(screen.getByRole('button', { name: 'Save script' }));
+  });
+});
+
+describe('ScriptForm on a phone', () => {
+  // jsdom has no layout: this holds the classes that were measured at 360 px.
+  it('the fields of a parameter and of an exit code can get narrower than their content, and the remove buttons keep their width', () => {
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    render(<ScriptForm defaultValues={{
+      name: 'Draft', category: 'Custom', language: 'powershell', content: 'exit 0',
+      parameters: [{ name: 'token', type: 'string', required: true, source: 'tenantSecret', variableKey: 'vendor_token' }] as never,
+      exitCodeSeverityMapping: [{ exitCode: '2', severity: 'high' }] as never,
+    }} />);
+    for (const label of ['Source', 'Exit code']) {
+      const grid = screen.getByText(label, { selector: 'label' }).closest('.grid.flex-1');
+      expect(grid, label).toHaveClass('grid-cols-1', 'min-w-0');
+      expect(grid!.parentElement!.querySelector('button[data-focus-first]'), label).toHaveClass('shrink-0');
+    }
   });
 });
