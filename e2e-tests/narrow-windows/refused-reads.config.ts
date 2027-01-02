@@ -18,6 +18,8 @@ export default defineConfig({
   workers: 4,
   // One test opens its page once for each read.
   timeout: atNight ? 15 * 60_000 : 3 * 60_000,
+  // Before the workflow ends the step, so that the report is written.
+  globalTimeout: atNight ? 42 * 60_000 : 0,
   reporter: [...(process.env.CI ? [['github'] as const] : []), ['list'], ['html', { open: 'never', outputFolder: '../playwright-report/refused-reads' }]],
   use: {
     viewport: { width: 1280, height: 800 },

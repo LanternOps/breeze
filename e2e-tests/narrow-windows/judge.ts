@@ -1,4 +1,3 @@
-import { WHEREVER_ASKED } from './knownRefusedReads';
 import type { KnownRead } from './knownRefusedReads';
 import type { Look } from './look';
 import type { Way } from './refusingServer';
@@ -29,7 +28,7 @@ export function judge(read: string, whole: Look, after: Look): Found[] {
  * `asked` are the reads that were refused one after the other.
  */
 export function compare(path: string, way: Way, asked: readonly string[], found: readonly Found[], list: readonly KnownRead[]): { fresh: string[]; gone: string[] } {
-  const known = list.filter(({ read, on, ways }) => ways.includes(way) && (on === WHEREVER_ASKED ? asked.includes(read) : on.includes(path)));
+  const known = list.filter(({ on, ways }) => ways.includes(way) && on.includes(path));
   const isSame = (each: Found, entry: KnownRead) => each.read === entry.read && each.fault === entry.fault;
   return {
     fresh: found.filter((each) => !known.some((entry) => isSame(each, entry))).map(({ read, detail }) => `${path}, when ${read} is refused (${way}): ${detail}`),
