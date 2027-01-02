@@ -11,7 +11,8 @@ import { describe, expect, it } from 'vitest';
  * upgrade (#10016).
  *
  * The patch also carries a fix for connections that are closed while they start:
- * see bullmqCloseWhileStarting.test.ts.
+ * see bullmqCloseWhileStarting.test.ts. It also lowers the default number of old
+ * events a queue keeps: see bullmqEventCap.integration.test.ts.
  */
 const FIRST_FIXED = '5.10.1';
 
