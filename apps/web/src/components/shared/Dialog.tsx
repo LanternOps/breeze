@@ -253,7 +253,7 @@ export interface DialogProps {
   describedBy?: string;
   /** Maps to Tailwind max-w-{value}. Default: 'lg' */
   maxWidth?: DialogMaxWidth;
-  /** Top-align instead of center (for tall content that scrolls the backdrop) */
+  /** Top-align instead of center. Either way the layer scrolls when the dialog is taller than the window. */
   alignTop?: boolean;
   /** Classes on the dialog panel (e.g. 'p-6', 'flex flex-col max-h-[90vh]') */
   className?: string;
@@ -370,7 +370,11 @@ export function Dialog({
 
   const handleBackdropClick = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {
-      if (dismissOnBackdrop && e.target === e.currentTarget) onClose();
+      if (!dismissOnBackdrop || e.target !== e.currentTarget) return;
+      // The layer scrolls: a click on its scroll bar is not a click beside the window.
+      const { clientWidth, offsetWidth } = e.currentTarget;
+      if (offsetWidth > clientWidth && e.clientX >= clientWidth) return;
+      onClose();
     },
     [onClose, dismissOnBackdrop],
   );
@@ -379,9 +383,11 @@ export function Dialog({
 
   return createPortal(
     <div
-      className={`dialog-backdrop fixed inset-0 z-50 flex ${
-        alignTop ? 'items-start overflow-y-auto' : 'items-center'
-      } justify-center bg-background/80 px-4 py-8`}
+      // Centred by the panel's own margin: `items-center` would cut a tall panel at the top, where
+      // nothing scrolls to. `py-4` leaves room for the callers' `max-h-[90vh]` and `calc(100vh-2rem)`.
+      className={`dialog-backdrop fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-background/80 px-4 ${
+        alignTop ? 'py-8' : 'py-4'
+      }`}
       style={{ animation: 'dialog-backdrop-in 150ms ease-out' }}
       onClick={handleBackdropClick}
       onKeyDown={handleKeyDown}
@@ -396,7 +402,7 @@ export function Dialog({
         {...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': title })}
         aria-describedby={describedBy}
         tabIndex={-1}
-        className={`dialog-panel w-full ${maxWidthClass[maxWidth]} rounded-lg border bg-card shadow-lg focus:outline-hidden ${className}`}
+        className={`dialog-panel ${alignTop ? '' : 'my-auto'} w-full ${maxWidthClass[maxWidth]} rounded-lg border bg-card shadow-lg focus:outline-hidden ${className}`}
         style={{ animation: 'dialog-panel-in 200ms cubic-bezier(0.25, 1, 0.5, 1)' }}
       >
         {children}

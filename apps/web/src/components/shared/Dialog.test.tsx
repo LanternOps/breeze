@@ -191,6 +191,28 @@ describe('Dialog', () => {
     fireEvent.keyDown(panel, { key: 'Tab', shiftKey: true });
     expect(screen.getByTestId('last')).toHaveFocus();
   });
+
+  // jsdom has no layout. That every button can be reached was measured in a browser.
+  it('scrolls its layer when it is taller than the window, and stands in the middle otherwise', () => {
+    const { rerender } = render(<Dialog open onClose={vi.fn()} title="Example">Body</Dialog>);
+    expect(backdrop()).toHaveClass('overflow-y-auto', 'items-start');
+    expect(backdrop()).not.toHaveClass('items-center');
+    expect(screen.getByRole('dialog')).toHaveClass('my-auto');
+    rerender(<Dialog open alignTop onClose={vi.fn()} title="Example">Body</Dialog>);
+    expect(backdrop()).toHaveClass('overflow-y-auto', 'items-start');
+    expect(screen.getByRole('dialog')).not.toHaveClass('my-auto');
+  });
+
+  it('does not close on a click on the scroll bar of its layer', () => {
+    const onClose = vi.fn();
+    render(<Dialog open onClose={onClose} title="Example">Body</Dialog>);
+    Object.defineProperty(backdrop(), 'offsetWidth', { value: 1000 });
+    Object.defineProperty(backdrop(), 'clientWidth', { value: 985 });
+    fireEvent.click(backdrop(), { clientX: 990 });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(backdrop(), { clientX: 980 });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 it('moves the toasts away from its buttons while it is open', () => {
