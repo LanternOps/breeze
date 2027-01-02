@@ -1135,7 +1135,8 @@ export default function AddDeviceModal({
       // and let the backdrop itself scroll instead.
       alignTop
     >
-      <div className="p-6">
+      {/* A control that takes focus is scrolled out from under the devices that connected, which stay at the top. */}
+      <div className="p-6 [&_:is(a,button,input,select)]:scroll-mt-52">
         <h2 className="text-lg font-semibold mb-4 break-words">{title}</h2>
 
         {/* Under "All organizations": whose device it is comes first. */}
