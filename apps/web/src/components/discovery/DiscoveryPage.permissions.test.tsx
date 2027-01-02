@@ -113,7 +113,7 @@ const TABS: Array<{ tab: string; row: string; actions: Array<[name: string, perm
   {
     tab: 'changes', row: '10.9.0.7',
     actions: [
-      ['Acknowledge', 'alerts:acknowledge', () => inRow('Ack')],
+      ['Acknowledge', 'alerts:acknowledge', () => inRow('Acknowledge')],
       ['Acknowledge selected', 'alerts:acknowledge', () => screen.queryByTestId('network-changes-bulk-action-acknowledge')],
       ['the tick boxes', 'alerts:acknowledge', () => table().queryAllByRole('checkbox')[0] ?? null],
       ['Link', 'devices:write', () => inRow('Link')],

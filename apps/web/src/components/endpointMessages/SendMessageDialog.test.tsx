@@ -1,8 +1,8 @@
-import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SendMessageDialog, { type MessageTargetDevice } from './SendMessageDialog';
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
 
 vi.mock('@/stores/auth', async () => {
@@ -344,5 +344,76 @@ describe('SendMessageDialog', () => {
     expect(list.textContent).toContain('HTML is not allowed in the message body.');
     expect(list.textContent).toContain('Links in the message body must use https.');
     expect(list.textContent).toContain('HTML is not allowed in the title.');
+  });
+});
+
+describe('SendMessageDialog closing', () => {
+  const ways: Array<[string, () => void]> = [
+    ['Cancel', () => fireEvent.click(screen.getByTestId('send-message-cancel'))],
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('send-message-title'), { key: 'Escape' })],
+    ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ];
+  const open = () => {
+    const onClose = vi.fn();
+    render(<SendMessageDialog open onClose={onClose} targets={{ deviceIds: ['d1'] }} />);
+    return onClose;
+  };
+
+  beforeEach(() => {
+    sendMock.mockReset();
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (url, init) =>
+      url === '/endpoint-messages/availability' ? json({ available: true }) : sendMock(url, init));
+    window.history.replaceState(null, '', '/devices');
+  });
+
+  it.each(ways)('%s asks before the text is lost, and No keeps it', async (_way, close) => {
+    const onClose = open();
+    fireEvent.change(screen.getByTestId('send-message-body'), { target: { value: 'Please save' } });
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('send-message-body')).toHaveValue('Please save');
+    close();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(ways)('%s closes at once when nothing was typed', (_way, close) => {
+    const onClose = open();
+    close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays while the message is being sent', async () => {
+    sendMock.mockImplementation(() => new Promise<Response>(() => {}));
+    const onClose = open();
+    await compose('Hi', 'Text');
+    await userEvent.click(screen.getByTestId('send-message-submit'));
+    fireEvent.keyDown(screen.getByTestId('send-message-title'), { key: 'Escape' });
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('a sent message leads to the history, and the window closes without a question', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'endpoint_messages', action: 'read' }] } as never });
+    sendMock.mockResolvedValue(json(okResponse()));
+    const onClose = open();
+    await compose('Hi', 'Text');
+    await userEvent.click(screen.getByTestId('send-message-submit'));
+    expect(await screen.findByRole('link', { name: 'Open message history' })).toHaveAttribute('href', '/endpoint-messages');
+    fireEvent.keyDown(screen.getByTestId('send-message-result'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no history to somebody who may not read it', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'endpoint_messages', action: 'send' }] } as never });
+    sendMock.mockResolvedValue(json(okResponse()));
+    open();
+    await compose('Hi', 'Text');
+    await userEvent.click(screen.getByTestId('send-message-submit'));
+    await screen.findByTestId('send-message-result');
+    expect(screen.queryByTestId('send-message-history')).toBeNull();
   });
 });

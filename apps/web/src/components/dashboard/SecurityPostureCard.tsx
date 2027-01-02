@@ -5,13 +5,8 @@ import { useTranslation } from 'react-i18next';
 import Sparkline from './Sparkline';
 import { DashboardMetric } from './DashboardMetric';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
+import { scoreBand, scoreWord } from '../security/scoreBand';
 import type { SecurityOverview } from './types';
-
-function scoreBand(score: number): { tone: 'good' | 'fair' | 'poor'; dotClass: string; color: string } {
-  if (score >= 80) return { tone: 'good', dotClass: 'bg-success', color: 'hsl(var(--success))' };
-  if (score >= 60) return { tone: 'fair', dotClass: 'bg-warning-strong', color: 'hsl(var(--warning-strong))' };
-  return { tone: 'poor', dotClass: 'bg-destructive', color: 'hsl(var(--destructive))' };
-}
 
 /**
  * Fleet security score with its 30-day trend. Hidden entirely when the
@@ -23,6 +18,7 @@ export default function SecurityPostureCard({
   security: DashboardQueryState<SecurityOverview>;
 }) {
   const { t, i18n } = useTranslation('common');
+  const { t: tSecurity } = useTranslation('security');
 
   const trendPoints = useMemo(() => {
     const trend = security.data?.trend ?? [];
@@ -83,14 +79,10 @@ export default function SecurityPostureCard({
         <DashboardMetric metric="security.title" className="text-sm font-semibold no-underline transition-colors hover:text-primary">
           {t('dashboard.security.title')}
         </DashboardMetric>
-        {band && (
+        {band && securityScore !== null && (
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <span className={cn('h-2 w-2 rounded-full', band.dotClass)} aria-hidden="true" />
-            {band.tone === 'good'
-              ? t('dashboard.security.good')
-              : band.tone === 'fair'
-                ? t('dashboard.security.fair')
-                : t('dashboard.security.poor')}
+            <span className={cn('h-2 w-2 rounded-full', band.mark)} aria-hidden="true" />
+            {scoreWord(securityScore, tSecurity)}
           </span>
         )}
       </div>
@@ -112,7 +104,7 @@ export default function SecurityPostureCard({
 
       {band && trendPoints.length >= 2 && (
         <div className="mt-3">
-          <Sparkline points={trendPoints} color={band.color} min={0} max={100} />
+          <Sparkline points={trendPoints} color={band.line} min={0} max={100} />
           <p className="mt-1 text-[11px] text-muted-foreground/70">
             <DashboardMetric metric="security.trendCaption">{t('dashboard.security.trendLabel')}</DashboardMetric>
           </p>

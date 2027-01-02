@@ -692,7 +692,8 @@ describe("Pax8Integration", () => {
 
     it("accept posts source=suggestion", async () => {
       mockSuggest({
-        companiesQueue: [{ data: [suggestedRow] }, { data: [mappedRow] }],
+        // Read, read again before the change, read after it.
+        companiesQueue: [{ data: [suggestedRow] }, { data: [suggestedRow] }, { data: [mappedRow] }],
         onPost: (url) =>
           url === "/pax8/companies/map" ? jsonResponse({ data: {} }) : undefined,
       });
@@ -991,10 +992,13 @@ describe("Pax8Integration", () => {
 
       it("a successful map with a non-OK companies refetch warns, not 'failed to map'", async () => {
         const counters = { integrationGets: 0, companiesGets: 0 };
+        let mapped = false;
         baseHandler((url, init) => {
-          if (url === "/pax8/companies/map" && init?.method === "POST")
+          if (url === "/pax8/companies/map" && init?.method === "POST") {
+            mapped = true;
             return jsonResponse({ data: {} });
-          if (url.startsWith("/pax8/companies") && counters.companiesGets >= 1)
+          }
+          if (url.startsWith("/pax8/companies") && mapped)
             return jsonResponse({ error: "boom" }, 500);
           return undefined;
         }, counters);

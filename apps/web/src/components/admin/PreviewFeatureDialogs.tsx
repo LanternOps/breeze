@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PREVIEW_REASON_MAX_LENGTH, PREVIEW_REASON_MIN_LENGTH } from '@breeze/shared';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import '../../lib/i18n';
 
@@ -48,47 +49,51 @@ function PreviewReasonDialog({
 
   const trimmed = reason.trim();
   const reasonOk = trimmed.length >= PREVIEW_REASON_MIN_LENGTH && trimmed.length <= PREVIEW_REASON_MAX_LENGTH;
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: open && reason !== '', busy: isLoading, onClose });
   const vars = { feature: feature.name, partner: partnerName };
 
   return (
-    <ConfirmDialog
-      open={open}
-      onClose={onClose}
-      onConfirm={() => {
-        if (reasonOk) onConfirm(trimmed);
-      }}
-      variant={mode === 'on' ? 'warning' : 'destructive'}
-      title={mode === 'on' ? t('previewFeatures.dialog.onTitle', vars) : t('previewFeatures.dialog.offTitle', vars)}
-      message={mode === 'on' ? feature.description : t('previewFeatures.dialog.offMessage')}
-      confirmLabel={mode === 'on' ? t('previewFeatures.dialog.onConfirm') : t('previewFeatures.dialog.offConfirm')}
-      confirmDisabled={!reasonOk}
-      isLoading={isLoading}
-      confirmTestId="preview-dialog-confirm"
-      dialogTestId="preview-dialog-body"
-    >
-      {mode === 'on' && (
-        <p className="mb-3 text-sm font-medium text-foreground" data-testid="preview-dialog-unsupported">
-          {t('previewFeatures.dialog.unsupported')}
+    <>
+      <ConfirmDialog
+        open={open}
+        onClose={requestClose}
+        onConfirm={() => {
+          if (reasonOk) onConfirm(trimmed);
+        }}
+        variant={mode === 'on' ? 'warning' : 'destructive'}
+        title={mode === 'on' ? t('previewFeatures.dialog.onTitle', vars) : t('previewFeatures.dialog.offTitle', vars)}
+        message={mode === 'on' ? feature.description : t('previewFeatures.dialog.offMessage')}
+        confirmLabel={mode === 'on' ? t('previewFeatures.dialog.onConfirm') : t('previewFeatures.dialog.offConfirm')}
+        confirmDisabled={!reasonOk}
+        isLoading={isLoading}
+        confirmTestId="preview-dialog-confirm"
+        dialogTestId="preview-dialog-body"
+      >
+        {mode === 'on' && (
+          <p className="mb-3 text-sm font-medium text-foreground" data-testid="preview-dialog-unsupported">
+            {t('previewFeatures.dialog.unsupported')}
+          </p>
+        )}
+        <label htmlFor={reasonId} className="mb-1 block text-sm font-medium text-foreground">
+          {t('previewFeatures.dialog.reasonLabel')}
+        </label>
+        <textarea
+          id={reasonId}
+          data-testid="preview-dialog-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={PREVIEW_REASON_MAX_LENGTH}
+          rows={3}
+          aria-describedby={hintId}
+          className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground dark:[color-scheme:dark]"
+          autoFocus
+        />
+        <p id={hintId} className="mt-1 text-xs text-muted-foreground">
+          {t('previewFeatures.dialog.reasonHint', { min: PREVIEW_REASON_MIN_LENGTH })}
         </p>
-      )}
-      <label htmlFor={reasonId} className="mb-1 block text-sm font-medium text-foreground">
-        {t('previewFeatures.dialog.reasonLabel')}
-      </label>
-      <textarea
-        id={reasonId}
-        data-testid="preview-dialog-reason"
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        maxLength={PREVIEW_REASON_MAX_LENGTH}
-        rows={3}
-        aria-describedby={hintId}
-        className="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground dark:[color-scheme:dark]"
-        autoFocus
-      />
-      <p id={hintId} className="mt-1 text-xs text-muted-foreground">
-        {t('previewFeatures.dialog.reasonHint', { min: PREVIEW_REASON_MIN_LENGTH })}
-      </p>
-    </ConfirmDialog>
+      </ConfirmDialog>
+      {discardDialog}
+    </>
   );
 }
 

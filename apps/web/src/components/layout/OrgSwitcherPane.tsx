@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bell, CreditCard, LayoutDashboard, MapPin, Monitor, Ticket, type LucideIcon } from 'lucide-react';
-import type { Organization } from '@/stores/orgStore';
+import { useOrgStore, type Organization } from '@/stores/orgStore';
 import { formatAddress } from '@/lib/formatAddress';
 import type { OrgSummary } from '@/components/organizations/record/orgRecordFetch';
 import { OrgStatusBadge } from './OrgStatusGlyphs';
@@ -52,6 +52,9 @@ export default function OrgSwitcherPane({
   });
   const contact = summary?.contacts?.primary;
 
+  /** The critical alerts that the Alerts line names. */
+  const criticalAlerts = summaryStatus === 'ready' ? summary?.alerts?.critical ?? 0 : 0;
+
   /** Plain text (for the accessible name) plus the styled node for display. */
   function countFor(dest: OrgSwitcherDestination): { text: string; node: ReactNode } | null {
     if (summaryStatus !== 'ready' || !summary) return null;
@@ -81,8 +84,8 @@ export default function OrgSwitcherPane({
       case 'alerts': {
         if (!summary.alerts) return null;
         const text =
-          summary.alerts.critical > 0
-            ? t('layout.org.pane.criticalCount', { count: summary.alerts.critical })
+          criticalAlerts > 0
+            ? t('layout.org.pane.criticalCount', { count: criticalAlerts })
             : t('layout.org.pane.noCritical');
         return { text, node: text };
       }
@@ -132,7 +135,10 @@ export default function OrgSwitcherPane({
               type="button"
               data-testid={`org-switcher-dest-${dest}`}
               aria-label={[label, org.name, count?.text].filter(Boolean).join(', ')}
-              onClick={() => onDestination(org.id, destinationTarget(dest, org.id))}
+              onClick={() => onDestination(org.id, destinationTarget(dest, org.id, {
+                criticalAlerts,
+                alertsAreOpen: window.location.pathname === '/alerts' && useOrgStore.getState().currentOrgId === org.id,
+              }))}
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted"
             >
               <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -148,7 +154,7 @@ export default function OrgSwitcherPane({
                 <span
                   data-testid={`org-switcher-count-${dest}`}
                   className={
-                    dest === 'alerts' && summary?.alerts && summary.alerts.critical > 0
+                    dest === 'alerts' && criticalAlerts > 0
                       ? 'text-xs text-destructive'
                       : 'text-xs text-muted-foreground'
                   }

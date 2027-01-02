@@ -127,6 +127,12 @@ describe('QuoteEditor — add image from URL', () => {
     expect(screen.getByTestId('quote-add-block-submit')).toBeDisabled();
   });
 
+  it('names the file field of an image section', async () => {
+    await openImageUrlPanel();
+    fireEvent.click(screen.getByTestId('quote-block-image-source-file'));
+    expect(screen.getByLabelText('Image file')).toBe(screen.getByTestId('quote-block-image-file'));
+  });
+
   it('switching back to "Upload file" hides the URL input and shows the file input again', async () => {
     await openImageUrlPanel();
     expect(screen.getByTestId('quote-block-image-url')).toBeInTheDocument();

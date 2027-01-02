@@ -56,7 +56,7 @@ async function draw(tickets: PsaTicket[], known: Parameters<typeof PsaTicketList
 
 beforeEach(() => {
   window.localStorage.clear();
-  window.history.replaceState(null, '', '/integrations/psa');
+  window.history.replaceState(null, '', '/integrations#psa');
   useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
 });
 

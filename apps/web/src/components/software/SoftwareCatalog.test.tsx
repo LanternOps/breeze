@@ -824,12 +824,13 @@ function routeBuiltin(items: unknown[], huntress?: unknown, s1?: unknown) {
   fetchMock.mockImplementation((url: string) => {
     if (isCatalogRead(url)) return Promise.resolve(jsonResponse(catalogAnswer(url, items as Row[])));
     if (url.startsWith('/huntress/integration')) return Promise.resolve(jsonResponse({ data: huntress ?? null }));
+    if (url === '/huntress/organizations') return Promise.resolve(jsonResponse({ data: huntress ? [{ huntressOrgId: 'h-1', mappedOrgId: 'org-1' }] : [] }));
     if (url.startsWith('/s1/integration')) return Promise.resolve(jsonResponse({ data: s1 ?? null }));
     return Promise.resolve(jsonResponse({ data: null }));
   });
 }
 
-const HUNTRESS_READY = { isActive: true, hasAccountKey: true, lastSyncOrgs: 2 };
+const HUNTRESS_READY = { isActive: true, hasAccountKey: true };
 
 describe('SoftwareCatalog built-in packages', () => {
   beforeEach(() => {
@@ -866,7 +867,7 @@ describe('SoftwareCatalog built-in packages', () => {
   });
 
   it('surfaces the account-key next step in the detail panel when Huntress is incomplete', async () => {
-    routeBuiltin([BUILTIN_ITEM], { isActive: true, hasAccountKey: false, lastSyncOrgs: 2 });
+    routeBuiltin([BUILTIN_ITEM], { isActive: true, hasAccountKey: false });
 
     render(<SoftwareCatalog />);
     await waitFor(() => expect(screen.getByText('Huntress EDR Agent')).toBeInTheDocument());

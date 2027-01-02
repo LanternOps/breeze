@@ -9,7 +9,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 ## What Breeze monitors
 
-Open a device's **Hardware** tab and find **Storage & RAID**. It shows controller identity, virtual disks and RAID level, physical disk model and serial, slot, size, temperature, error counters and rebuild progress when the source reports them. The **OS-visible disks** group separates operating-system observations; disks backed by a RAID virtual disk are collapsed beneath that note and do not create duplicate alerts.
+Open a device's **Hardware** tab and find **Storage & RAID**. It shows controller identity, virtual disks and RAID level, physical disk model and serial, slot, size, temperature, error counters and rebuild progress when the source reports them. The **OS-visible disks** group separates operating-system observations; disks that belong to an array are collapsed under **Backed by RAID virtual disk** and do not create duplicate alerts.
 
 <Aside type="note" title="Requires agent 0.117.0">
   Hardware collection ships in Breeze v0.117.0 and needs the matching agent. A device on an older agent shows no hardware data until its agent is updated.
@@ -17,7 +17,7 @@ Open a device's **Hardware** tab and find **Storage & RAID**. It shows controlle
 
 Breeze detects installed tools and reads their output. It never downloads or bundles vendor utilities, changes controller configuration, starts a rebuild or clears a foreign configuration. Collection works on supported Windows and Linux hosts with an agent; it is capability-detected rather than restricted to devices classified as servers. macOS and agentless hypervisors are outside this feature.
 
-The device list has an optional **Hardware** column. Enable it in the column picker for the rollup pill and component-count tooltip. To filter on it, use **Add filter → Hardware Health** in the device filter bar (values `ok`, `warning`, `critical`, `unknown`). To keep the filter, open the **Groups** menu on the Devices list and select **Save as group** to save it as a dynamic device group (see [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group)); group membership re-evaluates when a device's rollup changes. A dash means no rollup has been received; it is distinct from an observed Unknown rollup, and such devices match no Hardware Health value.
+The **Devices & Assets** list has an optional **Hardware** column. Select **Columns** and move it to the shown columns to see each device's worst component state. To filter on it, use **Add filter → Hardware Health** (**Healthy**, **Warning**, **Critical** or **Unknown**). To keep the filter, open the **Groups** menu above the list and select **Save as group…** to save it as a dynamic device group (see [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group)); group membership re-evaluates when a device's rollup changes. A dash means no rollup has been received; it is distinct from an observed Unknown rollup, and such devices match no Hardware Health value.
 
 ## Supported tools
 
@@ -39,14 +39,14 @@ The device list has an optional **Hardware** column. Enable it in the column pic
 | `hponcfg` | Windows, Linux | `hponcfg -w` with a temporary output file (RIBCL export) | In-band management-controller address, MAC, firmware and vendor | RAID tier, at most daily; 20 seconds | fixture-only |
 
 <Aside type="note">
-  “Live lab” means the source was exercised end to end on a lab machine running a real agent: collection, the Hardware tab and, where stated, fault injection with per-component alerts and recovery. The Storage Spaces and mdadm lab runs used file-backed and loop-backed virtual disks, not physical drives or a hardware controller. On Storage Spaces, a disconnected member used to leave its physical-disk alert open after the member returned; this is fixed in v0.117.0.
+  “Live lab” means the source was exercised end to end on a lab machine running a real agent: collection, the Hardware tab and, where stated, fault injection with per-component alerts and recovery. The Storage Spaces and mdadm lab runs used file-backed and loop-backed virtual disks, not physical drives or a hardware controller.
 
   “fixture-only” means parser behavior has been checked against samples, without a verified capture from a live deployment of that vendor source. A supported parser is not a claim of hardware lab validation. These markers change only when a real capture and its validation are recorded.
 </Aside>
 
 The Broadcom-family preference is **storcli → perccli → MegaCli**. Dell OMSA storage is used only when none of those is installed. HPE ssacli and Microchip arcconf run independently when present. The footer identifies superseded tools so installed-but-unused does not look like a failure.
 
-On Windows, agent 0.133.0 and later read `omreport`, `megacli`, `ssacli` and `arcconf` output correctly. Earlier agents could drop whole sections of it (for example, every virtual disk and battery from `omreport` on a server with more than one controller) and report the source as unrecognized or incomplete output.
+On Windows, use agent 0.133.0 or later with `omreport`, `megacli`, `ssacli` and `arcconf`. An older agent can miss whole sections of their output and report the source as unrecognized or incomplete.
 
 Management-controller address/firmware collection is available through installed `ipmitool`, `racadm` or `hponcfg` tools. The Hardware tab’s **Management controller** card shows the in-band address, MAC, vendor and firmware, collected at most daily, and links to the matching discovered asset when there is one. Chassis sensors, SEL ingestion and out-of-band Redfish/SNMP monitoring remain outside this feature.
 
@@ -62,7 +62,7 @@ Use the controller or server vendor's supported package for the machine's model 
 - **Linux software RAID:** install the distribution's `mdadm` package for existing md arrays; see the [Linux md documentation](https://kernel.org/doc/html/v6.7/admin-guide/md.html). For ZFS, follow [OpenZFS's distribution-specific setup](https://openzfs.github.io/openzfs-docs/Getting%20Started/index.html). Do not create an array merely to enable monitoring.
 - **Windows built-ins:** Storage Spaces and physical disk collection use the existing Windows storage PowerShell cmdlets and require no vendor CLI.
 
-Breeze searches `PATH`, known vendor installation directories and your agent-local additions. Detection is cached for one hour, so an installation may not appear immediately. The source footer links here when a tool is not installed.
+Breeze searches `PATH`, known vendor installation directories and your agent-local additions. Detection is cached for one hour, so an installation may not appear immediately. The **Sources** footer on the **Hardware** tab links here from **Not installed**.
 
 ## Configure collection
 
@@ -70,10 +70,10 @@ The configuration-policy feature **Hardware Monitoring** (`hardware_monitoring`)
 
 <Steps>
 
-1. Open the configuration policy that applies to the device and select **Hardware Monitoring**.
-2. Keep collection enabled, or disable it to stop probing the applicable devices.
-3. Set the RAID interval: **10 minutes** by default, allowed **5–60 minutes**. Set disk health: **60 minutes** by default, allowed **15–1440 minutes**.
-4. Save, then check the device's **Effective Config** and **Hardware** tabs. Without a policy setting, collection uses the enabled defaults. A policy change reaches the agent after the configuration cache and heartbeat refresh, then takes effect at the next collection gate.
+1. Open **Config Policies**, open the policy that applies to the device and select **Hardware Monitoring** in the **Monitoring** group. If the settings come from a parent policy, select **Change for this policy**.
+2. Keep **Enable hardware collection** on, or turn it off to stop probing the applicable devices.
+3. Set **RAID interval (minutes, 5–60)**, 10 by default, and **Disk health interval (minutes, 15–1440)**, 60 by default.
+4. Select **Save**, then check two tabs on the device: **Applied policies** (under **More**, in **Management**) and **Hardware**. Without a policy setting, collection uses the enabled defaults. A policy change reaches the agent after the configuration cache and heartbeat refresh, then takes effect at the next collection gate.
 
 </Steps>
 
@@ -92,20 +92,20 @@ These defaults are provisioned but **not attached** to policies. Collection alon
 
 <Steps>
 
-1. Open **Alerts → Monitors** and locate the four hardware defaults.
-2. Open the configuration policy assigned to the intended devices, select its **Monitors** tab, and attach the desired defaults.
-3. Save the policy and confirm its assignment covers the organization, site, group or device you intend.
+1. Open **Alerts → Monitors** and review the four hardware defaults.
+2. Open the configuration policy assigned to the intended devices, select **Monitors**, and pick each default you want under **Attach a monitor**. **Attach all built-in monitors**, offered while none of them is attached, attaches every built-in monitor, not only the hardware ones.
+3. Select **Save** and confirm that the policy's assignment covers the organization, site, group or device you intend.
 4. Inspect the device after its next collection. An array failure normally needs two RAID snapshots plus sweep time, approximately 25 minutes at the default interval. A disk-health-only signal follows the longer disk interval.
 
 </Steps>
 
-The editor also offers the `hardware_health` kind for custom monitors. A rebuilding-only notification can use virtual disks with Warning; it is deliberately not a built-in default.
+For a custom monitor, choose the kind **Hardware health** (`hardware_health`). To be told about rebuilding arrays too, choose **Virtual disks** under **Components** and set **Minimum health** to **Warning**. Such a monitor also alerts on degraded and failed arrays.
 
 ## Understand the evidence and alerts
 
 Alerts are **per component**: two failing disk slots produce two alerts and notifications. Recovery resolves each subject independently when auto-resolve is enabled and enough recovery snapshots have arrived. Device automation responses run at most once for the shared monitor/device incident.
 
-A degraded virtual disk is critical; **rebuilding is warning**. A **missing** cache battery is a warning (v0.133.0; earlier releases rated it critical), and a failed one stays critical. A critical array alert may therefore recover after enough rebuilding observations rather than waiting for optimal. Unknown, stale, disabled or unavailable evidence is not recovery: **unknown does not resolve** an existing alert. Brief one-poll failures or recoveries do not satisfy the consecutive-snapshot threshold.
+A degraded virtual disk is critical; **rebuilding is warning**. A **missing** cache battery is a warning, and a failed one is critical. A critical array alert may therefore recover after enough rebuilding observations rather than waiting for optimal. Unknown, stale, disabled or unavailable evidence is not recovery: **unknown does not resolve** an existing alert. Brief one-poll failures or recoveries do not satisfy the consecutive-snapshot threshold.
 
 Rows absent from a complete successful source report turn stale. When another Broadcom-family tool takes over a controller, for example perccli after storcli, the rows of the earlier tool turn stale with the first complete report of the new one, and only the new rows count. A controller is recognized by its serial number. When one of the tools names none, the earlier rows turn stale only if the new tool reports at least as many controllers; otherwise they stay, because nothing says which controller is gone. Rows older than three times their source tier's interval also show “not seen since”, even when the source never produced a complete report proving removal. Both are greyed in the Hardware tab. Stale component rows remain for seven days; event history is retained for 180 days, with the latest 50 shown on the tab.
 
@@ -113,7 +113,7 @@ SMART counters are observations, not a prediction model. Alerts use the controll
 
 ## Agent-local tool directories
 
-For tools unpacked outside standard directories, add directories to the agent configuration file. This setting is local to the agent and has no web policy control:
+For tools unpacked outside standard directories, add directories to the agent configuration file. This setting is local to the agent and has no web policy control. Restart the agent after the change:
 
 ```yaml
 hardware:

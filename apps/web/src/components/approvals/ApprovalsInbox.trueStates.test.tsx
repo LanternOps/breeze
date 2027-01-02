@@ -73,6 +73,9 @@ function serve(url: string): Response {
 
 const rowIds = () => screen.getAllByTestId(/^approval-row-/).map((el) => el.getAttribute('data-testid')!.replace('approval-row-', ''));
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox: what the list and its links say was really read', () => {
   beforeEach(() => {
     linkStatus = 200;

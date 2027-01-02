@@ -450,18 +450,22 @@ Returns entries in a flattened format used by the AuditLogViewer UI component. S
       "orgId": "uuid",
       "timestamp": "2026-02-18T12:00:00.000Z",
       "action": "device.create",
-      "resource": "My Workstation",
+      "user": {
+        "id": "uuid",
+        "name": "Jane Admin",
+        "email": "jane@example.com",
+        "role": "user"
+      },
+      "resource": {
+        "type": "device",
+        "id": "uuid",
+        "name": "My Workstation"
+      },
       "resourceType": "device",
       "details": "{}",
       "ipAddress": "192.168.1.10",
       "userAgent": "Mozilla/5.0...",
       "sessionId": null,
-      "user": {
-        "name": "Jane Admin",
-        "email": "jane@example.com",
-        "role": "user",
-        "department": ""
-      },
       "changes": {
         "before": {},
         "after": {}
@@ -519,6 +523,8 @@ Returns entries in a detailed format used by the dashboard's recent activity tab
   "pagination": { "page": 1, "limit": 50, "total": 142, "totalPages": 3 }
 }
 ```
+
+`user` and `resource` are the same in both formats and in the search results. `user.id` is the identity of the actor, which is a person only when `user.role` is `user`. `resource.id` and `resource.name` are empty when the entry does not record them.
 
 In both formats, in the search results, in a single entry, in the entries of a report and in a JSON export without chosen columns, `orgId` is the organization the entry belongs to, or `null` for an entry without one. Beside that `null` stands `scope`: `partner` for an entry of the whole partner, `platform` for an entry of the platform itself, and for an older one of a partner that was written before entries recorded their partner. An entry of an organization has no `scope`.
 

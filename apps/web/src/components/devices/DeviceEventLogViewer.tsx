@@ -1,7 +1,7 @@
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import { readBody } from "../shared/states/useRead";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle,
@@ -15,7 +15,6 @@ import {
   Monitor,
   Package,
   Plug,
-  Search,
   Shield,
   Terminal,
   User,
@@ -28,6 +27,9 @@ import {
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { formatTimeAgo } from "@/lib/formatTime";
 import { useActivityTitle } from "./activityTitle";
+import { SearchBox } from "../shared/filter/SearchBox";
+import { pageToHash } from "@/lib/useHashParam";
+import { tabPageWanted, useTabFilters } from "./useTabFilters";
 import {
   AuditCorrectionMark,
   AuditCorrectsNote,
@@ -200,6 +202,10 @@ const initiatedByConfig: Record<
 
 const INITIATED_BY_OPTIONS = ["", "manual", "ai", "automation", "policy", "schedule", "agent", "integration"];
 
+const RESULT_OPTIONS = ["", "success", "failure"];
+/** The most characters the server searches by. */
+const MAX_SEARCH = 200;
+
 function formatDateTime(value?: string | null, timezone?: string) {
   if (!value) return null;
   const date = new Date(value);
@@ -227,14 +233,14 @@ const CATEGORY_OPTIONS = [
   { value: "script", word: "script" },
   { value: "patch", word: "patch" },
   { value: "alert", word: "alert" },
-  { value: "config_policy", word: "policy" },
+  { value: "policy", word: "policy" },
   { value: "deployment", word: "deployment" },
   { value: "software", word: "software" },
   { value: "backup", word: "backup" },
   { value: "discovery", word: "discovery" },
   { value: "automation", word: "automation" },
   { value: "maintenance", word: "maintenance" },
-  { value: "monitor", word: "monitoring" },
+  { value: "monitoring", word: "monitoring" },
   { value: "ai", word: "ai" },
 ];
 
@@ -252,12 +258,17 @@ export default function DeviceEventLogViewer({
     timezone,
   );
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [initiatedByFilter, setInitiatedByFilter] = useState("");
-  const [resultFilter, setResultFilter] = useState("");
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useTabFilters("activities", {
+    actSearch: "", actCategory: "", actSource: "", actResult: "", actPage: "",
+  });
+  // Another filter starts at the first page.
+  const setFilter = (change: Partial<typeof filters>) => setFilters({ ...change, actPage: "" });
+  const setPage = (next: number) => setFilters({ actPage: pageToHash(next) });
+  const search = filters.actSearch.slice(0, MAX_SEARCH);
+  const categoryFilter = CATEGORY_OPTIONS.some((o) => o.value === filters.actCategory) ? filters.actCategory : "";
+  const initiatedByFilter = INITIATED_BY_OPTIONS.includes(filters.actSource) ? filters.actSource : "";
+  const resultFilter = RESULT_OPTIONS.includes(filters.actResult) ? filters.actResult : "";
+  const page = tabPageWanted(filters.actPage);
   const [pagination, setPagination] = useState({
     page: 1,
     limit: 50,
@@ -274,18 +285,10 @@ export default function DeviceEventLogViewer({
     siteTimezone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  // Debounce search
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
-
-  // Reset to page 1 when filters change
-  useEffect(() => {
-    setPage(1);
-  }, [categoryFilter, initiatedByFilter, resultFilter, debouncedSearch]);
-
+  // Only the newest read may draw: the first one leaves before the address is read.
+  const newestRead = useRef(0);
   const fetchActivities = useCallback(async () => {
+    const read = ++newestRead.current;
     setLoading(true);
     setError(null);
     try {
@@ -295,7 +298,7 @@ export default function DeviceEventLogViewer({
       // This view renders a total count and page-number pagination, so it needs
       // the count(*). The lightweight overview feed omits it (issue #1726).
       params.set("withTotal", "true");
-      if (debouncedSearch) params.set("search", debouncedSearch);
+      if (search) params.set("search", search);
       if (categoryFilter) params.set("category", categoryFilter);
       if (initiatedByFilter) params.set("initiatedBy", initiatedByFilter);
       if (resultFilter) params.set("result", resultFilter);
@@ -309,19 +312,20 @@ export default function DeviceEventLogViewer({
         timezone?: string;
         siteTimezone?: string;
       }>(response);
+      if (read !== newestRead.current) return;
       setActivities(json?.data ?? []);
       if (json?.pagination) setPagination(json.pagination);
       if (json?.timezone || json?.siteTimezone) {
         setSiteTimezone(json.timezone ?? json.siteTimezone);
       }
     } catch (err) {
-      setError(loadErrorFromThrown(err));
+      if (read === newestRead.current) setError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (read === newestRead.current) setLoading(false);
     }
   }, [
     deviceId,
-    debouncedSearch,
+    search,
     categoryFilter,
     initiatedByFilter,
     resultFilter,
@@ -359,17 +363,6 @@ export default function DeviceEventLogViewer({
   // back).
   const canGoNext = activities.length === pagination.limit;
 
-  if (error) {
-    return (
-      <LoadErrorState
-        error={error}
-        onRetry={() => void fetchActivities()}
-        title={t("deviceEventLogViewer.failedToFetchActivities")}
-        testId="device-activities-error"
-      />
-    );
-  }
-
   return (
     <div className="space-y-4">
       {/* Header */}
@@ -381,7 +374,7 @@ export default function DeviceEventLogViewer({
             <h3 className="text-lg font-semibold">
               {t("deviceEventLogViewer.activities")}
             </h3>
-            {!loading && (
+            {!loading && !error && (
               <span
                 className="ml-1 text-sm text-muted-foreground"
                 data-testid="event-log-total"
@@ -395,23 +388,23 @@ export default function DeviceEventLogViewer({
           {/* Filters */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             {/* Search */}
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="text"
-                placeholder={t("deviceEventLogViewer.searchActivities")}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8 w-full rounded-md border bg-background pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
-              />
-            </div>
+            <SearchBox
+              value={search}
+              onChange={(next) => setFilter({ actSearch: next })}
+              scope={t("deviceEventLogViewer.searchActivities")}
+              maxLength={MAX_SEARCH}
+              framed
+              className="h-8 max-w-sm sm:w-auto sm:flex-1"
+              testId="device-activities-search"
+            />
 
             {/* Category filter */}
             <div className="flex items-center gap-1">
               <Filter className="h-3 w-3 text-muted-foreground" />
               <select
+                aria-label={t("deviceLogsTab.category")}
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => setFilter({ actCategory: e.target.value })}
                 className="h-8 rounded-md border bg-background px-2 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               >
                 {CATEGORY_OPTIONS.map((opt) => (
@@ -424,8 +417,9 @@ export default function DeviceEventLogViewer({
 
             {/* Initiated by filter */}
             <select
+              aria-label={t("deviceLogsTab.source")}
               value={initiatedByFilter}
-              onChange={(e) => setInitiatedByFilter(e.target.value)}
+              onChange={(e) => setFilter({ actSource: e.target.value })}
               className="h-8 rounded-md border bg-background px-2 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
             >
               {INITIATED_BY_OPTIONS.map((source) => (
@@ -445,7 +439,7 @@ export default function DeviceEventLogViewer({
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() => setResultFilter(opt.value)}
+                  onClick={() => setFilter({ actResult: opt.value })}
                   className={`px-2.5 py-1 text-xs font-medium transition first:rounded-l-md last:rounded-r-md ${
                     resultFilter === opt.value
                       ? "bg-primary/10 text-primary"
@@ -460,7 +454,15 @@ export default function DeviceEventLogViewer({
         </div>
       </div>
 
-      {/* Activity list */}
+      {/* The filters stay above it, so that one the server refuses can be taken back. */}
+      {error ? (
+        <LoadErrorState
+          error={error}
+          onRetry={() => void fetchActivities()}
+          title={t("deviceEventLogViewer.failedToFetchActivities")}
+          testId="device-activities-error"
+        />
+      ) : (
       <div className="rounded-lg border bg-card shadow-xs">
         {loading ? (
           <div className="flex items-center justify-center py-12">
@@ -749,7 +751,7 @@ export default function DeviceEventLogViewer({
         )}
 
         {/* Pagination */}
-        {!loading && pagination.total > pagination.limit && (
+        {!loading && (pagination.total > pagination.limit || page > 1) && (
           <div className="flex items-center justify-between border-t px-4 py-3">
             <p
               className="text-xs text-muted-foreground"
@@ -775,7 +777,8 @@ export default function DeviceEventLogViewer({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                // An address can name a page past the end; a total that is only a lower bound does not tell the end.
+                onClick={() => setPage(pagination.totalIsLowerBound ? page - 1 : Math.min(page - 1, totalPages))}
                 disabled={page <= 1}
                 aria-label={t("common:actions.previousPage")}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"
@@ -788,7 +791,7 @@ export default function DeviceEventLogViewer({
               <button
                 type="button"
                 data-testid="event-log-next-page"
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => setPage(page + 1)}
                 disabled={!canGoNext}
                 aria-label={t("common:actions.nextPage")}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"
@@ -799,6 +802,7 @@ export default function DeviceEventLogViewer({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

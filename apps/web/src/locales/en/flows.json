@@ -322,7 +322,7 @@
     "title": "Flow run",
     "object": "flow run",
     "awaitingApproval": "This run is paused until someone approves a step.",
-    "openApprovals": "Open approvals",
+    "openApprovals": "Open Action approvals",
     "openRequest": "Open the request",
     "openRequestOfItem": "Open the request of {{step}}, item {{index}}",
     "cancel": {
@@ -396,6 +396,11 @@
       "output": "Output",
       "records": {
         "script": "Script:",
+        "result": {
+          "label": "Result:",
+          "withScript": "This step only shows that the script was sent. The result is in the runs of the script.",
+          "open": "See all runs of this script"
+        },
         "devices": {
           "all": "Devices:",
           "sent": "Sent to:",

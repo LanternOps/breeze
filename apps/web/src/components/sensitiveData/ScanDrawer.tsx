@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -13,6 +13,8 @@ import { EntityLink } from '../shared/EntityLink';
 import HashLink from '../shared/HashLink';
 import { MissingValue, ReadRegion, readBody, useRead } from '../shared/states';
 import { RISK_COLORS, SCAN_STATUS_COLORS } from './constants';
+import { RemovalLine, type Finding } from './findingColumns';
+import { readNotQueued } from './removalState';
 import { findingsHash, outcomeOf, placesOf, shortScanId, stoppedShort, type ScanOutcome } from './sensitiveDataView';
 import { useSensitiveDataLabels } from './useSensitiveDataLabels';
 
@@ -36,8 +38,6 @@ export interface Scan {
   } & Record<string, unknown>;
   createdAt: string | null;
 }
-
-interface FoundRow { id: string; filePath: string; dataType: string; risk: string; status: string }
 
 /** The findings shown here; the findings tab has them all. */
 const SHOWN = 10;
@@ -190,10 +190,12 @@ function ScanFindings({ scanId, matched, outcome }: { scanId: string; matched: n
   const { t } = useTranslation('security');
   const { riskLabel, findingStatusLabel, dataTypeLabel } = useSensitiveDataLabels();
   const read = useRead(`/sensitive-data/report?page=1&limit=${SHOWN}&scanId=${scanId}`, async (url, signal) => {
-    const body = await readBody<{ data?: FoundRow[]; pagination?: { total?: number } }>(await fetchWithAuth(url, { signal }));
+    const body = await readBody<{ data?: Finding[]; pagination?: { total?: number } }>(await fetchWithAuth(url, { signal }));
     const rows = rowsIn(body.data);
     return { rows, total: body.pagination?.total ?? rows.length };
   });
+  // Requests are made on the findings tab, so this does not change while the drawer is open.
+  const [notQueued] = useState(readNotQueued);
   return (
     <section className="space-y-3">
       <h3 className="text-base font-semibold">{t('sensitiveDataScansTab.detail.foundTitle')}</h3>
@@ -214,6 +216,7 @@ function ScanFindings({ scanId, matched, outcome }: { scanId: string; matched: n
                     <span>{dataTypeLabel(row.dataType)}</span>
                     <span className={`inline-flex items-center rounded-full border px-2 py-0.5 font-medium ${RISK_COLORS[row.risk] ?? ''}`}>{riskLabel(row.risk)}</span>
                     <span className="text-muted-foreground">{findingStatusLabel(row.status)}</span>
+                    <RemovalLine finding={row} notQueued={notQueued[row.id]} />
                   </li>
                 ))}
               </ul>

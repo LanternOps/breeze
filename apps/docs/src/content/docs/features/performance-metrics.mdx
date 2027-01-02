@@ -7,7 +7,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 The **Performance** tab on the device detail page charts a device's raw resource utilization over time — CPU, memory, disk, and network — as interactive time-series graphs. This is the live-and-historical telemetry view, distinct from the computed [reliability score](/features/reliability/): reliability rolls crashes, hangs, and uptime into a single 0–100 number, while Performance shows the underlying utilization values themselves so you can spot spikes, saturation, and trends.
 
-Open a device from the **Devices** list and select the **Performance** tab (the URL hash is `#performance`). A condensed copy of the same graphs also appears on the device **Overview** tab.
+Open a device from the **Devices & Assets** list and select the **Performance** tab (the URL hash is `#performance`). A condensed copy of the same graphs also appears on the device **Overview** tab.
 
 <Aside>
   Viewing performance metrics requires authentication with the `devices.read` permission. The endpoint is scoped to your organization — you only see metrics for devices you have access to.
@@ -17,13 +17,13 @@ Open a device from the **Devices** list and select the **Performance** tab (the 
 
 ## What the graphs show
 
-The tab renders up to three stacked charts. The network and disk-activity charts appear only when the device has reported data for them.
+The **Performance Graphs** card has up to three stacked charts. The network and disk-activity charts appear only when the device has reported data for them. When there are no samples in the selected range, the card says so instead of drawing charts, for example "No samples in the last 24 hours".
 
-- **CPU / Memory / Disk usage** — a line chart with three series (CPU blue, Memory green, Disk purple) plotted as a percentage on a fixed 0–100% axis. This chart is always shown.
+- **CPU, RAM and disk usage** — a line chart with three series (**CPU** blue, **RAM** green, **Disk** purple) plotted as a percentage on a fixed 0–100% axis. This chart has no title of its own.
 - **Network Bandwidth** — an area chart of download (inbound) and upload (outbound) throughput. Appears only when the device has reported non-zero bandwidth.
 - **Disk Activity** — an area chart of read and write throughput (bytes/sec). Appears only when the device reports disk activity data.
 
-Below each chart, **latest** stat cards summarize the most recent sample: current CPU / Memory / Disk percentages, download and upload rates, and read/write throughput plus read/write operations per second.
+Below each chart, stat cards show the chart's latest point: CPU, RAM and disk percentages, download and upload rates, and read and write throughput. **Read Ops** and **Write Ops** are the number of operations in that point's interval, not a rate per second. The Overview copy has no stat cards.
 
 Below the charts, the **Storage** card shows each fixed drive's space used per day, how fast it is filling, when it will be full at that pace and how much space it will need in one and three years. It has its own range buttons (30d, 90d, 1y, All). The link `#performance/storage` opens this tab and scrolls to the card. See [Disk Space Over Time](/features/disk-space-over-time/).
 
@@ -55,7 +55,7 @@ The graphs are only as detailed as the samples the agent reports. Each point is 
 
 ## Process drill-down
 
-Click any point on any chart to open the **process drill-down** panel. It lists the top processes by CPU and memory at (or just before) the clicked timestamp, so you can attribute a spike to a specific process. Toggle **Live** in the panel to pull the device's current running processes on demand instead of the historical sample. If a device has never recorded a process sample, or the click predates its first sample, the panel explains why it is empty rather than showing nothing.
+Click any point on any chart to open the **Top processes** panel. It lists the top processes, sorted by CPU or RAM, at (or just before) the clicked timestamp, so you can attribute a spike to a specific process. Select **Live** in the panel (shown to users with the `devices.execute` permission) to pull the device's current running processes on demand instead of the historical sample. If a device has never recorded a process sample, or the click predates its first sample, the panel explains why it is empty rather than showing nothing.
 
 ---
 
@@ -82,9 +82,9 @@ GET /api/v1/devices/:id/metrics?range=24h
 |-----------|-------------|
 | `range` | Convenience window: `1h`, `6h`, `24h`, `7d`, `30d`. Selects a matching interval automatically. |
 | `startDate` / `endDate` | Explicit ISO 8601 window (overrides `range`). |
-| `interval` | Aggregation bucket: `1m`, `5m`, `1h`, `1d`. Defaults to `5m`. |
+| `interval` | Aggregation bucket: `1m`, `5m`, `1h`, `1d`. Overrides the interval that `range` selects. Defaults to `5m` without a `range`. |
 
-The response returns an array of points, each with `timestamp`, `cpu`, `ram`, `disk` (percentages), bandwidth in/out (bps), and disk read/write throughput and ops. The endpoint requires the `devices.read` permission and an `organization`, `partner`, or `system` scope.
+The response returns the points in `data`, each with `timestamp`, `cpu`, `ram`, `disk` (percentages), `bandwidthInBps` and `bandwidthOutBps` (bytes per second), `diskReadBps` and `diskWriteBps` (bytes per second), and `diskReadOps` and `diskWriteOps` (operations in the bucket). The endpoint requires the `devices.read` permission and an `organization`, `partner`, or `system` scope.
 
 ---
 

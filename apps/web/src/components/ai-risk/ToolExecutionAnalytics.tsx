@@ -128,7 +128,7 @@ export function ToolExecutionAnalytics({ data, loading }: Props) {
                     dataKey="refused"
                     stackId="a"
                     fill="#64748b"
-                    name="Refused"
+                    name={statusLabel("refused")}
                   />
                 </BarChart>
               </ResponsiveContainer>

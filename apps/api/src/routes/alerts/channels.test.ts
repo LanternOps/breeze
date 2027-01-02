@@ -10,7 +10,7 @@ import { Hono } from 'hono';
 // partnerWideAccess.ts is a dependency-free leaf and intentionally NOT mocked
 // (per CLAUDE.md / the repo's app-layer-gate testing convention).
 
-const { authRef, insertedRef, insertedConfigRef, existingRowRef, updateSetRef, configTableMarker, routingRulesMarker, routingUpdateRef } = vi.hoisted(() => ({
+const { authRef, insertedRef, insertedConfigRef, existingRowRef, updateSetRef, configTableMarker, routingRulesMarker, routingUpdateRef, policiesMarker, orgsMarker } = vi.hoisted(() => ({
   authRef: {
     current: {
       scope: 'organization' as string,
@@ -43,11 +43,14 @@ const { authRef, insertedRef, insertedConfigRef, existingRowRef, updateSetRef, c
     name: { name: 'name' },
     isDefault: { name: 'is_default' },
   },
+  // The escalation policies and organizations that the delete preview reads beside the rules.
+  policiesMarker: { __table: 'escalation_policies', rows: [] as { id: string; name: string; orgId: string | null; partnerId: string | null }[] },
+  orgsMarker: { __table: 'organizations', id: { name: 'id' }, name: { name: 'name' }, partnerId: { name: 'partner_id' } },
   routingUpdateRef: {
     set: undefined as Record<string, unknown> | undefined,
     where: undefined as unknown,
     rows: [] as { id: string }[],
-    selectRows: [] as { id: string; name: string; isDefault: boolean; channelIds: string[] }[],
+    selectRows: [] as { id: string; name: string; isDefault: boolean; orgId?: string | null; channelIds: string[] }[],
   },
 }));
 
@@ -60,7 +63,10 @@ vi.mock('../../middleware/auth', () => ({
   },
   // RBAC (ALERTS_WRITE) is covered elsewhere; always granted here so the
   // partner-wide capability gate is what's under test.
-  requirePermission: () => async (_c: any, next: any) => next(),
+  requirePermission: () => async (c: any, next: any) => {
+    c.set('permissions', { permissions: [{ resource: '*', action: '*' }] });
+    await next();
+  },
   requireMfa: () => async (_c: any, next: any) => next(),
   // Referenced (unused) by ./helpers' import of siteAccessCheck; not invoked
   // by any path these tests exercise.
@@ -133,7 +139,11 @@ vi.mock('../../db', () => {
     delete: () => ({ where: () => Promise.resolve(undefined) }),
     select: () => ({
       ...builder,
-      from: (table: unknown) => (table === routingRulesMarker
+      from: (table: unknown) => (table === policiesMarker
+        ? { where: () => ({ orderBy: () => Promise.resolve(policiesMarker.rows) }) }
+        : table === orgsMarker
+        ? { where: () => Object.assign(Promise.resolve([{ id: 'org-1', name: 'Northwind' }]), { limit: () => Promise.resolve([{ partnerId: '99999999-9999-4999-8999-999999999999' }]) }) }
+        : table === routingRulesMarker
         ? { where: (cond: unknown) => { routingUpdateRef.where = cond; return Promise.resolve(routingUpdateRef.selectRows); } }
         : builder),
     }),
@@ -163,14 +173,14 @@ vi.mock('../../db/schema', () => ({
   },
   notificationChannelConfigs: configTableMarker,
   notificationRoutingRules: routingRulesMarker,
-  organizations: { id: { name: 'id' }, partnerId: { name: 'partner_id' } },
+  organizations: orgsMarker,
   partners: { id: { name: 'id' }, settings: { name: 'settings' } },
   // Referenced (unused) by ./helpers' unrelated exports; not exercised here.
   alertRules: {},
   alertTemplates: {},
   alerts: {},
   devices: {},
-  escalationPolicies: {},
+  escalationPolicies: policiesMarker,
 }));
 
 vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
@@ -512,17 +522,26 @@ describe('notification channels — partner-wide gating (#2130)', () => {
       setPartnerAuth('selected');
       existingRowRef.current = { ...PARTNER_WIDE_CHANNEL, orgId: 'org-1', partnerId: null };
       routingUpdateRef.selectRows = [
-        { id: 'only', name: 'Critical to NOC', isDefault: false, channelIds: [CHANNEL_ID] },
-        { id: 'shared', name: 'Disk alerts', isDefault: false, channelIds: ['other', CHANNEL_ID] },
-        { id: 'def', name: 'Everything else', isDefault: true, channelIds: [CHANNEL_ID, CHANNEL_ID] },
+        { id: 'only', name: 'Critical to NOC', isDefault: false, orgId: 'org-1', channelIds: [CHANNEL_ID] },
+        { id: 'shared', name: 'Disk alerts', isDefault: false, orgId: null, channelIds: ['other', CHANNEL_ID] },
+        { id: 'def', name: 'Everything else', isDefault: true, orgId: 'org-1', channelIds: [CHANNEL_ID, CHANNEL_ID] },
+      ];
+      policiesMarker.rows = [
+        { id: 'ep-1', name: 'On-call', orgId: 'org-1', partnerId: null },
+        { id: 'ep-2', name: 'Someone else', orgId: null, partnerId: 'another-partner' },
       ];
 
       const res = await makeApp().request(`/alerts/channels/${CHANNEL_ID}/routing-impact`);
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ data: {
-        emptied: [{ id: 'only', name: 'Critical to NOC', isDefault: false }, { id: 'def', name: 'Everything else', isDefault: true }],
-        reduced: [{ id: 'shared', name: 'Disk alerts', isDefault: false }],
+        emptied: [
+          { id: 'only', name: 'Critical to NOC', isDefault: false, orgId: 'org-1', orgName: 'Northwind' },
+          { id: 'def', name: 'Everything else', isDefault: true, orgId: 'org-1', orgName: 'Northwind' },
+        ],
+        reduced: [{ id: 'shared', name: 'Disk alerts', isDefault: false, orgId: null, orgName: null }],
+        // A policy that the caller may not see is a number.
+        escalation: { policies: [{ id: 'ep-1', name: 'On-call', orgId: 'org-1', orgName: 'Northwind' }], hidden: 1 },
       } });
       const preview = new PgDialect().sqlToQuery(routingUpdateRef.where as SQL);
 

@@ -54,7 +54,7 @@
     },
     "nextAction": {
       "label": "Sonraki eylem",
-      "approveInInbox": "Onaylar bölümünde onayla",
+      "approveInInbox": "Eylem Onayları bölümünde onayla",
       "answerQuestion": "Bir soruyu yanıtla",
       "waitingForDevice": "Cihaz bekleniyor",
       "waitingForMaintenanceWindow": "Bakım penceresi bekleniyor",
@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Bir kişinin ayrılış işlemlerini yap",
     "close": "Kapat",
+    "notAllowed": "Rolünüz bu tarifi başlatmaya izin vermiyor.",
     "unnamedContact": "Adsız kişi",
     "unnamedSite": "Adsız site",
     "person": {
@@ -539,7 +540,7 @@
     "availableTo": "Geçici şifre {{date}} tarihine kadar {{name}} için kullanılabilir",
     "availableToNoDate": "Geçici şifre {{name}} için kullanılabilir",
     "askTo": "{{name}} kişisinden geçici şifreyi paylaşmasını isteyin — yalnızca o gösterebilir",
-    "reveal": "Yapay zekâ etkinliğinde (Onaylar) gösterin",
+    "reveal": "Yapay Zeka Yönetişimi, Onaylar bölümünde gösterin",
     "revealed": "Geçici şifre zaten gösterildi",
     "expired": "Geçici şifrenin süresi, gösterilmeden doldu",
     "expiredRecovery": "Şifreyi sıfırlayın. İkinci bir hesap oluşturmayın.",
@@ -549,6 +550,6 @@
     "theApprover": "hesap oluşturmayı onaylayan kişi",
     "whoReveals": "Geçici şifreyi yalnızca hesap oluşturmayı onaylayan kişi, yalnızca bir kez gösterebilir — bu görevi başlatan teknisyen gösteremez. Şifreyi yüz yüze veya telefonla iletin.",
     "noRevealer": "Breeze bu geçici şifreyi gösterebilecek kimseyi bulamadı.",
-    "revealNeedsFeedAccess": "Bunu yalnızca siz yapay zekâ etkinliğinde (Onaylar) gösterebilirsiniz, ancak rolünüz bu sayfayı açamıyor. Bir yöneticiden yapay zekâ oturumu denetimi erişimi isteyin."
+    "revealNeedsFeedAccess": "Bunu yalnızca siz Yapay Zeka Yönetişimi, Onaylar bölümünde gösterebilirsiniz, ancak rolünüz bu sayfayı açamıyor. Bir yöneticiden yapay zekâ oturumu denetimi erişimi isteyin."
   }
 }

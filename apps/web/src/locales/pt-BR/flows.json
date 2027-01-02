@@ -322,7 +322,7 @@
     "title": "Execução do fluxo",
     "object": "execução do fluxo",
     "awaitingApproval": "Esta execução está em pausa até que alguém aprove uma etapa.",
-    "openApprovals": "Abrir aprovações",
+    "openApprovals": "Abrir Aprovações de ações",
     "openRequest": "Abrir a solicitação",
     "openRequestOfItem": "Abrir a solicitação de {{step}}, elemento {{index}}",
     "cancel": {
@@ -396,6 +396,11 @@
       "output": "Saída",
       "records": {
         "script": "Script executado:",
+        "result": {
+          "label": "Resultado:",
+          "withScript": "Esta etapa informa apenas que o script foi enviado. Como ele terminou está no script.",
+          "open": "Ver todas as execuções deste script"
+        },
         "devices": {
           "all": "Dispositivos:",
           "sent": "Enviado para:",

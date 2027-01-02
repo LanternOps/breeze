@@ -6,6 +6,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { asList } from "@/lib/asList";
 import { formatTimeAgo } from "@/lib/formatTime";
 import type { DeviceStatus } from "./deviceTypes";
+import HashLink from "../shared/HashLink";
 import { SEVERITY_CHIP } from '../shared/chipTones';
 
 type OpenAlert = { id: string; title: string; severity: string };
@@ -19,7 +20,7 @@ type Props = {
   /** Open-alert / open-ticket counts from GET /devices/:id/tab-counts. */
   alertCount?: number;
   ticketCount?: number;
-  onOpenTab: (tab: "alerts" | "tickets") => void;
+  onOpenTab: (tab: "alerts") => void;
 };
 
 /**
@@ -85,10 +86,10 @@ export default function DeviceOverviewState({
   const noAlertsKnown =
     alertCount === 0 || (alertCount === undefined && alerts !== null && alerts.length === 0);
   const openTickets = ticketCount ?? 0;
-  const goTo = (tab: "alerts" | "tickets") => (e: MouseEvent<HTMLAnchorElement>) => {
+  const goToAlerts = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    onOpenTab(tab);
+    onOpenTab("alerts");
   };
   const linkClass =
     "inline-flex items-center gap-1.5 font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground";
@@ -111,22 +112,22 @@ export default function DeviceOverviewState({
           </span>
         )}
         {openAlerts > 0 ? (
-          // bare-hash-anchor-exempt: goTo() preventDefaults and sets location.hash itself
+          // bare-hash-anchor-exempt: goToAlerts() preventDefaults and sets location.hash itself
           <a
             href="#alerts"
             data-testid="device-overview-open-alerts"
-            onClick={goTo("alerts")}
+            onClick={goToAlerts}
             className={linkClass}
           >
             <AlertTriangle className="h-4 w-4 text-warning-strong" aria-hidden="true" />
             {t("deviceOverviewState.openAlerts", { count: openAlerts })}
           </a>
         ) : previewHasAlerts || (loadFailed && alertCount === undefined) ? (
-          // bare-hash-anchor-exempt: goTo() preventDefaults and sets location.hash itself
+          // bare-hash-anchor-exempt: goToAlerts() preventDefaults and sets location.hash itself
           <a
             href="#alerts"
             data-testid="device-overview-open-alerts"
-            onClick={goTo("alerts")}
+            onClick={goToAlerts}
             className={linkClass}
           >
             <AlertTriangle className="h-4 w-4 text-warning-strong" aria-hidden="true" />
@@ -138,16 +139,15 @@ export default function DeviceOverviewState({
           )
         )}
         {openTickets > 0 && (
-          // bare-hash-anchor-exempt: goTo() preventDefaults and sets location.hash itself
-          <a
-            href="#tickets"
+          // The tickets that were counted, not the closed ones as well.
+          <HashLink
+            hash="tickets&ticketStatus=group-open"
             data-testid="device-overview-open-tickets"
-            onClick={goTo("tickets")}
             className={linkClass}
           >
             <Ticket className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             {t("deviceOverviewState.openTickets", { count: openTickets })}
-          </a>
+          </HashLink>
         )}
       </div>
       {alerts && alerts.length > 0 && (

@@ -310,7 +310,8 @@ describe('a late answer to a bulk request', () => {
     const dialog = await screen.findByTestId('script-bulk-delete-dialog');
     expect(dialog).toBeInTheDocument();
     press('script-bulk-delete-confirm');
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    // The request leaves after the 5 s in which the delete can be undone.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1), { timeout: 8_000 });
     follow('#os=windows');
     await waitFor(() => expect(screen.queryByTestId('script-bulk-delete-dialog')).toBeNull());
     press('script-table-select-windows');

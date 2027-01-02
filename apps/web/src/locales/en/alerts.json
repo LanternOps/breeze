@@ -82,7 +82,10 @@
     },
     "createPsaTicket": "Create PSA ticket",
     "psaTicketRequested": "PSA ticket requested",
+    "psaTicketExists": "This alert already has a PSA ticket: {{number}}.",
+    "psaTicketNotRequested": "No new PSA ticket was requested. The earlier request for this alert has the state: {{state}}.",
     "failedToCreatePsaTicket": "Failed to request PSA ticket",
+    "psaTicketOnlyOpen": "A PSA ticket can only be created for an active or acknowledged alert.",
     "lifecycleLine": {
       "text": "{{rearm}} · cooldown {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Re-arms on new evidence",
@@ -470,7 +473,7 @@
     "feedbackFailed": "Failed to record feedback",
     "feedbackBy": "Feedback by {{name}}",
     "hideNoise": "Hide AI-flagged noise",
-    "suggestionPending": "AI suggested an action — review in Approvals",
+    "suggestionPending": "AI suggested an action — review in Action approvals",
     "none": "No AI verdict yet"
   },
   "alertsPage": {
@@ -658,7 +661,9 @@
       "timesRange": "Enter a whole number from 1–10 times.",
       "targetRequired": "Select at least one channel or user per step.",
       "usersMissing": "The list of users has not been read yet.",
-      "stepsInvalid": "Correct the steps with a message in red: {{steps}}."
+      "stepsInvalid": "Correct the steps with a message in red: {{steps}}.",
+      "deletedChannelSteps_one": "Deleted channel in step {{steps}}",
+      "deletedChannelSteps_other": "Deleted channel in steps {{steps}}"
     }
   },
   "correlatedAlertGroups": {
@@ -1083,7 +1088,11 @@
     "deleteEmptiesRoutingRules_other": "Leaves {{count}} routing rules with no channels: {{names}}",
     "deleteReducesRoutingRules_one": "Also removed from {{count}} routing rule: {{names}}",
     "deleteReducesRoutingRules_other": "Also removed from {{count}} routing rules: {{names}}",
-    "deleteRoutingImpactFailed": "Could not check which routing rules use this channel. Deleting it may leave some rules with no channels.",
+    "deleteStopsPolicies_one": "{{count}} escalation policy no longer notifies through it: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} escalation policies no longer notify through it: {{names}}",
+    "deleteHiddenPolicies_one": "Also used in {{count}} escalation policy that you cannot see.",
+    "deleteHiddenPolicies_other": "Also used in {{count}} escalation policies that you cannot see.",
+    "deleteRoutingImpactFailed": "Could not check which routing rules and escalation policies use this channel. Deleting it may leave some of them with no channels.",
     "editRoutingRule": "Edit Routing Rule",
     "newRoutingRule": "New Routing Rule",
     "saveRule": "Save Rule",

@@ -15,7 +15,7 @@
     "title": "Genehmigung erforderlich",
     "pendingApproverTitle": "Warten auf eine genehmigende Person",
     "selfApproveTitle": "Ihre Genehmigung ist erforderlich",
-    "pendingApproverDescription": "Diese Aktion muss im Bereich „Genehmigungen“ oder in der Breeze-Mobile-App genehmigt werden.",
+    "pendingApproverDescription": "Diese Aktion muss im Bereich „Aktionsfreigaben“ oder in der Breeze-Mobile-App genehmigt werden.",
     "askReason": {
       "standing_instruction": "Nachfrage, weil eine dauerhafte Anweisung für ein Gerät in dieser Anfrage gilt",
       "chat_paused": "Nachfrage, weil dieser Chat pausiert ist",
@@ -81,9 +81,9 @@
     "expired": "Diese Anfrage ist abgelaufen, bevor entschieden werden konnte.",
     "notSoleApprover": "Diese Anfrage muss jetzt von einer anderen Person genehmigt werden – Sie können Ihre eigene Anfrage nicht mehr genehmigen.",
     "siteCeiling": "Diese Genehmigung gewährt organisationsweite Berechtigungen. Ihr Zugriff ist auf bestimmte Standorte beschränkt, daher muss eine andere Person darüber entscheiden.",
-    "mfaRequired": "Für die Genehmigung dieser Aktion ist ein zweiter Faktor erforderlich. Melden Sie sich ab und mit Ihrem zweiten Faktor erneut an, oder genehmigen Sie sie auf der Seite „Genehmigungen“ mit einem Code aus Ihrer Authenticator-App.",
-    "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
-    "openInApprovals": "In Genehmigungen öffnen",
+    "mfaRequired": "Für die Genehmigung dieser Aktion ist ein zweiter Faktor erforderlich. Melden Sie sich ab und mit Ihrem zweiten Faktor erneut an, oder genehmigen Sie sie auf der Seite „Aktionsfreigaben“ mit einem Code aus Ihrer Authenticator-App.",
+    "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Aktionsfreigaben“.",
+    "openInApprovals": "In Aktionsfreigaben öffnen",
     "codeRejected": "Dieser Code wurde nicht akzeptiert. Jeder Code gilt nur einmal. Warten Sie auf den nächsten Code aus Ihrer Authenticator-App und versuchen Sie es erneut.",
     "partnerApproverRequired": "Diese Aktion ist Sache des Partners. Sie muss daher von einer Person beim Partner genehmigt werden, nicht von der betroffenen Organisation.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
@@ -233,7 +233,7 @@
     "stepCount_other": "{{count}} Schritte",
     "approveAll": "Alle genehmigen",
     "reject": "Ablehnen",
-    "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diesen Aktionsplan eine stärkere Verifizierung. Er wartet weiterhin: Genehmigen Sie ihn auf der Seite „Genehmigungen“."
+    "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diesen Aktionsplan eine stärkere Verifizierung. Er wartet weiterhin: Genehmigen Sie ihn auf der Seite „Aktionsfreigaben“."
   },
   "aiToolCallCard": {
     "running": "Wird ausgeführt…",
@@ -387,11 +387,11 @@
     "keepForever": "Unbegrenzt aufbewahren",
     "retentionScope": "Gilt für Client-KI-Unterhaltungen (AI for Office). Leer bewahrt sie unbegrenzt auf. Techniker-KI-Unterhaltungen haben einen eigenen Zeitraum.",
     "retentionTechnicianLink": "Aufbewahrungseinstellungen für Techniker-KI",
-    "brandingDescription": "Wird in der Fußzeile des Add-Ins angezeigt: „Verwaltet von Ihrem IT-Dienstleister“ – die White-Label-Option (Spezifikation §11).",
+    "brandingDescription": "Wird in der Fußzeile des Add-Ins angezeigt: „Verwaltet von Ihrem IT-Dienstleister“ – die White-Label-Option.",
     "displayName": "Anzeigename",
     "mspNamePlaceholder": "Name Ihres MSP",
     "logoUrl": "Logo-URL",
-    "dlpDescription": "Jede Nutzlast, die Breeze für das Modell verlässt, wird geprüft (Spezifikation §6). Geschwärzte Werte werden geschwärzt gespeichert – das Audit-Protokoll enthält niemals die vertrauliche Form.",
+    "dlpDescription": "Jede Nutzlast, die Breeze für das Modell verlässt, wird geprüft. Geschwärzte Werte werden geschwärzt gespeichert – das Audit-Protokoll enthält niemals die vertrauliche Form.",
     "builtins": {
       "creditCard": "Kreditkartennummern (Luhn-validiert)",
       "ssn": "SSN/nationale Identifikationsnummern",
@@ -692,7 +692,7 @@
       "pending_one": "{{count}} Schritt wartet auf deine Genehmigung",
       "pending_other": "{{count}} Schritte warten auf deine Genehmigung",
       "waiting": "Schritte warten auf deine Genehmigung",
-      "review": "In Genehmigungen prüfen"
+      "review": "In Aktionsfreigaben prüfen"
     },
     "stepApprovals": {
       "title": "Wartet auf Ihre Genehmigung",
@@ -734,7 +734,7 @@
     "waitingApproval": "Warten auf Ihre Genehmigung",
     "waitingApprovalPhone": "Warten auf Ihre Genehmigung (an Ihr Telefon gesendet)",
     "waitingOthers": "Warten auf einen anderen Genehmiger",
-    "openApprovals": "Genehmigungen öffnen"
+    "openApprovals": "Aktionsfreigaben öffnen"
   },
   "aiTurnModel": {
     "answeredBy": "Beantwortet von {{model}}",

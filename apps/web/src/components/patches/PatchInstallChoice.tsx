@@ -7,7 +7,7 @@ import type { TickedPatch } from './usePatchCatalog';
 import { parsePatchesHash } from './patchesHash';
 
 type Props = {
-  /** The approved patches Deploy was pressed on. Never empty. */
+  /** The approved patches that “Choose devices to patch” was pressed on. Never empty. */
   patches: TickedPatch[];
   /** Loads the devices that still need a patch. */
   loadDevices?: LoadPatchDevices;
@@ -15,7 +15,7 @@ type Props = {
 };
 
 /**
- * Keeps the patches chosen with Deploy in view above the Compliance tab's
+ * Keeps the patches chosen on the Patches tab in view above the Compliance tab's
  * device list. The bulk install (POST /patches/install) takes devices only and
  * installs every approved patch each one is missing, which is said here in
  * words. The list below shows every device until a patch's number of devices is

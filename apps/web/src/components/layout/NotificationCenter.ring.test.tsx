@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifyCreated } from './notificationStreamTestKit';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn()
 }));
 vi.mock('../../hooks/useEventStream', () => import('./notificationStreamTestKit'));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

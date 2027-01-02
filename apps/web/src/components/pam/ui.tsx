@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useOrgStore } from '../../stores/orgStore';
+import { useShowRowOrganization } from '../security/RowOrganization';
 import {
   type ElevationFlowType,
   type ElevationStatus,
@@ -13,7 +15,7 @@ import {
 
 /**
  * Shared presentational vocabulary for the /pam console. Class constants and
- * tiny components only — no data fetching, no state. Table/button/input chrome
+ * tiny components only — no data fetching, no state of its own. Table/button/input chrome
  * mirrors the security pages (AntivirusPage, AdminAuditPage) so PAM reads as
  * part of the same product surface.
  */
@@ -45,6 +47,13 @@ export const btnOutlineDestructiveClass =
   'inline-flex items-center gap-1.5 rounded-md border border-destructive/40 bg-card px-2.5 py-1.5 text-xs font-medium text-destructive shadow-xs transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50';
 export const btnGhostClass =
   'inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50';
+
+/** Whether a row says whose it is: not with one organization in view, nor for who has only one. */
+export function useSeveralOrganizations(): boolean {
+  const all = useShowRowOrganization();
+  const count = useOrgStore((s) => s.organizations.length);
+  return all && count !== 1;
+}
 
 /** Inline error banner (role=alert), shared shape across every PAM surface. */
 export function ErrorAlert({ children }: { children: ReactNode }) {

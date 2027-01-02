@@ -8,7 +8,7 @@ import PolicyKeysCheckboxes, {
   type PolicyDecidableKeyOption,
 } from '../PolicyKeysCheckboxes';
 import ScriptAuthorizationPicker from '../ScriptAuthorizationPicker';
-import { listField, numberField, RecipientRolesFieldset, type RoleOption } from '../agentFields';
+import { DollarField, listField, numberField, RecipientRolesFieldset, type RoleOption } from '../agentFields';
 import { allowsRunScript, toggle, type Draft } from '../agentDraft';
 
 // Re-exported so `AgentCreateFlow.tsx`'s `import { type RoleOption } from
@@ -225,7 +225,14 @@ export default function SafetyStep({
           <p id={limitsBudgetId} className="text-xs font-medium">{t('aiAgentsPage.sections.limitsBudget')}</p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {numberField('ai-agent-limit-runs', t('aiAgentsPage.fields.maxRunsPerHour'), draft.limits.maxRunsPerHour, 1, 500, (v) => patch({ limits: { ...draft.limits, maxRunsPerHour: v } }))}
-            {numberField('ai-agent-limit-budget', t('aiAgentsPage.fields.maxBudgetCentsPerDay'), draft.limits.maxBudgetCentsPerDay, 1, 100000, (v) => patch({ limits: { ...draft.limits, maxBudgetCentsPerDay: v } }))}
+            <DollarField
+              testId="ai-agent-limit-budget"
+              label={t('aiAgentsPage.fields.maxBudgetCentsPerDay')}
+              cents={draft.limits.maxBudgetCentsPerDay}
+              min={1}
+              max={100000}
+              onChange={(v) => patch({ limits: { ...draft.limits, maxBudgetCentsPerDay: v } })}
+            />
             {numberField('ai-agent-limit-fleet', t('aiAgentsPage.fields.maxFleetPercentPerDay'), draft.limits.maxFleetPercentPerDay, 1, 100, (v) => patch({ limits: { ...draft.limits, maxFleetPercentPerDay: v } }))}
           </div>
         </div>

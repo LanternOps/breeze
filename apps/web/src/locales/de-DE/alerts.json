@@ -82,7 +82,10 @@
     },
     "createPsaTicket": "PSA-Ticket erstellen",
     "psaTicketRequested": "PSA-Ticket angefordert",
+    "psaTicketExists": "Für diesen Alarm gibt es bereits ein PSA-Ticket: {{number}}.",
+    "psaTicketNotRequested": "Es wurde kein neues PSA-Ticket angefordert. Status der früheren Anforderung für diesen Alarm: {{state}}.",
     "failedToCreatePsaTicket": "PSA-Ticket konnte nicht angefordert werden",
+    "psaTicketOnlyOpen": "Ein PSA-Ticket kann nur für einen aktiven oder anerkannten Alarm erstellt werden.",
     "lifecycleLine": {
       "text": "{{rearm}} · Abklingzeit {{minutes}} Min. ({{source}})",
       "rearmNewEvidence": "Wird bei neuen Nachweisen wieder scharf",
@@ -470,7 +473,7 @@
     "feedbackFailed": "Feedback konnte nicht gespeichert werden",
     "feedbackBy": "Feedback von {{name}}",
     "hideNoise": "KI-Rauschen ausblenden",
-    "suggestionPending": "KI hat eine Aktion vorgeschlagen — in Freigaben prüfen",
+    "suggestionPending": "KI hat eine Aktion vorgeschlagen — in Aktionsfreigaben prüfen",
     "none": "Noch keine KI-Einschätzung"
   },
   "alertsPage": {
@@ -658,7 +661,9 @@
       "timesRange": "Geben Sie eine ganze Zahl von 1–10 Wiederholungen ein.",
       "targetRequired": "Wählen Sie pro Schritt mindestens einen Kanal oder Benutzer aus.",
       "usersMissing": "Die Benutzerliste wurde noch nicht gelesen.",
-      "stepsInvalid": "Korrigieren Sie die Schritte mit roter Meldung: {{steps}}."
+      "stepsInvalid": "Korrigieren Sie die Schritte mit roter Meldung: {{steps}}.",
+      "deletedChannelSteps_one": "Gelöschter Kanal in Schritt {{steps}}",
+      "deletedChannelSteps_other": "Gelöschter Kanal in den Schritten {{steps}}"
     }
   },
   "correlatedAlertGroups": {
@@ -1083,7 +1088,11 @@
     "deleteEmptiesRoutingRules_other": "{{count}} Weiterleitungsregeln bleiben ohne Kanäle: {{names}}",
     "deleteReducesRoutingRules_one": "Außerdem aus {{count}} Weiterleitungsregel entfernt: {{names}}",
     "deleteReducesRoutingRules_other": "Außerdem aus {{count}} Weiterleitungsregeln entfernt: {{names}}",
-    "deleteRoutingImpactFailed": "Es konnte nicht geprüft werden, welche Weiterleitungsregeln diesen Kanal nutzen. Das Löschen kann Regeln ohne Kanäle zurücklassen.",
+    "deleteStopsPolicies_one": "{{count}} Eskalationsrichtlinie benachrichtigt nicht mehr darüber: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} Eskalationsrichtlinien benachrichtigen nicht mehr darüber: {{names}}",
+    "deleteHiddenPolicies_one": "Wird auch in {{count}} Eskalationsrichtlinie verwendet, die Sie nicht sehen können.",
+    "deleteHiddenPolicies_other": "Wird auch in {{count}} Eskalationsrichtlinien verwendet, die Sie nicht sehen können.",
+    "deleteRoutingImpactFailed": "Es konnte nicht geprüft werden, welche Weiterleitungsregeln und Eskalationsrichtlinien diesen Kanal nutzen. Nach dem Löschen haben einige davon möglicherweise keinen Kanal mehr.",
     "editRoutingRule": "Routing-Regel bearbeiten",
     "newRoutingRule": "Neue Routing-Regel",
     "saveRule": "Regel speichern",

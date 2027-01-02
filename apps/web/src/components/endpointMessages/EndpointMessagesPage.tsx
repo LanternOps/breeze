@@ -8,6 +8,8 @@ import { showToast } from '@/components/shared/Toast';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { useHashState } from '@/lib/useHashState';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '@/stores/orgStore';
 import {
   getEndpointMessage,
   listEndpointMessages,
@@ -18,6 +20,7 @@ import {
 } from '@/lib/endpointMessages';
 import EndpointMessageDetailView from './EndpointMessageDetailView';
 import { RetractBadge, SeverityBadge, StatusSummary } from './messageBadges';
+import { useMessageErrorText } from './useMessageErrorText';
 import { randomUuid } from '@/lib/randomUuid';
 import MaturityBadge from '../shared/MaturityBadge';
 import { AccessDenied, loadErrorFromThrown, LoadErrorState, type LoadError } from '../shared/states';
@@ -40,6 +43,9 @@ export default function EndpointMessagesPage() {
   const { can } = usePermissions();
   const canRead = can('endpoint_messages', 'read');
   const canSend = can('endpoint_messages', 'send');
+  const errorText = useMessageErrorText();
+  const organizations = useOrgStore((s) => s.organizations);
+  const showOrg = useOrgScope().scope === 'all' && organizations.length > 1;
 
   const [items, setItems] = useState<EndpointMessageListItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -134,6 +140,7 @@ export default function EndpointMessagesPage() {
     try {
       await retractEndpointMessage(detail.id, {
         errorFallback: t('endpointMessages.history.messages.retractFailed'),
+        friendly: errorText,
         successMessage: (data) => {
           const failed = data.results.filter((r) => r.status === 'failed').length;
           // Queued for the device: it is retracted once the device answers.
@@ -163,7 +170,7 @@ export default function EndpointMessagesPage() {
     try {
       await resendEndpointMessage(detail.id, randomUuid(), {
         errorFallback: t('endpointMessages.history.messages.resendFailed'),
-        friendly: (code) => (RESEND_ERROR_CODES.has(code) ? t(/* i18n-dynamic */ `endpointMessages.history.resendErrors.${code}`) : undefined),
+        friendly: (code) => (RESEND_ERROR_CODES.has(code) ? t(/* i18n-dynamic */ `endpointMessages.history.resendErrors.${code}`) : errorText(code)),
         successMessage: (data) => t('endpointMessages.history.messages.resendSuccess', { count: data.deviceCount }),
       });
       await Promise.all([selectedRef.current === detail.id ? loadDetail(detail.id) : Promise.resolve(), loadFirstPage()]);
@@ -220,6 +227,9 @@ export default function EndpointMessagesPage() {
                   <p className="text-xs text-muted-foreground">
                     {formatDateTime(m.createdAt)} · {t('endpointMessages.history.devicesLabel', { count: m.deviceCount })}
                   </p>
+                  {showOrg && (
+                    <p className="break-words text-xs text-muted-foreground">{organizations.find((org) => org.id === m.orgId)?.name}</p>
+                  )}
                   <StatusSummary message={m} />
                 </button>
               </li>
@@ -253,6 +263,7 @@ export default function EndpointMessagesPage() {
           {detailState === 'ready' && detail && (
             <EndpointMessageDetailView
               detail={detail}
+              showOrg={showOrg}
               canSend={canSend}
               busy={busy}
               onRetract={() => setConfirmRetract(true)}

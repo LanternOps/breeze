@@ -316,8 +316,8 @@
       "thisUser": "Dieser Benutzer",
       "blockThisDevice": "Dieses Gerät sperren",
       "empty": "Dieser Benutzer hat keine gekoppelten Geräte.",
-      "auditLink": "Zugehörige Auditereignisse anzeigen",
-      "auditSuffix": "für einen vollständigen Verlauf der Genehmigungen, Anmeldungen und Sperren.",
+      "auditLink": "Auditereignisse dieser Person anzeigen",
+      "auditSuffix": "für die in der Kopfzeile ausgewählten Organisationen. Eine Sperre durch einen Administrator steht bei diesem Administrator.",
       "errors": {
         "missingUserId": "Benutzer-ID fehlt",
         "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
@@ -708,6 +708,10 @@
         "errors": {
           "load": "Der Status der Hintergrundaufgaben konnte nicht geladen werden."
         },
+        "platformAdmin": {
+          "title": "Plattform-Administratorzugriff erforderlich",
+          "description": "Die Hintergrundverarbeitung betrifft die gesamte Bereitstellung, daher können nur Plattformadministratoren sie einsehen."
+        },
         "status": {
           "operational": "Betriebsbereit",
           "degraded": "Beeinträchtigt",
@@ -895,6 +899,13 @@
         "trusted": "vertrauenswürdig",
         "restricted": "eingeschränkt"
       },
+      "autoReasons": {
+        "tor_signup": "Automatisch: Registrierung über Tor",
+        "fraud_identity_match": "Automatisch: stimmt mit einer als betrügerisch bekannten Identität überein",
+        "corroborated_suspended_network": "Automatisch: teilt ein Netzwerk mit einem gesperrten Partner",
+        "recidivist_endpoint": "Automatisch: hat ein Gerät eines gesperrten Partners",
+        "card_testing": "Automatisch: Verdacht auf Kartentests"
+      },
       "accountStates": {
         "pending": "Konto ausstehend",
         "suspended": "Konto gesperrt",
@@ -915,6 +926,35 @@
         "baseline": "Offline-Basisdaten",
         "torOnly": "offline: nur Tor-Liste",
         "privateAddress": "private Adresse, nicht geprüft"
+      },
+      "classifier": {
+        "provider": "IP-Einstufung: Anbieter <strong>{{provider}}</strong>",
+        "offline": "IP-Einstufung: <strong>Offline-Basisdaten</strong> (Tor-Ausgänge und Hosting-ASNs; kein Anbieter eingerichtet)",
+        "noRun": "Seit dem Start des Workers wurde noch nichts eingestuft, daher ist noch kein Datenstand verfügbar.",
+        "names": {
+          "tor": "Liste der Tor-Ausgänge",
+          "hosting": "Hosting-ASNs",
+          "asn": "ASN-Datenbank"
+        },
+        "entries": {
+          "tor": "{{entries}} Adressen",
+          "hosting": "{{entries}} ASNs",
+          "asn": "{{entries}} Bereiche"
+        },
+        "loaded": "{{source}}: {{entries}} ({{state}})",
+        "unavailable": "{{source}}: nicht verfügbar",
+        "origins": {
+          "snapshot": "mitgelieferter Stand",
+          "disk": "zwischengespeicherter Download",
+          "download": "heruntergeladen"
+        },
+        "dated": "{{origin}}, {{date}}",
+        "refreshFailed": "{{state}}; letzte Aktualisierung fehlgeschlagen: {{error}}",
+        "degraded": {
+          "noStatus": "Der Worker für die Einstufung meldet keinen Status. Bis er aktuelle Daten meldet, bleiben Registrierungs-IPs ohne Einstufung und verhindern die automatische Freigabe.",
+          "noAsn": "Die ASN-Datenbank ist nicht verfügbar, daher werden nur Tor-Ausgänge erkannt. Andere Registrierungs-IPs bleiben ohne Einstufung und verhindern die automatische Freigabe, bis sie geladen ist.",
+          "notCurrent": "Die Offline-Daten sind nicht aktuell (ein mitgelieferter Stand oder ein Download, der zu alt ist). Registrierungs-IPs bleiben ohne Einstufung und verhindern die automatische Freigabe, bis alle Quellen aktualisiert sind."
+        }
       },
       "notAvailable": "Nicht verfügbar",
       "notRequested": "Nicht angefordert",
@@ -968,6 +1008,24 @@
         "suspend": "Sperren",
         "restore": "Wiederherstellen"
       },
+      "dialog": {
+        "title": {
+          "approve": "{{name}} freigeben?",
+          "restrict": "{{name}} einschränken?",
+          "suspend": "{{name}} sperren?"
+        },
+        "happens": {
+          "approve": "{{name}} gilt dann als vertrauenswürdig und verlässt die Warteschlange. Die Grenzen für neue Partner gelten nicht mehr.",
+          "approveAsksAgain": "{{name}} ist eingeschränkt. Vor der Freigabe werden Sie noch einmal gefragt.",
+          "restrict": "{{name}} bleibt als eingeschränkt in der Warteschlange. Wo das Partnervertrauen durchgesetzt wird, kann der Partner bis zur Freigabe keine Geräte registrieren und nichts darauf ausführen, und seine offenen Bezahlvorgänge werden geschlossen.",
+          "suspend": "{{name}} wird sofort gesperrt. Die Benutzer werden abgemeldet und deaktiviert, die API-Schlüssel widerrufen, und ein vorhandenes Abonnement wird gekündigt. Für die Geräte ({{devices}}) wird eine Deinstallation vorgemerkt. Ein Gerät, das sie nicht gleich abholt, zum Beispiel weil es offline ist, behält den Agent, kann sich aber nicht mehr verbinden. Ein deinstalliertes Gerät muss neu registriert werden."
+        },
+        "reason": "Grund",
+        "least": "Mindestens {{least}} Zeichen.",
+        "email": "E-Mail-Adresse Ihres eigenen Kontos",
+        "emailWhy": "Die E-Mail-Adresse, mit der Sie angemeldet sind, zur Bestätigung der Sperre.",
+        "continue": "Weiter"
+      },
       "done": {
         "approve": "Partner freigegeben",
         "restrict": "Partner eingeschränkt",
@@ -999,6 +1057,7 @@
         "message": "{{name}} erhält wieder den Status „{{state}}“. Die Abrechnungsobjekte hinter dieser Einschränkung schränken den Partner nicht erneut ein. Bezahlvorgänge, die durch die Einschränkung geschlossen wurden, werden nicht wieder geöffnet."
       }
     },
+    "secondFactorNeeded": "Dafür ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
     "sendingDomainsAdmin": {
       "title": "Versanddomains der Partner",
       "object": "Versanddomains",
@@ -1012,6 +1071,27 @@
         "messages": "Nachrichten (7 Tage)",
         "bounceRate": "Bounce-Rate",
         "complaints": "Beschwerden"
+      },
+      "statuses": {
+        "provisioning": "wird eingerichtet",
+        "pending": "ausstehend",
+        "verified": "verifiziert",
+        "at_risk": "gefährdet",
+        "failed": "fehlgeschlagen",
+        "suspended": "gesperrt",
+        "removing": "wird entfernt"
+      },
+      "statusReasons": {
+        "provider_conflict": "bereits bei Breeze oder beim E-Mail-Anbieter registriert",
+        "provider_rejected": "vom E-Mail-Anbieter abgelehnt",
+        "quota_exhausted": "Domain-Limit des E-Mail-Anbieters erreicht",
+        "dns_not_detected": "DNS-Einträge nicht rechtzeitig gefunden",
+        "dns_removed": "DNS-Einträge wurden entfernt",
+        "platform_suspended": "von einem Administrator",
+        "abuse_auto": "automatisch, nach einem Zustellbarkeitsproblem",
+        "failed_expired": "nicht rechtzeitig verifiziert",
+        "user_removed": "vom Partner entfernt",
+        "partner_released": "das Partnerkonto wird aufgelöst"
       },
       "sortNotHere": "Die Zahlen eines Partners können nicht sortiert werden. Sortieren Sie nach Partner, Domain oder Status.",
       "olderServer": {
@@ -1550,6 +1630,9 @@
       "searchUsers": "Benutzer suchen",
       "loadingUsers": "Benutzer werden geladen...",
       "noUsersFound": "Keine Benutzer gefunden",
+      "allUsers": "Alle Benutzer",
+      "usersFailed": "Die Benutzer konnten nicht geladen werden.",
+      "usersDenied": "Sie haben keinen Zugriff auf die Liste der Benutzer.",
       "filteringBy": "Gefiltert nach",
       "clear": "Löschen",
       "actionTypes": "Aktionstypen",

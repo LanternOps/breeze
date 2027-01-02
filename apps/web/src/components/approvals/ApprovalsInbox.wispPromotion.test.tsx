@@ -56,6 +56,9 @@ beforeEach(() => {
   }) as unknown as typeof fetchWithAuth);
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox — a Wisp promotion request', () => {
   it('says what is approved, that nothing changes today and what it will mean later, with no internal key', async () => {
     const approval = fixture.body.approvals[0]!;

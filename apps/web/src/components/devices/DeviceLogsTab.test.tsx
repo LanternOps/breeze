@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import DeviceLogsTab from './DeviceLogsTab';
@@ -86,4 +86,92 @@ describe('DeviceLogsTab', () => {
       expect(entry.querySelector('pre')).toBeNull();
     },
   );
+
+  describe('the time fields of a device in another time zone', () => {
+    // No zone of a test run: +5:45, and one whose clock changes.
+    const KATHMANDU = 'Asia/Kathmandu';
+    const NEW_YORK = 'America/New_York';
+    const lastParams = () => new URL(String(fetchWithAuthMock.mock.lastCall![0]), 'http://x').searchParams;
+    const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+    const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+
+    beforeEach(() => { window.location.hash = '#eventlog'; });
+
+    it('reads what is typed as the time of the device, and keeps the moment in the address', async () => {
+      render(<DeviceLogsTab deviceId="device-1" timezone={KATHMANDU} />);
+      type('Start Date', '2026-10-21T08:00');
+      type('End Date', '2026-10-21T09:30');
+      await waitFor(() => expect(lastParams().get('endDate')).toBe('2026-10-21T03:45:00.000Z'));
+      expect(lastParams().get('startDate')).toBe('2026-10-21T02:15:00.000Z');
+      const address = new URLSearchParams(window.location.hash.replace('#eventlog&', ''));
+      expect(address.get('logFrom')).toBe('2026-10-21T02:15:00.000Z');
+      expect(field('Start Date')).toHaveValue('2026-10-21T08:00');
+      expect(field('End Date')).toHaveValue('2026-10-21T09:30');
+    });
+
+    it('shows the moments of a link in the time in which the rows are written', async () => {
+      window.location.hash = '#eventlog&logFrom=2026-10-21T02%3A15%3A00.000Z';
+      fetchWithAuthMock.mockResolvedValue(makeResponse({
+        data: [{
+          id: 'log-1', deviceId: 'device-1', timestamp: '2026-10-21T02:15:00Z', level: 'info', category: 'system',
+          source: 'disk', eventId: null, message: 'm', details: null, createdAt: '2026-10-21T02:15:00Z',
+        }],
+        pagination: { total: 1 },
+      }));
+      render(<DeviceLogsTab deviceId="device-1" timezone={KATHMANDU} />);
+      await waitFor(() => expect(field('Start Date')).toHaveValue('2026-10-21T08:00'));
+      expect(await screen.findByTestId('device-log-entry-log-1')).toHaveTextContent(/8:00/);
+      expect(lastParams().get('startDate')).toBe('2026-10-21T02:15:00.000Z');
+    });
+
+    it.each([
+      // The clock goes from 02:00 to 03:00 on this day, and back from 02:00 to 01:00 on the other.
+      ['before the clock goes forward', '2026-03-08T01:59', '2026-03-08T06:59:00.000Z', '2026-03-08T01:59'],
+      ['after it went forward', '2026-03-08T03:00', '2026-03-08T07:00:00.000Z', '2026-03-08T03:00'],
+      ['in the hour that does not exist', '2026-03-08T02:30', '2026-03-08T07:30:00.000Z', '2026-03-08T03:30'],
+      ['before it goes back', '2026-11-01T00:30', '2026-11-01T04:30:00.000Z', '2026-11-01T00:30'],
+      ['in the hour that comes twice', '2026-11-01T01:30', '2026-11-01T05:30:00.000Z', '2026-11-01T01:30'],
+      ['after it went back', '2026-11-01T02:00', '2026-11-01T07:00:00.000Z', '2026-11-01T02:00'],
+    ])('on a day on which the clock changes: %s', async (_name, typed, moment, shown) => {
+      render(<DeviceLogsTab deviceId="device-1" timezone={NEW_YORK} />);
+      type('Start Date', typed);
+      await waitFor(() => expect(lastParams().get('startDate')).toBe(moment));
+      expect(field('Start Date')).toHaveValue(shown);
+    });
+
+    it('keeps a year while it is typed', async () => {
+      render(<DeviceLogsTab deviceId="device-1" timezone={NEW_YORK} />);
+      for (const year of ['0002', '0020', '0202', '2026']) {
+        type('Start Date', `${year}-10-21T08:00`);
+        expect(field('Start Date')).toHaveValue(`${year}-10-21T08:00`);
+      }
+    });
+
+    it.each([['ahead of UTC', KATHMANDU], ['behind UTC', NEW_YORK]])('takes the last day that the field allows, in a zone %s', async (_name, timezone) => {
+      render(<DeviceLogsTab deviceId="device-1" timezone={timezone} />);
+      type('End Date', '9999-12-31T23:59');
+      await waitFor(() => expect(lastParams().has('endDate')).toBe(true));
+      expect(field('End Date')).toHaveValue('9999-12-31T23:59');
+    });
+
+    it('says which zone that is, also to a screen reader', () => {
+      render(<DeviceLogsTab deviceId="device-1" timezone={KATHMANDU} />);
+      const text = 'Times are in the time zone of the device: Asia/Kathmandu';
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(field('Start Date')).toHaveAccessibleDescription(text);
+      expect(field('End Date')).toHaveAccessibleDescription(text);
+    });
+
+    it.each([
+      ['unknown', undefined],
+      ['that of the browser', Intl.DateTimeFormat().resolvedOptions().timeZone],
+      ['a name that is no time zone', 'Pacific Standard Time'],
+    ])('with a zone that is %s, reads them in the time of the browser and names none', async (_name, timezone) => {
+      render(<DeviceLogsTab deviceId="device-1" timezone={timezone} />);
+      type('Start Date', '2026-10-21T08:00');
+      await waitFor(() => expect(lastParams().get('startDate')).toBe(new Date('2026-10-21T08:00').toISOString()));
+      expect(field('Start Date')).toHaveValue('2026-10-21T08:00');
+      expect(screen.queryByText(/time zone of the device/)).toBeNull();
+    });
+  });
 });

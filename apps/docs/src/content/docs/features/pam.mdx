@@ -65,8 +65,10 @@ The console is organized into five tabs. An indicator in the header shows how fr
 The Overview tab is the at-a-glance dashboard:
 
 - **Active elevations** -- how many approval windows are currently open, with a table showing the device, user, target, flow, and a live **expires-in** countdown for each. Click **Revoke** on a row to end it early.
-- **Pending requests** -- how many requests are waiting on a decision right now.
+- **Pending requests** -- how many requests are waiting on a decision right now. Click the number to open exactly those requests.
 - **Recent decisions** -- the latest approvals, denials, expirations, and revocations, each tagged with who or what decided it. A revoked elevation also says so while the device has not confirmed the end yet.
+
+With **All organizations** selected, every elevation, decision, rule, signer group and audit entry names its organization.
 
 On a brand-new instance the tab shows a short "Getting started" checklist instead of empty stat cards.
 
@@ -153,7 +155,7 @@ In a rule's **Executable** criteria, pick the group from the **Signer group** dr
 
 ### Audit
 
-The Audit tab is the permanent record of every elevation decision. Filter by status, flow, and date range, and export the filtered set to CSV for compliance reporting. Each entry names the decider -- the approver or denier **by name** for human decisions, or the software policy / PAM rule that made an automatic call -- so there's never ambiguity about who granted access.
+The Audit tab is the permanent record of every elevation decision. Filter by status, flow, and date range; the filters and the page stay in the address, so you can bookmark or share the list. Export the filtered set to CSV for compliance reporting. Each entry names the decider -- the approver or denier **by name** for human decisions, or the software policy / PAM rule that made an automatic call -- so there's never ambiguity about who granted access.
 
 ---
 

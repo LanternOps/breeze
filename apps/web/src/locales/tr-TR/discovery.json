@@ -477,10 +477,10 @@
     "subnetTopologyNote": "Buradaki alt ağlar, topoloji haritasında bu sitenin ağlarını da tanımlar."
   },
   "networkChangeDetailModal": {
-    "acknowledgeTitle": "Onaylama Etkinliği",
+    "acknowledgeTitle": "Olayı onayla",
     "actions": {
-      "acknowledge": "Teşekkür ederim",
-      "acknowledging": "Teşekkür ediyorum...",
+      "acknowledge": "Onayla",
+      "acknowledging": "Onaylanıyor...",
       "linkDevice": "Bağlantı Cihazı",
       "linking": "Bağlantı oluşturuluyor..."
     },
@@ -509,8 +509,9 @@
       "selectDevice": "Cihazı seçin"
     },
     "openAlert": "Uyarıyı aç",
+    "openDevice": "Cihazı aç",
     "placeholders": {
-      "ackNotes": "İsteğe bağlı teşekkür notları"
+      "ackNotes": "İsteğe bağlı onay notları"
     },
     "previousState": "Önceki Durum",
     "stateColumns": {
@@ -536,8 +537,7 @@
   },
   "networkChangesPanel": {
     "actions": {
-      "ack": "Teşekkürler",
-      "acknowledging": "Teşekkür ediyorum...",
+      "acknowledging": "Onaylanıyor...",
       "details": "Ayrıntılar",
       "goToProfiles": "Profillere Git",
       "link": "Bağlantı",

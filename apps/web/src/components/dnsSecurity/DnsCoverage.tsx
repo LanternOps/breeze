@@ -5,19 +5,27 @@ import { formatNumber } from '@/lib/i18n/format';
 import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 
+type Coverage = ReadonlyArray<{ orgId: string | null; isActive?: boolean }>;
+
+/** Tells of an organization whether an integration covers it: its own, or one for all organizations. */
+export function coverageOf(integrations: Coverage): (orgId: string) => boolean {
+  // One that is switched off, or being deleted, covers nobody.
+  const covered = new Set(integrations.filter((it) => it.isActive !== false).map((it) => it.orgId));
+  return (orgId) => covered.has(null) || covered.has(orgId);
+}
+
 /**
  * Which organizations have an active DNS integration, with all organizations in view.
  * `integrations` is every integration there. It draws nothing until every
  * organization is known: a part of them would give a wrong total.
  */
-export default function DnsCoverage({ integrations }: { integrations: ReadonlyArray<{ orgId: string; isActive?: boolean }> }) {
+export default function DnsCoverage({ integrations }: { integrations: Coverage }) {
   const { t } = useTranslation('security');
   const organizations = useOrgStore((s) => s.organizations);
   const known = useOrgStore((s) => s.organizationsLoaded && s.organizationsFailure === null);
   const without = useMemo(() => {
-    // One that is switched off, or being deleted, covers nobody.
-    const covered = new Set(integrations.filter((it) => it.isActive !== false).map((it) => it.orgId));
-    return organizations.filter((org) => !covered.has(org.id)).sort((a, b) => a.name.localeCompare(b.name));
+    const isCovered = coverageOf(integrations);
+    return organizations.filter((org) => !isCovered(org.id)).sort((a, b) => a.name.localeCompare(b.name));
   }, [integrations, organizations]);
   if (!known || organizations.length === 0) return null;
   return (

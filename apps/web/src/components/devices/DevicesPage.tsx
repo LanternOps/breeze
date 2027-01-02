@@ -311,6 +311,7 @@ export interface HostedDeviceListProps {
     | 'pageActions'
     | 'emptyState'
     | 'testId'
+    | 'staticRows'
   > & {
     /** Bumped by the host's own refresh; the list also reads again after an action. */
     refreshKey?: number;
@@ -542,9 +543,16 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       listV2MatchingIds.current.has(target.id) || devices.some(device => device.id === target.id));
   // Back from the flow editor ticks the devices again (#15675); inside another page the address is the host's.
   const ticksForReturn = useTicksForReturn(!inHost);
+  // Scripts are offered for the one organization of the devices: `null` when they have several, `undefined` when it is not known.
+  const [scriptOrgId, setScriptOrgId] = useState<string | null>();
+  const openScriptRun = (targets: Device[]) => {
+    const [orgId, ...others] = new Set(targets.map((target) => target.orgId));
+    setScriptOrgId(targets.some((target) => !target.orgId) ? undefined : others.length > 0 ? null : orgId);
+    scriptRun.open(targets);
+  };
   const scriptRun = useScriptRun({
     scopeKey: orgScopeKey,
-    orgId: pinnedOrgId ?? undefined,
+    orgId: pinnedOrgId ?? scriptOrgId,
     canAct: canActOnDevices,
     busy: actionInProgress,
     setBusy: setActionInProgress,
@@ -914,7 +922,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           return;
 
         case 'run-script':
-          scriptRun.open([device]);
+          openScriptRun([device]);
           break;
 
         case 'edit-details':
@@ -1320,7 +1328,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     const deviceCount = selectedDevices.length;
 
     if (action === 'run-script') {
-      scriptRun.open(selectedDevices);
+      openScriptRun(selectedDevices);
       return;
     }
 

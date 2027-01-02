@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { toRunHistoryRun } from './automationRunData';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+import { fetchWithAuth } from '@/stores/auth';
+import { fetchRunDetail, toRunHistoryRun } from './automationRunData';
 
 const skippedOf = (run: Record<string, unknown>) =>
   toRunHistoryRun({ id: 'run-1', triggeredBy: 'manual', ...run }, { id: 'a-1', name: 'Nightly' }).devicesSkipped;
@@ -28,5 +30,20 @@ describe('toRunHistoryRun — skipped devices', () => {
 
   it.each(['running', 'cancelled', 'skipped'])('a %s run claims no skipped devices: the rest may be unfinished or never started', (status) => {
     expect(skippedOf({ status, devicesTargeted: 3, devicesSucceeded: 1, devicesFailed: 0 })).toBe(0);
+  });
+});
+
+describe('fetchRunDetail: what a device row says', () => {
+  const deviceStatus = async (status: string) => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(new Response(JSON.stringify({ deviceResults: [{ deviceId: 'd1', status }] })));
+    return (await fetchRunDetail('run-1'))?.deviceResults[0]?.status;
+  };
+
+  it('a cancelled device is cancelled, not waiting', async () => {
+    expect(await deviceStatus('cancelled')).toBe('cancelled');
+  });
+
+  it('a status this page does not know is still waiting', async () => {
+    expect(await deviceStatus('something-new')).toBe('pending');
   });
 });

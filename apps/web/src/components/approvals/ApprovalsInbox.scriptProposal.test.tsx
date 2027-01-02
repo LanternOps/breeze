@@ -102,6 +102,9 @@ beforeEach(() => {
   useScriptProposal.mockReturnValue({ data: proposalDto, loading: false, error: null, reload: vi.fn() });
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox + script proposals', () => {
   it('offers the script review disclosure only for proposal-backed rows', async () => {
     renderInbox([

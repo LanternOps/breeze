@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "Ihr Partner bewahrt Ausgaben höchstens {{days}} Tage auf.",
     "saved": "KI-Datenrichtlinie gespeichert",
     "failedToSave": "KI-Datenrichtlinie konnte nicht gespeichert werden",
+    "failedToLoad": "Die KI-Datenrichtlinie konnte nicht geladen werden",
     "partnerInheritDefault": "Breeze-Standard: {{value}}",
     "readOnly": "Sie haben keine Berechtigung, diese Standardwerte zu ändern.",
     "retentionKeepDays": "Aufbewahren für (Tage)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Aktivieren Sie den zentralen Versand von Ereignisprotokollen",
+    "enable": "Ereignisprotokolle aller Organisationen weiterleiten",
     "endpoint": "Protokoll-Endpunkt URL",
     "indexPrefix": "Indexpräfix",
     "apiKey": "API-Schlüssel",
@@ -1021,7 +1022,7 @@
     "notSet": "Nicht festgelegt – Organisationen werden individuell konfiguriert",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "Wenn diese Option aktiviert ist, senden alle untergeordneten Organisationen Ereignisprotokolle an den konfigurierten Endpunkt. Funktioniert mit jedem Elasticsearch/OpenSearch-kompatiblen <bulk>_bulk</bulk> Store (Elasticsearch, OpenSearch, Wazuh Indexer, AWS OpenSearch Service). Lassen Sie die Option deaktiviert, damit jede Organisation individuell konfiguriert werden kann."
+    "description": "Wenn aktiviert, werden die Ereignisprotokolle aller Organisationen an diesen Endpunkt weitergeleitet. Funktioniert mit jedem Elasticsearch/OpenSearch-kompatiblen <bulk>_bulk</bulk>-Speicher (Elasticsearch, OpenSearch, Wazuh Indexer, AWS OpenSearch Service). Lassen Sie die Option deaktiviert, damit jede Organisation ihr eigenes Ziel festlegen kann."
   },
   "savedSecret": {
     "savedPlaceholder": "Gespeichert – leer lassen, um den Wert beizubehalten",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "Partnereinstellungen",
-    "description": "Konfigurieren Sie MSP Standardeinstellungen, Geschäftszeiten und Kontaktinformationen."
+    "description": "Konfigurieren Sie MSP-Standardeinstellungen und Kontaktinformationen."
   },
   "partnerCompany": {
     "company": "Unternehmen",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Regional",
-        "description": "Zeitzone, Sprache, Formate, Stunden"
+        "description": "Zeitzone, Sprache und Formate"
       },
       "defaults": {
         "label": "Standardeinstellungen",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Sicherheit",
-        "description": "Passwörter, Sitzungen, MFA und IP-Zulassungsliste"
+        "description": "Passwörter, Sitzungen, MFA, IP-Zulassungsliste und Genehmigungssicherheit"
       },
       "remoteAccess": {
         "label": "Fernzugriff",
@@ -1445,6 +1446,7 @@
       "retentionDays": "Geben Sie eine ganze Zahl an Tagen von 1 bis 3650 ein."
     },
     "unsavedConfirm": "Sie haben ungespeicherte Änderungen. Diese Seite verlassen und die Änderungen verwerfen?",
+    "approvalOnly": "Auf diesem Tab können Sie nur {{card}} ändern.",
     "knownGuests": {
       "added": "Bekanntes Gastgerät hinzugefügt",
       "removed": "Bekanntes Gastgerät entfernt"
@@ -1803,8 +1805,11 @@
     "createASite": "Standort erstellen",
     "maxUsage": "Maximale Nutzung (optional)",
     "defaultDeviceLimit": "{{count}} (Organisationsstandard)",
+    "defaultDeviceLimitBreeze": "{{count}} (Breeze-Standard)",
     "defaultDeviceLimitUnread": "Standard der Organisation, sonst 1 Gerät",
     "expiresAtHelp": "Leer lassen für {{duration}} (Organisationsstandard).",
+    "expiresAtHelpBreeze": "Leer lassen für {{duration}} (Breeze-Standard).",
+    "expiresAtHelpCapped": "Leer lassen für {{duration}} (vom Partner begrenzt).",
     "expiresAtHelpUnread": "Leer lassen für den Standard der Organisation oder, falls keiner festgelegt ist, den dieses Servers.",
     "usageFromDefault": "Standard",
     "usageFromDefaultTitle": "Das Geräte-Limit stammt aus dem Organisationsstandard.",
@@ -2159,6 +2164,12 @@
   "orgApprovalSecurityTab": {
     "title": "Genehmigungssicherheit",
     "description": "Fordern Sie Techniker auf, bei der Genehmigung die Überprüfung mit einem registrierten Gerät durchzuführen. Sie können die Sicherheitsstufe nur über den Breeze-Standardwert hinaus erhöhen – niemals senken.",
+    "inForce": {
+      "device": "Genehmigergerät",
+      "required": "Für jede Risikostufe erforderlich.",
+      "requiredFrom": "Ab {{date}} für jede Risikostufe erforderlich.",
+      "levels": "Stufe, die eine Genehmigung braucht"
+    },
     "riskTiers": {
       "low": "Geringes Risiko",
       "medium": "Mittleres Risiko",
@@ -2189,11 +2200,10 @@
     },
     "errors": {
       "load": "Die Genehmigungssicherheitsrichtlinie konnte nicht geladen werden.",
-      "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden.",
-      "unavailable": "Keine Richtlinie verfügbar."
+      "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden."
     },
-    "scopeNote": "Diese Einstellungen gelten für alle Organisationen unter Ihrem Partnerkonto, nicht nur für diese.",
-    "partnerSettingsLink": "Sicherheitsbereich der Partnereinstellungen öffnen"
+    "scopeNote": "Ihr Partnerkonto legt diese Regel für alle Organisationen fest. Sie kann nur in den Partnereinstellungen geändert werden.",
+    "partnerSettingsLink": "Genehmigungssicherheit in den Partnereinstellungen öffnen"
   },
   "orgAuditRetentionSettings": {
     "title": "Audit-Protokoll-Aufbewahrung",
@@ -2332,13 +2342,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Protokollweiterleitung",
+    "title": "Ereignisprotokolle",
     "description": "Leiten Sie gesammelte Ereignisprotokolle zur langfristigen Speicherung und Analyse an einen externen Elasticsearch- oder OpenSearch-kompatiblen Speicher (Elasticsearch, OpenSearch, Wazuh Indexer, AWS OpenSearch Service) weiter.",
     "save": "Einstellungen speichern",
     "managedByPartner": "Verwaltet durch Partner",
-    "disabledDescription": "Aktivieren Sie oben die Protokollweiterleitung, um die Verbindungseinstellungen zu konfigurieren.",
+    "partnerInForce": "Die Ereignisprotokolle dieser Organisation gehen an das Ziel aus den Partnereinstellungen. Es wird hier angezeigt und kann nur dort geändert werden.",
+    "providerForwards": "Ihr Dienstleister leitet die Ereignisprotokolle dieser Organisation weiter. Hier ist nichts einzustellen.",
+    "openPartnerSettings": "Ereignisprotokolle in den Partnereinstellungen öffnen",
+    "disabledDescription": "Aktivieren Sie oben die Weiterleitung, um die Verbindung einzurichten.",
     "enable": {
-      "title": "Aktivieren Sie die Protokollweiterleitung",
+      "title": "Ereignisprotokolle weiterleiten",
       "description": "Wenn diese Option aktiviert ist, werden Ereignisprotokolle an Ihren Protokollspeicher weitergeleitet, sobald jedes Gerät sie meldet."
     },
     "connection": {
@@ -2360,6 +2373,8 @@
       "password": "Passwort",
       "passwordPlaceholder": "Passwort eingeben",
       "savedSecretPlaceholder": "Gespeichert – leer lassen, um den Wert beizubehalten",
+      "partnerSecretPlaceholder": "In den Partnereinstellungen gespeichert",
+      "notSet": "Nicht festgelegt",
       "credentialsDescription": "Anmeldeinformationen werden verschlüsselt gespeichert. Vorhandene Anmeldeinformationen werden beim Laden maskiert."
     },
     "collection": {
@@ -2368,12 +2383,13 @@
       "link": "Gehen Sie zu Konfigurationsrichtlinien"
     },
     "toasts": {
-      "saved": "Protokollweiterleitungseinstellungen gespeichert"
+      "saved": "Einstellungen für Ereignisprotokolle gespeichert"
     },
     "errors": {
-      "loadForwarding": "Die Protokollweiterleitungseinstellungen konnten nicht geladen werden",
+      "loadForwarding": "Die Einstellungen für Ereignisprotokolle konnten nicht geladen werden",
+      "loadPartner": "Breeze konnte nicht lesen, ob Ihr Partner die Ereignisprotokolle weiterleitet",
       "load": "Die Einstellungen konnten nicht geladen werden",
-      "saveForwarding": "Die Protokollweiterleitungseinstellungen konnten nicht gespeichert werden",
+      "saveForwarding": "Die Einstellungen für Ereignisprotokolle konnten nicht gespeichert werden",
       "save": "Einstellungen konnten nicht gespeichert werden"
     }
   },
@@ -3140,7 +3156,7 @@
       "actUnavailable": "Für diesen Agenten noch nicht verfügbar.",
       "designerAct": "Ein",
       "designerActConsequence": "Läuft nach Zeitplan oder auf Abruf und schreibt ein Fleet Design. Ändert nie ein Gerät.",
-      "shadowApprovalNotice": "Vorschläge landen im Genehmigungsposteingang; wer einen genehmigt, führt ihn tatsächlich aus — kein Testlauf."
+      "shadowApprovalNotice": "Vorschläge landen in den Aktionsfreigaben; wer einen genehmigt, führt ihn tatsächlich aus — kein Testlauf."
     },
     "allOrgs": "Alle Organisationen",
     "allOrgsHint": "Partnerweit: gilt für jede Organisation, sofern eine Organisation die Richtlinie nicht verschärft.",
@@ -3155,7 +3171,73 @@
       "title": "KI-Agenten sind auf diesem Server deaktiviert",
       "envFlag": "Setzen Sie {{flag}}, damit Agenten ausgeführt werden. Bis dahin wird jeder Auslöser übersprungen.",
       "killSwitch": "Der Not-Aus der Plattform ist aktiviert. Agenten werden erst ausgeführt, wenn ein Administrator ihn aufhebt.",
-      "skips": "{{total}} Auslöser kürzlich übersprungen — {{reasons}}"
+      "skips": "{{total}} Auslöser kürzlich übersprungen — {{reasons}}",
+      "reasons": {
+        "kill_switch_off": "Agenten waren auf diesem Server abgeschaltet",
+        "no_effective_agent": "es gibt keinen aktiven partnerweiten Agenten dieser Art",
+        "agent_disabled": "der Agent ist ausgeschaltet",
+        "mode_off": "der Modus des Agenten ist „Aus“",
+        "circuit_open": "der Agent wurde nach wiederholten Läufen angehalten, die fehlschlugen oder Aufmerksamkeit brauchten",
+        "trigger_filter_mismatch": "gehört nicht zu dem, worauf der Agent reagiert",
+        "maintenance_window": "das Gerät war in einem Wartungsfenster",
+        "cooldown": "die Abkühlzeit des Agenten lief noch",
+        "max_concurrent_runs": "zu viele Läufe gleichzeitig",
+        "max_runs_per_hour": "Stundenlimit für Läufe erreicht",
+        "org_budget_exceeded": "KI ist für diese Organisation ausgeschaltet, oder ihr Budget oder Guthaben ist aufgebraucht",
+        "agent_daily_budget_exceeded": "das Tagesbudget des Agenten ist aufgebraucht",
+        "duplicate": "für denselben Auslöser gibt es schon einen Lauf",
+        "ownership_mismatch": "der Agent ist für diesen Lauf nicht einsetzbar",
+        "device_not_in_org": "ein Gerät wurde in dieser Organisation nicht gefunden",
+        "agent_profile_daily_budget_exceeded": "diese Art von Lauf hat ihren Anteil am Tagesbudget aufgebraucht",
+        "max_concurrent_research_runs": "zu viele Recherchen gleichzeitig",
+        "research_rate": "Stundenlimit für Recherchen erreicht",
+        "research_auto_cap": "Stundenlimit für automatische Recherchen erreicht",
+        "max_concurrent_verdict_runs": "zu viele Warnungsprüfungen gleichzeitig",
+        "verdict_rate": "Stundenlimit für Warnungsprüfungen erreicht",
+        "max_concurrent_sweep_runs": "zu viele Prüfläufe gleichzeitig",
+        "sweep_rate": "Stundenlimit für Prüfläufe erreicht",
+        "max_concurrent_narrative_runs": "zu viele Wochenberichte gleichzeitig",
+        "narrative_rate": "Stundenlimit für Wochenberichte erreicht",
+        "max_concurrent_triage_runs": "zu viele Ticket-Triagen gleichzeitig",
+        "triage_rate": "Stundenlimit für Ticket-Triagen erreicht",
+        "max_concurrent_design_runs": "zu viele Flottendesign-Läufe gleichzeitig",
+        "design_rate": "Tageslimit für Flottendesign-Läufe erreicht",
+        "max_concurrent_patch_runs": "zu viele Patch-Läufe gleichzeitig",
+        "patch_rate": "Tageslimit für Patch-Läufe erreicht",
+        "max_concurrent_assessment_runs": "zu viele Wisp-Bewertungen gleichzeitig",
+        "assessment_rate": "Stundenlimit für Wisp-Bewertungen erreicht",
+        "max_concurrent_troubleshoot_runs": "zu viele Geräte-Fehlersuchen gleichzeitig",
+        "troubleshoot_rate": "Stundenlimit für Geräte-Fehlersuchen erreicht",
+        "troubleshoot_requires_grant": "Geräte-Fehlersuche braucht eine Wisp-Berechtigung",
+        "max_concurrent_ticket_work_runs": "zu viele Ticket-Läufe gleichzeitig",
+        "ticket_work_rate": "Stundenlimit für Ticket-Läufe erreicht",
+        "ticket_work_requires_ticket_device": "der Lauf ging nicht von einem Ticket mit Gerät aus",
+        "ticket_work_run_active": "ein anderer Lauf für das Ticket wartet bereits oder ist im Gange",
+        "ticket_work_ceiling": "das Ticket hat sein Limit an Läufen erreicht",
+        "ticket_work_device_changed": "das Ticket ist nicht mehr vorhanden oder nicht mehr mit dem Gerät verknüpft",
+        "assessment_requires_grant": "die Bewertung braucht eine Wisp-Berechtigung",
+        "analysis_not_available": "diese Analyse ist nicht verfügbar",
+        "external_processing_disabled": "die Verarbeitung außerhalb von Breeze ist ausgeschaltet",
+        "workspace_capability_missing": "der Agent darf die Analysewerkzeuge nicht verwenden",
+        "analysis_region_unavailable": "auf diesem Server ist keine gültige Region für die Analyse eingestellt",
+        "max_concurrent_analysis_runs": "zu viele Analysen gleichzeitig",
+        "analysis_rate": "Stundenlimit für Analysen erreicht",
+        "compute_budget_exceeded": "vom Tagesbudget für Rechenzeit ist nicht genug übrig",
+        "compute_credits_exhausted": "KI ist im Tarif der Organisation nicht enthalten, oder ihr Guthaben ist aufgebraucht",
+        "too_many_input_devices": "es wurden zu viele Geräte ausgewählt",
+        "frame_too_large": "die Analyse umfasst zu viele Geräte",
+        "site_not_in_scope": "der Standort fehlt oder liegt außerhalb dessen, was die Analyse umfassen darf",
+        "frame_empty": "es gibt kein Gerät zum Analysieren",
+        "analysis_continuation_not_found": "die frühere Analyse kann nicht fortgesetzt werden",
+        "analysis_chain_too_long": "die Analyse hat ihre Höchstzahl an Fortsetzungen erreicht, oder ihr erster Lauf ist nicht mehr vorhanden",
+        "analysis_chain_budget_exceeded": "es ist nicht genug Budget übrig, um die Analyse fortzusetzen",
+        "workspace_unavailable": "der Analyse-Arbeitsbereich ist gerade nicht verfügbar",
+        "model_unavailable": "das KI-Modell des Agenten ist gerade nicht nutzbar",
+        "proven_fix_available": "eine bewährte Lösung war schon bekannt",
+        "grant_inactive": "die Wisp-Berechtigung kann nicht verwendet werden",
+        "grant_org_out_of_ceiling": "die Wisp-Berechtigung gilt nicht für diese Organisation",
+        "alert_has_no_device": "die Warnung betrifft kein Gerät"
+      }
     },
     "reenableNote": "Wiederhergestellt, aber ausgeschaltet. Prüfen Sie zuerst die Richtlinie, bevor Sie ihn einschalten.",
     "chipLabels": {
@@ -3317,7 +3399,7 @@
       "protectedPaths": "Geschützte Pfade",
       "protectedRegistryKeys": "Geschützte Registry-Schlüssel",
       "maxRunsPerHour": "Max. Durchläufe pro Stunde",
-      "maxBudgetCentsPerDay": "Tagesbudget (Cent)",
+      "maxBudgetCentsPerDay": "Tagesbudget ($)",
       "wallClockSeconds": "Max. Laufzeit (Sekunden)",
       "maxFleetPercentPerDay": "Max. Flottenanteil pro Tag (%)",
       "cooldownSeconds": "Abkühlzeit pro Gerät (Sekunden)",
@@ -3666,7 +3748,7 @@
             "inconclusive": "Verifizierung nicht eindeutig",
             "skipped": "Verifizierung übersprungen"
           },
-          "viewApproval": "In Genehmigungen prüfen"
+          "viewApproval": "In Aktionsfreigaben prüfen"
         },
         "artifacts": {
           "title": "Von diesem Lauf erzeugte Dateien",
@@ -3725,7 +3807,7 @@
         "intents": {
           "title": "Verknüpfte Genehmigungen",
           "empty": "Keine verknüpften Genehmigungen.",
-          "viewAll": "In Genehmigungen prüfen"
+          "viewAll": "In Aktionsfreigaben prüfen"
         },
         "anomalyLink": "Offene Geräteanomalien",
         "budget": {
@@ -3735,6 +3817,7 @@
           "decisionsToday": "{{count}} von {{max}} Richtlinienentscheidungen heute",
           "partialNote": "Teilweise Erfassung, solange die unbeaufsichtigte Richtlinienautorisierung deaktiviert ist — die tatsächliche Nutzung kann höher sein.",
           "unavailable": "Keine aktive Agentenrichtlinie für die Organisation dieses Laufs.",
+          "loadFailed": "Das Budget konnte nicht geladen werden.",
           "loading": "Budget wird geladen…"
         },
         "scope": {
@@ -4235,7 +4318,7 @@
       "readOnlyNote": "Vorab genehmigte Ausführung ist in dieser Installation deaktiviert; diese Zahlen dienen nur zur Information.",
       "byOrgTruncated": "Es werden die ersten {{limit}} Organisationen nach Name angezeigt. Wählen Sie in der Organisationsauswahl eine einzelne Organisation aus, um die übrigen zu sehen.",
       "thresholdPerOrgNote": "Jede Organisation ermittelt ihren eigenen Schwellenwert für die Freigabe, daher werden die bestätigten Ausführungen hier ohne Zielwert angezeigt. Wählen Sie in der Organisationsauswahl eine einzelne Organisation aus, um deren Zielwert zu sehen.",
-      "approvalsLink": "Diesen Antrag in den Genehmigungen verfolgen",
+      "approvalsLink": "Diesen Antrag in den Aktionsfreigaben verfolgen",
       "ceilingHint": "Schlüssel auf Partnerebene sind eine Obergrenze, keine Erteilung. Der Agent jeder Organisation muss den Schlüssel gesondert erhalten — über die Freigabestufe oder durch Bearbeiten des Agenten dieser Organisation.",
       "grantOnlyHint": "Vorab autorisierte Schlüssel für den Agenten einer Organisation werden nur über das Freigabestufen-Panel von einem zweiten Genehmiger erteilt – und auch dort wieder entzogen.",
       "promote": "Hochstufen",
@@ -5565,10 +5648,10 @@
       "runsPerHourCount_other": "{{count}} Läufe pro Stunde",
       "minuteCount_one": "{{count}} Minute",
       "minuteCount_other": "{{count}} Minuten",
-      "approvers_one": "{{roles}} wird gefragt, über Genehmigungen, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
-      "approvers_other": "{{roles}} werden gefragt, über Genehmigungen, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
-      "approversCount_one": "{{count}} Rolle wird gefragt, über Genehmigungen, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
-      "approversCount_other": "{{count}} Rollen werden gefragt, über Genehmigungen, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
+      "approvers_one": "{{roles}} wird gefragt, über Aktionsfreigaben, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
+      "approvers_other": "{{roles}} werden gefragt, über Aktionsfreigaben, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
+      "approversCount_one": "{{count}} Rolle wird gefragt, über Aktionsfreigaben, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
+      "approversCount_other": "{{count}} Rollen werden gefragt, über Aktionsfreigaben, Chat und mobile Push-Benachrichtigungen. Die erste Entscheidung zählt.",
       "scriptGateNote": "{{list}} läuft erst unbeaufsichtigt, wenn ein Skript für diesen Agenten autorisiert ist; bis dahin wird eine Genehmigungsanfrage ausgelöst.",
       "scriptsAuthorized_one": "{{count}} Skript ist für die unbeaufsichtigte Ausführung autorisiert.",
       "scriptsAuthorized_other": "{{count}} Skripte sind für die unbeaufsichtigte Ausführung autorisiert."
@@ -5674,15 +5757,15 @@
           "hint": "Obergrenze für Recherchen, die automatisch bei hohen und kritischen Alarmen starten. 0 schaltet die automatische Recherche aus."
         },
         "researchQuickBudgetCentsPerRun": {
-          "label": "Budget schnelle Recherche (Cent)",
+          "label": "Budget schnelle Recherche ($)",
           "hint": "Ausgabenlimit für eine schnelle Recherche."
         },
         "researchDeepBudgetCentsPerRun": {
-          "label": "Budget tiefe Recherche (Cent)",
+          "label": "Budget tiefe Recherche ($)",
           "hint": "Ausgabenlimit für eine tiefe Recherche."
         },
         "maxBudgetCentsPerDay": {
-          "label": "Tagesausgaben Recherche (Cent)",
+          "label": "Tagesausgaben Recherche ($)",
           "hint": "Gesamtes Ausgabenlimit pro Tag über alle Läufe dieses Agenten."
         }
       }
@@ -5762,6 +5845,15 @@
     "organization": "Organisation",
     "selectOrganization": "Organisation auswählen…",
     "organizationRequired": "Wählen Sie die Organisation für diesen Schlüssel",
+    "errors": {
+      "nameRequired": "Geben Sie einen Namen ein",
+      "nameTooLong": "Der Name darf höchstens 100 Zeichen lang sein",
+      "expirationRequired": "Wählen Sie ein Ablaufdatum oder „Läuft nie ab“",
+      "expirationInvalid": "Geben Sie ein gültiges Ablaufdatum ein",
+      "expirationPast": "Das Ablaufdatum muss heute oder später sein",
+      "rateLimitInvalid": "Das Ratenlimit muss mindestens 1 sein",
+      "scopesRequired": "Wählen Sie mindestens eine Berechtigung"
+    },
     "readCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten lesen",
     "writeCustomFieldValues": "Werte benutzerdefinierter Felder von Geräten ändern",
     "closeWithoutCopying": "Schließen, ohne den Schlüssel zu kopieren?"
@@ -6613,6 +6705,9 @@
     "roles": "Rollen",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Verwalten Sie Benutzerrollen und Berechtigungen. Systemrollen können nicht geändert werden.",
     "roleCreated": "Rolle „{{name}}“ erstellt",
+    "roleCreatedElsewhere": "Rolle „{{name}}“ für {{organization}} erstellt. Sie wird dort aufgeführt, nicht hier.",
+    "openThisOrganization": "Diese Organisation öffnen",
+    "organizationRolesNeedSelection": "Rollen einer Organisation werden nur aufgeführt, solange diese Organisation ausgewählt ist.",
     "roleUpdated": "Rolle „{{name}}“ aktualisiert",
     "roleCloned": "Rolle „{{name}}“ geklont",
     "roleDeleted": "Rolle „{{name}}“ gelöscht",
@@ -7018,7 +7113,6 @@
     "inactive": "Inaktiv",
     "deactivate": "Deaktivieren",
     "activate": "Aktivieren",
-    "slaMinutesMustBeNumbers": "SLA-Minuten müssen Zahlen sein.",
     "categorySlaOverridesOrgNote": "Dieses SLA hat Vorrang vor jeder organisationsweiten SLA-Überschreibung für Tickets in dieser Kategorie."
   },
   "ticketPrioritiesTab": {
@@ -7169,7 +7263,8 @@
     "categoryFallback": "Kategorie",
     "edit": "Bearbeiten",
     "delete": "Löschen",
-    "confirmDelete": "Löschen bestätigen",
+    "deleteTitle": "Aufnahmeformular löschen?",
+    "deleteMessage": "„{{name}}“ kann bei neuen Tickets nicht mehr ausgefüllt werden. Tickets, die schon Antworten daraus enthalten, behalten sie. Das kann nicht rückgängig gemacht werden.",
     "validation": {
       "nameRequired": "Name ist erforderlich.",
       "selectOrgRequired": "Wählen Sie eine Organisation für ein organisationsbezogenes Formular aus.",
@@ -7300,11 +7395,11 @@
       "security": "Sicherheit",
       "securityDescription": "Zugriffsrichtlinien und MFA",
       "approvalSecurity": "Genehmigungssicherheit",
-      "approvalSecurityDescription": "Step-up-Verifizierung",
+      "approvalSecurityDescription": "Die Regel für das gesamte Partnerkonto",
       "remoteAccess": "Fernzugriff",
       "remoteAccessDescription": "VNC, Proxy, Tunnel",
       "eventLogs": "Ereignisprotokolle",
-      "eventLogsDescription": "Weitergabe und Aufbewahrung",
+      "eventLogsDescription": "Weiterleitung an Ihren Protokollspeicher",
       "auditRetention": "Audit-Aufbewahrung",
       "auditRetentionDescription": "Wie lange Audit-Protokolle aufbewahrt werden",
       "communications": "Kommunikation",
@@ -7718,7 +7813,6 @@
       "updated": "{{count}} aktualisiert",
       "skipped": "{{count}} übersprungen",
       "failed": "{{count}} fehlgeschlagen",
-      "allFailed": "Import fehlgeschlagen — {{summary}}.",
       "nothingImported": "Es wurde nichts importiert: {{summary}}.",
       "nothingImportedEmpty": "Es wurde nichts importiert."
     },
@@ -8488,6 +8582,7 @@
     "accessDenied": "Sie haben keine Berechtigung zum Anzeigen von Benutzern.",
     "title": "Benutzer",
     "description": "Verwalten Sie Benutzerzugriff, Rollen und Berechtigungen.",
+    "sessionTimeoutByPartner": "Ihr Partner legt das Sitzungs-Leerlauf-Timeout fest.",
     "sessionTimeoutPointer": "Das Sitzungs-Leerlauf-Timeout wird unter Sicherheit konfiguriert",
     "linkedUserMissing": "Der verlinkte Benutzer ist nicht in dieser Liste. Er wurde möglicherweise entfernt oder gehört nicht zu den Benutzern, die Sie sehen können.",
     "never": "Niemals",
@@ -9207,7 +9302,7 @@
     "productDefault": "Produktstandard ({{minutes}} Minuten)",
     "range": "Wählen Sie {{min}}-{{max}} Minuten.",
     "description": "Wie lange eine laufende Breeze AI-Runde auf die Genehmigung einer geschützten Aktion (Tier 2/3) wartet, bevor sie aufgegeben wird.",
-    "notForUnattendedNote": "Dies ist nicht für nächtliche oder unbeaufsichtigte Arbeiten gedacht — langlaufende Arbeiten durchlaufen die Genehmigungswarteschlange mit eigener Ablaufzeit.",
+    "notForUnattendedNote": "Dies ist nicht für nächtliche oder unbeaufsichtigte Arbeiten gedacht — langlaufende Arbeiten durchlaufen die Aktionsfreigaben mit eigener Ablaufzeit.",
     "modeDescription": "Wie der Breeze AI-Chat vor geschützten Aktionen nachfragt. Gilt unabhängig davon, ob ein Ausgabenlimit gesetzt ist."
   },
   "orgAiApprovalTimeout": {

@@ -9,6 +9,7 @@ import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf
 import AlertDetails, { type LinkedAlertTicket } from './AlertDetails';
 import { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
+import { offersPsaTicket, usePsaTicket } from './usePsaTicket';
 import { rememberAlertsList } from '@/lib/alertsListAddress';
 import BulkActionDialog from './BulkActionDialog';
 import { TabIntro } from '../shared/TabIntro';
@@ -711,6 +712,16 @@ export default function AlertsPage() {
     if (request !== newestRowTicket.current) return;
     setRowTicket({ alert, open: linked.find((ticket) => isOpenTicketStatus(ticket.status)) ?? null, checkFailed });
   };
+  // With tickets in the PSA the row does what the alert's own page does. The list
+  // offers it for every row, so an alert that the route refuses gets its reason here.
+  const psaTicket = usePsaTicket(serviceManagementMode);
+  const requestPsaTicket = (alert: Alert) => {
+    if (offersPsaTicket(serviceManagementMode, alert.status)) void psaTicket.create(alert.id);
+    else showToast({ type: 'warning', message: t('alertDetailPage.psaTicketOnlyOpen') });
+  };
+  const rowTicketAction = serviceManagementMode === 'native' && can('tickets', 'write')
+    ? (alert: Alert) => void requestRowTicket(alert)
+    : psaTicket.mayCreate ? requestPsaTicket : undefined;
   // A form that waits for its answer named an alert of the previous scope.
   useLayoutEffect(() => {
     newestRowTicket.current += 1;
@@ -1028,7 +1039,7 @@ export default function AlertsPage() {
             onSuppress={actions.requestSuppress}
             onUnsuppress={alert => void actions.unsuppress(alert)}
             onDismiss={actions.requestDismiss}
-            onCreateTicket={serviceManagementMode === 'native' && can('tickets', 'write') ? (alert) => void requestRowTicket(alert) : undefined}
+            onCreateTicket={rowTicketAction}
             onBulkAction={handleBulkAction}
             matching={matchingAlerts.matching}
             selectingMatching={matchingAlerts.reading}

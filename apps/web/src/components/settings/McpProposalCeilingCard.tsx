@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { MCP_UNATTENDED_PROPOSAL_CEILINGS, type McpUnattendedProposalCeiling } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -48,7 +48,13 @@ export default function McpProposalCeilingCard({
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => setDraft(value), [value]);
+  // A newer stored value replaces the one shown, but not a choice that is not saved yet.
+  const shown = useRef(value);
+  useEffect(() => {
+    const was = shown.current;
+    shown.current = value;
+    setDraft((choice) => (choice === was ? value : choice));
+  }, [value]);
   useUnsavedForm(canManage && draft !== value);
 
   const usableTier = reauthTier === 'totp' || reauthTier === 'passkey';

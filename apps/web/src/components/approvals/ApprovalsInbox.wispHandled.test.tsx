@@ -47,6 +47,9 @@ beforeEach(() => {
   }) as unknown as typeof fetchWithAuth);
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox: requests Wisp handled under policy (W03b)', () => {
   it.each(['in_progress', 'ended'])('a %s row (wispHandled non-null) is never shown with Approve, Deny or Always allow', async (state) => {
     rows = [row('a1', { wispHandled: { state, sentence: 'Wisp is restarting Spooler on KIOSK-01 under your policy.' } }), row('b2')];

@@ -621,6 +621,15 @@ describe('FlowDetailPage', () => {
       expect((await screen.findByTestId('flow-refusal-banner')).textContent).toMatch(/all flows/i);
       expect(screen.getByTestId('flow-usage')).toBeTruthy();
     });
+
+    it("opens the limits of the customer whose flow it is", async () => {
+      const d = detail() as unknown as { flow: Record<string, unknown> };
+      d.flow.orgId = 'org-7';
+      d.flow.usage = { periodKey: '2026-10', flowRuns: 3, flowCap: 10, ownerRuns: 1, ownerCap: 100 };
+      api.getFlow.mockResolvedValue(d);
+      render(<FlowDetailPage flowId={ID} />);
+      expect(await screen.findByTestId('flow-usage-limits-link')).toHaveAttribute('href', '/settings/flow-limits#org=org-7');
+    });
   });
 });
 

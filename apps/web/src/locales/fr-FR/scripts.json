@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Cette exécution s'applique à toutes les organisations de votre compte partenaire. Demandez à un administrateur partenaire complet de l'annuler, ou arrêtez plutôt des exécutions individuelles sur vos propres appareils.",
       "confirmCancelRunTitle": "Annuler cette exécution ?",
       "confirmCancelRunMessage": "Breeze arrêtera chaque exécution de script que cette exécution attend encore. Les actions déjà en cours peuvent se terminer avant de pouvoir être arrêtées.",
+      "cancelRunDone": "Exécution annulée.",
       "uncancellableActions_one": "{{count}} action n'a pas pu être arrêtée et pourrait continuer à s'exécuter seule.",
       "uncancellableActions_other": "{{count}} actions n'ont pas pu être arrêtées et pourraient continuer à s'exécuter seules.",
-      "cancelRunSuccess_one": "Annulé — {{count}} exécution arrêtée.",
-      "cancelRunSuccess_other": "Annulé — {{count}} exécutions arrêtées.",
       "loadMore": "Charger plus"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Supprimer la tâche",
       "message": "Supprimer « {{name}} » ? Cette action est irréversible."
+    },
+    "runDialog": {
+      "title": "Exécuter la tâche",
+      "message": "Exécuter « {{name}} » maintenant ? La tâche démarre immédiatement.",
+      "confirm": "Exécuter maintenant",
+      "groups": "Groupes d’appareils : {{names}}",
+      "filter": "Appareils qui correspondent à son filtre",
+      "conditions_one": "Les appareils qui remplissent sa {{count}} condition",
+      "conditions_other": "Les appareils qui remplissent ses {{count}} conditions",
+      "unknownTarget": "La cible enregistrée dans cette tâche"
     },
     "tabs": {
       "ariaLabel": "Types de tâches",
@@ -669,8 +678,8 @@
       "title": "Approbation requise",
       "approve": "Approuver",
       "reject": "Refuser",
-      "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver cette action. Elle est toujours en attente : approuvez-la sur la page Approbations.",
-      "openInApprovals": "Ouvrir dans Approbations"
+      "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver cette action. Elle est toujours en attente : approuvez-la sur la page Approbations d'actions.",
+      "openInApprovals": "Ouvrir dans Approbations d'actions"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1209,8 +1218,6 @@
     },
     "bulk": {
       "changeCategory": "Changer la catégorie",
-      "deleteTitle": "Supprimer les scripts",
-      "deleteMessage": "Supprimer les scripts sélectionnés ({{formatted}}) ? Les scripts qui ne peuvent pas être supprimés sont ignorés, puis nommés.",
       "categoryTitle": "Changer la catégorie",
       "categoryMessage": "Définir la catégorie des scripts sélectionnés ({{formatted}}).",
       "categoryPlaceholder": "Choisissez ou saisissez une catégorie",
@@ -1333,9 +1340,6 @@
       "linkForbidden": "Vous n'avez pas l'autorisation que ce lien exige."
     },
     "toast": {
-      "deleting": "Suppression de \"{{name}}\"...",
-      "deleteCancelled": "Suppression du script annulée",
-      "deleteTooLate": "Trop tard pour annuler : « {{name}} » est déjà en cours de suppression",
       "deleted": "\"{{name}}\" supprimé"
     },
     "loading": "Chargement des scripts...",
@@ -1351,10 +1355,20 @@
       "title": "Aucun script pour l’instant",
       "description": "Créez votre premier script pour automatiser les tâches sur votre parc."
     },
-    "deleteDialog": {
-      "title": "Supprimer le script",
-      "confirmPrefix": "Voulez-vous vraiment supprimer",
-      "confirmSuffix": "Cette action est irréversible."
+    "deletion": {
+      "title_one": "Supprimer le script",
+      "title_other": "Supprimer {{formatted}} scripts",
+      "question_one": "Supprimer « {{name}} » ?",
+      "question_other": "Supprimer ces {{formatted}} scripts ?",
+      "consequence_one": "Les tâches et les flux qui l’utilisent ne pourront plus l’exécuter. Vous pouvez annuler pendant 5 secondes après la confirmation.",
+      "consequence_other": "Les tâches et les flux qui les utilisent ne pourront plus les exécuter. Vous pouvez annuler pendant 5 secondes après la confirmation.",
+      "skipped": "Les scripts qui ne peuvent pas être supprimés sont ignorés et nommés ensuite.",
+      "waiting_one": "Suppression de « {{name}} »…",
+      "waiting_other": "Suppression de {{formatted}} scripts…",
+      "undone_one": "« {{name}} » n’a pas été supprimé.",
+      "undone_other": "Les {{formatted}} scripts n’ont pas été supprimés.",
+      "tooLate_one": "Trop tard pour annuler : « {{name}} » est déjà en cours de suppression.",
+      "tooLate_other": "Trop tard pour annuler : les {{formatted}} scripts sont déjà en cours de suppression."
     },
     "library": {
       "target": "Importer dans",
@@ -1499,7 +1513,7 @@
     "noDevices": "Aucun appareil ciblé que vous pouvez voir.",
     "visibleDevicesOnly": "Seuls les appareils ciblés que vous pouvez voir sont répertoriés, ici et sous Exécutions. Il peut y en avoir d’autres.",
     "deviceUnnamed": "Appareil sans nom",
-    "reviewInApprovals": "Examiner dans Approbations",
+    "reviewInApprovals": "Examiner dans Approbations d'actions",
     "status": {
       "proposed": "En attente de revue",
       "scan_rejected": "Rejeté par l’analyse de sécurité",

@@ -1093,6 +1093,13 @@ export interface AiAgentDto {
   lastRunAt?: string | null;
   lastRunStatus?: string | null;
   /**
+   * That same run, so that a page can link it: its id, and the organization it
+   * belongs to, which for a partner-wide agent need not be the selected one.
+   * Absent from a server older than the field.
+   */
+  lastRunId?: string | null;
+  lastRunOrgId?: string | null;
+  /**
    * How many things that most recent run left for a human to look at — the
    * same number `AiAgentRunListItemDto.findingsToReview` carries, from the
    * same helper (`countFindingsToReview` / `findingsToReviewSql`,

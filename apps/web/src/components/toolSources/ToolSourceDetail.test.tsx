@@ -6,7 +6,7 @@
  * leave a stale tool list under a button that looks like it worked. The page
  * polls the source row until `lastDiscoveredAt` moves, bounded.
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -262,16 +262,27 @@ describe('ToolSourceDetail', () => {
     expect(screen.getByTestId('tool-source-delete')).toBeTruthy();
   });
 
-  it('a press beside the edit form does not throw away what was typed', async () => {
+  it.each<[string, () => void]>([
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(screen.getByLabelText('Display name'), { key: 'Escape' })],
+    ['a click beside it', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+  ])('%s asks before what was typed in the edit form is lost, and closes an untouched form at once', async (_way, close) => {
     const user = userEvent.setup();
     render(<ToolSourceDetail sourceId="s-1" />);
     await user.click(await screen.findByTestId('tool-source-more'));
     await user.click(screen.getByTestId('tool-source-edit'));
-    const name = screen.getByLabelText('Display name');
-    await user.type(name, ' two');
-    fireEvent.mouseDown(screen.getByRole('dialog').parentElement!);
-    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    close();
+    await waitFor(() => expect(screen.queryByLabelText('Display name')).toBeNull());
+    await user.click(await screen.findByTestId('tool-source-more'));
+    await user.click(screen.getByTestId('tool-source-edit'));
+    await user.type(screen.getByLabelText('Display name'), ' two');
+    close();
+    const question = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByLabelText('Display name')).toHaveValue('Hudu two');
+    close();
+    await user.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByLabelText('Display name')).toBeNull());
   });
 
   it('an answer from before an edit does not take the edit back', async () => {

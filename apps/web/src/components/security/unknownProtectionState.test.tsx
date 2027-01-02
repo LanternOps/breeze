@@ -103,21 +103,17 @@ describe('unknown AV / firewall state (#8252)', () => {
     expect(row.querySelector('.text-red-500')).toBeNull();
   });
 
-  it('SecurityDashboard lists unknown devices in their own row and in the tracked total', async () => {
-    routeFetch({
-      '/security/dashboard': {
-        data: {
-          totalDevices: 4,
-          securityScore: 80,
-          antivirus: { protected: 2, unprotected: 1, unknown: 1 },
-          firewall: { enabled: 1, disabled: 1, unknown: 2 },
-        },
-      },
-    });
+  it('SecurityDashboard lists unknown devices in their own row and among the devices that reported', async () => {
+    const counts = { antivirus: { protected: 2, unprotected: 1, unknown: 1, notReported: 0 }, firewall: { enabled: 1, disabled: 1, unknown: 2, notReported: 0 } };
+    routeFetch({ '/security/dashboard': { data: { totalDevices: 4, securityScore: 80 } } });
+    const route = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (url, init) => (String(url) === '/devices/query/counts'
+      ? json({ counts: String(init?.body).includes('antivirusStatus') ? counts.antivirus : String(init?.body).includes('firewallEnabled') ? counts.firewall : {} })
+      : route(url, init)));
 
     render(<SecurityDashboard />);
     await screen.findByText(/4 devices tracked/i);
-    expect(screen.getByTestId('security-av-unknown').textContent).toContain('1 (25%)');
-    expect(screen.getByTestId('security-firewall-unknown').textContent).toContain('2 (50%)');
+    expect(screen.getByRole('link', { name: 'Unknown 1 (25%)' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Unknown 2 (50%)' })).toBeInTheDocument();
   });
 });

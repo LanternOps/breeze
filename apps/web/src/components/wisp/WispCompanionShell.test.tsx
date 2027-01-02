@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   wide: false,
-  panelOpen: false,
+  /** What the right dock shows. */
+  shown: null as 'ai' | 'help' | 'ticketReply' | null,
   /** The page's composer claims the store's thread (`wispPageThreadId`, th-1 = this thread). */
   pageThreadId: null as string | null,
   showHistory: false,
@@ -11,7 +12,10 @@ const h = vi.hoisted(() => ({
 vi.mock('@/hooks/useMediaQuery', () => ({ useMediaQuery: () => h.wide }));
 vi.mock('@/stores/aiStore', () => ({
   useAiStore: (sel: (s: Record<string, unknown>) => unknown) =>
-    sel({ isOpen: h.panelOpen, wisp: { threadId: 'th-1' }, wispPageThreadId: h.pageThreadId, showHistory: h.showHistory }),
+    sel({ isOpen: h.shown === 'ai', wisp: { threadId: 'th-1' }, wispPageThreadId: h.pageThreadId, showHistory: h.showHistory }),
+}));
+vi.mock('@/stores/dockStore', () => ({
+  useDockStore: (sel: (s: Record<string, unknown>) => unknown) => sel({ shown: h.shown }),
 }));
 vi.mock('./WispRailStrip', () => ({
   default: (p: { needsYouCount: number; rail: React.ReactNode; visibleWhenWide?: boolean }) => (
@@ -37,7 +41,7 @@ const renderShell = () =>
   );
 
 describe('WispCompanionShell', () => {
-  beforeEach(() => { h.wide = false; h.panelOpen = false; h.pageThreadId = null; h.showHistory = false; });
+  beforeEach(() => { h.wide = false; h.shown = null; h.pageThreadId = null; h.showHistory = false; });
   afterEach(() => vi.clearAllMocks());
 
   it('wide: the rail sits in the aside and no strip renders', () => {
@@ -63,11 +67,11 @@ describe('WispCompanionShell', () => {
 
   it('keeps the content clear of the docked panel while it is open, and only then', () => {
     h.wide = true;
-    h.panelOpen = true;
+    h.shown = 'ai';
     const { unmount } = renderShell();
     expect(screen.getByTestId('wisp-home').className).toContain('lg:pr-[400px]');
     unmount();
-    h.panelOpen = false;
+    h.shown = null;
     renderShell();
     expect(screen.getByTestId('wisp-home').className).not.toContain('lg:pr-[400px]');
   });
@@ -76,7 +80,7 @@ describe('WispCompanionShell', () => {
   // column would repeat the identity card and crush the conversation.
   it('wide with the pane open: the strip stands in for the rail (shown at lg too) and no aside renders', () => {
     h.wide = true;
-    h.panelOpen = true;
+    h.shown = 'ai';
     renderShell();
     expect(screen.queryByTestId('wisp-rail-aside')).toBeNull();
     expect(screen.getByTestId('strip-stub')).toHaveAttribute('data-visible-when-wide', 'true');
@@ -87,7 +91,7 @@ describe('WispCompanionShell', () => {
   // conversation: collapsing the rail there would leave no grant controls on screen.
   it('wide with the pane open but handed off to the page composer: the aside stays and the content is not padded', () => {
     h.wide = true;
-    h.panelOpen = true;
+    h.shown = 'ai';
     h.pageThreadId = 'th-1';
     renderShell();
     expect(screen.getByTestId('wisp-rail-aside')).toContainElement(screen.getByTestId('rail'));
@@ -97,7 +101,7 @@ describe('WispCompanionShell', () => {
 
   it('a pane showing History beside the page is a real pane: the strip stands in and the content keeps clear', () => {
     h.wide = true;
-    h.panelOpen = true;
+    h.shown = 'ai';
     h.pageThreadId = 'th-1';
     h.showHistory = true;
     renderShell();
@@ -109,5 +113,17 @@ describe('WispCompanionShell', () => {
   it('narrow: the strip keeps its lg:hidden fallback (visibleWhenWide off)', () => {
     renderShell();
     expect(screen.getByTestId('strip-stub')).toHaveAttribute('data-visible-when-wide', 'false');
+  });
+
+  // Help and Ticket reply lie in the same place as the pane.
+  it.each(['help', 'ticketReply'] as const)('wide with %s in the dock: the content keeps clear and the strip stands in for the rail', (tool) => {
+    h.wide = true;
+    h.shown = tool;
+    // The page's own conversation says nothing about these two.
+    h.pageThreadId = 'th-1';
+    renderShell();
+    expect(screen.getByTestId('wisp-home').className).toContain('lg:pr-[400px]');
+    expect(screen.queryByTestId('wisp-rail-aside')).toBeNull();
+    expect(screen.getByTestId('strip-stub')).toHaveAttribute('data-visible-when-wide', 'true');
   });
 });

@@ -1,5 +1,5 @@
 import { failingSettingsLeftOut } from './passwordPolicySettings';
-import { and, asc, desc, eq, gte, ilike, inArray, lte, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, lte, ne, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
 import { db } from '../db';
 import {
@@ -583,6 +583,21 @@ function buildSummary(items: SecurityPostureItem[]): SecurityPostureSummary {
   };
 }
 
+/**
+ * The devices the score speaks of, when it is taken and when it is read: the
+ * population of `postureEvidence.ts`. A device keeps its last reading after it
+ * was removed, so every fleet reader applies this too. Ephemeral Quick Support
+ * devices sit in the hidden 'quick_support' org that deliberately stays inside
+ * accessibleOrgIds for RLS, so they are left out by name.
+ */
+function countedDeviceConditions(): SQL[] {
+  return [
+    eq(devices.isEphemeral, false),
+    notParkedDeviceCondition(),
+    ne(devices.status, 'decommissioned'),
+  ];
+}
+
 async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
   const baseRows = await db
     .select({
@@ -603,14 +618,7 @@ async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
     })
     .from(devices)
     .leftJoin(securityStatus, eq(securityStatus.deviceId, devices.id))
-    // Ephemeral Quick Support devices sit in the hidden 'quick_support' org that
-    // deliberately stays inside accessibleOrgIds for RLS — keep them out of the
-    // posture coverage denominator.
-    .where(and(
-      eq(devices.orgId, orgId),
-      eq(devices.isEphemeral, false), notParkedDeviceCondition(),
-      sql`${devices.status} <> 'decommissioned'`,
-    ));
+    .where(and(eq(devices.orgId, orgId), ...countedDeviceConditions()));
 
   if (baseRows.length === 0) return [];
 
@@ -993,6 +1001,7 @@ export async function listLatestSecurityPosture(filter: SecurityPostureFilter): 
   if (filter.deviceIds) {
     conditions.push(inArray(devices.id, [...filter.deviceIds]));
   }
+  conditions.push(...countedDeviceConditions());
 
   const latest = db
     .select({
@@ -1134,6 +1143,7 @@ export async function getSecurityPostureCounts(filter: SecurityPostureFilter): P
   if (filter.deviceIds) {
     conditions.push(inArray(devices.id, [...filter.deviceIds]));
   }
+  conditions.push(...countedDeviceConditions());
 
   const latest = db
     .select({
@@ -1366,7 +1376,7 @@ function groupTrendPoints(rows: TrendScoreRow[]): Array<Record<string, string | 
 /**
  * Organization snapshots carry no device or site lineage, so a site-restricted
  * trend is rebuilt from the per-device snapshots of devices currently in an
- * allowed site. Each posture run writes every device snapshot and the org
+ * allowed site, without those removed since. Each posture run writes every device snapshot and the org
  * snapshot with one `captured_at`, so grouping by (org, captured_at) yields the
  * org snapshot that run would have written for the visible devices; those then
  * go through the same latest-per-org daily grouping as stored org snapshots.
@@ -1379,6 +1389,7 @@ async function listSiteScopedTrendRuns(
   const conditions: SQL[] = [
     gte(securityPostureSnapshots.capturedAt, since),
     inArray(devices.siteId, [...siteIds]),
+    ...countedDeviceConditions(),
   ];
   if (params.orgId) {
     conditions.push(eq(securityPostureSnapshots.orgId, params.orgId));

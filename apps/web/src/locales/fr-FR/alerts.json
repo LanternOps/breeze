@@ -82,7 +82,10 @@
     },
     "createPsaTicket": "Créer un ticket PSA",
     "psaTicketRequested": "Ticket PSA demandé",
+    "psaTicketExists": "Cette alerte a déjà un ticket PSA : {{number}}.",
+    "psaTicketNotRequested": "Aucun nouveau ticket PSA n’a été demandé. État de la demande précédente pour cette alerte : {{state}}.",
     "failedToCreatePsaTicket": "Impossible de demander le ticket PSA",
+    "psaTicketOnlyOpen": "Un ticket PSA ne peut être créé que pour une alerte active ou acquittée.",
     "lifecycleLine": {
       "text": "{{rearm}} · temps de récupération {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Se réarme sur de nouvelles preuves",
@@ -470,7 +473,7 @@
     "feedbackFailed": "Échec de l'enregistrement du retour",
     "feedbackBy": "Avis donné par {{name}}",
     "hideNoise": "Masquer le bruit signalé par l'IA",
-    "suggestionPending": "L'IA a suggéré une action — à consulter dans Approbations",
+    "suggestionPending": "L'IA a suggéré une action — à consulter dans Approbations d'actions",
     "none": "Aucun verdict de l'IA pour le moment"
   },
   "alertsPage": {
@@ -658,7 +661,9 @@
       "timesRange": "Saisissez un nombre entier de 1 à 10 répétitions.",
       "targetRequired": "Sélectionnez au moins un canal ou un utilisateur par étape.",
       "usersMissing": "La liste des utilisateurs n’a pas encore été lue.",
-      "stepsInvalid": "Corrigez les étapes qui portent un message en rouge : {{steps}}."
+      "stepsInvalid": "Corrigez les étapes qui portent un message en rouge : {{steps}}.",
+      "deletedChannelSteps_one": "Canal supprimé à l'étape {{steps}}",
+      "deletedChannelSteps_other": "Canal supprimé aux étapes {{steps}}"
     }
   },
   "correlatedAlertGroups": {
@@ -1083,7 +1088,11 @@
     "deleteEmptiesRoutingRules_other": "Laisse {{count}} règles de routage sans canal : {{names}}",
     "deleteReducesRoutingRules_one": "Également retiré de {{count}} règle de routage : {{names}}",
     "deleteReducesRoutingRules_other": "Également retiré de {{count}} règles de routage : {{names}}",
-    "deleteRoutingImpactFailed": "Impossible de vérifier quelles règles de routage utilisent ce canal. Le supprimer peut laisser certaines règles sans canal.",
+    "deleteStopsPolicies_one": "{{count}} politique d'escalade n'envoie plus de notifications par ce canal : {{names}}",
+    "deleteStopsPolicies_other": "{{count}} politiques d'escalade n'envoient plus de notifications par ce canal : {{names}}",
+    "deleteHiddenPolicies_one": "Également utilisé dans {{count}} politique d'escalade que vous ne pouvez pas voir.",
+    "deleteHiddenPolicies_other": "Également utilisé dans {{count}} politiques d'escalade que vous ne pouvez pas voir.",
+    "deleteRoutingImpactFailed": "Impossible de vérifier quelles règles de routage et politiques d'escalade utilisent ce canal. Le supprimer peut en laisser certaines sans canal.",
     "editRoutingRule": "Modifier la règle de routage",
     "newRoutingRule": "Nouvelle règle de routage",
     "saveRule": "Enregistrer la règle",

@@ -1,4 +1,4 @@
-import { type ChangeEvent, type DragEvent, useCallback, useEffect, useState } from 'react';
+import { type ChangeEvent, type DragEvent, useCallback, useEffect, useId, useState } from 'react';
 import { FileCode, Globe, Image, Mail, Palette, RefreshCcw, Save } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { sanitizeImageSrc } from '../../lib/safeImageSrc';
@@ -87,6 +87,7 @@ const normalizeHex = (value: string) => {
 };
 
 type UploadDropzoneProps = {
+  testId: string;
   title: string;
   description: string;
   helper?: string;
@@ -100,6 +101,7 @@ type UploadDropzoneProps = {
 };
 
 function UploadDropzone({
+  testId,
   title,
   description,
   helper,
@@ -112,6 +114,7 @@ function UploadDropzone({
   onFileSelect
 }: UploadDropzoneProps) {
   const { t } = useTranslation('settings');
+  const titleId = useId();
   const [isDragging, setIsDragging] = useState(false);
   const safePreview = sanitizeImageSrc(preview);
 
@@ -167,12 +170,19 @@ function UploadDropzone({
           )}
         </div>
         <div className="space-y-1">
-          <p className="text-sm font-medium">{title}</p>
+          <p id={titleId} className="text-sm font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">{description}</p>
           {fileName ? <p className="text-xs text-muted-foreground">{t('brandingEditor.selectedFile', { fileName })}</p> : null}
         </div>
-        <label className="ml-auto inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium transition hover:bg-muted">
-          <input type="file" accept={accept} className="hidden" onChange={handleChange} />
+        <label className="ml-auto inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+          <input
+            type="file"
+            accept={accept}
+            className="sr-only"
+            aria-describedby={titleId}
+            data-testid={testId}
+            onChange={handleChange}
+          />
           {t('common:actions.upload')}
         </label>
       </div>
@@ -486,6 +496,7 @@ export default function BrandingEditor({ organizationId, onDirty, onSave }: Bran
             </div>
             <div className="grid gap-4 lg:grid-cols-2">
               <UploadDropzone
+                testId="branding-upload-logoLight"
                 title={t('brandingEditor.lightLogo')}
                 description={t('brandingEditor.lightLogoDescription')}
                 helper={t('brandingEditor.logoHelp')}
@@ -495,6 +506,7 @@ export default function BrandingEditor({ organizationId, onDirty, onSave }: Bran
                 onFileSelect={file => handleFileSelect('logoLight', file)}
               />
               <UploadDropzone
+                testId="branding-upload-logoDark"
                 title={t('brandingEditor.darkLogo')}
                 description={t('brandingEditor.darkLogoDescription')}
                 helper={t('brandingEditor.logoHelp')}
@@ -513,6 +525,7 @@ export default function BrandingEditor({ organizationId, onDirty, onSave }: Bran
               {t('brandingEditor.favicon')}
             </div>
             <UploadDropzone
+              testId="branding-upload-favicon"
               title={t('brandingEditor.browserIcon')}
               description={t('brandingEditor.browserIconDescription')}
               helper={t('brandingEditor.browserIconHelp')}

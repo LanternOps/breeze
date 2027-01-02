@@ -93,7 +93,8 @@ const UNLISTED_PAGES: readonly PaletteView[] = [
 /** Tabs and views with an address of their own inside a page. A page's first tab is the page itself. */
 const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/devices/unassigned', href: '/devices/unassigned#deploy-keys', name: 'Deploy keys', labelKey: 'devices:unassignedDevices.tabs.deployKeys', keywords: ['deploy key', 'image key', 'image-key settings', 'golden image'], requiresPartnerWideAdmin: true },
-  { parent: '/agreements/templates', href: '/agreements/signed', name: 'Signed agreements', labelKey: 'billing:agreements.tabs.signed', keywords: ['signature', 'awaiting signature'] },
+  { parent: '/agreements/templates', href: '/agreements/signed', name: 'Signed agreements', labelKey: 'billing:agreements.tabs.signed', keywords: ['signature'] },
+  { parent: '/agreements/templates', href: '/agreements/signed#status=pending', name: 'Awaiting signature', labelKey: 'billing:agreements.signedPage.filter.pending', keywords: ['pending agreements', 'unsigned agreements'] },
   { parent: '/contracts', href: '/contracts#tab=currency-mismatches', name: 'Currency mismatches', labelKey: 'billing:contracts.currencyMismatches.title', keywords: ['currency report'] },
   // Patches
   { parent: '/patches', href: '/patches#patches', name: 'Patches', labelKey: 'patches:patchesPage.tabs.patches', keywords: ['patch list', 'approve patches', 'patch approval'], generic: true },
@@ -168,6 +169,8 @@ const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/integrations', href: '/integrations#accounting', name: 'Accounting', labelKey: 'integrations:integrationsPage.accounting', keywords: ['quickbooks', 'xero', 'bookkeeping'], partnerScopeOnly: true, requiredPermission: { resource: 'accounting', action: 'read' }, refusesLimitedPartnerUser: true },
   { parent: '/integrations', href: '/integrations#stripe', name: 'Payments', labelKey: 'integrations:integrationsPage.payments', keywords: ['stripe', 'online payments', 'card payments'], generic: true, partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
   { parent: '/integrations', href: '/integrations#webhooks', name: 'Webhooks', labelKey: 'integrations:integrationsPage.webhooks', keywords: ['webhook', 'outgoing webhook', 'http callback'], requiredPermission: { resource: 'webhooks', action: 'read' } },
+  // Settings → Partner. Its tabs come from the tab registry; this is a card of the Security tab.
+  { parent: '/settings/partner', href: '/settings/partner#approval-security', name: 'Approval Security', labelKey: 'settings:orgApprovalSecurityTab.title', keywords: ['step-up', 'approval mfa', 'approver device', 'assurance level'], requiredPermission: { resource: 'users', action: 'read' } },
   // Settings → Ticketing. The Templates tab is the catalogue's own entry.
   { parent: '/settings/ticketing', href: '/settings/ticketing#statuses', name: 'Statuses', labelKey: 'settings:ticketingSettingsTabs.statuses', keywords: ['ticket statuses', 'ticket status'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },
   { parent: '/settings/ticketing', href: '/settings/ticketing#priorities', name: 'Priorities & SLAs', labelKey: 'settings:ticketingSettingsTabs.prioritiesSLAs', keywords: ['sla', 'ticket sla', 'priorities', 'response time', 'business hours'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },

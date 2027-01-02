@@ -47,7 +47,7 @@ describe('DeviceAnomaliesPanel', () => {
     fetchWithAuthMock.mockImplementation((input) => {
       const url = String(input);
       if (url === '/config/ml-feature-flags') return Promise.resolve(flagsResponse);
-      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=25') {
+      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=26') {
         return Promise.resolve(makeJsonResponse({ data: [episode('episode-1')], focusedEpisodeId: null }));
       }
       return Promise.resolve(makeJsonResponse({ error: `unexpected ${url}` }, false, 404));
@@ -66,9 +66,9 @@ describe('DeviceAnomaliesPanel', () => {
     fetchWithAuthMock.mockImplementation((input) => {
       const url = String(input);
       if (url === '/config/ml-feature-flags') return Promise.resolve(flagsResponse);
-      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=25') return Promise.resolve(makeJsonResponse({ data: [], focusedEpisodeId: null }));
+      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=26') return Promise.resolve(makeJsonResponse({ data: [], focusedEpisodeId: null }));
       if (url === '/devices/dev-1/anomaly-episodes?status=closed&limit=1') return Promise.resolve(makeJsonResponse({ data: [], focusedEpisodeId: null }));
-      if (url === '/devices/dev-1/anomaly-episodes?status=closed&limit=25') {
+      if (url === '/devices/dev-1/anomaly-episodes?status=closed&limit=26') {
         return Promise.resolve(makeJsonResponse({ data: [episode('episode-2', { status: 'resolved', closeReason: 'cleared', ongoing: false })], focusedEpisodeId: null }));
       }
       return Promise.resolve(makeJsonResponse({ error: `unexpected ${url}` }, false, 404));
@@ -80,11 +80,63 @@ describe('DeviceAnomaliesPanel', () => {
     expect(await screen.findByTestId('anomaly-episode-episode-2')).toBeTruthy();
   });
 
+  describe('the list of each filter', () => {
+    /** Answers each filter with so many anomalies, as many as are asked for. */
+    const answer = (sizes: Partial<Record<'open' | 'closed' | 'all', number>>) => fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/config/ml-feature-flags') return flagsResponse;
+      const query = new URLSearchParams(url.split('?')[1]);
+      const size = Math.min(sizes[query.get('status') as 'open'] ?? 0, Number(query.get('limit')));
+      return makeJsonResponse({ data: Array.from({ length: size }, (_, i) => episode(`${query.get('status')}-${i}`, { ongoing: query.get('status') === 'open' })), focusedEpisodeId: null });
+    });
+
+    it.each([
+      ['Recently closed', 'No anomalies were closed in the last 7 days'],
+      ['All', 'No anomalies recorded for this device'],
+    ])('"%s" without anomalies answers its own question', async (name, sentence) => {
+      answer({});
+      render(<DeviceAnomaliesPanel deviceId="dev-1" />);
+      await screen.findByText('No open anomalies');
+      expect(screen.getByText('Recent metric rollups are within baseline.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(await screen.findByText(sentence)).toBeInTheDocument();
+      expect(screen.queryByText('No open anomalies')).toBeNull();
+      expect(screen.queryByText('Recent metric rollups are within baseline.')).toBeNull();
+    });
+
+    it('says that older anomalies are left out, and says nothing when all are shown', async () => {
+      answer({ open: 25, all: 40 });
+      render(<DeviceAnomaliesPanel deviceId="dev-1" />);
+      await waitFor(() => expect(screen.getAllByTestId(/^anomaly-episode-open-\d+$/)).toHaveLength(25));
+      expect(screen.queryByText(/There are more/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'All' }));
+      expect(await screen.findByText('The newest 25 anomalies are shown. There are more.')).toBeInTheDocument();
+      expect(screen.getAllByTestId(/^anomaly-episode-all-\d+$/)).toHaveLength(25);
+    });
+
+    it('does not draw the late answer of the list before', async () => {
+      let late: (r: Response) => void = () => {};
+      fetchWithAuthMock.mockImplementation((input) => {
+        const url = String(input);
+        if (url === '/config/ml-feature-flags') return Promise.resolve(flagsResponse);
+        if (url.includes('status=open')) return new Promise<Response>((resolve) => { late = resolve; });
+        return Promise.resolve(makeJsonResponse({ data: [episode('linked')], focusedEpisodeId: 'linked' }));
+      });
+      const { rerender } = render(<DeviceAnomaliesPanel deviceId="dev-1" />);
+      await waitFor(() => expect(fetchWithAuthMock.mock.calls.some(([url]) => String(url).includes('status=open'))).toBe(true));
+      rerender(<DeviceAnomaliesPanel deviceId="dev-1" focusedAnomalyId="linked" />);
+      await screen.findByTestId('anomaly-episode-linked');
+      await act(async () => late(makeJsonResponse({ data: [episode('old')], focusedEpisodeId: null })));
+      expect(screen.getByTestId('anomaly-episode-linked')).toBeInTheDocument();
+      expect(screen.queryByTestId('anomaly-episode-old')).toBeNull();
+    });
+  });
+
   it('empty state offers a "show recently closed" link when closed episodes exist', async () => {
     fetchWithAuthMock.mockImplementation((input) => {
       const url = String(input);
       if (url === '/config/ml-feature-flags') return Promise.resolve(flagsResponse);
-      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=25') return Promise.resolve(makeJsonResponse({ data: [], focusedEpisodeId: null }));
+      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=26') return Promise.resolve(makeJsonResponse({ data: [], focusedEpisodeId: null }));
       // "Recently closed" = W02's status=closed (resolved/dismissed in the last 7 days).
       if (url === '/devices/dev-1/anomaly-episodes?status=closed&limit=1') return Promise.resolve(makeJsonResponse({ data: [episode('episode-3', { status: 'resolved', closeReason: 'cleared', ongoing: false })], focusedEpisodeId: null }));
       return Promise.resolve(makeJsonResponse({ error: `unexpected ${url}` }, false, 404));
@@ -161,12 +213,14 @@ describe('DeviceAnomaliesPanel', () => {
     expect(legacy.textContent).toContain('97.0%');
     expect(legacy.textContent).not.toContain('91.0%');
     expect(within(legacy).queryByRole('button')).toBeNull(); // read-only
+    // The detection is there, so no sentence may say that there is none.
+    expect(screen.queryByText(/^No anomalies|^No open/)).toBeNull();
   });
 
   it('polls every 60 s while an open episode is shown and the tab is visible; stops when hidden and on unmount (A9)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     setVisibility('visible');
-    const listUrl = '/devices/dev-1/anomaly-episodes?status=open&limit=25';
+    const listUrl = '/devices/dev-1/anomaly-episodes?status=open&limit=26';
     try {
       fetchWithAuthMock.mockImplementation((input) => {
         const url = String(input);
@@ -201,7 +255,7 @@ describe('DeviceAnomaliesPanel', () => {
 
   it('does not poll when no open episode is shown (A9)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const listUrl = '/devices/dev-1/anomaly-episodes?status=open&limit=25';
+    const listUrl = '/devices/dev-1/anomaly-episodes?status=open&limit=26';
     try {
       fetchWithAuthMock.mockImplementation((input) => {
         const url = String(input);
@@ -219,11 +273,11 @@ describe('DeviceAnomaliesPanel', () => {
     }
   });
 
-  it('compact mode caps at 3 open episodes and fetches limit=3', async () => {
+  it('compact mode caps at 3 open episodes and says that there are more', async () => {
     fetchWithAuthMock.mockImplementation((input) => {
       const url = String(input);
       if (url === '/config/ml-feature-flags') return Promise.resolve(flagsResponse);
-      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=3') {
+      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=4') {
         return Promise.resolve(makeJsonResponse({ data: [episode('e1'), episode('e2'), episode('e3'), episode('e4')], focusedEpisodeId: null }));
       }
       return Promise.resolve(makeJsonResponse({ error: `unexpected ${url}` }, false, 404));
@@ -232,6 +286,7 @@ describe('DeviceAnomaliesPanel', () => {
     render(<DeviceAnomaliesPanel deviceId="dev-1" compact />);
     await screen.findByTestId('anomaly-episode-e1');
     expect(screen.queryByTestId('anomaly-episode-e4')).toBeNull();
+    expect(screen.getByText('The newest 3 anomalies are shown. There are more.')).toBeInTheDocument();
   });
 
   it('disabled state shows no episodes and skips the fetch', async () => {
@@ -259,7 +314,7 @@ describe('DeviceAnomaliesPanel', () => {
     fetchWithAuthMock.mockImplementation((input, init) => {
       const url = String(input);
       if (url === '/config/ml-feature-flags') return Promise.resolve(flagsResponse);
-      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=25') return Promise.resolve(makeJsonResponse({ data: [episode('episode-1')], focusedEpisodeId: null }));
+      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=26') return Promise.resolve(makeJsonResponse({ data: [episode('episode-1')], focusedEpisodeId: null }));
       if (url === '/devices/dev-1/anomaly-episodes?status=closed&limit=1') return Promise.resolve(makeJsonResponse({ data: [], focusedEpisodeId: null }));
       if (url === '/devices/dev-1/anomaly-episodes/episode-1' && init?.method === 'PATCH') {
         return Promise.resolve(makeJsonResponse({
@@ -274,12 +329,31 @@ describe('DeviceAnomaliesPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^resolve$/i }));
     await waitFor(() => expect(screen.queryByTestId('anomaly-episode-episode-1')).toBeNull());
   });
+  it('brings the next older episode when one leaves a list that was cut', async () => {
+    let resolved = false;
+    const rows = Array.from({ length: 26 }, (_, i) => episode(`e${i}`));
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/config/ml-feature-flags') return flagsResponse;
+      if (init?.method === 'PATCH') {
+        resolved = true;
+        return makeJsonResponse({ data: { ...rows[0], status: 'resolved', closeReason: 'user', ongoing: false }, meta: { alertId: null, alertResolved: false, labelledMembers: 1 } });
+      }
+      return makeJsonResponse({ data: resolved ? rows.slice(1) : rows, focusedEpisodeId: null });
+    });
+    render(<DeviceAnomaliesPanel deviceId="dev-1" />);
+    await screen.findByText('The newest 25 anomalies are shown. There are more.');
+    fireEvent.click(screen.getAllByRole('button', { name: /^resolve$/i })[0]!);
+    expect(await screen.findByTestId('anomaly-episode-e25')).toBeInTheDocument();
+    expect(screen.queryByTestId('anomaly-episode-e0')).toBeNull();
+    expect(screen.queryByText(/There are more/)).toBeNull();
+  });
+
   it('refetches the list when a card action returns 409 (episode already closed elsewhere)', async () => {
     let listCalls = 0;
     fetchWithAuthMock.mockImplementation((input, init) => {
       const url = String(input);
       if (url === '/config/ml-feature-flags') return Promise.resolve(flagsResponse);
-      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=25') {
+      if (url === '/devices/dev-1/anomaly-episodes?status=open&limit=26') {
         listCalls += 1;
         // First load shows the episode; after the 409 the server no longer lists it.
         return Promise.resolve(makeJsonResponse({ data: listCalls === 1 ? [episode('episode-1')] : [], focusedEpisodeId: null }));

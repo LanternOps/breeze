@@ -15,8 +15,8 @@ Migrating custom fields in bulk from another RMM? See [Migrating to Breeze](/mig
 
 Custom Fields has two layers:
 
-1. **Field definitions** -- created via the `/api/v1/custom-fields` endpoints. A definition declares the field's name, key, data type, validation options, and which device types it applies to. Definitions are scoped to either an organisation or a partner, and a `fieldKey` is unique **per owner** -- see [Uniqueness and shadowing](#uniqueness-and-shadowing).
-2. **Field values** -- stored in a dedicated `device_custom_field_values` table, one row per device/definition pair, and validated against the definition's declared type on every write. The `custom_fields` JSONB column on the device record is maintained as a trigger-rebuilt projection of that table (plus any pre-existing key that doesn't match the enforced `field_key` pattern, preserved as-is) for backward compatibility -- every existing reader of `devices.custom_fields` keeps working unchanged. Values are set by patching the device via `PATCH /api/v1/devices/:id` with a `customFields` key-value map. Values are merged with any existing custom fields on the device rather than replacing them.
+1. **Field definitions** -- created on **Settings → Custom Fields** or via the `/api/v1/custom-fields` endpoints. A definition declares the field's name, key, data type, validation options, and which device types it applies to. Definitions are scoped to either an organisation or a partner, and a `fieldKey` is unique **per owner** -- see [Uniqueness and shadowing](#uniqueness-and-shadowing).
+2. **Field values** -- stored in a dedicated `device_custom_field_values` table, one row per device/definition pair, and validated against the definition's declared type on every write. The `custom_fields` JSONB column on the device record is maintained as a trigger-rebuilt projection of that table (plus any pre-existing key that doesn't match the enforced `field_key` pattern, preserved as-is) for backward compatibility -- every existing reader of `devices.custom_fields` keeps working unchanged. Values are set on the **Custom Fields** card of the device's **Details** tab, or by patching the device via `PATCH /api/v1/devices/:id` with a `customFields` key-value map. Values are merged with any existing custom fields on the device rather than replacing them.
 
 ---
 
@@ -28,7 +28,7 @@ Every field definition has a `type` that controls what values are accepted:
 |---|---|---|
 | `text` | Free-form string up to 10,000 characters | `"Rack A, Shelf 3"` |
 | `number` | Numeric value (integer or decimal) | `42` |
-| `boolean` | True or false | `true` |
+| `boolean` (**Yes/No** in the console) | True or false | `true` |
 | `dropdown` | One of a predefined list of choices | `"Finance"` |
 | `date` | Date string | `"2026-06-15"` |
 
@@ -40,15 +40,15 @@ When creating a field definition you can supply an `options` object to constrain
 
 | Option | Applies to | Description |
 |---|---|---|
-| `choices` | `dropdown` | Array of allowed string values. Example: `["Finance", "Engineering", "Sales"]` |
+| `choices` | `dropdown` | Array of at most 200 allowed values, each a string or a `{ "label", "value" }` pair. The value is what is stored. Example: `["Finance", "Engineering", "Sales"]` |
 | `min` | `number` | Minimum numeric value |
 | `max` | `number` | Maximum numeric value |
 | `minLength` | `text` | Minimum number of characters |
 | `maxLength` | `text` | Maximum number of characters |
 | `pattern` | `text` | Regular expression that text values must match. It matches anywhere in the value: use `^` and `$` for the whole value. Lookaround and backreferences are not supported. A new pattern has at most 500 characters and repeat counts of at most 255. |
-| `placeholder` | `text`, `number`, `date` | Placeholder hint displayed in the UI |
+| `placeholder` | `text`, `number`, `date` | Hint text stored with the field. The console does not show it. |
 
-You can also set a `defaultValue` on the definition. If a device does not have an explicit value for the field, the default is used. Setting `required: true` means that a value cannot be cleared; a device that has no value yet is not blocked.
+You can also set a `defaultValue` on the definition. If a device has no value for the field, its **Details** tab shows the default. The default is not stored on the device, so filters, list columns and the API do not return it. It can be set through the API only. Setting `required: true` means that a value cannot be cleared; a device that has no value yet is not blocked.
 
 The options and `required` are checked each time a value is written: on the device page, through the API, by an import, and by a script. A value stored before the rule existed stays valid until it is changed. A stored pattern that cannot be checked refuses nothing.
 
@@ -62,7 +62,7 @@ An import of definitions answers a row whose options cannot be saved (such a pat
 
 ## Uniqueness and shadowing
 
-Two rules keep a `fieldKey` unambiguous, both enforced in the database and returned as `409` -- both predate this page's bulk importer and are what the importer relies on rather than re-implementing, since a mismatched key is otherwise silently ambiguous data corruption:
+Two rules keep a `fieldKey` unambiguous, both enforced in the database and returned as `409`. The importer follows the same rules:
 
 - **`fieldKey` is unique per owner.** Two definitions cannot share a key on the same axis (two organisation-owned fields, or two partner-wide fields). Creating a duplicate returns `409 { code: "field-key-duplicate" }`.
 - **An organisation-owned key cannot shadow an all-organisations key, or vice versa.** If `asset_tag` already exists as a partner-wide field, no organisation under that partner can also define an organisation-owned `asset_tag` (and the reverse). Creating a shadowing definition returns `409 { code: "field-key-shadowed" }`.
@@ -79,8 +79,8 @@ When `deviceTypes` is omitted or set to `null`, the field applies to all device 
 
 ```json
 {
-  "name": "BitLocker Recovery Key",
-  "fieldKey": "bitlocker_recovery_key",
+  "name": "TPM Version",
+  "fieldKey": "tpm_version",
   "type": "text",
   "deviceTypes": ["windows"]
 }
@@ -95,10 +95,10 @@ Field definitions are scoped to one of:
 | Scope | Who can create | Visibility |
 |---|---|---|
 | **Organisation** | Organisation-scoped users or partner users with access to the organisation | Visible only within that organisation |
-| **Partner** | Partner-scoped users | Visible to the partner and all organisations the partner can access |
+| **Partner** | Partner-scoped users with access to all organisations of the partner | Visible to the partner and all its organisations |
 
 <Aside type="caution">
-  You must provide either `orgId` or `partnerId` when creating a field -- not both. The API returns a `400` error if both are supplied. For organisation-scoped users the `orgId` is automatically inferred from the authentication context.
+  Supply `orgId` or `partnerId` when creating a field, not both. The API returns a `400` error if both are supplied. For organisation-scoped users the `orgId` is automatically inferred from the authentication context. For partner-scoped users a request without `orgId` creates a partner-wide field, for all organisations. Add `"ownerScope": "organization"` to have the API refuse a request that names no organisation.
 </Aside>
 
 ### Access rules
@@ -107,11 +107,31 @@ Field definitions are scoped to one of:
 - **Partner users** see definitions scoped to their partner plus definitions scoped to any organisation they can access.
 - **System-scoped users** see all definitions.
 
-Editing and deleting a definition requires ownership: organisation users can only modify definitions belonging to their organisation, and partner users can only modify definitions belonging to their partner.
+Creating, editing and deleting a definition needs `devices:write` and a session signed in with MFA, and is refused to users who are limited to some sites. Organisation users can modify only the definitions of their own organisation. Partner users can modify the definitions of any organisation they can access; partner-wide definitions need access to all organisations of the partner.
 
 ---
 
 ## Creating a field definition
+
+In the console:
+
+<Steps>
+
+1. Open **Settings → Custom Fields** and choose **Add Custom Field**.
+
+2. Enter the **Display Name**. The **Field Key** is filled in from it; you can change it now, but not after creation.
+
+3. Partner users choose under **Applies to** whether the field is for **All organizations (partner-wide)** or for one organization only.
+
+4. Pick the **Field Type**, which cannot be changed later either. A **Dropdown** needs at least two choices, each with a label and a value.
+
+5. Optionally set the limits of the type, **Device Types**, **Required field** and **Allow scripts to write this field**, then choose **Create Field**.
+
+</Steps>
+
+To change a field later, choose **Edit** in its row and then **Save Changes**.
+
+Through the API:
 
 <Steps>
 
@@ -171,7 +191,9 @@ curl -X POST /api/v1/custom-fields \
 
 ## Setting values on devices
 
-Values are set by sending a `PATCH` request to the device endpoint with a `customFields` object whose keys correspond to field keys. The request/response shape is unchanged from before this feature's normalized storage landed: you still read and write the same `customFields` object on the device record -- see [Database schema](#database-schema) for where it's actually stored now.
+Open the device, go to the **Details** tab, and choose the pencil next to the field on the **Custom Fields** card. Save with the check mark. The card lists the fields that apply to the device's operating system, and is there only when at least one does.
+
+Through the API, values are set by sending a `PATCH` request to the device endpoint with a `customFields` object whose keys correspond to field keys. See [Database schema](#database-schema) for where they are stored.
 
 ```bash
 curl -X PATCH /api/v1/devices/<device-id> \
@@ -209,9 +231,7 @@ Each value must first match the Zod wire schema (`string`, `number`, `boolean`, 
 
 This applies to both `PATCH /api/v1/devices/:id` and `PATCH /api/v1/devices/:id/custom-fields`, and to [script write-back](#writing-custom-fields-from-a-script) (whose own rejection reasons are listed separately, below).
 
-<Aside type="caution">
-  A caller that previously stored free-form strings under a `number` or `dropdown` field, or wrote a key with no matching definition at all, now gets a `400` on that write. Existing stored values are untouched -- this only affects new writes.
-</Aside>
+API keys use `PATCH /api/v1/devices/:id/custom-fields` with the `devices:write` scope; its body is the key-value map itself, without the `customFields` wrapper. `PATCH /api/v1/devices/:id` takes only a signed-in session.
 
 ---
 
@@ -220,7 +240,7 @@ This applies to both `PATCH /api/v1/devices/:id` and `PATCH /api/v1/devices/:id/
 A script running on a device can set that device's own custom fields directly from its output — no API key, no device UUID, and no extra network call. This is the equivalent of Ninja-Property-Set for Breeze.
 
 <Aside type="caution">
-  **This is not a secrets channel.** The write-back marker rides the script's stdout, and stdout is persisted to the execution record where any user with `scripts:read` can see it. The value is also visible on the device record afterward. Never write a password, API key, or other secret through this feature — use a [secret variable](/features/scripts/#secret-variables-in-scripts) instead.
+  **This is not a secrets channel.** The value is visible on the device record, and a marker line that the agent cannot use stays in the script's saved output, where any user with `scripts:read` can see it. Never write a password, API key, or other secret through this feature — use a [secret variable](/features/scripts/#secret-variables-in-scripts) instead.
 </Aside>
 
 ### Enabling it on a field
@@ -267,15 +287,15 @@ Each value is validated and coerced against the target field's declared `type`, 
 |---|---|
 | `text` | Coerced to a string; rejected if it exceeds the field's `maxLength` or fails its `pattern` |
 | `number` | Coerced to a number; rejected if it falls outside `min`/`max` |
-| `boolean` | Accepts `true`/`false` (JSON booleans) |
+| `boolean` | Accepts `true`/`false`, as JSON booleans or as text |
 | `dropdown` | The value must be one of the field's declared `options.choices` |
-| `date` | Must parse as a valid date string |
+| `date` | Must parse as a valid date string; only the date is stored, without the time |
 
 A value that fails coercion or validation is rejected for that key only — it does not fail the rest of the marker or the script run itself.
 
 ### Reading the result
 
-Every execution that emitted at least one marker gets a `customFieldResult` summary (`{ applied: string[], rejected: [{ key, reason }] }`), visible in the execution's detail view in the web UI and via `GET /scripts/executions/:executionId`. `rejected[].reason` is one of:
+Every execution that emitted at least one marker gets a `customFieldResult` summary (`{ applied: string[], rejected: [{ key, reason }] }`), visible under **Custom field writes** in the execution's detail view in the web UI and via `GET /scripts/executions/:executionId`. `rejected[].reason` is one of:
 
 | Reason | Meaning |
 |---|---|
@@ -283,26 +303,27 @@ Every execution that emitted at least one marker gets a `customFieldResult` summ
 | `not_script_writable` | The field exists but `scriptWrite` is off |
 | `not_applicable_to_device` | The field's `deviceTypes` excludes this device |
 | `invalid_type` / `out_of_range` / `not_a_choice` / `too_long` / `too_short` / `pattern_mismatch` / `required` / `invalid_date` | The value failed type coercion or validation — see the table above |
-| `marker_unparseable` | The marker line's JSON could not be parsed — see the sanitizer caveat below |
+| `marker_unparseable` | The marker line's JSON could not be parsed |
 | `too_many_lines` / `too_many_keys` / `marker_too_large` | The marker exceeded the script's per-run limits (20 marker lines, 50 keys, 8 KB of marker JSON) |
 | `forbidden_key` | The key was `__proto__`, `constructor`, or `prototype` |
 
 A silently-rejected write is exactly the failure this summary exists to prevent — check it whenever a value you expected doesn't show up on the device.
 
-<Aside type="caution">
-  **Sanitizer interaction.** Script output is scanned for likely secrets before being stored (see [Output sanitization](/features/scripts/#output-sanitization)) — a marker whose JSON happens to contain a key like `token`, `secret`, or `password` gets rewritten (`key=[REDACTED]`) before the server ever sees it, which breaks the JSON and surfaces as `marker_unparseable`. Avoid field keys and values that look secret-shaped.
+<Aside type="note">
+  **Marker lines and the saved output.** The agent takes the marker lines it can use out of the output, so they do not appear in the saved output. It does this before the output is scanned for likely secrets (see [Output sanitization](/features/scripts/#output-sanitization)). A marker line it cannot use stays in the output.
 </Aside>
 
 To read a custom field value back into a script as an input, bind a script parameter with source **From a device custom field** — see [Parameter sources](/features/scripts/#parameter-sources).
 
 ### Filtering and columns on the device list
 
-Since v0.117.0 custom fields are available on the fleet-wide device views, not only on a device's detail page:
+Custom fields are also available in the device list on the **Devices & Assets** page:
 
-- **Advanced filter** -- custom fields appear in the device filter's field picker under their display names, so you can build a condition such as "Asset owner equals Finance". To keep that filter, open the **Groups** menu on the Devices list and select **Save as group**; this saves it as a dynamic device group whose membership re-evaluates from the rule. See [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group). Before v0.117.0 a custom field could only be filtered by hand-editing the filter.
-- **Device list column** -- each custom field can be added as a column from the device list's column picker. Custom-field columns are off by default.
+- **Filter** -- custom fields appear under **Add filter** and in the **Advanced** filter under their display names, so you can build a condition such as "Asset owner equals Finance". To keep that filter, open the **Groups** menu above the list and select **Save as group…**; this saves it as a dynamic device group whose membership re-evaluates from the rule. See [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group).
+- **Device list column** -- each custom field can be added as a column with the **Columns** button. Custom-field columns are off by default.
+- **CSV export** -- **Export CSV** includes the custom-field columns that are shown in the list.
 
-Custom fields are not yet available as fields in the ad-hoc report builder or the device CSV export.
+Custom fields are not available as fields in the ad-hoc report builder.
 
 ---
 
@@ -310,16 +331,12 @@ Custom fields are not yet available as fields in the ad-hoc report builder or th
 
 ### Listing field definitions
 
-`GET /api/v1/custom-fields` returns all field definitions visible to the authenticated user. Query parameters:
+`GET /api/v1/custom-fields` returns all field definitions visible to the authenticated user in one response, sorted by name. Query parameters:
 
 | Parameter | Type | Description |
 |---|---|---|
 | `type` | string | Filter by field type (`text`, `number`, `boolean`, `dropdown`, `date`) |
-| `orgId` | UUID | Filter to a specific organisation (must be accessible) |
-| `deviceType` | string | Filter definitions applicable to a device type (`windows`, `macos`, `linux`) |
 | `search` | string | Case-insensitive search across field `name` and `fieldKey` |
-| `page` | number | Page number (default: 1) |
-| `limit` | number | Results per page (default: 50, max: 100) |
 
 ```bash
 curl "/api/v1/custom-fields?type=dropdown&search=department" \
@@ -328,13 +345,13 @@ curl "/api/v1/custom-fields?type=dropdown&search=department" \
 
 ### Filtering devices by custom field values
 
-Device list queries (`GET /api/v1/devices`) do not directly filter by custom field values in query parameters. To find devices with specific custom field values, retrieve the device list and filter client-side, or -- if you have direct database access -- query `device_custom_field_values` (see [Database schema](#database-schema)) rather than the device's `custom_fields` JSONB projection; the normalized table carries an `(org_id, field_key, value_text)` index and is the source of truth.
+Device list queries (`GET /api/v1/devices`) do not directly filter by custom field values in query parameters. To find devices with specific custom field values, use **Add filter** on the **Devices & Assets** page, send the same filter to `POST /api/v1/devices/query` (field `custom.<field key>`), or -- if you have direct database access -- query `device_custom_field_values` (see [Database schema](#database-schema)) rather than the device's `custom_fields` JSONB projection; the normalized table carries an `(org_id, field_key, value_text)` index and is the source of truth.
 
 ---
 
 ## Updating a field definition
 
-Use `PATCH /api/v1/custom-fields/:id` to update a definition. You can change `name`, `options`, `required`, `defaultValue`, and `deviceTypes`. The `fieldKey` and `type` are immutable after creation.
+Use `PATCH /api/v1/custom-fields/:id` to update a definition. You can change `name`, `options`, `required`, `scriptWrite`, `defaultValue`, and `deviceTypes`. `options` is replaced as a whole. The `fieldKey` and `type` are immutable after creation.
 
 ```bash
 curl -X PATCH /api/v1/custom-fields/<field-id> \
@@ -355,7 +372,9 @@ curl -X PATCH /api/v1/custom-fields/<field-id> \
 
 ## Deleting a field definition
 
-`DELETE /api/v1/custom-fields/:id` removes the definition **and cascades to every stored value under it** -- a value can never outlive its definition, since the value table's foreign key is `ON DELETE CASCADE`. The device's `customFields` projection updates in the same transaction. This is different from earlier behaviour, where a deleted definition left its values orphaned in the device's JSONB; deletion is now destructive of the data, not just the schema, so treat it accordingly.
+On **Settings → Custom Fields**, choose **Delete** in the field's row and confirm with **Delete Field**. This removes the field and every value stored in it on devices.
+
+`DELETE /api/v1/custom-fields/:id` removes the definition **and cascades to every stored value under it** -- a value can never outlive its definition, since the value table's foreign key is `ON DELETE CASCADE`. The device's `customFields` projection updates in the same transaction. There is no undo.
 
 ```bash
 curl -X DELETE /api/v1/custom-fields/<field-id> \
@@ -374,17 +393,17 @@ All mutating operations on custom field definitions are recorded in the audit lo
 | `custom_field.update` | A field definition is modified (logs which fields changed) |
 | `custom_field.delete` | A field definition is deleted |
 
-Device-level custom field value changes are logged under the `device.update` audit action when the device is patched.
+Device-level custom field value changes are logged under the `device.update` audit action when the device is patched, and under `device.custom_field.update` when they come through `PATCH /api/v1/devices/:id/custom-fields`.
 
 ---
 
 ## Values in exports and the partner API
 
-Custom field values now appear in the tenant GDPR export (each value's `field_key` and stored value land in the export archive), and the partner configuration API returns **one record per datum**. Previously, if an organisation-owned and an all-organisations definition happened to share a `fieldKey` -- an anti-shadowing gap now closed, see [Uniqueness and shadowing](#uniqueness-and-shadowing) -- the same value could be exported twice. Both fixes follow from the same underlying change: values are read from `device_custom_field_values` (one row is one datum) rather than from the device's JSONB, which had no way to distinguish "one value" from "one value counted twice."
+Custom field values appear in the tenant GDPR export (each value's `field_key` and stored value land in the export archive), and the partner configuration API returns **one record per datum**. Both read `device_custom_field_values`, where one row is one datum.
 
 ## The `warranty` mapping target
 
-The **Import from another RMM** wizard (see [Migrating to Breeze](/migration/overview/#alongside-this-phase-backfill-custom-fields-from-the-incumbent)) can map a source column onto `warranty` instead of a custom field. This is not a custom field at all -- it writes `device_warranty`'s start date, end date, and manufacturer directly, and drives the warranty-expiry alerting the rest of the platform already has. A mapped warranty value is **never applied over data a manufacturer API lookup already supplied** unless the operator explicitly opts in to overriding it on that import; provider-sourced warranty data is treated as more authoritative than a bulk import by default.
+The **Import from another RMM** wizard (see [Migrating to Breeze](/migration/overview/#alongside-this-phase-backfill-custom-fields-from-the-incumbent)) can map a source column onto `warranty` instead of a custom field. This is not a custom field at all -- it writes `device_warranty`'s start date, end date, and manufacturer directly, and drives the warranty-expiry alerting the rest of the platform already has. A mapped warranty value is **never applied over data a manufacturer API lookup already supplied** unless you tick **Override manufacturer-provided warranty data** on that import; provider-sourced warranty data is treated as more authoritative than a bulk import by default.
 
 ---
 
@@ -396,7 +415,7 @@ All endpoints require authentication and an appropriate scope (`organization`, `
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/v1/custom-fields` | List field definitions (paginated, filterable) |
+| `GET` | `/api/v1/custom-fields` | List field definitions (filter with `type` and `search`) |
 | `GET` | `/api/v1/custom-fields/:id` | Get a single field definition |
 | `POST` | `/api/v1/custom-fields` | Create a new field definition |
 | `PATCH` | `/api/v1/custom-fields/:id` | Update a field definition |
@@ -407,6 +426,8 @@ All endpoints require authentication and an appropriate scope (`organization`, `
 | Method | Path | Description |
 |---|---|---|
 | `PATCH` | `/api/v1/devices/:id` | Set custom field values (include `customFields` in request body) |
+| `PATCH` | `/api/v1/devices/:id/custom-fields` | Set custom field values; the body is the key-value map. Takes an API key with `devices:write` or a signed-in session |
+| `GET` | `/api/v1/devices/:id/custom-fields` | Returns only the custom field values. Takes an API key with `devices:read` or a signed-in session |
 | `GET` | `/api/v1/devices/:id` | Returns the device with `customFields` in the response |
 | `GET` | `/api/v1/devices` | Lists devices; each includes its `customFields` object |
 
@@ -418,9 +439,11 @@ All endpoints require authentication and an appropriate scope (`organization`, `
   fieldKey: string;      // 1-100 chars, regex: /^[a-z][a-z0-9_]*$/
   type: "text" | "number" | "boolean" | "dropdown" | "date";
   options?: {
-    choices?: string[];  // For dropdown type
+    choices?: (string | { label: string; value: string })[];  // For dropdown type, max 200
     min?: number;        // For number type
     max?: number;        // For number type
+    minLength?: number;  // For text type
+    maxLength?: number;  // For text type
     pattern?: string;    // Regex for text type
     placeholder?: string;
   };
@@ -430,6 +453,7 @@ All endpoints require authentication and an appropriate scope (`organization`, `
   deviceTypes?: ("windows" | "macos" | "linux")[];
   orgId?: string;        // UUID - omit for org-scoped users
   partnerId?: string;    // UUID - omit for partner-scoped users
+  ownerScope?: "organization" | "partner"; // Refuses a request that does not match it
 }
 ```
 
@@ -439,9 +463,11 @@ All endpoints require authentication and an appropriate scope (`organization`, `
 {
   name?: string;         // 1-100 characters
   options?: {
-    choices?: string[];
+    choices?: (string | { label: string; value: string })[];
     min?: number;
     max?: number;
+    minLength?: number;
+    maxLength?: number;
     pattern?: string;
     placeholder?: string;
   };
@@ -466,8 +492,9 @@ Field definitions are stored in the `custom_field_definitions` table:
 | `name` | VARCHAR(100) | Human-readable field name |
 | `field_key` | VARCHAR(100) | Machine-readable key |
 | `type` | ENUM | One of `text`, `number`, `boolean`, `dropdown`, `date` |
-| `options` | JSONB | Validation options (choices, min, max, pattern, placeholder) |
+| `options` | JSONB | Validation options (choices, min, max, minLength, maxLength, pattern, placeholder) |
 | `required` | BOOLEAN | Whether the field is required (default: false) |
+| `script_write` | BOOLEAN | Whether a script may write the field (default: false) |
 | `default_value` | JSONB | Default value for the field |
 | `device_types` | TEXT[] | Array of applicable OS types |
 | `created_at` | TIMESTAMP | Creation timestamp |
@@ -511,4 +538,4 @@ This is expected: `DELETE /api/v1/custom-fields/:id` cascades to every stored va
 
 ### "Custom field not found" on GET/PATCH/DELETE
 
-The field ID must be a valid UUID for a definition that exists and is accessible to your auth scope. Organisation users cannot see or modify partner-scoped definitions. Partner users cannot see or modify definitions belonging to organisations outside their access.
+The field ID must be a valid UUID for a definition that exists and is accessible to your auth scope. Organisation users can see the definitions of their partner but cannot modify them; the API answers `403` with "Access to this custom field denied". Partner users cannot see or modify definitions belonging to organisations outside their access.

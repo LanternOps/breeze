@@ -17,7 +17,7 @@ const search = () => screen.getByTestId('psa-connections-filter-search');
 
 beforeEach(() => {
   window.localStorage.clear();
-  window.history.replaceState(null, '', '/integrations/psa');
+  window.history.replaceState(null, '', '/integrations#psa');
   useAuthStore.setState({ user: { id: 'u1' } as never, preferencesUnread: false });
 });
 
@@ -70,7 +70,7 @@ describe('the list of PSA connections', () => {
   });
 
   it('offers no order over a part of the connections, also not one in the address, and says how many are missing', async () => {
-    window.history.replaceState(null, '', '/integrations/psa#connections.sort=connection.asc');
+    window.history.replaceState(null, '', '/integrations#psa&connections.sort=connection.asc');
     render(<PsaConnectionList connections={CONNECTIONS} total={72} />);
     await psaRow('Service desk');
     expect(screen.getByTestId('psa-connections-cut')).toHaveTextContent('Showing the first 3 of 72 connections');

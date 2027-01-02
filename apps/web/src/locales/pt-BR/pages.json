@@ -80,8 +80,6 @@
     "incidents": "Resposta de segurança",
     "dashboard": "Painel",
     "integrations": "Integrações",
-    "integrationsPsa": "Integrações PSA",
-    "integrationsWebhooks": "Webhooks",
     "login": "Entrar",
     "logs": "Logs",
     "monitoring": "Rede",
@@ -163,8 +161,8 @@
     "settingsWebhooks": "Webhooks",
     "setup": "Configuração inicial",
     "software": "Biblioteca de software",
-    "softwareInventory": "Software",
-    "softwarePolicies": "Software",
+    "softwareInventory": "Inventário de software",
+    "softwarePolicies": "Políticas de software",
     "ticketsDetail": "Chamado",
     "tickets": "Chamados",
     "ticketsNew": "Criar chamado",
@@ -364,6 +362,10 @@
     "search": {
       "label": "Pesquisar configurações",
       "placeholder": "Pesquisar configurações…"
+    },
+    "tabs": {
+      "heading": "Dentro destas páginas",
+      "onPage": "Na página {{page}}"
     },
     "noResults": "Nenhuma configuração corresponde à sua pesquisa.",
     "noResultsAi": "Nenhuma configuração de IA corresponde à sua pesquisa.",

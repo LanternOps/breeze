@@ -10,16 +10,19 @@ import { EntityLink } from "../shared/EntityLink";
 import { FilterSelect } from "../shared/FilterSelect";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { ReadRegion } from "../shared/states";
-import { ADMIN_ISSUES, AdminAccountsTable, type AccountRow, type AdminAuditAnswer, type AdminDevice, type AdminIssue } from "./adminAccounts";
+import { ADMIN_ISSUES, ANY_ADMIN_ISSUE, AdminAccountsTable, type AdminAccount, type AccountRow, type AdminAuditAnswer, type AdminDevice, type AdminIssue } from "./adminAccounts";
 import { readListBody, rowsIn } from "./readListBody";
 import { adminIssueLabel } from "./securityLabels";
 import { useListRead } from "./useListRead";
 
-export type AccountsChoice = AdminIssue | "all";
+export type AccountsChoice = AdminIssue | typeof ANY_ADMIN_ISSUE | "all";
 /** The operating systems the audit can be asked for. */
 export const ACCOUNT_SYSTEMS = ["windows", "macos", "linux"] as const;
 /** The most devices the server gives at once. */
 const DEVICES_AT_ONCE = 100;
+
+const fits = (account: AdminAccount, issue: AccountsChoice) =>
+  issue === "all" || (issue === ANY_ADMIN_ISSUE ? account.issues.length > 0 : account.issues.includes(issue));
 
 /** The accounts that the audit's answer was asked for: it gives whole devices, with every account of theirs. */
 function accountRows(devices: AdminDevice[], issue: AccountsChoice, search: string): AccountRow[] {
@@ -27,16 +30,17 @@ function accountRows(devices: AdminDevice[], issue: AccountsChoice, search: stri
   // A device can stand on two pages when the audit changes between their reads: the later answer counts.
   return [...new Map(devices.map((d) => [d.deviceId, d])).values()].flatMap((d) => {
     const device = <EntityLink kind="device" id={d.deviceId} name={deviceDisplayLabel(d.deviceDisplayName, d.deviceName, d.deviceId)} />;
+    const organization = d.orgId ? { id: d.orgId, name: d.orgName } : undefined;
     const deviceMatches = [d.deviceName, d.deviceDisplayName].some((name) => name?.toLowerCase().includes(term));
     const accounts = d.adminAccounts.filter((account) =>
-      (issue === "all" || account.issues.includes(issue)) && (deviceMatches || account.username.toLowerCase().includes(term)));
-    const rows: AccountRow[] = accounts.map((account, i) => ({ key: `${d.deviceId}-${i}`, account, device }));
+      fits(account, issue) && (deviceMatches || account.username.toLowerCase().includes(term)));
+    const rows: AccountRow[] = accounts.map((account, i) => ({ key: `${d.deviceId}-${i}`, account, device, organization }));
     // A device can send how many administrators it has, or that one has an issue, and not which.
     if (issue === "all") {
       const unnamed = d.totalAdmins - d.adminAccounts.length;
-      return unnamed > 0 && deviceMatches ? [...rows, { key: d.deviceId, account: null, unnamed, device }] : rows;
+      return unnamed > 0 && deviceMatches ? [...rows, { key: d.deviceId, account: null, unnamed, device, organization }] : rows;
     }
-    return d.adminAccounts.some((account) => account.issues.includes(issue)) ? rows : [{ key: d.deviceId, account: null, device }];
+    return d.adminAccounts.some((account) => fits(account, issue)) ? rows : [{ key: d.deviceId, account: null, device, organization }];
   });
 }
 
@@ -108,6 +112,7 @@ export default function AdminAccountsDrawer({ issue, system, search, pages, onCh
             data-testid="admin-accounts-issue"
           >
             <option value="all">{t("securityAdminAuditPage.allAccounts")}</option>
+            <option value={ANY_ADMIN_ISSUE}>{t("securityAdminAuditPage.anyIssue")}</option>
             {ADMIN_ISSUES.map((value) => <option key={value} value={value}>{adminIssueLabel(value, t)}</option>)}
           </FilterSelect>
           <FilterSelect
@@ -129,7 +134,8 @@ export default function AdminAccountsDrawer({ issue, system, search, pages, onCh
               {rows.length === 0
                 ? <EmptyState variant="plain" title={t("securityAdminAuditPage.noAccountMatches")} testId="admin-accounts-none" />
                 : <AdminAccountsTable rows={rows} showDevice />}
-              {pagesRead > 1 || totalPages > 1 ? (
+              {/* "With issues" counts devices and this lists accounts: here is the number again. */}
+              {pagesRead > 1 || totalPages > 1 || (issue === ANY_ADMIN_ISSUE && total > 0) ? (
                 <div className="flex items-center justify-between gap-2 text-sm">
                   <p className="text-muted-foreground" data-testid="admin-accounts-read">
                     {t("securityAdminAuditPage.devicesRead", { read: formatNumber(devicesRead), total: formatNumber(total) })}

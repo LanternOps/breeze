@@ -89,17 +89,17 @@ Configure forwarding for one organization in **Organizations → (organization) 
 
 ## Partner-Wide Configuration
 
-At the partner level, a dedicated **Event Logs** tab lets the MSP configure forwarding once and apply it across all child organizations. The toggle is labeled **Enable centralized event log shipping**. When the partner enables it and fills in the endpoint URL, index prefix, and credentials, every child organization ships its event logs to that single configured destination.
+At the partner level, a dedicated **Event Logs** tab lets the MSP configure forwarding once and apply it across all child organizations. The toggle is labeled **Forward the event logs of every organization**. When the partner enables it and fills in the endpoint URL, index prefix, and credentials, every child organization ships its event logs to that single configured destination.
 
 How the two levels interact:
 
 | Partner setting | Effect on organizations |
 |---|---|
 | **Disabled** | Each organization configures its own destination individually. Partner fields show a "Not set -- orgs configure individually" placeholder |
-| **Enabled and set** | Becomes a managed, locked setting. The matching fields in the org-level screen are read-only with a **"Managed by partner"** label, and the system rejects org-level attempts to change locked fields |
+| **Enabled and set** | Becomes a managed, locked setting. The organization's **Event Logs** tab shows forwarding as on, with the partner's endpoint and index prefix, read-only with a **"Managed by partner"** label. Nothing can be saved there, and the tab links to the partner setting. Users of the organization itself see only that their service provider forwards the logs |
 
 <Aside>
-  Partner configuration is a true override, not just a default. When the partner locks a field, organizations cannot edit it. When the partner leaves forwarding disabled, organizations are free to self-serve their own destinations.
+  Partner configuration is a true override, not just a default. While the partner's destination is in force, organizations cannot edit their own. When the partner leaves forwarding disabled, organizations are free to self-serve their own destinations.
 </Aside>
 
 ---
@@ -190,7 +190,7 @@ There is no pre-save connection test. Save the configuration, then confirm logs 
 Confirm forwarding is enabled, the endpoint URL is correct and uses HTTPS, and the credentials are valid. Confirm the relevant log categories are enabled in Configuration Policies -- if nothing is being collected, nothing will be forwarded. Check that the endpoint is publicly reachable and is not an internal or private address, which is blocked.
 
 **An organization cannot change its forwarding settings.**
-The partner has enabled centralized event log shipping and locked those fields. The org-level screen will show a **"Managed by partner"** label. Change the configuration at the partner level instead.
+The partner forwards the event logs of every organization, so the partner's destination is used and these fields are locked. The organization's **Event Logs** tab says so. Change the configuration at the partner level instead.
 
 **Logs are delayed.**
 Devices collect their event logs every 15 minutes by default (**Collection interval** in the Event Logs policy). Breeze forwards them two to three minutes after it has received them. With the default interval, expect up to about 20 minutes between an event on a device and its arrival in the destination.

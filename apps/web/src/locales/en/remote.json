@@ -361,11 +361,15 @@
     },
     "errors": {
       "handlerNotConfigured": "Kill process handler is not configured",
-      "killFailed": "Failed to kill process"
+      "notChecked": "It could not be checked whether this is still the same process, so nothing was sent. Try again."
     },
-    "killConfirm": "Kill Confirm",
     "killProcess": "Kill Process",
-    "killing": "Killing",
+    "question": {
+      "title": "Kill this process?",
+      "body": "\"{{name}}\" (PID {{pid}}) on {{device}} will be told to end. Its unsaved work is lost."
+    },
+    "toldToEnd": "{{name}} (PID {{pid}}) was told to end.",
+    "alreadyEnded": "{{name}} (PID {{pid}}) had already ended.",
     "loadingDetails": "Loading Details",
     "noData": "No Data",
     "noMatches": "No Matches",
@@ -375,8 +379,6 @@
     "showing": "Showing {{shown}} of {{total}} processes",
     "title": "Process Manager",
     "totalCpu": "Total CPU",
-    "pid": "PID",
-    "cpu": "CPU",
     "monitorThis": "Monitor this",
     "listedOf": "{{listed}} of {{total}}",
     "listedCpu": "CPU of those listed",
@@ -507,6 +509,8 @@
     "hexadecimal": "Hexadecimal",
     "key": "Key",
     "keyName": "Key Name",
+    "keys": "Registry keys",
+    "keysIn": "Keys in {{name}}",
     "newKey": "New Key",
     "newValue": "New Value",
     "noMatchingValues": "No Matching Values",
@@ -628,6 +632,15 @@
     "agentRestartingDescription": "The Breeze agent is restarting. The device will reconnect automatically...",
     "agentRestartingTitle": "Agent Restarting",
     "deviceRegion": "Device",
+    "done": {
+      "agentRestarting": "The Breeze agent is restarting.",
+      "serviceRestarted": "{{service}} was restarted.",
+      "serviceStarted": "{{service}} was started.",
+      "serviceStopped": "{{service}} was stopped.",
+      "taskDisabled": "{{task}} was disabled.",
+      "taskEnabled": "{{task}} was enabled.",
+      "taskStarted": "{{task}} was started."
+    },
     "errors": {
       "actionUnverified": "It is not known whether this was done, and it may still happen. Check the list before you try again.",
       "createRegistryKey": "Failed to create registry key",
@@ -673,6 +686,8 @@
       "tasks": "Scheduled Tasks",
       "terminal": "Terminal"
     },
+    "terminalRunning": "A session is running",
+    "thisDevice": "this device",
     "title": "Remote Tools",
     "restartGaveUp": {
       "title": "The page stopped waiting for the agent",
@@ -681,11 +696,6 @@
     }
   },
   "scheduledTasks": {
-    "action": {
-      "restart": "Restart",
-      "start": "Start",
-      "stop": "Stop"
-    },
     "adjustSearch": "Try adjusting your search query",
     "arguments": "Arguments",
     "author": "Author",
@@ -703,6 +713,12 @@
     "noneInFolder": "No scheduled tasks in this folder",
     "notLoaded": "No scheduled tasks have been loaded for this device",
     "programScript": "Program/script",
+    "question": {
+      "runTitle": "Run this task now?",
+      "runBody": "\"{{task}}\" on {{device}} starts at once, outside its schedule.",
+      "disableTitle": "Disable this task?",
+      "disableBody": "\"{{task}}\" on {{device}} will not run until it is enabled again."
+    },
     "runNow": "Run now",
     "searchPlaceholder": "Search tasks...",
     "startProgram": "Start a program",
@@ -755,21 +771,19 @@
   },
   "servicesManager": {
     "account": "Account",
-    "action": {
-      "restart": "Restart",
-      "start": "Start",
-      "stop": "Stop"
-    },
-    "actionBlocked": "Action Blocked",
     "adjustHint": "Try adjusting your search or filters.",
-    "agentRestartConfirm": "Restarting the Breeze agent will briefly disconnect this device from Breeze. Continue?",
+    "agentRestartConfirm": "The Breeze agent on {{device}} is restarted. The device will be disconnected from Breeze for a short time and then reconnects by itself.",
     "agentStopBlocked": "The Breeze agent can't be stopped from here — stopping it would cut off remote management of this device.",
+    "question": {
+      "stopTitle": "Stop this service?",
+      "stopBody": "\"{{service}}\" on {{device}} stays stopped until it is started again. What depends on it may stop working.",
+      "restartTitle": "Restart this service?",
+      "restartBody": "\"{{service}}\" on {{device}} is stopped and started again. Whoever uses it now is interrupted."
+    },
     "allStatus": "All Status",
     "cannotStartMasked": "Masked units cannot be started. Unmask the unit on the device first.",
-    "cannotStopAgent": "Cannot Stop Agent",
     "cannotStopWatchdog": "The Breeze watchdog cannot be stopped. Use Restart Service instead.",
     "changeStartupType": "Change Startup Type",
-    "confirmAction": "Confirm Action",
     "dependencies": "Dependencies",
     "displayName": "Display Name",
     "executablePath": "Executable Path",
@@ -777,12 +791,10 @@
     "noDescription": "No description available",
     "noServicesAvailable": "No services available",
     "noServicesFound": "No services found",
-    "ok": "Ok",
     "page": "Page {{current}} of {{total}}",
     "refreshHint": "Try refreshing to check for services.",
     "restartService": "Restart Service",
     "searchPlaceholder": "Search services...",
-    "serviceConfirm": "Are you sure you want to {{action}} the service {{service}}?",
     "showing": "Showing {{start}} to {{end}} of {{total}}",
     "startService": "Start Service",
     "startup": "Startup",

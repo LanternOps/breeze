@@ -101,6 +101,7 @@ describe("the requests of the Pax8 companies", () => {
   it("takes the mapping of the row away", async () => {
     await open();
     fireEvent.change(await organizationOf("Company c2"), { target: { value: "" } });
+    fireEvent.click(await screen.findByTestId("pax8-company-move-confirm"));
     await waitFor(() => expect(sent()).toEqual([
       ["POST", "/pax8/companies/map", { integrationId: "int-1", pax8CompanyId: "c2", orgId: null }],
     ]));

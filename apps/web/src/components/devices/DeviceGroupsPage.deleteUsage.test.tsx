@@ -137,7 +137,7 @@ describe('DeviceGroupsPage delete confirmation names what else uses the group (#
     const usage = await within(dialog).findByTestId('delete-group-usage');
     expect(within(usage).getByRole('link', { name: 'Kiosk policy' })).toHaveAttribute('href', '/configuration-policies/p1');
     expect(within(usage).getByRole('link', { name: 'Reboot kiosks' })).toHaveAttribute('href', '/jobs/a1');
-    expect(within(usage).getByRole('link', { name: 'All but kiosks' })).toHaveAttribute('href', '/devices/groups');
+    expect(within(usage).getByRole('link', { name: 'All but kiosks' })).toHaveAttribute('href', '/devices/groups#edit=g2');
     expect(usage).toHaveTextContent(i18n.t('devices:deviceGroupsPage.usagePolicyRemoved'));
     expect(usage).toHaveTextContent(i18n.t('devices:deviceGroupsPage.usageKeepsGroup'));
     expect(screen.getByTestId('delete-group-confirm')).toBeEnabled();

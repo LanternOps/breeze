@@ -54,7 +54,7 @@
     },
     "nextAction": {
       "label": "Prossima azione",
-      "approveInInbox": "Approva in Approvazioni",
+      "approveInInbox": "Approva in Approvazioni di azioni",
       "answerQuestion": "Rispondi a una domanda",
       "waitingForDevice": "In attesa del dispositivo",
       "waitingForMaintenanceWindow": "In attesa della finestra di manutenzione",
@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Gestire l'uscita di una persona",
     "close": "Chiudi",
+    "notAllowed": "Il tuo ruolo non consente di avviare questa ricetta.",
     "unnamedContact": "Contatto senza nome",
     "unnamedSite": "Sito senza nome",
     "person": {
@@ -539,7 +540,7 @@
     "availableTo": "Password temporanea disponibile per {{name}} fino al {{date}}",
     "availableToNoDate": "Password temporanea disponibile per {{name}}",
     "askTo": "Chiedi a {{name}} di condividere la password temporanea: solo questa persona può rivelarla",
-    "reveal": "Rivelala nell'attività IA (Approvazioni)",
+    "reveal": "Rivelala in Governance dell'IA, Approvazioni",
     "revealed": "Password temporanea già rivelata",
     "expired": "Password temporanea scaduta senza essere stata rivelata",
     "expiredRecovery": "Reimposta la password. Non creare un secondo account.",
@@ -549,6 +550,6 @@
     "theApprover": "la persona che ha approvato la creazione dell'account",
     "whoReveals": "Solo la persona che ha approvato la creazione dell'account può rivelare una password temporanea, e una sola volta, non il tecnico che ha avviato questa attività. Consegnala di persona o per telefono.",
     "noRevealer": "Breeze non ha trovato nessuno che possa rivelare questa password temporanea.",
-    "revealNeedsFeedAccess": "Solo tu puoi rivelarla, nell'attività IA (Approvazioni), ma il tuo ruolo non può aprire quella pagina. Chiedi a un amministratore l'accesso all'audit delle sessioni IA."
+    "revealNeedsFeedAccess": "Solo tu puoi rivelarla, in Governance dell'IA, Approvazioni, ma il tuo ruolo non può aprire quella pagina. Chiedi a un amministratore l'accesso all'audit delle sessioni IA."
   }
 }

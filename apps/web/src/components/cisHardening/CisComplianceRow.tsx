@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { DeviceCell } from '../shared/list';
 import { MissingValue } from '../shared/states/MissingValue';
+import { CisBaselineLink } from './CisBaselineLink';
 import type { ComplianceEntry } from './types';
 
 const severityBadge: Record<string, string> = {
@@ -39,8 +42,11 @@ interface CisComplianceRowProps {
 export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
   const { t } = useTranslation('security');
   const [expanded, setExpanded] = useState(false);
+  const detailId = useId();
+  const showOrg = useShowRowOrganization();
   const [failedOnly, setFailedOnly] = useState(false);
   const { result, baseline, device } = entry;
+  const name = deviceDisplayLabel(device.displayName, device.hostname, device.id);
   const { score, scanFailure } = result;
   const scoreColor = score === null ? '' : score >= 80 ? 'bg-emerald-500' : score >= 60 ? 'bg-amber-500' : 'bg-red-500';
 
@@ -55,22 +61,36 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
       <tr
         className="cursor-pointer text-sm hover:bg-muted/40"
         data-testid={`cis-compliance-row-${result.id}`}
-        onClick={() => setExpanded(!expanded)}
+        onClick={(event) => {
+          // A link in the row goes where it says and leaves the row as it is.
+          if (!(event.target as Element).closest('a')) setExpanded(!expanded);
+        }}
       >
         <td className="px-4 py-3">
-          {expanded ? (
-            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-          ) : (
-            <ChevronRight className="h-4 w-4 text-muted-foreground" />
-          )}
+          {/* Its press reaches the row, which opens or closes. */}
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={expanded ? detailId : undefined}
+            aria-label={t('cisHardeningCisComplianceRow.toggle', { device: name })}
+            data-testid={`cis-compliance-toggle-${result.id}`}
+            className="rounded-md p-1 hover:bg-muted"
+          >
+            {expanded ? (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            )}
+          </button>
         </td>
         <td className="px-4 py-3 font-medium" title={device.hostname}>
           <DeviceCell
-            device={{ id: device.id, name: device.displayName || device.hostname, hostname: device.hostname, status: device.status }}
+            device={{ id: device.id, name, hostname: device.hostname, status: device.status }}
             showOrg={false}
           />
+          {showOrg && <div className="truncate text-xs font-normal"><RowOrganization orgId={result.orgId} /></div>}
         </td>
-        <td className="px-4 py-3">{baseline.name}</td>
+        <td className="px-4 py-3"><CisBaselineLink id={baseline.id} name={baseline.name} /></td>
         <td className="px-4 py-3 uppercase text-muted-foreground">{device.osType}</td>
         <td className="px-4 py-3">
           {score === null ? (
@@ -100,7 +120,7 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
         </td>
       </tr>
       {expanded && findings.length > 0 && (
-        <tr>
+        <tr id={detailId}>
           <td colSpan={7} className="bg-muted/20 px-4 py-3">
             <div className="space-y-2">
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -151,7 +171,7 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
         </tr>
       )}
       {expanded && findings.length === 0 && (
-        <tr>
+        <tr id={detailId}>
           <td colSpan={7} className="bg-muted/20 px-4 py-3 text-center text-sm text-muted-foreground">
             {score === null ? t('cisHardeningCisComplianceRow.nothingEvaluated') : t('cisHardeningCisComplianceRow.noFailedFindings')}
           </td>

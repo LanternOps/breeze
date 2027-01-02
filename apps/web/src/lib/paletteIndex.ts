@@ -95,7 +95,7 @@ export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
   regional: ['timezone', 'language', 'locale', 'currency', 'date format'],
   modules: ['features', 'enable', 'service desk', 'products'],
   defaults: ['default settings', 'agent defaults'],
-  'event-logs': ['retention', 'logs'],
+  'event-logs': ['logs', 'log forwarding', 'siem'],
   'remote-access': ['rdp', 'remote desktop', 'consent'],
   'known-guests': ['wifi', 'guest network'],
   security: ['mfa', '2fa', 'password policy', 'session timeout', 'ip allowlist'],

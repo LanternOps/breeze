@@ -6,18 +6,16 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { scriptExecutionsHref } from '../../lib/deviceScriptsLink';
 import { navigateTo } from '@/lib/navigation';
 import { formatNumber } from '../../lib/i18n/format';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { showBulkResult } from '../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
 import { useListSetChange } from '../shared/list/useListSetChange';
+import { deleteScriptsAfterUndo, scriptBulkLabels, ScriptDeleteDialog } from './deleteScripts';
 import { SCRIPT_LEGACY_KEYS } from './scriptFilterQuery';
 import type { Script } from './ScriptList';
 
-type BulkBody =
-  | { action: 'delete'; ids: string[] }
-  | { action: 'set_category'; ids: string[]; category: string };
+type CategoryBody = { action: 'set_category'; ids: string[]; category: string };
 
 export interface ScriptListActionOptions {
   /** The rows of the list: a row action receives the row's id and finds the script here. */
@@ -47,6 +45,7 @@ function tickedIds(targets: Targets): string[] {
  * The scripts list's row and bulk actions (#7947). Bulk Delete and Change
  * category go through `POST /scripts/bulk`; each asks in its own dialog first,
  * so the action's `run` only records what was asked and the dialog sends it.
+ * The page hears of a delete through `SCRIPTS_DELETED_EVENT`, of the rest through `onChanged`.
  */
 export function useScriptListActions(opts: ScriptListActionOptions): {
   actions: ObjectAction<Script, unknown>[];
@@ -57,16 +56,6 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   const [pending, setPending] = useState<{ kind: 'delete' | 'category'; ids: string[] } | null>(null);
   const [category, setCategory] = useState('');
   const [busy, setBusy] = useState(false);
-
-  const labels = useMemo<Record<ScriptBulkCode, string>>(
-    () => ({
-      NOT_FOUND: t('scripts:scriptList.bulk.codes.NOT_FOUND'),
-      SYSTEM_SCRIPT_READ_ONLY: t('scripts:scriptList.bulk.codes.SYSTEM_SCRIPT_READ_ONLY'),
-      PARTNER_WIDE_FORBIDDEN: t('scripts:scriptList.bulk.codes.PARTNER_WIDE_FORBIDDEN'),
-      ACTIVE_EXECUTIONS: t('scripts:scriptList.bulk.codes.ACTIVE_EXECUTIONS'),
-    }),
-    [t],
-  );
 
   const byId = useMemo(() => new Map(scripts.map((s) => [s.id, s])), [scripts]);
 
@@ -80,7 +69,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   // The question is about rows ticked in the list as it was.
   useListSetChange(close, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
-  const send = async (body: BulkBody) => {
+  const send = async (body: CategoryBody) => {
     const asked = pending;
     setBusy(true);
     try {
@@ -90,8 +79,8 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
       });
       // Only the question that was answered: a change of the list closed it, and another can be open.
       setPending((open) => (open === asked ? null : open));
-      showBulkResult(result, labels, {
-        action: body.action === 'delete' ? 'deleted' : 'moved',
+      showBulkResult(result, scriptBulkLabels(t), {
+        action: 'moved',
         nameOf: (id) => byId.get(id)?.name,
       });
       onChanged();
@@ -103,6 +92,12 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     } finally {
       setBusy(false);
     }
+  };
+
+  const confirmDelete = () => {
+    if (pending?.kind !== 'delete') return;
+    deleteScriptsAfterUndo(pending.ids.map((id) => ({ id, name: byId.get(id)?.name ?? '' })), { t, bulk: true });
+    close();
   };
 
   const ask = (kind: 'delete' | 'category', targets: Targets) => {
@@ -161,16 +156,12 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
   const count = formatNumber(pending?.ids.length ?? 0);
   const element = (
     <>
-      <ConfirmDialog
-        open={pending?.kind === 'delete'}
+      <ScriptDeleteDialog
+        scripts={pending?.kind === 'delete' ? pending.ids.map((id) => ({ id, name: byId.get(id)?.name ?? '' })) : null}
+        bulk
         onClose={close}
-        onConfirm={() => pending && void send({ action: 'delete', ids: pending.ids })}
-        title={t('scripts:scriptList.bulk.deleteTitle')}
-        message={t('scripts:scriptList.bulk.deleteMessage', { formatted: count })}
-        confirmLabel={t('common:actions.delete')}
-        isLoading={busy}
-        confirmTestId="script-bulk-delete-confirm"
-        dialogTestId="script-bulk-delete-dialog"
+        onConfirm={confirmDelete}
+        testId="script-bulk-delete"
       />
       <Dialog
         open={pending?.kind === 'category'}

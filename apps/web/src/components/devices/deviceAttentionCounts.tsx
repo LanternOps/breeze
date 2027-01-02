@@ -336,7 +336,7 @@ export function DeviceAttentionPills({
           <EntityLink
             kind="device"
             id={deviceId}
-            hash="tickets"
+            hash="tickets&ticketStatus=group-open"
             name={t("deviceList.attention.tickets", { count: tickets })}
             className="min-h-0 text-inherit"
           />

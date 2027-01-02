@@ -687,7 +687,16 @@ describe('what the server leaves out or refuses is said on the page', () => {
   it('refuses more groups than a run takes without asking the server', async () => {
     const many = Array.from({ length: 501 }, (_, i) => ({ id: `group-${i}`, name: i === 0 ? 'Servers' : `Group ${i}`, type: 'static', deviceCount: 1, deviceIds: [DEV_A] }));
     override = (url) => (url.split('?')[0] === '/device-groups' ? json({ data: many, total: many.length }) : undefined);
-    await pressRunScript();
+    // The box ticks one page, and the ticks stay over the pages.
+    window.history.replaceState(null, '', '/devices/groups#size=200');
+    render(<DeviceGroupsPage />);
+    await screen.findByText('Servers');
+    fireEvent.click(screen.getByLabelText('Select all on this page'));
+    for (const page of [2, 3]) {
+      fireEvent.click(screen.getByTestId(`device-groups-pager-page-${page}`));
+      fireEvent.click(screen.getByLabelText('Select all on this page'));
+    }
+    fireEvent.click(screen.getByTestId('groups-run-script'));
     await waitFor(() => expect(errorToasts()).toEqual([expect.objectContaining({ message: 'A run can target at most 500 groups.' })]));
     expect(previewCalls()).toHaveLength(0);
   }, 30_000);

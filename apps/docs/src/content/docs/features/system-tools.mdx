@@ -38,6 +38,8 @@ Every operation is dispatched to the Breeze agent running on the target device v
 
    On macOS and Linux devices, Windows-only tabs are automatically hidden.
 
+   A terminal session keeps running while you use another tab, and a green dot marks its tab. Leaving the Remote Tools page ends the session.
+
 </Steps>
 
 ---
@@ -115,7 +117,7 @@ The **Processes** tab displays all running processes on the device, sorted by CP
 
 - **View processes.** The process list shows PID, name, CPU usage, memory usage, owning user, and status for each process. Click a process row to view additional details including command line, thread count, and parent PID.
 - **Search and filter.** Use the search bar to filter by process name, user, command line, or PID.
-- **Kill a process.** Click the kill button next to a process to terminate it. A confirmation is required. Force-kill sends SIGKILL (or the Windows equivalent) instead of a graceful SIGTERM.
+- **Kill a process.** Click the kill button next to a process to terminate it. The question names the process, its PID and the device, and closes once the list shows the result. Just before the command is sent, the page asks the device which process has this PID. If the process had already ended, or the PID belongs to another process by now, nothing is sent: the page says so and reads the list again. If the device cannot answer, nothing is sent either and the question stays open. In the API, force-kill sends SIGKILL (or the Windows equivalent) instead of a graceful SIGTERM.
 - **Refresh.** Click the refresh button to reload the process list from the device.
 - **Monitor this.** A process row's **Monitor this** action (v0.127.0) opens a new process monitor pre-filled with that process name. Choose the condition, severity and where to deploy it, then save as usual. See [Monitors](/features/monitors/).
 
@@ -179,7 +181,7 @@ The **Services** tab lists all system services with their current status. Use it
 
 - **View services.** Each service shows its name, display name, status (Running, Stopped, Paused, Starting, Stopping), startup type (Automatic, Manual, Disabled), and service account.
 - **Search and filter.** Search by service name and filter by status (e.g., show only running services or only stopped services).
-- **Start, stop, or restart.** Click the corresponding action button next to a service. The action is sent to the agent and the service list refreshes automatically.
+- **Start, stop, or restart.** Click the corresponding action button next to a service. Stop and Restart ask first and name the service and the device; Start runs at once. The page says when the action is done and refreshes the service list. If the device refuses, the question stays open with its reason.
 - **Monitor this.** A service row's **Monitor this** action (v0.127.0) opens a new service monitor pre-filled with that service name, so you can alert when it stops. Save and deploy it as any other monitor.
 - **Agent service detection.** If you restart the Breeze agent service itself, the UI displays a "Agent Restarting" banner and automatically polls until the agent reconnects.
 
@@ -473,8 +475,8 @@ The **Scheduled Tasks** tab provides a view of the Windows Task Scheduler. Use i
 
 - **Browse tasks.** Tasks are displayed in a searchable, paginated list with name, status (Ready, Running, Disabled, Queued), last run time, last result, and next run time. Browse by folder to navigate the Task Scheduler folder hierarchy.
 - **View task details.** Click a task to open its detail panel showing triggers (daily, weekly, boot, logon, etc.), and actions (executables, arguments).
-- **Run a task.** Click the **Run** button to trigger immediate execution.
-- **Enable or disable.** Toggle a task between enabled and disabled states.
+- **Run a task.** Click **Run** and confirm to start the task at once, outside its schedule.
+- **Enable or disable.** Disable asks first, because the task then no longer runs on its schedule. Enable runs at once.
 - **View task history.** Open the history panel for a task to see past executions with timestamps, event IDs, status levels (info, warning, error), and result codes.
 
 <Aside type="caution">

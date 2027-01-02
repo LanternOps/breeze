@@ -495,6 +495,18 @@ describe('POST /scan/:deviceId and POST /scans/:scanId/cancel (#10057 gap 2)', (
     expect(queueCommand).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['no paths', { scanType: 'custom' }],
+    ['an empty list', { scanType: 'custom', paths: [] }],
+  ])('refuses a custom scan with %s in the words the form uses, before anything is started', async (_name, body) => {
+    const res = await buildApp().request(`/security/scan/${DEVICE_ID}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('A custom scan needs a file or folder. Enter the file or folder to scan.');
+    expect(svc.start).not.toHaveBeenCalled();
+  });
+
   it('409 with the waiting scan id when one is already queued', async () => {
     svc.start.mockResolvedValue({ ok: false, status: 409, error: 'A scan is already queued for this device', scanId: SCAN_ID });
     const res = await buildApp().request(`/security/scan/${DEVICE_ID}`, {

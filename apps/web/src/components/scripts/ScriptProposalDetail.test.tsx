@@ -143,7 +143,7 @@ describe('ScriptProposalDetail', () => {
     await waitFor(() => expect(screen.getByText('Clear temp files')).toBeTruthy());
     expect(screen.queryByText('review_failed')).toBeNull();
     expect(screen.getByText('AI review failed')).toBeTruthy();
-    const link = screen.getByRole('link', { name: 'Review in Approvals' });
+    const link = screen.getByRole('link', { name: 'Review in Action approvals' });
     expect(link.getAttribute('href')).toBe('/approvals#proposal-proposal-9');
   });
 
@@ -153,7 +153,7 @@ describe('ScriptProposalDetail', () => {
     const header = await screen.findByTestId('script-proposal-header');
     expect(within(header).getByRole('heading', { level: 1 })).toHaveTextContent('Restart the print spooler');
     expect(within(header).getByTestId('script-proposal-status')).toHaveTextContent('Approved');
-    expect(within(header).getByRole('link', { name: 'Review in Approvals' })).toHaveAttribute('href', '/approvals#proposal-proposal-1');
+    expect(within(header).getByRole('link', { name: 'Review in Action approvals' })).toHaveAttribute('href', '/approvals#proposal-proposal-1');
   });
 
   it('a long goal stays readable as a whole', async () => {
@@ -173,7 +173,7 @@ describe('ScriptProposalDetail', () => {
     render(<ScriptProposalDetail proposalId="proposal-10" />);
     await waitFor(() => expect(screen.getByText('g')).toBeTruthy());
     expect(screen.getByText('Executed')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Review in Approvals' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Review in Action approvals' })).toBeNull();
   });
 });
 

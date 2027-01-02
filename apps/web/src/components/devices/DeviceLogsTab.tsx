@@ -15,8 +15,13 @@ import {
 } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
-import { EVENTLOG_TAB_HASH, type EventLogFilter } from "@/lib/deviceEventLogLink";
+import { EVENTLOG_TAB_HASH, MAX_EVENT_LOG_LINK_SOURCES, type EventLogFilter } from "@/lib/deviceEventLogLink";
+import { seedRouterHistoryState } from "@/lib/replaceUrl";
+import { pageToHash } from "@/lib/useHashParam";
+import { SearchBox } from "../shared/filter/SearchBox";
+import { tabPageWanted, useTabFilters } from "./useTabFilters";
 import { useTranslation } from "react-i18next";
+import { isValidIanaTimezone, wallClockIn } from "@breeze/shared";
 import "../../lib/i18n";
 
 type LogLevel = "info" | "warning" | "error" | "critical";
@@ -43,9 +48,9 @@ type DeviceLogsTabProps = {
   osType?: OSType;
   /**
    * Filter carried by a `#eventlog[/<source>]&from=&to=` link (e.g. from the
-   * Reliability panel; several sources ride a `source=` key). Seeds the
-   * source(s) + window; the ISO instants are sent
-   * to the API verbatim.
+   * Reliability panel; several sources ride a `source=` key). It stands for
+   * the source(s) and the window until one of the filters is edited; the ISO
+   * instants are sent to the API verbatim.
    */
   linkedFilter?: EventLogFilter;
 };
@@ -121,23 +126,56 @@ const osSourcePresets: Record<OSType, ({ value: string } & ({ word: string } | {
 };
 
 const PAGE_SIZE = 50;
+const LEVELS = Object.keys(levelConfig) as LogLevel[];
+const CATEGORIES = Object.keys(categoryConfig) as LogCategory[];
 
-// ISO instant → the `YYYY-MM-DDTHH:mm` (browser-local) value a
-// datetime-local input displays.
-function isoToLocalInput(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/** What the clock of a zone shows at a moment, as the UTC moment with the same digits. */
+function wallTime(at: number, timeZone: string): number {
+  const { y, m, d, hh, mm } = wallClockIn(new Date(at), timeZone);
+  // Not `Date.UTC`, which takes the years 0 to 99 for 1900 to 1999 while one is typed.
+  const wall = new Date(0);
+  wall.setUTCFullYear(y, m - 1, d);
+  return wall.setUTCHours(hh, mm);
 }
 
-const linkedKey = (f: EventLogFilter | undefined) =>
-  f ? `${(f.sources ?? []).join("\u0001")}\u0000${f.from}\u0000${f.to}` : "";
+/** The `YYYY-MM-DDTHH:mm` a datetime-local input shows for a moment: the clock of the zone the rows are written in. */
+function isoToZoneInput(iso: string, timeZone: string): string {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return "";
+  const wall = new Date(wallTime(at, timeZone));
+  return `${String(wall.getUTCFullYear()).padStart(4, "0")}-${wall.toISOString().slice(-19, -8)}`;
+}
 
-// The source text input shows a linked multi-source filter as one
-// comma-separated line; the linked list itself is what gets sent.
-const sourcesInputValue = (f: EventLogFilter | undefined) =>
-  (f?.sources ?? []).join(", ");
+/** Keeps the year at four digits while it is typed. */
+const LAST_INPUT_MOMENT = "9999-12-31T23:59";
+
+const DAY_MS = 86_400_000;
+
+/**
+ * The moment a datetime-local input names on the clock of a zone; empty while
+ * it names none. As `new Date(value)` does for the browser's zone: of an hour
+ * that comes twice the first one, and an hour that is skipped counts on from before it.
+ */
+function zoneInputToIso(value: string, timeZone: string): string {
+  const wall = Date.parse(`${value}Z`);
+  if (Number.isNaN(wall)) return "";
+  // With the clock as it stands a day before or a day after: they differ only around a clock change.
+  const withClockOf = (at: number) => wall - (wallTime(at, timeZone) - at);
+  const before = withClockOf(wall - DAY_MS);
+  const after = withClockOf(wall + DAY_MS);
+  const moment = [before, after].find((at) => wallTime(at, timeZone) === wall) ?? before;
+  return new Date(moment).toISOString();
+}
+
+const ZONE_NOTE_ID = "device-logs-time-zone-note";
+
+const instantOrNone = (value: string) => (Number.isNaN(Date.parse(value)) ? "" : value);
+
+const linkedKey = (f: EventLogFilter) =>
+  `${(f.sources ?? []).join("\u0001")}\u0000${f.from}\u0000${f.to}`;
+
+/** Parts several sources in one value of the address; no name of a source holds a line break. */
+const SOURCE_BREAK = "\n";
 
 export default function DeviceLogsTab({
   deviceId,
@@ -150,65 +188,54 @@ export default function DeviceLogsTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  // Filters
-  const [levelFilter, setLevelFilter] = useState<LogLevel | "">("");
-  const [categoryFilter, setCategoryFilter] = useState<LogCategory | "">("");
-  const [sourceFilter, setSourceFilter] = useState(sourcesInputValue(linkedFilter));
-  const [startDate, setStartDate] = useState(
-    linkedFilter ? isoToLocalInput(linkedFilter.from) : "",
-  );
-  const [endDate, setEndDate] = useState(
-    linkedFilter ? isoToLocalInput(linkedFilter.to) : "",
-  );
-  // The linked scoring window, kept as ISO so it is sent verbatim; cleared by
-  // any manual edit (the inputs then own the window).
-  const [linkedWindow, setLinkedWindow] = useState<{
-    from: string;
-    to: string;
-  } | null>(linkedFilter ? { from: linkedFilter.from, to: linkedFilter.to } : null);
-  // Every source the link selects (#10053: a reliability factor can name
-  // several), sent as repeated `source` params. It stays the source filter
-  // after other manual edits drop the linked window (the text box shows it
-  // comma-joined, which is not itself a sendable filter) and is replaced only
-  // when the source box itself is edited or the filters are cleared.
-  const [linkedSources, setLinkedSources] = useState<string[] | undefined>(
-    linkedFilter?.sources,
-  );
-
-  // Back/forward between two links (or a new link while mounted) re-seeds.
-  const appliedKey = useRef(linkedKey(linkedFilter));
+  const [filters, setFilters] = useTabFilters("eventlog", {
+    logLevel: "", logCategory: "", logSource: "", logFrom: "", logTo: "", logPage: "",
+  });
+  // The link whose filter was edited: it holds until the record has read the address again.
+  const [leftLink, setLeftLink] = useState("");
   useEffect(() => {
-    const key = linkedKey(linkedFilter);
-    if (!linkedFilter || key === appliedKey.current) return;
-    appliedKey.current = key;
-    setLevelFilter("");
-    setCategoryFilter("");
-    setSourceFilter(sourcesInputValue(linkedFilter));
-    setStartDate(isoToLocalInput(linkedFilter.from));
-    setEndDate(isoToLocalInput(linkedFilter.to));
-    setLinkedWindow({ from: linkedFilter.from, to: linkedFilter.to });
-    setLinkedSources(linkedFilter.sources);
-    setPage(1);
-    setExpandedId(null);
+    if (!linkedFilter) setLeftLink("");
   }, [linkedFilter]);
+  const link = linkedFilter && linkedKey(linkedFilter) !== leftLink ? linkedFilter : undefined;
 
-  // A manual edit drops the linked window and the hash params so the URL and
-  // the visible filters agree. The linked sources stay (see above).
-  const dropLinked = () => {
-    if (linkedWindow === null && linkedFilter === undefined) return;
-    setLinkedWindow(null);
-    appliedKey.current = "";
-    if (linkedFilter !== undefined) window.location.hash = EVENTLOG_TAB_HASH;
+  const levelFilter = LEVELS.find((value) => value === filters.logLevel) ?? "";
+  const categoryFilter = CATEGORIES.find((value) => value === filters.logCategory) ?? "";
+  // A link names every source of its rows (#10053), sent as repeated `source` params.
+  const sourceKey = link
+    ? (link.sources ?? []).join(SOURCE_BREAK)
+    : filters.logSource.split(SOURCE_BREAK).filter(Boolean).slice(0, MAX_EVENT_LOG_LINK_SOURCES).join(SOURCE_BREAK);
+  const sources = sourceKey ? sourceKey.split(SOURCE_BREAK) : [];
+  // Moments, sent as they stand, so that everybody who opens the address sees the same rows.
+  const from = link ? link.from : instantOrNone(filters.logFrom);
+  const to = link ? link.to : instantOrNone(filters.logTo);
+  const page = tabPageWanted(filters.logPage);
+
+  /** An edit takes over what the link asked for; Back returns to the link. */
+  const edit = (change: Partial<typeof filters>) => {
+    setExpandedId(null);
+    if (!link) return setFilters({ ...change, logPage: "" });
+    setLeftLink(linkedKey(link));
+    window.location.hash = EVENTLOG_TAB_HASH;
+    seedRouterHistoryState();
+    setFilters({
+      logLevel: levelFilter, logCategory: categoryFilter,
+      logSource: sourceKey, logFrom: from, logTo: to, ...change, logPage: "",
+    });
   };
+  const setPage = (next: number) => setFilters({ logPage: pageToHash(next) });
 
-  const effectiveTimezone =
-    timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // A name the browser cannot read counts as no zone, as in the formatter of the rows.
+  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const effectiveTimezone = isValidIanaTimezone(timezone) ? timezone : browserTimezone;
+  const otherZone = effectiveTimezone !== browserTimezone;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  // Only the newest read may draw: the first one leaves before the address is read.
+  const newestRead = useRef(0);
   const fetchLogs = useCallback(async () => {
+    const read = ++newestRead.current;
     setLoading(true);
     setError(null);
     try {
@@ -217,85 +244,59 @@ export default function DeviceLogsTab({
       params.set("limit", String(PAGE_SIZE));
       if (levelFilter) params.set("level", levelFilter);
       if (categoryFilter) params.set("category", categoryFilter);
-      if (linkedSources && linkedSources.length > 0) {
-        for (const source of linkedSources) params.append("source", source);
-      } else if (sourceFilter) {
-        params.set("source", sourceFilter);
-      }
-      const effectiveStart = linkedWindow ? linkedWindow.from : startDate;
-      const effectiveEnd = linkedWindow ? linkedWindow.to : endDate;
-      if (effectiveStart) params.set("startDate", effectiveStart);
-      if (effectiveEnd) params.set("endDate", effectiveEnd);
+      if (sourceKey) for (const source of sourceKey.split(SOURCE_BREAK)) params.append("source", source);
+      if (from) params.set("startDate", from);
+      if (to) params.set("endDate", to);
 
       const response = await fetchWithAuth(
         `/devices/${deviceId}/eventlogs?${params}`,
       );
       const json = await readBody<{ data?: DeviceLog[]; pagination?: { total?: number } }>(response);
+      if (read !== newestRead.current) return;
       setLogs(json.data ?? []);
       setTotal(json.pagination?.total ?? 0);
     } catch (err) {
-      setError(loadErrorFromThrown(err));
+      if (read === newestRead.current) setError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (read === newestRead.current) setLoading(false);
     }
-  }, [
-    deviceId,
-    page,
-    levelFilter,
-    categoryFilter,
-    sourceFilter,
-    startDate,
-    endDate,
-    linkedWindow,
-    linkedSources,
-  ]);
+  }, [deviceId, page, levelFilter, categoryFilter, sourceKey, from, to]);
 
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
 
-  const clearFilters = () => {
-    setLevelFilter("");
-    setCategoryFilter("");
-    setSourceFilter("");
-    setLinkedSources(undefined);
-    setStartDate("");
-    setEndDate("");
-    setPage(1);
-    dropLinked();
-  };
+  const clearFilters = () =>
+    edit({ logLevel: "", logCategory: "", logSource: "", logFrom: "", logTo: "" });
 
-  const hasFilters =
-    levelFilter || categoryFilter || sourceFilter || startDate || endDate;
+  const hasFilters = levelFilter || categoryFilter || sourceKey || from || to;
 
-  if (error) {
-    return (
-      <LoadErrorState
-        error={error}
-        onRetry={() => void fetchLogs()}
-        title={t("deviceLogsTab.failedToFetchDeviceLogs")}
-        testId="device-logs-error"
-      />
-    );
-  }
+  const sourceHint =
+    osType === "windows"
+      ? t("deviceLogsTab.eGMicrosoftWindowsSecurityAuditing")
+      : osType === "macos"
+        ? t("deviceLogsTab.eGComAppleOpendirectoryd")
+        : osType === "linux"
+          ? t("deviceLogsTab.eGSshd")
+          : t("deviceLogsTab.eGSourceName");
 
   return (
     <div className="space-y-4">
-      {linkedWindow && (
+      {link && (
         <div
           data-testid="device-logs-linked-filter"
           className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm"
         >
           <span>
-            {linkedSources && linkedSources.length > 0
+            {sources.length > 0
               ? t("deviceLogsTab.linkedWindowWithSource", {
-                  from: formatDateTime(linkedWindow.from, effectiveTimezone),
-                  to: formatDateTime(linkedWindow.to, effectiveTimezone),
-                  source: linkedSources.join(", "),
+                  from: formatDateTime(link.from, effectiveTimezone),
+                  to: formatDateTime(link.to, effectiveTimezone),
+                  source: sources.join(", "),
                 })
               : t("deviceLogsTab.linkedWindow", {
-                  from: formatDateTime(linkedWindow.from, effectiveTimezone),
-                  to: formatDateTime(linkedWindow.to, effectiveTimezone),
+                  from: formatDateTime(link.from, effectiveTimezone),
+                  to: formatDateTime(link.to, effectiveTimezone),
                 })}
           </span>
           <button
@@ -334,15 +335,11 @@ export default function DeviceLogsTab({
             <select
               data-testid="device-logs-level-select"
               value={levelFilter}
-              onChange={(e) => {
-                dropLinked();
-                setLevelFilter(e.target.value as LogLevel | "");
-                setPage(1);
-              }}
+              onChange={(e) => edit({ logLevel: e.target.value })}
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             >
               <option value="">{t("deviceLogsTab.allLevels")}</option>
-              {(Object.keys(levelConfig) as LogLevel[]).map((l) => (
+              {LEVELS.map((l) => (
                 <option key={l} value={l}>
                   {t(/* i18n-dynamic */ `recordWords.severity.${l}`)}
                 </option>
@@ -356,15 +353,11 @@ export default function DeviceLogsTab({
             <select
               data-testid="device-logs-category-select"
               value={categoryFilter}
-              onChange={(e) => {
-                dropLinked();
-                setCategoryFilter(e.target.value as LogCategory | "");
-                setPage(1);
-              }}
+              onChange={(e) => edit({ logCategory: e.target.value })}
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             >
               <option value="">{t("deviceLogsTab.allCategories")}</option>
-              {(Object.keys(categoryConfig) as LogCategory[]).map((c) => {
+              {CATEGORIES.map((c) => {
                 const hint = osType && osSourcePresets[osType] ? t(/* i18n-dynamic */ `recordWords.logHint.${osType}.${c}`) : undefined;
                 return (
                   <option key={c} value={c}>
@@ -379,29 +372,13 @@ export default function DeviceLogsTab({
             <label className="mb-1 block text-xs text-muted-foreground">
               {t("deviceLogsTab.source")}
             </label>
-            <input
-              type="text"
-              data-testid="device-logs-source-input"
-              value={sourceFilter}
-              onChange={(e) => {
-                dropLinked();
-                setLinkedSources(undefined);
-                setSourceFilter(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") setPage(1);
-              }}
-              onBlur={() => setPage(1)}
-              placeholder={
-                osType === "windows"
-                  ? t("deviceLogsTab.eGMicrosoftWindowsSecurityAuditing")
-                  : osType === "macos"
-                    ? t("deviceLogsTab.eGComAppleOpendirectoryd")
-                    : osType === "linux"
-                      ? t("deviceLogsTab.eGSshd")
-                      : t("deviceLogsTab.eGSourceName")
-              }
-              className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
+            <SearchBox
+              value={sources.join(", ")}
+              onChange={(next) => edit({ logSource: next })}
+              scope={`${t("deviceLogsTab.source")} (${sourceHint})`}
+              framed
+              className="h-auto py-1.5 sm:w-full"
+              testId="device-logs-source-input"
             />
             {osType && osSourcePresets[osType] && (
               <div className="mt-1.5 flex flex-wrap gap-1">
@@ -409,14 +386,9 @@ export default function DeviceLogsTab({
                   <button
                     key={preset.value}
                     type="button"
-                    onClick={() => {
-                      dropLinked();
-                      setLinkedSources(undefined);
-                      setSourceFilter(preset.value);
-                      setPage(1);
-                    }}
+                    onClick={() => edit({ logSource: preset.value })}
                     className={`rounded-full border px-2 py-0.5 text-xs transition ${
-                      sourceFilter === preset.value
+                      sourceKey === preset.value
                         ? "border-primary bg-primary/10 text-primary"
                         : "border-muted text-muted-foreground hover:border-muted-foreground hover:text-foreground"
                     }`}
@@ -435,12 +407,10 @@ export default function DeviceLogsTab({
               id="device-logs-start-date"
               data-testid="device-logs-start-date"
               type="datetime-local"
-              value={startDate}
-              onChange={(e) => {
-                dropLinked();
-                setStartDate(e.target.value);
-                setPage(1);
-              }}
+              value={isoToZoneInput(from, effectiveTimezone)}
+              max={LAST_INPUT_MOMENT}
+              onChange={(e) => edit({ logFrom: zoneInputToIso(e.target.value, effectiveTimezone) })}
+              aria-describedby={otherZone ? ZONE_NOTE_ID : undefined}
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
           </div>
@@ -452,16 +422,19 @@ export default function DeviceLogsTab({
               id="device-logs-end-date"
               data-testid="device-logs-end-date"
               type="datetime-local"
-              value={endDate}
-              onChange={(e) => {
-                dropLinked();
-                setEndDate(e.target.value);
-                setPage(1);
-              }}
+              value={isoToZoneInput(to, effectiveTimezone)}
+              max={LAST_INPUT_MOMENT}
+              onChange={(e) => edit({ logTo: zoneInputToIso(e.target.value, effectiveTimezone) })}
+              aria-describedby={otherZone ? ZONE_NOTE_ID : undefined}
               className="w-full rounded-md border bg-background px-3 py-1.5 text-sm"
             />
           </div>
         </div>
+        {otherZone && (
+          <p id={ZONE_NOTE_ID} data-testid="device-logs-time-zone" className="mt-3 text-xs text-muted-foreground">
+            {t("deviceLogsTab.timeZoneOfDevice", { zone: effectiveTimezone })}
+          </p>
+        )}
       </div>
 
       {/* Results header */}
@@ -475,28 +448,30 @@ export default function DeviceLogsTab({
             data-testid="device-logs-count"
             className="text-sm text-muted-foreground"
           >
-            {loading
+            {error ? "" : loading
               ? "..."
               : `${total} log${total !== 1 ? t("deviceLogsTab.s") : ""}`}
           </span>
         </div>
-        {totalPages > 1 && (
+        {!error && (totalPages > 1 || (page > 1 && !loading)) && (
           <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              aria-label={t("common:actions.previousPage")}
+              onClick={() => setPage(Math.min(page - 1, totalPages))}
               className="rounded-md border p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-40"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span className="text-sm text-muted-foreground">
-              {page} / {totalPages}
+              {page} / {Math.max(totalPages, page)}
             </span>
             <button
               type="button"
               disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              aria-label={t("common:actions.nextPage")}
+              onClick={() => setPage(page + 1)}
               className="rounded-md border p-1.5 text-muted-foreground hover:text-foreground disabled:opacity-40"
             >
               <ChevronRight className="h-4 w-4" />
@@ -505,8 +480,15 @@ export default function DeviceLogsTab({
         )}
       </div>
 
-      {/* Log entries */}
-      {loading ? (
+      {/* Log entries. The filters stay above an error, so that one the server refuses can be taken back. */}
+      {error ? (
+        <LoadErrorState
+          error={error}
+          onRetry={() => void fetchLogs()}
+          title={t("deviceLogsTab.failedToFetchDeviceLogs")}
+          testId="device-logs-error"
+        />
+      ) : loading ? (
         <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
           <div className="text-center">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />

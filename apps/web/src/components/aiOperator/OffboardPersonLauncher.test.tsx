@@ -1,7 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+const viewer = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (s: { user: { id: string; permissions: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: viewer.permissions } }),
+}));
 
 import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -36,6 +41,7 @@ function routes(opts: { flag: boolean | 'unreachable'; workflows?: unknown[] }) 
 const workflowFetches = () => fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/ai/operator/workflows')).length;
 
 beforeEach(() => {
+  viewer.permissions = [{ resource: '*', action: '*' }];
   fetchMock.mockReset();
   useFeaturesStore.setState({
     features: { billing: false, support: false, aiOperatorTasks: false, aiAgentsSweepAct: false, aiAgentsPolicyDecide: false, toolSources: false, flows: false, preAssignmentEnrollment: false, callerVerification: false, sendingDomains: false, vendorUpdates: false, browserDesktop: false },
@@ -97,5 +103,37 @@ describe('OffboardPersonLauncher', () => {
     expect(await screen.findByTestId('start-recipe-form')).toBeInTheDocument();
     expect(screen.getByTestId('start-recipe-person')).toHaveTextContent('Dana Smith');
     expect(screen.queryByTestId('start-recipe-person-hint')).toBeNull();
+  });
+
+  const open = async () => {
+    routes({ flag: true, workflows: [workflow('ready')] });
+    render(<OffboardPersonLauncher orgId={ORG} source="contact" contactId={CONTACT} label="Dana Smith" />);
+    fireEvent.click(await screen.findByTestId('offboard-launcher-contact'));
+    await screen.findByTestId('start-recipe-form');
+  };
+
+  describe.each([
+    ['Close', () => { fireEvent.click(screen.getByTestId('start-recipe-close')); }],
+    ['Escape', () => { fireEvent.keyDown(document.querySelector('[role="dialog"]')!, { key: 'Escape' }); }],
+    ['a click beside the window', () => { fireEvent.click(document.querySelector('.dialog-backdrop')!); }],
+  ] as [string, () => void][])('closing with %s', (_way, close) => {
+    it('asks before what was filled in goes, and keeps it until "yes"', async () => {
+      await open();
+      fireEvent.change(screen.getByTestId('start-recipe-auto-reply'), { target: { value: 'Ask the front desk' } });
+      close();
+      const yes = await screen.findByTestId('settings-discard-confirm');
+      expect(screen.getByTestId('start-recipe-auto-reply')).toHaveValue('Ask the front desk');
+      fireEvent.click(yes);
+      await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
+      fireEvent.click(screen.getByTestId('offboard-launcher-contact'));
+      expect(await screen.findByTestId('start-recipe-auto-reply')).not.toHaveValue('Ask the front desk');
+    });
+
+    it('asks nothing when only what Breeze filled in stands there', async () => {
+      await open();
+      close();
+      await waitFor(() => expect(screen.queryByTestId('start-recipe-form')).toBeNull());
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    });
   });
 });

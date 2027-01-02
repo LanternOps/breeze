@@ -1,6 +1,7 @@
 import { isPrivateRefusal } from './snapshotCoverage';
 import { ProtectedRestorePoint } from './ProtectedRestorePoint';
-import { SeedRestoreNotice } from './RestoreSnapshotStep';
+import { SeedRestoreNotice, groupSnapshotsByDevice, snapshotDeviceKey } from './RestoreSnapshotStep';
+import SnapshotPicker from './SnapshotPicker';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -12,7 +13,6 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  History,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -144,12 +144,10 @@ function browseUrl(snapshotId: string, dir: string, cursor?: string | null, limi
   return `/backup/snapshots/${snapshotId}/browse${params.length ? `?${params.join('&')}` : ''}`;
 }
 
-// Picker text: the device leads, so snapshots of several devices that share a
-// policy label ("Nightly") can be told apart.
+// The picker asks for the device before, so its text does not name it.
 // The time tells two backups of one day apart: a label holds a date at most.
 function snapshotOptionLabel(snapshot: Snapshot, typeLabel: string | null): string {
   return [
-    snapshot.deviceName,
     snapshot.label ?? snapshot.id,
     snapshot.createdAt ? formatDateTime(snapshot.createdAt) : null,
     typeLabel,
@@ -184,7 +182,9 @@ export default function SnapshotBrowser() {
     return tone ? t(/* i18n-dynamic */ `snapshotIntegrityBadge.${tone}`) : null;
   };
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
-  const [needsSelection, setNeedsSelection] = useState(false);
+  // The device of a snapshot that was refused: another one of it is chosen by hand.
+  const [refusedOn, setRefusedOn] = useState<string | null>(null);
+  const needsSelection = refusedOn !== null;
   const [selectedSnapshotId, setSelectedSnapshotId] = useState('');
   // The chosen snapshot, its open folder and the search are in the address, so a reload shows them again.
   const [linkedSnapshot, setLinkedSnapshot] = useHashParam('snapshot');
@@ -280,21 +280,37 @@ export default function SnapshotBrowser() {
     listed: !loading && !error,
     clear: forgetLink,
   });
+  // Nothing is chosen across devices: a snapshot opens by itself only when all are of one device.
+  const groups = useMemo(() => groupSnapshotsByDevice(snapshots), [snapshots]);
+  const firstId = groups.length === 1 ? groups[0]!.snapshots[0]!.id : '';
   // Back from a linked snapshot to the plain tab opens what the plain tab opens.
   const wasLinked = useRef(false);
   useEffect(() => {
     if (linked) {
-      setNeedsSelection(false);
+      if (needsSelection) setError(undefined);
+      setRefusedOn(null);
       setSelectedSnapshotId(linked.id);
-    } else if (!needsSelection && !linkedSnapshot && snapshots.length > 0 && (!selectedSnapshotId || wasLinked.current)) {
-      setSelectedSnapshotId(snapshots[0].id);
+    } else if (!needsSelection && !linkedSnapshot && (wasLinked.current || !snapshots.some(({ id }) => id === selectedSnapshotId))) {
+      setSelectedSnapshotId(firstId);
     }
     wasLinked.current = linkedSnapshot !== '';
-  }, [linked, linkedSnapshot, selectedSnapshotId, snapshots, needsSelection]);
+  }, [linked, linkedSnapshot, selectedSnapshotId, snapshots, firstId, needsSelection]);
+  // What is open. The effect above follows one render after the answer: until then, what it will open (#6456).
+  const openId = needsSelection ? '' : selectedSnapshotId || linked?.id || (linkedSnapshot ? '' : firstId);
+  const openSnapshot = snapshots.find(({ id }) => id === openId);
+  const deviceOf = openSnapshot ? snapshotDeviceKey(openSnapshot) : refusedOn ?? (groups.length === 1 ? groups[0]!.key : null);
+  const deviceKey = groups.some(({ key }) => key === deviceOf) ? deviceOf : null;
+  const openDevice = useRef(deviceKey);
+  openDevice.current = deviceKey;
+  const asksDevice = snapshots.length > 0 && deviceKey === null;
+  const openLinked = (id: string) => {
+    setLinkedFolder('');
+    setLinkedSnapshot(id);
+  };
 
   const removePrivatePoint = useCallback(() => {
     setSnapshots(points => points.filter(point => point.id !== selectedSnapshotId));
-    setNeedsSelection(true);
+    setRefusedOn(openDevice.current ?? '');
     setSelectedSnapshotId('');
     forgetLink();
     setSearchInput('');
@@ -541,15 +557,6 @@ export default function SnapshotBrowser() {
   );
   const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
   const selectedSnapshotDisplayLabel = selectedSnapshot?.label ?? selectedSnapshot?.id ?? t('snapshotBrowser.snapshot');
-  // The "auto-select the first snapshot" effect below only fires (and commits
-  // `selectedSnapshotId`) on the render AFTER the fetch resolves — so on the
-  // fetch-resolution render itself `selectedSnapshotId` is still `''` even
-  // though a snapshot is about to be selected. Falling back to
-  // `snapshots[0]?.id` here (rather than reading `selectedSnapshotId` alone)
-  // keeps the restore link correct on that first render instead of briefly
-  // carrying no snapshot at all (#6456 review).
-  const restoreLinkSnapshotId = selectedSnapshotId || snapshots[0]?.id || '';
-
   const visibleFiles = useMemo(
     () => (dirs[selectedFolder]?.items ?? [])
       .filter((item) => item.type === 'file')
@@ -633,7 +640,7 @@ export default function SnapshotBrowser() {
   selectedNow.current = selectedFiles;
   const finishFolder = (path: string, to: 'select' | 'restore') => {
     if (to === 'select') setSelectedFiles((prev) => new Set(prev).add(path));
-    else window.location.hash = buildRestoreHash(restoreLinkSnapshotId, [path]);
+    else window.location.hash = buildRestoreHash(openId, [path]);
   };
   const takeFoundFolder = async (hit: SearchHit, to: 'select' | 'restore') => {
     if (to === 'select' && selectedFiles.has(hit.path)) {
@@ -831,52 +838,45 @@ export default function SnapshotBrowser() {
             {actionMessage}
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label htmlFor="snapshot-browser-picker" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <History className="h-4 w-4" />
-            {t('snapshotBrowser.snapshot')} </label>
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-            <select
-              id="snapshot-browser-picker"
-              className="max-w-full rounded-md border bg-background px-3 py-2 text-sm"
-              value={selectedSnapshotId}
-              onChange={(event) => {
-                if (needsSelection) {
-                  setNeedsSelection(false);
-                  setError(undefined);
-                }
-                setLinkedFolder('');
-                setLinkedSnapshot(event.target.value);
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          {snapshots.length > 0 && (
+            <SnapshotPicker
+              groups={groups}
+              deviceKey={deviceKey}
+              onDeviceChange={(key) => {
+                const newest = groups.find((group) => group.key === key)?.snapshots[0];
+                if (newest) openLinked(newest.id);
               }}
-            >
-              {needsSelection && <option data-testid="snapshot-pick-again" value="" disabled>{t('restoreWizard.selectASnapshot')}</option>}
-              {snapshots.map((snapshot) => (
-                <option key={snapshot.id} value={snapshot.id}>
-                  {snapshotOptionLabel(snapshot, typeLabel(snapshot.backupType))}
-                  {snapshot.coverageKind === 'seed_checkpoint' ? ` — ${t('seedRestore.partial')}` : ''}
-                  {integrityLabel(snapshot.integrityStatus) ? ` — ${integrityLabel(snapshot.integrityStatus)}` : ''}
-                </option>
-              ))}
-            </select>
-            <button
-              disabled={loading}
-              onClick={fetchSnapshots}
-              className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
-            >
-              <RefreshCw className="h-4 w-4" />
-              {t('snapshotBrowser.refresh')} </button>
-          </div>
+              options={snapshots.filter((snapshot) => snapshotDeviceKey(snapshot) === deviceKey).map((snapshot) => ({
+                id: snapshot.id,
+                text: [
+                  snapshotOptionLabel(snapshot, typeLabel(snapshot.backupType)),
+                  snapshot.coverageKind === 'seed_checkpoint' ? t('seedRestore.partial') : null,
+                  integrityLabel(snapshot.integrityStatus),
+                ].filter(Boolean).join(' — '),
+              }))}
+              snapshotId={openId}
+              onSnapshotChange={openLinked}
+            />
+          )}
+          <button
+            disabled={loading}
+            onClick={fetchSnapshots}
+            className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t('snapshotBrowser.refresh')} </button>
         </div>
 
         {partial && <SeedRestoreNotice refreshing={loading} snapshot={selectedSnapshot} />}
         {selectedSnapshot && (
           <div className="grid gap-4 rounded-lg border bg-muted/15 p-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="space-y-3">
+            <div className="min-w-0 space-y-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold text-foreground">{selectedSnapshotDisplayLabel}</span>
                 <SnapshotIntegrityBadge status={selectedSnapshot.integrityStatus} />
                 {selectedSnapshot.deviceName && (
-                  <span data-testid="snapshot-device-name" className="text-sm text-muted-foreground">
+                  <span data-testid="snapshot-device-name" className="min-w-0 max-w-full text-sm text-muted-foreground">
                     <DeviceNameLink id={selectedSnapshot.deviceId ?? ''} name={selectedSnapshot.deviceName} tone="muted" />
                   </span>
                 )}
@@ -1080,7 +1080,11 @@ export default function SnapshotBrowser() {
           </div>
         )}
 
-        <div data-testid="snapshot-columns" className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+        {asksDevice ? (
+          <div data-testid="snapshot-device-required" className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
+            {t('snapshotBrowser.chooseTheDeviceToBrowse')}
+          </div>
+        ) : <div data-testid="snapshot-columns" className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
           <div className="rounded-md border bg-muted/10 p-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.fileTree')}</h3>
             <div className="mt-3 space-y-1 text-sm">
@@ -1190,7 +1194,7 @@ export default function SnapshotBrowser() {
                           </button>
                         ) : (
                           <HashLink
-                            hash={buildRestoreHash(restoreLinkSnapshotId, [hit.path])}
+                            hash={buildRestoreHash(openId, [hit.path])}
                             data-testid="snapshot-search-restore-link"
                             className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
                           >
@@ -1233,7 +1237,7 @@ export default function SnapshotBrowser() {
                   carried into the wizard via the hash, so the operator isn't
                   made to re-select them there. */}
               <HashLink
-                hash={restoreLinkSnapshotId ? buildRestoreHash(restoreLinkSnapshotId, Array.from(selectedFiles)) : 'restore'}
+                hash={openId ? buildRestoreHash(openId, Array.from(selectedFiles)) : 'restore'}
                 data-testid="snapshot-browser-restore-link"
                 className="text-xs font-medium text-primary underline-offset-2 hover:underline"
               >
@@ -1339,7 +1343,7 @@ export default function SnapshotBrowser() {
             </>
             )}
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

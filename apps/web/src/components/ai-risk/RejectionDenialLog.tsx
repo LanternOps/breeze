@@ -214,7 +214,7 @@ export function RejectionDenialLog({
           {t("aiRiskRejectionDenialLog.noRejectionsOrDenialsFound")}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border shadow-xs">
+        <div className="overflow-x-auto rounded-lg border shadow-xs" data-testid="ai-risk-denials-table">
           <table className="w-full text-sm">
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">

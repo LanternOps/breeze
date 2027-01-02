@@ -76,7 +76,7 @@ export type DeviceScriptResult = {
  * absent, which must NOT read as "the script printed nothing" — that ambiguity
  * is the whole reason #3162 was filed.
  */
-const PENDING_SCRIPT_STATUSES = new Set(['pending', 'queued', 'running']);
+const PENDING_SCRIPT_STATUSES = new Set(['pending', 'queued', 'running', 'cancelling']);
 
 export function isScriptResultPending(status: string): boolean {
   return PENDING_SCRIPT_STATUSES.has(status);
@@ -97,6 +97,30 @@ export type DeviceCommandResult = {
   /** Why the action is not finished yet (e.g. queued for an offline device). */
   message?: string;
 };
+
+/**
+ * What the cancel route answers. `executionsStopped` is proven, the requested
+ * ones are only asked: their devices have not confirmed it yet.
+ */
+type CancelRunAnswer = {
+  executionsStopped?: number;
+  executionsRequested?: number;
+  executions?: { alreadyCancelling?: number; failed?: number };
+  uncancellableActions?: UncancellableAction[];
+};
+
+/** The run is cancelled; then each number that is not 0, as on the runs of a script. */
+function cancelRunMessage(answer: CancelRunAnswer | null, t: ScriptsT): string {
+  const part = (key: 'stopped' | 'asked' | 'alreadyStopping' | 'unconfirmed', count: number | undefined) =>
+    (count ? t(/* i18n-dynamic */ `executionHistory.stopMany.${key}`, { count }) : null);
+  return [
+    t('automationRunHistory.actions.cancelRunDone'),
+    part('stopped', answer?.executionsStopped),
+    part('asked', answer?.executionsRequested),
+    part('alreadyStopping', answer?.executions?.alreadyCancelling),
+    part('unconfirmed', answer?.executions?.failed),
+  ].filter(Boolean).join(' ');
+}
 
 /** Automation action statuses that mean the agent has not reported yet. */
 const PENDING_COMMAND_STATUSES = new Set(['pending', 'queued', 'delivered', 'running']);
@@ -323,7 +347,9 @@ function DeviceResultRow({ result, t }: { result: DeviceRunResult; t: ScriptsT }
             </span>
           )}
           <DeviceStatusIcon
-            className={cn('h-4 w-4', statusConfig[result.status].color)}
+            role="img"
+            aria-label={t(/* i18n-dynamic */ `automationRunHistory.${statusConfig[result.status].label}`)}
+            className={cn('h-4 w-4 shrink-0', statusConfig[result.status].color)}
           />
         </div>
       </div>
@@ -359,7 +385,9 @@ function DeviceResultRow({ result, t }: { result: DeviceRunResult; t: ScriptsT }
                     // reported yet. Rendering the empty placeholder here would
                     // recreate the exact ambiguity #3162 set out to remove.
                     <p className="text-xs text-muted-foreground" data-testid="script-awaiting">
-                      {t('automationRunHistory.scriptOutput.awaiting')}
+                      {script.status === 'cancelling'
+                        ? t('executionDetails.statusDescription.cancelling')
+                        : t('automationRunHistory.scriptOutput.awaiting')}
                     </p>
                   ) : (
                     <pre
@@ -515,24 +543,10 @@ function RunItem({
   const handleConfirmCancelRun = async () => {
     setCancelling(true);
     try {
-      // Real shape from apps/api/src/routes/automations.ts's
-      // POST /runs/:runId/cancel (#4766/W05): { success, run: {id, status},
-      // alreadyCancelling, actionsCancelled, executionsStopped,
-      // executionsRequested, executions, uncancellableActions }.
-      // NOTE: `executionsStopped`, NOT `executionsCancelled` — the field
-      // name the API never sends (sweep 2026-09-08 row 18: this previously
-      // read `executionsCancelled`, which is always undefined, so the
-      // pluralised i18n key rendered as its own raw key).
-      const result = await runAction<{
-        executionsStopped: number;
-        uncancellableActions?: UncancellableAction[];
-      }>({
+      const result = await runAction<CancelRunAnswer>({
         request: () => fetchWithAuth(`/automations/runs/${run.id}/cancel`, { method: 'POST' }),
         errorFallback: t('automationRunHistory.errors.cancelRun'),
-        // `?? 0`: a missing/undefined count must still resolve to the
-        // `_other` plural form via i18next, never leave `count` undefined
-        // (which is how the raw key rendered in the first place).
-        successMessage: (data) => t('automationRunHistory.actions.cancelRunSuccess', { count: data.executionsStopped ?? 0 }),
+        successMessage: (answer) => cancelRunMessage(answer, t),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       setUncancellableActions(result.uncancellableActions ?? []);
@@ -572,7 +586,7 @@ function RunItem({
     };
     // Re-fetch when counts change (live progress), the run terminates, or the
     // script-result poll below ticks.
-  }, [expanded, onLoadRunDetail, run.id, run.status, run.devicesSuccess, run.devicesFailed, scriptPollTick]);
+  }, [expanded, onLoadRunDetail, run.id, run.status, run.devicesSuccess, run.devicesFailed, run.devicesCancelled, scriptPollTick]);
 
   const deviceResults = detail?.deviceResults ?? run.deviceResults;
   const logs = detail?.logs ?? run.logs;
@@ -602,7 +616,7 @@ function RunItem({
     : null;
   const duration = run.status !== 'skipped' && elapsed !== null && elapsed > 0 ? elapsed : null;
 
-  const finishedCount = run.devicesSuccess + run.devicesFailed + run.devicesSkipped;
+  const finishedCount = run.devicesSuccess + run.devicesFailed + run.devicesSkipped + (run.devicesCancelled ?? 0);
   const progressPct = run.devicesTotal > 0
     ? Math.min(100, Math.round((finishedCount / run.devicesTotal) * 100))
     : 0;
@@ -924,6 +938,7 @@ export default function AutomationRunHistory({
             <option value="partial">{t('automationRunHistory.status.partial')}</option>
             <option value="running">{t('automationRunHistory.status.running')}</option>
             <option value="skipped">{t('automationRunHistory.status.skipped')}</option>
+            <option value="cancelled">{t('automationRunHistory.status.cancelled')}</option>
           </select>
           </div>
         </div>

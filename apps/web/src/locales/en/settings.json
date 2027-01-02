@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "Your partner keeps outputs for at most {{days}} days.",
     "saved": "AI data policy saved",
     "failedToSave": "Failed to save AI data policy",
+    "failedToLoad": "The AI data policy could not be loaded",
     "partnerInheritDefault": "Breeze default: {{value}}",
     "readOnly": "You do not have permission to change these defaults.",
     "retentionKeepDays": "Keep for (days)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Enable centralized event log shipping",
+    "enable": "Forward the event logs of every organization",
     "endpoint": "Log endpoint URL",
     "indexPrefix": "Index Prefix",
     "apiKey": "API Key",
@@ -1021,7 +1022,7 @@
     "notSet": "Not set — orgs configure individually",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "When enabled, all child organizations will ship event logs to the configured endpoint. Works with any Elasticsearch/OpenSearch-compatible <bulk>_bulk</bulk> store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Leave disabled to let each organization configure individually."
+    "description": "When on, the event logs of every organization are forwarded to this endpoint. Works with any Elasticsearch/OpenSearch-compatible <bulk>_bulk</bulk> store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service). Leave it off to let each organization set its own."
   },
   "savedSecret": {
     "savedPlaceholder": "Saved — leave blank to keep",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "Partner Settings",
-    "description": "Configure MSP defaults, business hours, and contact information."
+    "description": "Configure MSP defaults and contact information."
   },
   "partnerCompany": {
     "company": "Company",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Regional",
-        "description": "Timezone, language, formats, hours"
+        "description": "Timezone, language and formats"
       },
       "defaults": {
         "label": "Defaults",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Security",
-        "description": "Passwords, sessions, MFA and IP allowlist"
+        "description": "Passwords, sessions, MFA, IP allowlist and approval security"
       },
       "remoteAccess": {
         "label": "Remote Access",
@@ -1445,6 +1446,7 @@
       "retentionDays": "Enter a whole number of days from 1 to 3650."
     },
     "unsavedConfirm": "You have unsaved changes. Leave this page and discard them?",
+    "approvalOnly": "On this tab you can change only {{card}}.",
     "knownGuests": {
       "added": "Known guest added",
       "removed": "Known guest removed"
@@ -1803,8 +1805,11 @@
     "createASite": "Create a site",
     "maxUsage": "Max Usage (optional)",
     "defaultDeviceLimit": "{{count}} (org default)",
+    "defaultDeviceLimitBreeze": "{{count}} (Breeze default)",
     "defaultDeviceLimitUnread": "Default of the organization, or 1 device",
     "expiresAtHelp": "Leave blank for {{duration}} (org default).",
+    "expiresAtHelpBreeze": "Leave blank for {{duration}} (Breeze default).",
+    "expiresAtHelpCapped": "Leave blank for {{duration}} (limited by partner).",
     "expiresAtHelpUnread": "Leave blank for the default of the organization, or of this server if it has none.",
     "usageFromDefault": "default",
     "usageFromDefaultTitle": "Device limit came from the organization default.",
@@ -2159,6 +2164,12 @@
   "orgApprovalSecurityTab": {
     "title": "Approval Security",
     "description": "Require technicians to verify with a registered device when approving. You can only raise the assurance level above the Breeze default — never lower it.",
+    "inForce": {
+      "device": "Approver device",
+      "required": "Required for every risk tier.",
+      "requiredFrom": "Required for every risk tier from {{date}}.",
+      "levels": "Level that an approval needs"
+    },
     "riskTiers": {
       "low": "Low risk",
       "medium": "Medium risk",
@@ -2189,11 +2200,10 @@
     },
     "errors": {
       "load": "Failed to load approval-security policy.",
-      "save": "Could not save the approval-security policy.",
-      "unavailable": "No policy available."
+      "save": "Could not save the approval-security policy."
     },
-    "scopeNote": "These settings apply to every organization under your partner account, not only this one.",
-    "partnerSettingsLink": "Open the security section of Partner Settings"
+    "scopeNote": "Your partner account sets this rule for every organization. It can be changed only in Partner settings.",
+    "partnerSettingsLink": "Open approval security in Partner settings"
   },
   "orgAuditRetentionSettings": {
     "title": "Audit Log Retention",
@@ -2332,13 +2342,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Log Forwarding",
+    "title": "Event Logs",
     "description": "Forward collected event logs to an external Elasticsearch- or OpenSearch-compatible store (Elasticsearch, OpenSearch, Wazuh indexer, AWS OpenSearch Service) for long-term storage and analysis.",
     "save": "Save settings",
     "managedByPartner": "Managed by partner",
-    "disabledDescription": "Enable log forwarding above to configure connection settings.",
+    "partnerInForce": "Event logs of this organization go to the destination set in Partner settings. It is shown here and can be changed only there.",
+    "providerForwards": "Your service provider forwards the event logs of this organization. There is nothing to set here.",
+    "openPartnerSettings": "Open Event Logs in Partner settings",
+    "disabledDescription": "Turn on forwarding above to set the connection.",
     "enable": {
-      "title": "Enable log forwarding",
+      "title": "Forward event logs",
       "description": "When enabled, event logs are forwarded to your log store as each device reports them."
     },
     "connection": {
@@ -2360,6 +2373,8 @@
       "password": "Password",
       "passwordPlaceholder": "Enter password",
       "savedSecretPlaceholder": "Saved — leave blank to keep",
+      "partnerSecretPlaceholder": "Saved in Partner settings",
+      "notSet": "Not set",
       "credentialsDescription": "Credentials are stored encrypted. Existing credentials are masked when loaded."
     },
     "collection": {
@@ -2368,12 +2383,13 @@
       "link": "Go to Configuration Policies"
     },
     "toasts": {
-      "saved": "Log forwarding settings saved"
+      "saved": "Event log settings saved"
     },
     "errors": {
-      "loadForwarding": "Failed to load log forwarding settings",
+      "loadForwarding": "Failed to load event log settings",
+      "loadPartner": "Breeze could not read whether your partner forwards the event logs",
       "load": "Failed to load settings",
-      "saveForwarding": "Failed to save log forwarding settings",
+      "saveForwarding": "Failed to save event log settings",
       "save": "Failed to save settings"
     }
   },
@@ -3140,7 +3156,7 @@
       "actUnavailable": "Not available for this agent yet.",
       "designerAct": "On",
       "designerActConsequence": "Runs on schedule or on demand and writes a Fleet Design. Never changes a device.",
-      "shadowApprovalNotice": "Proposals land in Approvals; approving one runs it for real, not a dry run."
+      "shadowApprovalNotice": "Proposals land in Action approvals; approving one runs it for real, not a dry run."
     },
     "allOrgs": "All orgs",
     "allOrgsHint": "Partner-wide: applies to every organization unless an organization tightens it.",
@@ -3155,7 +3171,73 @@
       "title": "AI agents are disabled on this server",
       "envFlag": "Set {{flag}} to let agents run. Until then every trigger is skipped.",
       "killSwitch": "The platform kill switch is engaged. Agents will not run until an administrator clears it.",
-      "skips": "{{total}} trigger(s) skipped recently — {{reasons}}"
+      "skips": "{{total}} trigger(s) skipped recently — {{reasons}}",
+      "reasons": {
+        "kill_switch_off": "agents were switched off on this server",
+        "no_effective_agent": "there is no active partner-wide agent of this kind",
+        "agent_disabled": "the agent is switched off",
+        "mode_off": "the agent's mode is Off",
+        "circuit_open": "the agent was paused after repeated runs that failed or needed attention",
+        "trigger_filter_mismatch": "outside what the agent reacts to",
+        "maintenance_window": "the device was in a maintenance window",
+        "cooldown": "the agent was still in its cooldown",
+        "max_concurrent_runs": "too many runs at once",
+        "max_runs_per_hour": "hourly limit for runs reached",
+        "org_budget_exceeded": "AI is off for this organization, or its budget or credits are used up",
+        "agent_daily_budget_exceeded": "the agent's daily budget is used up",
+        "duplicate": "a run for the same trigger already exists",
+        "ownership_mismatch": "the agent cannot be used for this run",
+        "device_not_in_org": "a device was not found in this organization",
+        "agent_profile_daily_budget_exceeded": "this type of run used up its share of the daily budget",
+        "max_concurrent_research_runs": "too many research runs at once",
+        "research_rate": "hourly limit for research runs reached",
+        "research_auto_cap": "hourly limit for automatic research reached",
+        "max_concurrent_verdict_runs": "too many alert checks at once",
+        "verdict_rate": "hourly limit for alert checks reached",
+        "max_concurrent_sweep_runs": "too many sweeps at once",
+        "sweep_rate": "hourly limit for sweeps reached",
+        "max_concurrent_narrative_runs": "too many weekly reports at once",
+        "narrative_rate": "hourly limit for weekly reports reached",
+        "max_concurrent_triage_runs": "too many ticket triage runs at once",
+        "triage_rate": "hourly limit for ticket triage reached",
+        "max_concurrent_design_runs": "too many fleet design runs at once",
+        "design_rate": "daily limit for fleet design runs reached",
+        "max_concurrent_patch_runs": "too many patch runs at once",
+        "patch_rate": "daily limit for patch runs reached",
+        "max_concurrent_assessment_runs": "too many Wisp assessments at once",
+        "assessment_rate": "hourly limit for Wisp assessments reached",
+        "max_concurrent_troubleshoot_runs": "too many device troubleshooting runs at once",
+        "troubleshoot_rate": "hourly limit for device troubleshooting reached",
+        "troubleshoot_requires_grant": "device troubleshooting needs a Wisp grant",
+        "max_concurrent_ticket_work_runs": "too many ticket runs at once",
+        "ticket_work_rate": "hourly limit for ticket runs reached",
+        "ticket_work_requires_ticket_device": "the run did not start from a ticket with a device",
+        "ticket_work_run_active": "another run for the ticket is already waiting or running",
+        "ticket_work_ceiling": "the ticket reached its limit of runs",
+        "ticket_work_device_changed": "the ticket is gone or no longer linked to the device",
+        "assessment_requires_grant": "the assessment needs a Wisp grant",
+        "analysis_not_available": "this analysis is not available",
+        "external_processing_disabled": "processing outside Breeze is switched off",
+        "workspace_capability_missing": "the agent may not use the analysis tools",
+        "analysis_region_unavailable": "this server has no valid region set for analysis",
+        "max_concurrent_analysis_runs": "too many analyses at once",
+        "analysis_rate": "hourly limit for analyses reached",
+        "compute_budget_exceeded": "not enough of the daily compute budget is left",
+        "compute_credits_exhausted": "AI is not part of the organization's plan, or its credits are used up",
+        "too_many_input_devices": "too many devices were selected",
+        "frame_too_large": "the analysis covers too many devices",
+        "site_not_in_scope": "the site is missing or outside what the analysis may cover",
+        "frame_empty": "there is no device to analyze",
+        "analysis_continuation_not_found": "the earlier analysis cannot be continued",
+        "analysis_chain_too_long": "the analysis reached its limit of continuations, or its first run is gone",
+        "analysis_chain_budget_exceeded": "not enough budget is left to continue the analysis",
+        "workspace_unavailable": "the analysis workspace is not available right now",
+        "model_unavailable": "the agent's AI model cannot be used right now",
+        "proven_fix_available": "a proven fix was already known",
+        "grant_inactive": "the Wisp grant cannot be used",
+        "grant_org_out_of_ceiling": "the Wisp grant does not cover this organization",
+        "alert_has_no_device": "the alert is not about a device"
+      }
     },
     "reenableNote": "Restored, switched off. Review its policy, then turn it on.",
     "chipLabels": {
@@ -3317,7 +3399,7 @@
       "protectedPaths": "Protected paths",
       "protectedRegistryKeys": "Protected registry keys",
       "maxRunsPerHour": "Max runs per hour",
-      "maxBudgetCentsPerDay": "Daily budget (cents)",
+      "maxBudgetCentsPerDay": "Daily budget ($)",
       "wallClockSeconds": "Max run duration (seconds)",
       "maxFleetPercentPerDay": "Max fleet share per day (%)",
       "cooldownSeconds": "Per-device cooldown (seconds)",
@@ -3666,7 +3748,7 @@
             "inconclusive": "Verification inconclusive",
             "skipped": "Verification skipped"
           },
-          "viewApproval": "Review in Approvals"
+          "viewApproval": "Review in Action approvals"
         },
         "artifacts": {
           "title": "Files this run produced",
@@ -3725,7 +3807,7 @@
         "intents": {
           "title": "Linked approvals",
           "empty": "No linked approvals.",
-          "viewAll": "Review in Approvals"
+          "viewAll": "Review in Action approvals"
         },
         "anomalyLink": "Open device anomalies",
         "budget": {
@@ -3735,6 +3817,7 @@
           "decisionsToday": "{{count}} of {{max}} policy decisions today",
           "partialNote": "Partial accounting while unattended policy authorization is disabled — this may understate actual exposure.",
           "unavailable": "No active agent policy for this run's organization.",
+          "loadFailed": "The budget could not be loaded.",
           "loading": "Loading budget…"
         },
         "scope": {
@@ -4235,7 +4318,7 @@
       "readOnlyNote": "Pre-authorized execution is turned off for this deployment; these figures are informational.",
       "byOrgTruncated": "Showing the first {{limit}} organizations by name. Choose a single organization in the organization switcher to see the rest.",
       "thresholdPerOrgNote": "Each organization resolves its own promotion threshold, so verified counts are shown here without a target. Choose a single organization in the organization switcher to see that organization's target.",
-      "approvalsLink": "Track this request in Approvals",
+      "approvalsLink": "Track this request in Action approvals",
       "ceilingHint": "Partner-level keys are a ceiling, not a grant. Each organization's agent must be granted the key separately — through graduation or by editing that organization's agent.",
       "grantOnlyHint": "Pre-authorized keys on an organization agent are granted only through the Graduation panel by a second approver, and are revoked there too.",
       "promote": "Promote",
@@ -5565,10 +5648,10 @@
       "runsPerHourCount_other": "{{count}} runs per hour",
       "minuteCount_one": "{{count}} minute",
       "minuteCount_other": "{{count}} minutes",
-      "approvers_one": "{{roles}} is asked in Approvals, in chat and by mobile push. First decision wins.",
-      "approvers_other": "{{roles}} are asked in Approvals, in chat and by mobile push. First decision wins.",
-      "approversCount_one": "{{count}} role is asked in Approvals, in chat and by mobile push. First decision wins.",
-      "approversCount_other": "{{count}} roles are asked in Approvals, in chat and by mobile push. First decision wins.",
+      "approvers_one": "{{roles}} is asked in Action approvals, in chat and by mobile push. First decision wins.",
+      "approvers_other": "{{roles}} are asked in Action approvals, in chat and by mobile push. First decision wins.",
+      "approversCount_one": "{{count}} role is asked in Action approvals, in chat and by mobile push. First decision wins.",
+      "approversCount_other": "{{count}} roles are asked in Action approvals, in chat and by mobile push. First decision wins.",
       "scriptGateNote": "{{list}} will only run unattended once a script is authorized for this agent; until then it raises an approval request.",
       "scriptsAuthorized_one": "{{count}} script is authorized to run unattended.",
       "scriptsAuthorized_other": "{{count}} scripts are authorized to run unattended."
@@ -5674,15 +5757,15 @@
           "hint": "Upper bound on research started automatically from high and critical alerts. 0 turns automatic research off."
         },
         "researchQuickBudgetCentsPerRun": {
-          "label": "Quick research budget (cents)",
+          "label": "Quick research budget ($)",
           "hint": "Spending cap for one quick research run."
         },
         "researchDeepBudgetCentsPerRun": {
-          "label": "Deep research budget (cents)",
+          "label": "Deep research budget ($)",
           "hint": "Spending cap for one deep research run."
         },
         "maxBudgetCentsPerDay": {
-          "label": "Daily research spend (cents)",
+          "label": "Daily research spend ($)",
           "hint": "Total spending cap per day across all of this agent's runs."
         }
       }
@@ -5762,6 +5845,15 @@
     "organization": "Organization",
     "selectOrganization": "Select an organization…",
     "organizationRequired": "Pick the organization this key belongs to",
+    "errors": {
+      "nameRequired": "Enter a name",
+      "nameTooLong": "The name can have at most 100 characters",
+      "expirationRequired": "Pick an expiration date, or choose “Never expires”",
+      "expirationInvalid": "Enter a valid expiration date",
+      "expirationPast": "Expiration date must be today or later",
+      "rateLimitInvalid": "The rate limit must be 1 or more",
+      "scopesRequired": "Select at least one scope"
+    },
     "readCustomFieldValues": "Read the custom field values of devices",
     "writeCustomFieldValues": "Change the custom field values of devices",
     "closeWithoutCopying": "Close without copying the key?"
@@ -6613,6 +6705,9 @@
     "roles": "Roles",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Manage user roles and permissions. System roles cannot be modified.",
     "roleCreated": "Role \"{{name}}\" created",
+    "roleCreatedElsewhere": "Role \"{{name}}\" created for {{organization}}. It is listed there, not here.",
+    "openThisOrganization": "Open this organization",
+    "organizationRolesNeedSelection": "Roles of an organization are listed only while that organization is selected.",
     "roleUpdated": "Role \"{{name}}\" updated",
     "roleCloned": "Role \"{{name}}\" cloned",
     "roleDeleted": "Role \"{{name}}\" deleted",
@@ -7084,7 +7179,6 @@
     "inactive": "Inactive",
     "deactivate": "Deactivate",
     "activate": "Activate",
-    "slaMinutesMustBeNumbers": "SLA minutes must be numbers.",
     "categorySlaOverridesOrgNote": "This SLA takes priority over any org-level SLA override for tickets in this category."
   },
   "ticketPrioritiesTab": {
@@ -7235,7 +7329,8 @@
     "categoryFallback": "Category",
     "edit": "Edit",
     "delete": "Delete",
-    "confirmDelete": "Confirm delete",
+    "deleteTitle": "Delete intake form?",
+    "deleteMessage": "\"{{name}}\" can no longer be filled in on new tickets. Tickets that already have its answers keep them. It can't be restored.",
     "validation": {
       "nameRequired": "Name is required.",
       "selectOrgRequired": "Select an organization for an organization-scoped form.",
@@ -7361,11 +7456,11 @@
       "security": "Security",
       "securityDescription": "Access policies and MFA",
       "approvalSecurity": "Approval Security",
-      "approvalSecurityDescription": "Step-up verification",
+      "approvalSecurityDescription": "The rule for the whole partner account",
       "remoteAccess": "Remote Access",
       "remoteAccessDescription": "VNC, proxy, tunnels",
       "eventLogs": "Event Logs",
-      "eventLogsDescription": "Forwarding and retention",
+      "eventLogsDescription": "Forwarding to your log store",
       "auditRetention": "Audit Retention",
       "auditRetentionDescription": "How long audit logs are kept",
       "communications": "Communications",
@@ -7779,7 +7874,6 @@
       "updated": "{{count}} updated",
       "skipped": "{{count}} skipped",
       "failed": "{{count}} failed",
-      "allFailed": "Import failed — {{summary}}.",
       "nothingImported": "Nothing was imported: {{summary}}.",
       "nothingImportedEmpty": "Nothing was imported."
     },
@@ -8549,6 +8643,7 @@
     "accessDenied": "You don't have permission to view users.",
     "title": "Users",
     "description": "Manage user access, roles, and permissions.",
+    "sessionTimeoutByPartner": "Your partner sets the session idle timeout.",
     "sessionTimeoutPointer": "Session idle timeout is configured under Security",
     "linkedUserMissing": "The linked user isn't in this list. They may have been removed, or they're outside the users you can see.",
     "never": "Never",
@@ -9207,7 +9302,7 @@
     "productDefault": "Product default ({{minutes}} minutes)",
     "range": "Choose {{min}}-{{max}} minutes.",
     "description": "How long a live Breeze AI turn waits for someone to approve a gated (Tier 2/3) action before giving up on it.",
-    "notForUnattendedNote": "This is not for overnight or unattended work — long-running work goes through the Approvals queue, which has its own expiry.",
+    "notForUnattendedNote": "This is not for overnight or unattended work — long-running work goes through Action approvals, which has its own expiry.",
     "modeDescription": "How Breeze AI asks before running gated actions in a conversation. Applies whether or not any spending cap is set."
   },
   "orgAiApprovalTimeout": {

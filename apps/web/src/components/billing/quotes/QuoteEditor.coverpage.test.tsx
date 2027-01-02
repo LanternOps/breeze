@@ -205,6 +205,12 @@ describe('QuoteEditor — cover page panel', () => {
       coverPage: { enabled: true, showPreparedBy: true, coverImageId: 'img-cov' },
     }));
   });
+
+  it('names the file field of the cover image', async () => {
+    await renderEditor({ ...detail, quote: { ...detail.quote, coverPage: { enabled: true, showPreparedBy: true } } });
+    expect(screen.getByLabelText('Cover image')).toBe(screen.getByTestId('quote-cover-page-image-file'));
+  });
+
   it('previews the cover image in the same page-aspect crop as the PDF and the document (OD-5)', async () => {
     const withImage = { ...detail.quote, coverPage: { enabled: true, showPreparedBy: true, coverImageId: 'img-1' } };
     const { unmount } = await renderEditor({ ...detail, quote: withImage, presentation: { theme: 'classic', pageSize: 'letter' } });

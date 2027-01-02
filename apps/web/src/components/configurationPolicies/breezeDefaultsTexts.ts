@@ -26,7 +26,7 @@ export const BREEZE_DEFAULTS_TEXTS: Record<ConfigFeatureType, string> = {
   automation: "Not enforced — no automations execute.",
   event_log: "Not enforced — no event-log collection tuning applies.",
   software_policy: "Not enforced — no allow/block software rules apply.",
-  sensitive_data: "Not enforced — no sensitive-data scans run.",
+  sensitive_data: "Not enforced — no scan settings apply. Scans run only from the policies on the Sensitive Data page.",
   peripheral_control: "Not enforced — peripherals are unrestricted.",
   warranty: "Not enforced — no warranty alerts apply.",
   helper: "Not enforced — Breeze Assist uses its built-in defaults.",

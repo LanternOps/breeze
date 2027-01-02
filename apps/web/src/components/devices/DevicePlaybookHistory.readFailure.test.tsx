@@ -63,3 +63,24 @@ describe('DevicePlaybookHistory, failed read', () => {
     expect(screen.queryByText('Free disk space')).toBeNull();
   });
 });
+
+describe('DevicePlaybookHistory, more runs than are shown', () => {
+  const many = (count: number) => ({ executions: Array.from({ length: count }, (_, i) => ({ ...runs(`Run ${i}`).executions[0]!, execution: { ...runs('x').executions[0]!.execution, id: `r${i}` } })) });
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('says that older runs are left out', async () => {
+    fetchMock.mockImplementation(async (url: string) => respond(200, many(Math.min(80, Number(new URLSearchParams(url.split('?')[1]).get('limit'))))));
+    render(<DevicePlaybookHistory deviceId="d1" />);
+    expect(await screen.findByText('The newest 50 playbook runs are shown. There are more.')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Run \d+$/)).toHaveLength(50);
+  });
+
+  it('says nothing when exactly the shown ones exist', async () => {
+    fetchMock.mockResolvedValue(respond(200, many(50)));
+    render(<DevicePlaybookHistory deviceId="d1" />);
+    await screen.findByText('Run 49');
+    expect(screen.queryByText(/There are more/)).toBeNull();
+  });
+});

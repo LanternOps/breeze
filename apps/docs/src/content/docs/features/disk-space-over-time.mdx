@@ -8,7 +8,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 Breeze keeps a daily record of how much space each fixed drive on a device uses. From that history it works out how fast the drive is filling, when it will be full at that pace, and how much space it will need in one and three years. You see this on the device's **Storage** card, in a fleet-wide list of drives projected to fill, in the Hardware Lifecycle report and in the AI assistant. An opt-in monitor can raise an alert weeks before a drive runs out.
 
 <Aside>
-  Viewing storage history and the fleet list requires the `devices.read` permission. You see only the devices, sites and organizations you already have access to.
+  Viewing storage history and the fleet list requires the `devices.read` permission. **Analytics** is in the menu only for users who also have `reports.read`. You see only the devices, sites and organizations you already have access to.
 </Aside>
 
 ---
@@ -42,7 +42,7 @@ A drive whose filesystem type is blank is still recorded, because the agent repo
 
 ## Where you see it
 
-- **The device's Storage card.** Open a device, select the **Performance** tab, and scroll below the charts. The link `/devices/<id>#performance/storage` opens the tab and scrolls to the card. The **Storage history** link on the Hardware tab's **Disk Drives** card and the one beside the volume chips on the **Disk Cleanup** tab go to the same place.
+- **The device's Storage card.** Open a device, select the **Performance** tab, and scroll below the charts. The link `/devices/<id>#performance/storage` opens the tab and scrolls to the card. The **Storage history** link on the Hardware tab's **Disk Drives** card and the one beside the volume chips on the **Disk Cleanup** tab (under **More**, in **History & Network**) go to the same place.
 - **Analytics, Capacity Planning.** The **Storage runway** list ranks drives across all the organizations you can see by how soon they fill. See [The Storage runway list](#the-storage-runway-list).
 - **The Hardware Lifecycle report.** See [In the Hardware Lifecycle report](#in-the-hardware-lifecycle-report).
 - **Alerts.** The opt-in **Disk projected to fill** monitor. See [Alerts before a drive fills](#alerts-before-a-drive-fills).
@@ -61,7 +61,7 @@ A drive with no history yet reads "No volume history yet. It starts with the dev
 
 ### The Storage runway list
 
-Open **Reports → Analytics** and choose the **Capacity Planning** dashboard. The **Storage runway** list shows drives projected to fill, soonest first. It replaces the fleet-average capacity chart that used to be on this dashboard.
+Open **Reports → Analytics** and select the **Capacity Planning** tab. The **Storage runway** list shows drives projected to fill, soonest first.
 
 | Column | Shows |
 |---|---|
@@ -124,10 +124,10 @@ The **Disk projected to fill** monitor raises an alert when a drive's forecast s
 
 <Steps>
 1. Go to **Alerts → Monitors** and select **New monitor**.
-2. Choose the kind **Disk projected to fill**.
+2. Enter a name and, under **Kind**, choose **Disk projected to fill**.
 3. Set **Projected to fill within (days)**: 1 to 365, 30 by default. The severity defaults to Medium.
-4. Leave **Auto-resolve** on. The editor turns it on for a new monitor of this kind, because an alert closes on its own only when auto-resolve is on.
-5. Save and attach the monitor to a configuration policy.
+4. Leave **Auto-resolve when the condition clears** on **On**. The editor sets this for a new monitor of this kind, because an alert closes on its own only when auto-resolve is on.
+5. Select **Create monitor**. Then, under **Deployed to**, select **Attach to configuration policy…** and choose the policy.
 </Steps>
 
 An alert is titled "_drive_ on _device_ is projected to fill within _N_ days", for example "D: on SRV-FILE01 is projected to fill within 30 days". Its message reads "_monitor name_: as of _day_, _drive_ on _device_ is projected to fill around _date_ (alert window _N_ days)". Both dates are UTC days written `YYYY-MM-DD`. The title names the window, not a countdown, so it stays true while the alert is open, and it is written once. While the drive is still projected to fill inside the alert window, the message is updated each night with the latest forecast, so its _day_ and _date_ stay current; see [Known limits](#known-limits).
@@ -166,7 +166,7 @@ A recovered alert closes only when the monitor's auto-resolve is on. A forecast 
 - **The daily value is the first report of the UTC day**, so a spike that recovers the same day is not seen.
 - **A stored forecast can be older than last night.** If the nightly computation fails for a drive, that drive keeps its previous forecast and the Storage runway list shows "as of _date_". The device's Storage card always computes its forecast when you open it.
 - **An open alert's message is updated each night.** The title is written once. While the drive is still projected to fill inside the alert window, the message is updated each night with the latest forecast, with no new alert and no notification. An alert left open after its drive recovered (auto-resolve off) keeps its last message. A Partner API client that polls alerts sees each alert that is still updating as changed once a day.
-- **The policy Monitors tab cannot change the number of days.** Its override field does not apply to this monitor. Create a second monitor with a different number of days instead.
+- **The policy Monitors tab cannot change the number of days.** It shows no **Override value** field for this kind of monitor. Create a second monitor with a different number of days instead.
 - **Detaching the monitor leaves an open alert open.** Resolve it by hand. It is still retired if the drive's forecast goes away.
 - **The API and the AI assistant do not turn auto-resolve on.** A monitor they create without a value inherits auto-resolve from the organization, partner or built-in default (off).
 
@@ -174,7 +174,7 @@ A recovered alert closes only when the monitor's auto-resolve is on. A forecast 
 
 ## What filled it
 
-The Storage card shows how a drive filled over time. To find out what is using the space, and to clean it up, use the device's **Disk Cleanup** tab. See [Filesystem Analysis & Disk Cleanup](/features/filesystem-analysis/).
+The Storage card shows how a drive filled over time. To find out what is using the space, and to clean it up, use the device's **Disk Cleanup** tab: open **More** and choose it under **History & Network**. See [Filesystem Analysis & Disk Cleanup](/features/filesystem-analysis/).
 
 ---
 
@@ -200,7 +200,7 @@ Instead of the tables, or above them:
 
 **Dates count from the day the report was generated**, so a report opened or downloaded again later reads the same.
 
-**Where it appears.** In the report's PDF, downloaded from **Reports → Reports → Recent Runs**, in an emailed copy, and in the preview on the report's edit page (**Generate preview**). The preview shows only the sites you can see. The customer portal does not show the section: its Hardware Lifecycle page and its PDF leave it out. A report run before your server was upgraded to this release has no Storage section at all.
+**Where it appears.** In the report's PDF, downloaded from **Reports → Reports → Recent Runs**, in an emailed copy, and in the preview on the report's edit page (**Generate preview**). The preview shows three counts (within 90 days, in 91 to 180 days, still gathering history) and lists only the drives projected to fill within 90 days. It covers only the sites you can see. The customer portal does not show the section: its Hardware Lifecycle page and its PDF leave it out. A report run before your server was upgraded to this release has no Storage section at all.
 
 ---
 
@@ -248,7 +248,7 @@ Drives whose stored forecast is growing, soonest to fill first, across the organ
 
 The response is `{ data, pagination: { page, limit, total }, gatheringCount }`. Each row carries `volumeId`, `deviceId`, `deviceName`, `orgId`, `orgName`, `siteId`, `siteName`, `mountPoint`, `totalBytes`, `freeBytes`, `paceBytesPerDay`, `projectedFullOn`, `earliestFullOn`, `usesEstimatedHistory` and `computedFor` (the UTC day the stored forecast was computed for). `gatheringCount` is the number of drives in scope still gathering history.
 
-`GET /analytics/capacity` still exists and still answers CPU and memory questions for the AI assistant, but the Analytics dashboard no longer calls it.
+`GET /analytics/capacity` is a separate endpoint and does not return this list. The **Analytics** page does not call it.
 
 ### AI assistant
 
@@ -263,4 +263,4 @@ The response is `{ data, pagination: { page, limit, total }, gatheringCount }`. 
 - [Performance Metrics](/features/performance-metrics/): the Performance tab the Storage card sits on.
 - [Monitors](/features/monitors/): creating and attaching the Disk projected to fill monitor.
 - [Filesystem Analysis & Disk Cleanup](/features/filesystem-analysis/): what is using the space.
-- [AI Insights](/features/ml-insights/#capacity-forecasting): the Capacity Planning dashboard.
+- [AI Insights](/features/ml-insights/#capacity-forecasting): the **Capacity Planning** tab.

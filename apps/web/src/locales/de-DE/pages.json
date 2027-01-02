@@ -80,8 +80,6 @@
     "incidents": "Sicherheitsreaktion",
     "dashboard": "Dashboard",
     "integrations": "Integrationen",
-    "integrationsPsa": "PSA-Integrationen",
-    "integrationsWebhooks": "Webhooks",
     "login": "Anmelden",
     "logs": "Protokolle",
     "monitoring": "Netzwerk",
@@ -163,8 +161,8 @@
     "settingsWebhooks": "Webhooks",
     "setup": "Ersteinrichtung",
     "software": "Softwarebibliothek",
-    "softwareInventory": "Software",
-    "softwarePolicies": "Software",
+    "softwareInventory": "Software-Inventar",
+    "softwarePolicies": "Software-Richtlinien",
     "ticketsDetail": "Ticket",
     "tickets": "Tickets",
     "ticketsNew": "Ticket erstellen",
@@ -364,6 +362,10 @@
     "search": {
       "label": "Einstellungen durchsuchen",
       "placeholder": "Einstellungen durchsuchen…"
+    },
+    "tabs": {
+      "heading": "Innerhalb dieser Seiten",
+      "onPage": "Auf der Seite {{page}}"
     },
     "noResults": "Keine Einstellungen entsprechen Ihrer Suche.",
     "noResultsAi": "Keine KI-Einstellungen entsprechen Ihrer Suche.",

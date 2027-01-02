@@ -364,6 +364,13 @@ Scheduled patch jobs are reliable across restarts. If a job's scheduled run is e
 
 From v0.133.0, **Fleet → Patches → Compliance** lists devices with the same list controls as the Devices page. Tick devices, or use **select all matching** to take every device the current filter matches, then choose **Scan for patches** or **Install patches**. A confirmation shows how many devices the action covers before anything is sent. The same two actions are on each row.
 
+Above the list, a sentence says which approvals it counts:
+
+- **With an update ring selected**, only patches approved for that ring itself count. Patches approved for all rings, or only by the rules of the ring, do not, so a device that shows **OK** can still be missing some.
+- **With all rings**, every outstanding patch counts, approved or not. An approval for any ring or for all rings counts as approved; one that only the rules of a ring give does not.
+
+On the **Patches** tab, **Choose devices to patch** on an approved patch, or on several ticked ones, installs nothing by itself. It opens this list, where you tick the devices and choose **Install patches**.
+
 To see when each device last had a patch installed, open **Columns** on that list and turn on **Last patch installed**. The column is added after the ones you already show; move it with the arrows in the same menu. Point at a value for the exact date and time.
 
 - **Never** means no installation with a date is on record. Not every source gives a date, and installed Linux packages are not listed (see [Install dates](#install-dates)).
@@ -578,7 +585,7 @@ Content-Type: application/json
 | `sources` | string[] | Which patch sources this policy covers — **at least one is required**. See [Patch Sources](#patch-sources-1) below |
 | `autoApprove`, `autoApproveSeverities`, `autoApproveDeferralDays`, `apps` | | **Removed.** Auto-approval and per-application rules are set on the [update ring](/features/update-rings/) (see [Application Rules](#application-rules)). A request that still sends these fields is accepted, and the fields are ignored and not stored. The partner API configuration export no longer includes them |
 | `scheduleFrequency` | string | How often to run patching: `daily`, `weekly`, or `monthly` |
-| `scheduleTime` | string | Time of day in `HH:MM` format (24-hour, UTC unless timezone configured at site level) |
+| `scheduleTime` | string | Time of day in `HH:MM` format (24-hour), in the time zone of each device's site. If a site has no valid time zone, that of its organization counts, then the partner's, then UTC |
 | `scheduleDayOfWeek` | string | For weekly schedules: `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun` |
 | `scheduleDayOfMonth` | integer | For monthly schedules: day 1–28 |
 | `rebootPolicy` | string | Post-patch reboot behavior: `never`, `if_required`, `always`, or `maintenance_window` |

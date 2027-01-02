@@ -3,7 +3,7 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) })), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) })), registerOrgIdProvider: vi.fn(), useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: true } }) }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 import EscalationPoliciesSection from './EscalationPoliciesSection';
 import RoutingSection from './RoutingSection';

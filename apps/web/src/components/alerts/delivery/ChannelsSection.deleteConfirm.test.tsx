@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '../../../lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { NotificationChannel } from '../NotificationChannelList';
@@ -24,22 +24,27 @@ const channel: NotificationChannel = {
 };
 const rule = (id: string, name: string, isDefault = false) => ({ id, name, isDefault });
 
-function openDeleteConfirm() {
+const other: NotificationChannel = { ...channel, id: 'ch-2', name: 'Night pager' };
+const owned = (id: string, name: string, orgId: string | null, orgName: string | null) => ({ id, name, orgId, orgName, isDefault: false });
+/** The whole answer of the API; its type in `deliveryActions.ts` names the routing rules only. */
+const answers = (value: object) => vi.mocked(fetchChannelRoutingImpact).mockResolvedValue(value as never);
+
+function openDeleteConfirm(currentOrgId: string | null = 'org-1') {
   render(
     <ChannelsSection
-      channels={[channel]}
-      currentOrgId="org-1"
+      channels={[channel, other]}
+      currentOrgId={currentOrgId}
       isPartnerScope={false}
       defaultOwnerScope="organization"
       onChanged={async () => {}}
       onUnauthorized={() => {}}
     />
   );
-  fireEvent.click(screen.getByTitle('Delete channel'));
+  fireEvent.click(screen.getAllByTitle('Delete channel')[0]!);
 }
 
 describe('ChannelsSection delete confirm (#12002)', () => {
-  beforeEach(() => vi.mocked(fetchChannelRoutingImpact).mockReset());
+  beforeEach(() => { vi.mocked(fetchChannelRoutingImpact).mockReset(); });
 
   it('names the rules the delete leaves with no channels apart from the rules that only lose this channel', async () => {
     vi.mocked(fetchChannelRoutingImpact).mockResolvedValue({
@@ -74,8 +79,39 @@ describe('ChannelsSection delete confirm (#12002)', () => {
   it('says the routing rules could not be checked when the check fails, then allows Delete', async () => {
     vi.mocked(fetchChannelRoutingImpact).mockResolvedValue(null);
     openDeleteConfirm();
-    expect(await screen.findByTestId('channel-delete-impact-failed')).toHaveTextContent('Could not check which routing rules use this channel');
+    expect(await screen.findByTestId('channel-delete-impact-failed')).toHaveTextContent('Could not check which routing rules and escalation policies use this channel');
     expect(screen.getByTestId('channel-delete-confirm')).toHaveAttribute('aria-disabled', 'false');
     expect(screen.queryByTestId('channel-delete-emptied-rules')).toBeNull();
+  });
+
+  it('names the escalation policies that notify through the channel, and counts those that the person may not see', async () => {
+    answers({ emptied: [], reduced: [], escalation: { policies: [owned('e-1', 'On-call', 'org-1', 'Northwind'), owned('e-2', 'Night shift', 'org-1', 'Northwind')], hidden: 1 } });
+    openDeleteConfirm();
+    expect(await screen.findByTestId('channel-delete-policies')).toHaveTextContent('2 escalation policies no longer notify through it: On-call, Night shift');
+    expect(screen.getByTestId('channel-delete-hidden-policies')).toHaveTextContent('Also used in 1 escalation policy that you cannot see');
+  });
+
+  it('with several organizations in view, each rule and policy says whose it is', async () => {
+    answers({
+      emptied: [owned('r-1', 'Critical', 'org-1', 'Northwind')], reduced: [owned('r-2', 'Critical', 'org-2', 'Contoso')],
+      escalation: { policies: [owned('e-1', 'On-call', 'org-2', 'Contoso'), owned('e-2', 'On-call', null, null)], hidden: 0 },
+    });
+    openDeleteConfirm(null);
+    expect(await screen.findByTestId('channel-delete-emptied-rules')).toHaveTextContent('Critical (Northwind)');
+    expect(screen.getByTestId('channel-delete-reduced-rules')).toHaveTextContent('Critical (Contoso)');
+    expect(screen.getByTestId('channel-delete-policies')).toHaveTextContent('On-call (Contoso), On-call (All organizations)');
+    expect(screen.queryByTestId('channel-delete-hidden-policies')).toBeNull();
+  });
+
+  it('a late answer for the channel asked about before does not replace the newer one', async () => {
+    const late: Array<(value: never) => void> = [];
+    vi.mocked(fetchChannelRoutingImpact).mockImplementation(() => new Promise((resolve) => { late.push(resolve as never); }));
+    openDeleteConfirm();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getAllByTitle('Delete channel')[1]!);
+    await act(async () => { late[1]!({ emptied: [], reduced: [owned('r-2', 'Of the second', 'org-1', null)] } as never); });
+    await act(async () => { late[0]!({ emptied: [], reduced: [owned('r-1', 'Of the first', 'org-1', null)] } as never); });
+    expect(screen.getByTestId('channel-delete-reduced-rules')).toHaveTextContent('Of the second');
+    expect(screen.getByTestId('channel-delete-confirm')).toHaveAttribute('aria-disabled', 'false');
   });
 });

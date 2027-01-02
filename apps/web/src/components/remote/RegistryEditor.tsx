@@ -29,6 +29,7 @@ import { ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
 import { UnverifiedOperationError } from './fileOperations';
 import { formatRegistryNumber, parseRegistryNumber, registryNumberBits } from './registryNumbers';
+import { SortableTh } from '@/components/shared/SortableTh';
 import { STICKY_TABLE_HEAD_ON_PAGE } from '@/components/shared/stickyTableHead';
 
 // ============================================================================
@@ -241,7 +242,7 @@ function TreeNode({
   };
 
   return (
-    <div>
+    <li>
       <div
         className={cn(
           'flex items-center gap-1 py-1 px-2 cursor-pointer hover:bg-muted/60 rounded-sm text-sm',
@@ -254,7 +255,9 @@ function TreeNode({
           <button
             type="button"
             onClick={handleToggle}
-            className="flex h-4 w-4 items-center justify-center hover:bg-muted rounded"
+            aria-expanded={isExpanded}
+            aria-label={t('registryEditor.keysIn', { name })}
+            className="flex shrink-0 h-4 w-4 items-center justify-center hover:bg-muted rounded"
           >
             {isLoading ? (
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -272,13 +275,21 @@ function TreeNode({
         ) : (
           <FolderClosed className="h-4 w-4 text-yellow-500" />
         )}
-        <span className="truncate">{name}</span>
-        {hive && (
-          <span className="text-xs text-muted-foreground ml-1">({hive.shortName})</span>
-        )}
+        <button
+          type="button"
+          aria-current={isSelected ? 'true' : undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleSelect();
+          }}
+          className="min-w-0 truncate rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {name}
+          {hive && <span className="text-xs text-muted-foreground ml-1"> ({hive.shortName})</span>}
+        </button>
       </div>
       {isExpanded && children.length > 0 && (
-        <div>
+        <ul>
           {children.map((child) => (
             <TreeNode
               key={child.path}
@@ -294,13 +305,13 @@ function TreeNode({
             />
           ))}
           {keyCache[fullPath]?.truncated && (
-            <p data-testid="registry-keys-truncated" className={cn('py-1 pr-2 text-xs text-warning', paddingLeftPxClass((level + 1) * 16 + 8))}>
+            <li data-testid="registry-keys-truncated" className={cn('py-1 pr-2 text-xs text-warning', paddingLeftPxClass((level + 1) * 16 + 8))}>
               {t('registryEditor.keysTruncated', { count: children.length })}
-            </p>
+            </li>
           )}
-        </div>
+        </ul>
       )}
-    </div>
+    </li>
   );
 }
 
@@ -955,6 +966,8 @@ export default function RegistryEditor({
     }
   };
 
+  const sortHead = { activeSort: sortBy, direction: sortOrder, onSort: toggleSort, namespace: 'common', className: 'px-4' };
+
   /**
    * Runs one change. Its dialog stays, locked, until the device has answered, and
    * a change that ends after another key was opened leaves that key alone. After
@@ -1075,7 +1088,7 @@ export default function RegistryEditor({
   };
 
   return (
-    <div className={cn('flex flex-col h-full bg-background border rounded-lg overflow-hidden', className)}>
+    <div className={cn('flex h-auto shrink-0 flex-col overflow-hidden rounded-lg border bg-background md:h-full md:shrink', className)}>
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b bg-muted/20">
         <div className="flex items-center gap-3">
@@ -1129,10 +1142,10 @@ export default function RegistryEditor({
       </div>
 
       {/* Main Content */}
-      <div className="flex flex-1 min-h-0">
+      <div data-testid="two-panes" className="flex flex-1 min-h-0 flex-col md:flex-row">
         {/* Tree View (30%) */}
-        <div className="u-w-pct-30 border-r overflow-auto">
-          <div className="py-2">
+        <div className="max-h-64 shrink-0 overflow-auto border-b md:max-h-none md:w-[30%] md:border-b-0 md:border-r">
+          <ul className="py-2" aria-label={t('registryEditor.keys')}>
             {REGISTRY_HIVES.map((hive) => (
               <TreeNode
                 key={hive.path}
@@ -1147,14 +1160,14 @@ export default function RegistryEditor({
                 currentHive={hive.path}
               />
             ))}
-          </div>
+          </ul>
         </div>
 
         {/* Values Panel (70%) */}
         <div className="flex-1 flex flex-col min-w-0">
           {/* Values Toolbar */}
-          <div className="flex items-center gap-2 px-4 py-2 border-b bg-muted/10">
-            <div className="relative flex-1 max-w-xs">
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b bg-muted/10">
+            <div className="relative min-w-40 max-w-xs flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <input
                 type="text"
@@ -1247,34 +1260,10 @@ export default function RegistryEditor({
               <thead className={STICKY_TABLE_HEAD_ON_PAGE}>
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3 w-8" />
-                  <th
-                    className="px-4 py-3 cursor-pointer hover:text-foreground"
-                    onClick={() => toggleSort('name')}
-                  >
-                    {t('common:labels.name')}
-                    {sortBy === 'name' && (
-                      <span className="ml-1">{sortOrder === 'asc' ? '\u2191' : '\u2193'}</span>
-                    )}
-                  </th>
-                  <th
-                    className="px-4 py-3 cursor-pointer hover:text-foreground w-32"
-                    onClick={() => toggleSort('type')}
-                  >
-                    {t('common:labels.type')}
-                    {sortBy === 'type' && (
-                      <span className="ml-1">{sortOrder === 'asc' ? '\u2191' : '\u2193'}</span>
-                    )}
-                  </th>
-                  <th
-                    className="px-4 py-3 cursor-pointer hover:text-foreground"
-                    onClick={() => toggleSort('data')}
-                  >
-                    {t('registryEditor.data')}
-                    {sortBy === 'data' && (
-                      <span className="ml-1">{sortOrder === 'asc' ? '\u2191' : '\u2193'}</span>
-                    )}
-                  </th>
-                  <th className="px-4 py-3 w-24" />
+                  <SortableTh label={t('common:labels.name')} sortKey="name" {...sortHead} />
+                  <SortableTh label={t('common:labels.type')} sortKey="type" {...sortHead} className="w-32 px-4" />
+                  <SortableTh label={t('registryEditor.data')} sortKey="data" {...sortHead} />
+                  <th className="px-4 py-3 w-24 max-xl:sticky max-xl:right-0 max-xl:bg-muted" />
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -1333,7 +1322,7 @@ export default function RegistryEditor({
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-2">
+                        <td className="px-4 py-2 max-xl:sticky max-xl:right-0 max-xl:bg-card">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"

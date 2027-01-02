@@ -32,7 +32,10 @@ const page = (changes: unknown[], hasMore = false, nextCursor: string | null = n
 const lastUrl = () => String(fetchWithAuthMock.mock.calls.at(-1)![0]);
 
 describe('DeviceChangeHistoryTab', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+  });
 
   it('(a) shows the initial loading state before the first response resolves', () => {
     // Never-resolving promise keeps the component in its initial load.

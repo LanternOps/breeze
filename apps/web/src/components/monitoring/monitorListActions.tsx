@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_BULK_MAX, type BulkItemsResult, type MonitorBulkCode, type MonitorKind } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -25,6 +25,7 @@ export type MonitorRow = {
   attachmentCount?: number;
 };
 
+type AskedDisable = { ids: string[]; monitors: AskedMonitor[] };
 type BulkAction = 'enable' | 'disable' | 'delete';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -34,14 +35,64 @@ const DONE: Record<BulkAction, BulkResultAction> = { enable: 'enabled', disable:
 
 const idsOf = <Q,>(targets: ActionTargets<Q>): string[] => (targets.mode === 'ids' ? [...targets.ids] : []);
 
-/** Clears a question, and leaves one that was asked since. Each question is an array of its own. */
-const unless = (asked: string[]) => (now: string[] | null) => (now === asked ? null : now);
+/** A monitor that a question is about; `attachmentCount` null: it could not be read how many policies use it. */
+export type AskedMonitor = { name: string; attachmentCount?: number | null };
+
+/** Switching off asks only when a policy uses the monitor, or when that is not known. */
+export const asksBeforeDisable = (monitor: AskedMonitor): boolean => monitor.attachmentCount === null || (monitor.attachmentCount ?? 0) > 0;
+
+/** Clears a question, and leaves one that was asked since. Each question is an object of its own. */
+const unless = <T extends object>(asked: T) => (now: T | null) => (now === asked ? null : now);
+
+/** What the attachments of these monitors mean for a question about them, or null when none is attached. */
+function useAttachedNote(): (monitors: AskedMonitor[]) => string | null {
+  const { t } = useTranslation('monitoring');
+  return (monitors) => {
+    const attached = monitors.filter(asksBeforeDisable);
+    if (attached.length === 0) return null;
+    if (monitors.length > 1) return t('monitoring:list.bulk.attached', { count: attached.length, formatted: formatNumber(attached.length) });
+    const policies = attached[0]!.attachmentCount ?? null;
+    return policies === null
+      ? t('monitoring:list.attachedUnknown')
+      : t('monitoring:list.attachedOne', { count: policies, formatted: formatNumber(policies) });
+  };
+}
+
+/** The question before monitors are switched off: one for the list, its bulk bar and the page of a monitor. */
+export function DisableMonitorsQuestion({ monitors, onClose, onConfirm, isLoading, testId }: {
+  /** Null while nothing is asked. */
+  monitors: AskedMonitor[] | null;
+  onClose: () => void;
+  onConfirm: () => void;
+  isLoading?: boolean;
+  /** `<testId>-disable-dialog` and `<testId>-disable-confirm`. */
+  testId: string;
+}) {
+  const { t } = useTranslation(['monitoring', 'common']);
+  const attachedNote = useAttachedNote();
+  const asked = monitors ?? [];
+  return (
+    <ConfirmDialog
+      open={monitors !== null}
+      variant="warning"
+      onClose={onClose}
+      onConfirm={onConfirm}
+      title={t('monitoring:list.bulk.disableTitle', { count: asked.length, formatted: formatNumber(asked.length), name: asked[0]?.name ?? '' })}
+      message={[t('monitoring:list.bulk.disableMessage'), attachedNote(asked)].filter(Boolean).join(' ')}
+      confirmLabel={t('common:actions.disable')}
+      isLoading={isLoading}
+      confirmTestId={`${testId}-disable-confirm`}
+      dialogTestId={`${testId}-disable-dialog`}
+    />
+  );
+}
 
 /**
  * Enable and Disable (ticked rows, one bulk request), Attach to a policy and Delete (row menu and
  * bulk bar, confirmed as destructive) for the Monitors list (#7947 W7b).
- * Disable asks first, and both questions say how many of the monitors are
- * attached to policies, because their alerts stop.
+ * Disable asks when one of the monitors is attached to a policy, and both
+ * questions say how many are, because their alerts stop. `askDisable` puts the
+ * same question before the switch of a row.
  */
 export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   rows: MonitorRow[];
@@ -51,13 +102,21 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
 }): {
   actions: ObjectAction<MonitorRow, never>[];
   element: ReactNode;
+  askDisable: (monitor: AskedMonitor, run: () => void) => void;
+  /** The row as a question names it: without a number while it is not known. */
+  askedOf: (row: MonitorRow) => AskedMonitor;
+  /** Reads the list again after monitors were attached; until it answers, no row knows its number. */
+  refreshAttached: () => void;
 } {
   const { t } = useTranslation(['monitoring', 'common']);
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
   // Which question has its request under way: an answer that comes late is of a question closed by then.
   const [deleting, setDeleting] = useState<string[] | null>(null);
-  const [pendingDisable, setPendingDisable] = useState<string[] | null>(null);
-  const [disabling, setDisabling] = useState<string[] | null>(null);
+  // With the monitors as they were when it was asked: the list can be read again meanwhile.
+  const [pendingDisable, setPendingDisable] = useState<AskedDisable | null>(null);
+  const [disabling, setDisabling] = useState<AskedDisable | null>(null);
+  // The switch of a row that waits for its answer; the row stays the one that was pressed.
+  const [pendingSwitch, setPendingSwitch] = useState<{ monitor: AskedMonitor; run: () => void } | null>(null);
   // Another filter, search or list: the monitors a question names may not be on screen any more.
   // The monitors whose Attach dialog is open.
   const [attaching, setAttaching] = useState<string[] | null>(null);
@@ -65,10 +124,26 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
     setAttaching(null);
     setPendingDelete(null);
     setPendingDisable(null);
+    setPendingSwitch(null);
   };
   useListSetChange(dropQuestions);
   useEffect(dropQuestions, [listKey]);
   const rowById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  // Attached since the list was read, so the number in the row is an old one; 'all' when it is not known which.
+  const [outdated, setOutdated] = useState<readonly string[] | 'all'>([]);
+  // Every answer of the list is a new array.
+  useEffect(() => setOutdated([]), [rows]);
+  const askedOf = useCallback(
+    (row: MonitorRow): AskedMonitor => ({
+      name: row.name,
+      attachmentCount: outdated === 'all' || outdated.includes(row.id) ? null : row.attachmentCount,
+    }),
+    [outdated],
+  );
+  const refreshAttached = useCallback(() => {
+    setOutdated('all');
+    refresh();
+  }, [refresh]);
 
   const fallbackFor = (action: BulkAction) =>
     action === 'delete' ? t('monitoring:list.errors.delete') : t('monitoring:list.errors.toggle');
@@ -126,7 +201,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
     const asked = pendingDisable;
     if (!asked) return;
     setDisabling(asked);
-    await switchBulk('disable', asked);
+    await switchBulk('disable', asked.ids);
     setDisabling(unless(asked));
     setPendingDisable(unless(asked));
   };
@@ -147,7 +222,14 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
 
   const actions: ObjectAction<MonitorRow, never>[] = [
     toggle('enable', t('common:actions.enable'), (ids) => switchBulk('enable', ids)),
-    toggle('disable', t('common:actions.disable'), setPendingDisable),
+    toggle('disable', t('common:actions.disable'), (ids) => {
+      // A row that is not in the list any more: what uses it is not known.
+      const monitors = ids.map((id) => {
+        const row = rowById.get(id);
+        return row ? askedOf(row) : { name: '', attachmentCount: null };
+      });
+      return monitors.some(asksBeforeDisable) ? setPendingDisable({ ids, monitors }) : switchBulk('disable', ids);
+    }),
     {
       id: 'attach',
       label: t('monitoring:deploy.attachToPolicy'),
@@ -171,17 +253,12 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
 
   const pendingName = pendingDelete?.length === 1 ? (rowById.get(pendingDelete[0]!)?.name ?? '') : '';
 
-  /** What the attachments of these monitors mean for the question, or null when none is attached. */
-  const attachedNote = (ids: string[] | null): string | null => {
-    const attached = (ids ?? []).map((id) => rowById.get(id)?.attachmentCount ?? 0).filter((n) => n > 0);
-    if (attached.length === 0) return null;
-    return ids!.length === 1
-      ? t('monitoring:list.attachedOne', { count: attached[0]!, formatted: formatNumber(attached[0]!) })
-      : t('monitoring:list.bulk.attached', { count: attached.length, formatted: formatNumber(attached.length) });
-  };
-  const deleteNote = attachedNote(pendingDelete);
-  const disableNote = attachedNote(pendingDisable);
-  const disableCount = pendingDisable?.length ?? 0;
+  const attachedNote = useAttachedNote();
+  // A monitor that is gone from the list has nothing left to say.
+  const deleteNote = attachedNote((pendingDelete ?? []).map((id) => {
+    const row = rowById.get(id);
+    return row ? askedOf(row) : { name: '' };
+  }));
 
   const attachRows = (attaching ?? []).flatMap((id) => rowById.get(id) ?? []);
   const element = (
@@ -193,21 +270,26 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
           onClose={() => setAttaching(null)}
           onDeployed={() => {
             setAttaching(unless(attaching!));
+            setOutdated((before) => (before === 'all' ? before : [...before, ...attaching!]));
             refresh();
           }}
         />
       )}
-      <ConfirmDialog
-        open={!!pendingDisable}
-        variant="warning"
+      <DisableMonitorsQuestion
+        monitors={pendingDisable && pendingDisable.monitors}
         onClose={() => setPendingDisable(null)}
         onConfirm={() => void confirmDisable()}
-        title={t('monitoring:list.bulk.disableTitle', { count: disableCount, formatted: formatNumber(disableCount) })}
-        message={[t('monitoring:list.bulk.disableMessage'), disableNote].filter(Boolean).join(' ')}
-        confirmLabel={t('common:actions.disable')}
         isLoading={disabling !== null && disabling === pendingDisable}
-        confirmTestId="monitors-list-disable-confirm"
-        dialogTestId="monitors-list-disable-dialog"
+        testId="monitors-list"
+      />
+      <DisableMonitorsQuestion
+        monitors={pendingSwitch && [pendingSwitch.monitor]}
+        onClose={() => setPendingSwitch(null)}
+        onConfirm={() => {
+          setPendingSwitch(null);
+          pendingSwitch?.run();
+        }}
+        testId="monitors-list"
       />
       <ConfirmDialog
         open={!!pendingDelete}
@@ -233,5 +315,5 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
     </>
   );
 
-  return { actions, element };
+  return { actions, element, askDisable: (monitor, run) => setPendingSwitch({ monitor, run }), askedOf, refreshAttached };
 }

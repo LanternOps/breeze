@@ -32,7 +32,7 @@
  *  - No source citation is sent: the route refuses one for this recipe, and
  *    the task opens its own checklist ticket.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
@@ -48,6 +48,9 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { usePermissions } from '@/lib/permissions';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { Dialog } from '../shared/Dialog';
 import { showToast } from '../shared/Toast';
 import { contactsPage, type ContactOption } from '@/lib/api/callerVerification';
 import {
@@ -81,11 +84,34 @@ export type StartRecipeLaunch =
   | { kind: 'ticket'; contactId: string | null; personHint: string | null; label: string | null }
   | { kind: 'contact'; contactId: string; label: string };
 
+interface Unsaved { dirty: boolean; busy: boolean }
+const NOTHING_UNSAVED: Unsaved = { dirty: false, busy: false };
+
+/** Whether the viewer may start an identity recipe: the route asks for both permissions. */
+export function useMayStartIdentityRecipe(): boolean {
+  const { can } = usePermissions();
+  return can('ai_agents', 'write') && can('organizations', 'write');
+}
+
+/** The close button of the form: see `onUnsaved`. */
+function useFormClose({ onClose, onUnsaved }: StartRecipeFormProps, dirty: boolean, busy: boolean) {
+  const report = useRef(onUnsaved);
+  report.current = onUnsaved;
+  useEffect(() => { report.current?.({ dirty, busy }); }, [dirty, busy]);
+  useEffect(() => () => report.current?.(NOTHING_UNSAVED), []);
+  return useDiscardGuard({ dirty: dirty && !onUnsaved, busy: busy && !onUnsaved, onClose: () => onClose?.() });
+}
+
 export interface StartRecipeFormProps {
   workflow: AiOperatorWorkflowDto;
   orgId: string;
   launch: StartRecipeLaunch;
   onClose?: () => void;
+  /**
+   * For a window around the form: what closing it would lose. With it `onClose`
+   * asks by itself; without it the form asks before it calls `onClose`.
+   */
+  onUnsaved?: (state: Unsaved) => void;
   /** `identity_onboarding` only: SKU / group lists to pick from, when a caller has them. */
   onboardingOptions?: OnboardingOptions;
 }
@@ -254,7 +280,8 @@ function groupByProvider(tools: readonly string[]): Array<[EffectProviderKey, st
   return [...groups.entries()];
 }
 
-function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartRecipeFormProps) {
+function OffboardingStartRecipeForm(props: StartRecipeFormProps) {
+  const { workflow, orgId, launch, onClose } = props;
   const { t } = useTranslation('aiOperator');
   const defaults = useMemo(() => identityOffboardingEffectsSchema.parse({}) as Effects, []);
 
@@ -307,6 +334,11 @@ function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartR
     effects,
   }), [person, inheritor, replyText, cutoff, keepMailbox, deviceIds, effects]);
   const inputsKey = JSON.stringify(inputs);
+  // The generated reply follows the other fields, so only a reply of the technician's own counts.
+  const choices = JSON.stringify({ ...inputs, autoReplyMessage: null });
+  const [initialChoices] = useState(choices);
+  const dirty = choices !== initialChoices || (autoReply !== null && autoReply !== generatedReply);
+  const { requestClose, discardDialog } = useFormClose(props, dirty, busy === 'submit');
   const personKey = JSON.stringify([inputs.contactId, inputs.personHint]);
   // What the form knows about the person leaving: the chosen contact, the
   // contact the last draft resolved them to, and the typed hint (which may be
@@ -411,357 +443,360 @@ function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartR
   const fieldClass = 'h-9 w-full rounded-md border bg-background px-2 text-sm';
 
   return (
-    <form
-      data-testid="start-recipe-form"
-      className="space-y-5 rounded-lg border bg-card p-4 shadow-xs"
-      onSubmit={(e) => { e.preventDefault(); void submit(); }}
-    >
-      <header className="flex items-start justify-between gap-2">
-        <h3 className="text-base font-semibold">{t('startRecipe.title')}</h3>
-        {onClose && (
-          <button type="button" data-testid="start-recipe-close" onClick={onClose} className="text-sm underline">
-            {t('startRecipe.close')}
-          </button>
-        )}
-      </header>
+    <>
+      <form
+        data-testid="start-recipe-form"
+        className="space-y-5 rounded-lg border bg-card p-4 shadow-xs"
+        onSubmit={(e) => { e.preventDefault(); void submit(); }}
+      >
+        <header className="flex items-start justify-between gap-2">
+          <h3 className="text-base font-semibold">{t('startRecipe.title')}</h3>
+          {onClose && (
+            <button type="button" data-testid="start-recipe-close" onClick={requestClose} className="text-sm underline">
+              {t('startRecipe.close')}
+            </button>
+          )}
+        </header>
 
-      <fieldset data-testid="start-recipe-person" className="space-y-1">
-        <legend className="text-sm font-medium">{t('startRecipe.person.label')}</legend>
-        {person.mode === 'contact' ? (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span data-testid="start-recipe-person-contact">{t('startRecipe.person.contactChosen', { name: person.label })}</span>
-            {launch.kind === 'contact' ? (
-              <span className="text-xs text-muted-foreground">{t('startRecipe.person.readOnly')}</span>
-            ) : (
+        <fieldset data-testid="start-recipe-person" className="space-y-1">
+          <legend className="text-sm font-medium">{t('startRecipe.person.label')}</legend>
+          {person.mode === 'contact' ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span data-testid="start-recipe-person-contact">{t('startRecipe.person.contactChosen', { name: person.label })}</span>
+              {launch.kind === 'contact' ? (
+                <span className="text-xs text-muted-foreground">{t('startRecipe.person.readOnly')}</span>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="start-recipe-person-use-hint"
+                  className="text-xs underline"
+                  onClick={() => setPerson({ mode: 'hint', text: '' })}
+                >
+                  {t('startRecipe.person.useHint')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <label className="block text-sm">
+              <span className="text-xs text-muted-foreground">{t('startRecipe.person.hintLabel')}</span>
+              <input
+                type="text"
+                data-testid="start-recipe-person-hint"
+                className={fieldClass}
+                maxLength={200}
+                value={person.text}
+                placeholder={t('startRecipe.person.hintPlaceholder')}
+                onChange={(e) => setPerson({ mode: 'hint', text: e.target.value })}
+              />
+            </label>
+          )}
+          {offerRequester && (
+            <p data-testid="start-recipe-person-requester" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span id="start-recipe-person-requester-name">{t('startRecipe.person.requesterSuggestion', { name: requester.mode === 'contact' ? requester.label : requester.text })}</span>
               <button
                 type="button"
-                data-testid="start-recipe-person-use-hint"
-                className="text-xs underline"
-                onClick={() => setPerson({ mode: 'hint', text: '' })}
+                data-testid="start-recipe-person-use-requester"
+                aria-describedby="start-recipe-person-requester-name"
+                className="underline"
+                onClick={() => setPerson(requester)}
               >
-                {t('startRecipe.person.useHint')}
+                {t('startRecipe.person.useRequester')}
               </button>
-            )}
-          </div>
-        ) : (
-          <label className="block text-sm">
-            <span className="text-xs text-muted-foreground">{t('startRecipe.person.hintLabel')}</span>
-            <input
-              type="text"
-              data-testid="start-recipe-person-hint"
-              className={fieldClass}
-              maxLength={200}
-              value={person.text}
-              placeholder={t('startRecipe.person.hintPlaceholder')}
-              onChange={(e) => setPerson({ mode: 'hint', text: e.target.value })}
-            />
-          </label>
-        )}
-        {offerRequester && (
-          <p data-testid="start-recipe-person-requester" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span id="start-recipe-person-requester-name">{t('startRecipe.person.requesterSuggestion', { name: requester.mode === 'contact' ? requester.label : requester.text })}</span>
-            <button
-              type="button"
-              data-testid="start-recipe-person-use-requester"
-              aria-describedby="start-recipe-person-requester-name"
-              className="underline"
-              onClick={() => setPerson(requester)}
-            >
-              {t('startRecipe.person.useRequester')}
-            </button>
-          </p>
-        )}
-      </fieldset>
+            </p>
+          )}
+        </fieldset>
 
-      <fieldset data-testid="start-recipe-inheritor" className="space-y-2">
-        <legend className="text-sm font-medium">{t('startRecipe.inheritor.label')}</legend>
-        <div className="flex flex-wrap gap-4 text-sm">
-          {(['none', 'contact', 'address'] as const).map((mode) => (
-            <label key={mode} className="inline-flex items-center gap-1">
-              <input
-                type="radio"
-                name="start-recipe-inheritor-mode"
-                data-testid={`start-recipe-inheritor-mode-${mode}`}
-                checked={inheritor.mode === mode}
-                onChange={() => {
-                  setInheritorLabel('');
-                  setInheritor(mode === 'none' ? { mode } : mode === 'contact' ? { mode, contactId: '' } : { mode, address: '' });
-                }}
-              />
-              {mode === 'none' ? t('startRecipe.inheritor.none') : mode === 'contact' ? t('startRecipe.inheritor.contact') : t('startRecipe.inheritor.address')}
-            </label>
-          ))}
-        </div>
-        {inheritor.mode === 'contact' && (
-          <InheritorContactSelect
-            orgId={orgId}
-            value={inheritor.contactId}
-            excludeContactId={leaverContactId}
-            invalid={selfInheritor}
-            onChange={(id, label) => { setInheritor({ mode: 'contact', contactId: id }); setInheritorLabel(label); }}
-          />
-        )}
-        {inheritor.mode === 'address' && (
-          <input
-            type="email"
-            data-testid="start-recipe-inheritor-address"
-            aria-label={t('startRecipe.inheritor.address')}
-            aria-invalid={selfInheritor || undefined}
-            aria-describedby={selfInheritor ? SELF_INHERITOR_ERROR_ID : undefined}
-            className={fieldClass}
-            maxLength={320}
-            value={inheritor.address}
-            placeholder={t('startRecipe.inheritor.addressPlaceholder')}
-            onChange={(e) => setInheritor({ mode: 'address', address: e.target.value })}
-          />
-        )}
-        {selfInheritor && (
-          <p id={SELF_INHERITOR_ERROR_ID} role="alert" data-testid="start-recipe-inheritor-self" className="text-xs text-destructive">
-            {t('startRecipe.inheritor.self')}
-          </p>
-        )}
-      </fieldset>
-
-      <label className="block space-y-1 text-sm">
-        <span className="font-medium">{t('startRecipe.autoReply.label')}</span>
-        <textarea
-          data-testid="start-recipe-auto-reply"
-          className="min-h-20 w-full rounded-md border bg-background px-2 py-1 text-sm"
-          maxLength={4000}
-          value={replyText}
-          onChange={(e) => setAutoReply(e.target.value)}
-        />
-      </label>
-
-      <label className="block space-y-1 text-sm">
-        <span className="font-medium">{t('startRecipe.cutoff.label')}</span>
-        <input
-          type="datetime-local"
-          data-testid="start-recipe-cutoff"
-          className={fieldClass}
-          value={cutoff}
-          onChange={(e) => setCutoff(e.target.value)}
-        />
-        <span data-testid="start-recipe-cutoff-help" className="block text-xs text-muted-foreground">
-          {cutoff ? t('startRecipe.cutoff.scheduled') : t('startRecipe.cutoff.now')}
-        </span>
-      </label>
-
-      <div className="space-y-1 text-sm">
-        <label className="inline-flex items-center gap-2 font-medium">
-          <input
-            type="checkbox"
-            data-testid="start-recipe-keep-mailbox"
-            checked={keepMailbox}
-            onChange={(e) => setKeepMailbox(e.target.checked)}
-          />
-          {t('startRecipe.keepMailbox.label')}
-        </label>
-        <p className="text-xs text-muted-foreground">{t('startRecipe.keepMailbox.help')}</p>
-      </div>
-
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">{t('startRecipe.effects.label')}</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {IDENTITY_OFFBOARDING_EFFECT_TOGGLES.map((k) => {
-            const copy = toggleLabel(t, k);
-            return (
-              <label key={k} className="flex items-start gap-2 rounded-md border p-2 text-sm">
+        <fieldset data-testid="start-recipe-inheritor" className="space-y-2">
+          <legend className="text-sm font-medium">{t('startRecipe.inheritor.label')}</legend>
+          <div className="flex flex-wrap gap-4 text-sm">
+            {(['none', 'contact', 'address'] as const).map((mode) => (
+              <label key={mode} className="inline-flex items-center gap-1">
                 <input
-                  type="checkbox"
-                  role="switch"
-                  data-testid={`start-recipe-effect-${k}`}
-                  checked={effects[k]}
-                  onChange={(e) => setEffects((prev) => ({ ...prev, [k]: e.target.checked }))}
-                  className="mt-0.5"
+                  type="radio"
+                  name="start-recipe-inheritor-mode"
+                  data-testid={`start-recipe-inheritor-mode-${mode}`}
+                  checked={inheritor.mode === mode}
+                  onChange={() => {
+                    setInheritorLabel('');
+                    setInheritor(mode === 'none' ? { mode } : mode === 'contact' ? { mode, contactId: '' } : { mode, address: '' });
+                  }}
                 />
-                <span>
-                  <span className="block font-medium">{copy.label}</span>
-                  <span className="block text-xs text-muted-foreground">{copy.help}</span>
-                </span>
+                {mode === 'none' ? t('startRecipe.inheritor.none') : mode === 'contact' ? t('startRecipe.inheritor.contact') : t('startRecipe.inheritor.address')}
               </label>
-            );
-          })}
-        </div>
-      </fieldset>
-
-      <fieldset data-testid="start-recipe-devices" className="space-y-2">
-        <legend className="text-sm font-medium">{t('startRecipe.devices.label')}</legend>
-        <p className="text-xs text-muted-foreground">{t('startRecipe.devices.help')}</p>
-        <input
-          type="search"
-          data-testid="start-recipe-device-search"
-          className={fieldClass}
-          value={deviceSearch}
-          placeholder={t('startRecipe.devices.searchPlaceholder')}
-          onChange={(e) => setDeviceSearch(e.target.value)}
-        />
-        <p className="text-xs text-muted-foreground">{t('startRecipe.devices.limit', { max: MAX_DEVICES })}</p>
-        {deviceIds.length > 0 && (
-          <div data-testid="start-recipe-devices-selected" className="space-y-1 rounded-md border p-2">
-            <p className="text-xs font-medium">{t('startRecipe.devices.selectedTitle', { count: deviceIds.length, max: MAX_DEVICES })}</p>
-            <ul className="space-y-1">
-              {deviceIds.map((id) => (
-                <li key={id} data-testid={`start-recipe-device-selected-${id}`} className="flex items-center gap-2 text-sm">
-                  <span>{deviceLabels[id] || t('common:labels.device')}</span>
-                  <span className="text-xs text-muted-foreground">{t('startRecipe.devices.selectedByYou')}</span>
-                  <button
-                    type="button"
-                    data-testid={`start-recipe-device-remove-${id}`}
-                    className="ml-auto text-xs underline"
-                    onClick={() => toggleDevice(id, deviceLabels[id] ?? '')}
-                  >
-                    {t('startRecipe.devices.remove')}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            ))}
           </div>
-        )}
-        {devices.status === 'loading' && <p className="text-xs text-muted-foreground">{t('startRecipe.devices.loading')}</p>}
-        {devices.status === 'error' && (
-          <p role="alert" className="text-xs text-destructive">
-            {t('startRecipe.devices.loadFailed')}{' '}
-            <button type="button" data-testid="start-recipe-devices-retry" className="underline" onClick={devices.retry}>
-              {t('common:actions.retry')}
-            </button>
-          </p>
-        )}
-        {devices.status === 'ready' && devices.devices.length === 0 && (
-          <p className="text-xs text-muted-foreground">{t('startRecipe.devices.empty')}</p>
-        )}
-        {devices.status === 'ready' && devices.devices.length > 0 && (
-          <ul className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
-            {devices.devices.map((d) => {
-              const chosen = deviceIds.includes(d.id);
+          {inheritor.mode === 'contact' && (
+            <InheritorContactSelect
+              orgId={orgId}
+              value={inheritor.contactId}
+              excludeContactId={leaverContactId}
+              invalid={selfInheritor}
+              onChange={(id, label) => { setInheritor({ mode: 'contact', contactId: id }); setInheritorLabel(label); }}
+            />
+          )}
+          {inheritor.mode === 'address' && (
+            <input
+              type="email"
+              data-testid="start-recipe-inheritor-address"
+              aria-label={t('startRecipe.inheritor.address')}
+              aria-invalid={selfInheritor || undefined}
+              aria-describedby={selfInheritor ? SELF_INHERITOR_ERROR_ID : undefined}
+              className={fieldClass}
+              maxLength={320}
+              value={inheritor.address}
+              placeholder={t('startRecipe.inheritor.addressPlaceholder')}
+              onChange={(e) => setInheritor({ mode: 'address', address: e.target.value })}
+            />
+          )}
+          {selfInheritor && (
+            <p id={SELF_INHERITOR_ERROR_ID} role="alert" data-testid="start-recipe-inheritor-self" className="text-xs text-destructive">
+              {t('startRecipe.inheritor.self')}
+            </p>
+          )}
+        </fieldset>
+
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">{t('startRecipe.autoReply.label')}</span>
+          <textarea
+            data-testid="start-recipe-auto-reply"
+            className="min-h-20 w-full rounded-md border bg-background px-2 py-1 text-sm"
+            maxLength={4000}
+            value={replyText}
+            onChange={(e) => setAutoReply(e.target.value)}
+          />
+        </label>
+
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">{t('startRecipe.cutoff.label')}</span>
+          <input
+            type="datetime-local"
+            data-testid="start-recipe-cutoff"
+            className={fieldClass}
+            value={cutoff}
+            onChange={(e) => setCutoff(e.target.value)}
+          />
+          <span data-testid="start-recipe-cutoff-help" className="block text-xs text-muted-foreground">
+            {cutoff ? t('startRecipe.cutoff.scheduled') : t('startRecipe.cutoff.now')}
+          </span>
+        </label>
+
+        <div className="space-y-1 text-sm">
+          <label className="inline-flex items-center gap-2 font-medium">
+            <input
+              type="checkbox"
+              data-testid="start-recipe-keep-mailbox"
+              checked={keepMailbox}
+              onChange={(e) => setKeepMailbox(e.target.checked)}
+            />
+            {t('startRecipe.keepMailbox.label')}
+          </label>
+          <p className="text-xs text-muted-foreground">{t('startRecipe.keepMailbox.help')}</p>
+        </div>
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">{t('startRecipe.effects.label')}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {IDENTITY_OFFBOARDING_EFFECT_TOGGLES.map((k) => {
+              const copy = toggleLabel(t, k);
               return (
-                <li key={d.id} data-testid={`start-recipe-device-row-${d.id}`}>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      data-testid={`start-recipe-device-${d.id}`}
-                      checked={chosen}
-                      disabled={!chosen && deviceIds.length >= MAX_DEVICES}
-                      onChange={() => toggleDevice(d.id, d.label)}
-                    />
-                    <span>{d.label || t('common:labels.device')}</span>
-                    {chosen && <span className="text-xs text-muted-foreground">{t('startRecipe.devices.selectedByYou')}</span>}
-                  </label>
-                </li>
+                <label key={k} className="flex items-start gap-2 rounded-md border p-2 text-sm">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    data-testid={`start-recipe-effect-${k}`}
+                    checked={effects[k]}
+                    onChange={(e) => setEffects((prev) => ({ ...prev, [k]: e.target.checked }))}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="block font-medium">{copy.label}</span>
+                    <span className="block text-xs text-muted-foreground">{copy.help}</span>
+                  </span>
+                </label>
               );
             })}
-          </ul>
-        )}
-      </fieldset>
+          </div>
+        </fieldset>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          data-testid="start-recipe-preview-button"
-          disabled={busy !== null || selfInheritor}
-          onClick={() => void runPreview()}
-          className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-        >
-          {draft ? t('startRecipe.preview.refresh') : t('startRecipe.preview.button')}
-        </button>
-        <button
-          type="submit"
-          data-testid="start-recipe-submit"
-          disabled={!canSubmit}
-          className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {t('startRecipe.submit')}
-        </button>
-      </div>
-
-      {error && (
-        <div role="alert" data-testid="start-recipe-error" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          <p>{error}</p>
-          {duplicateTaskId && (
-            <a data-testid="start-recipe-duplicate-link" href={`/operator/tasks/${duplicateTaskId}`} className="mt-1 inline-block font-medium underline">
-              {t('startRecipe.duplicateLink')}
-            </a>
-          )}
-        </div>
-      )}
-
-      {draft && !previewCurrent && (
-        <p data-testid="start-recipe-preview-stale" className="text-sm text-muted-foreground">{t('startRecipe.preview.stale')}</p>
-      )}
-
-      {draft && (
-        <section data-testid="start-recipe-preview" className="space-y-3 rounded-md border p-3 text-sm" aria-live="polite">
-          <h4 className="font-semibold">{t('startRecipe.preview.title')}</h4>
-          {person.mode === 'contact' ? null : draft.person.resolved ? (
-            <p>{t('startRecipe.preview.personResolved', { name: draft.person.resolved.name ?? draft.person.resolved.email ?? t('startRecipe.unnamedContact') })}</p>
-          ) : draft.person.candidates.length > 0 ? (
-            <div className="space-y-1">
-              <p>{t('startRecipe.preview.personUnresolved')}</p>
-              <p className="text-xs text-muted-foreground">{t('startRecipe.preview.candidatesLabel')}</p>
+        <fieldset data-testid="start-recipe-devices" className="space-y-2">
+          <legend className="text-sm font-medium">{t('startRecipe.devices.label')}</legend>
+          <p className="text-xs text-muted-foreground">{t('startRecipe.devices.help')}</p>
+          <input
+            type="search"
+            data-testid="start-recipe-device-search"
+            className={fieldClass}
+            value={deviceSearch}
+            placeholder={t('startRecipe.devices.searchPlaceholder')}
+            onChange={(e) => setDeviceSearch(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">{t('startRecipe.devices.limit', { max: MAX_DEVICES })}</p>
+          {deviceIds.length > 0 && (
+            <div data-testid="start-recipe-devices-selected" className="space-y-1 rounded-md border p-2">
+              <p className="text-xs font-medium">{t('startRecipe.devices.selectedTitle', { count: deviceIds.length, max: MAX_DEVICES })}</p>
               <ul className="space-y-1">
-                {draft.person.candidates.map((c) => (
-                  <li key={c.id}>
-                    <label className="inline-flex items-center gap-2">
-                      <input
-                        type="radio"
-                        name="start-recipe-candidate"
-                        data-testid={`start-recipe-candidate-${c.id}`}
-                        checked={false}
-                        onChange={() => chooseCandidate(c)}
-                      />
-                      {c.name ?? t('startRecipe.unnamedContact')}{c.email ? ` · ${c.email}` : ''}
-                    </label>
+                {deviceIds.map((id) => (
+                  <li key={id} data-testid={`start-recipe-device-selected-${id}`} className="flex items-center gap-2 text-sm">
+                    <span>{deviceLabels[id] || t('common:labels.device')}</span>
+                    <span className="text-xs text-muted-foreground">{t('startRecipe.devices.selectedByYou')}</span>
+                    <button
+                      type="button"
+                      data-testid={`start-recipe-device-remove-${id}`}
+                      className="ml-auto text-xs underline"
+                      onClick={() => toggleDevice(id, deviceLabels[id] ?? '')}
+                    >
+                      {t('startRecipe.devices.remove')}
+                    </button>
                   </li>
                 ))}
               </ul>
             </div>
-          ) : (
-            <p>{t('startRecipe.preview.personNone')}</p>
           )}
+          {devices.status === 'loading' && <p className="text-xs text-muted-foreground">{t('startRecipe.devices.loading')}</p>}
+          {devices.status === 'error' && (
+            <p role="alert" className="text-xs text-destructive">
+              {t('startRecipe.devices.loadFailed')}{' '}
+              <button type="button" data-testid="start-recipe-devices-retry" className="underline" onClick={devices.retry}>
+                {t('common:actions.retry')}
+              </button>
+            </p>
+          )}
+          {devices.status === 'ready' && devices.devices.length === 0 && (
+            <p className="text-xs text-muted-foreground">{t('startRecipe.devices.empty')}</p>
+          )}
+          {devices.status === 'ready' && devices.devices.length > 0 && (
+            <ul className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
+              {devices.devices.map((d) => {
+                const chosen = deviceIds.includes(d.id);
+                return (
+                  <li key={d.id} data-testid={`start-recipe-device-row-${d.id}`}>
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        data-testid={`start-recipe-device-${d.id}`}
+                        checked={chosen}
+                        disabled={!chosen && deviceIds.length >= MAX_DEVICES}
+                        onChange={() => toggleDevice(d.id, d.label)}
+                      />
+                      <span>{d.label || t('common:labels.device')}</span>
+                      {chosen && <span className="text-xs text-muted-foreground">{t('startRecipe.devices.selectedByYou')}</span>}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </fieldset>
 
-          <div>
-            <h5 className="font-medium">{t('startRecipe.preview.plannedTitle')}</h5>
-            <p className="text-xs text-muted-foreground">{t('startRecipe.preview.orderNote')}</p>
-            {draft.plannedEffectTools.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{t('startRecipe.preview.plannedEmpty')}</p>
-            ) : (
-              <div className="mt-1 space-y-2">
-                {groupByProvider(draft.plannedEffectTools).map(([provider, tools]) => (
-                  <div key={provider} data-testid={`start-recipe-preview-provider-${provider}`}>
-                    <p className="text-xs font-medium uppercase text-muted-foreground">{providerLabel(provider)}</p>
-                    <ul className="list-disc pl-5">
-                      {tools.map((tool) => <li key={tool}>{effectToolLabel(t, tool)}</li>)}
-                    </ul>
-                  </div>
-                ))}
-              </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="start-recipe-preview-button"
+            disabled={busy !== null || selfInheritor}
+            onClick={() => void runPreview()}
+            className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {draft ? t('startRecipe.preview.refresh') : t('startRecipe.preview.button')}
+          </button>
+          <button
+            type="submit"
+            data-testid="start-recipe-submit"
+            disabled={!canSubmit}
+            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t('startRecipe.submit')}
+          </button>
+        </div>
+
+        {error && (
+          <div role="alert" data-testid="start-recipe-error" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <p>{error}</p>
+            {duplicateTaskId && (
+              <a data-testid="start-recipe-duplicate-link" href={`/operator/tasks/${duplicateTaskId}`} className="mt-1 inline-block font-medium underline">
+                {t('startRecipe.duplicateLink')}
+              </a>
             )}
           </div>
+        )}
 
-          {draft.degradedEffectTools.length > 0 && (
-            <div data-testid="start-recipe-preview-degraded">
-              <h5 className="font-medium">{t('startRecipe.preview.degradedTitle')}</h5>
-              <ul className="list-disc pl-5">
-                {draft.degradedEffectTools.map((tool) => <li key={tool}>{effectToolLabel(t, tool)}</li>)}
-              </ul>
+        {draft && !previewCurrent && (
+          <p data-testid="start-recipe-preview-stale" className="text-sm text-muted-foreground">{t('startRecipe.preview.stale')}</p>
+        )}
+
+        {draft && (
+          <section data-testid="start-recipe-preview" className="space-y-3 rounded-md border p-3 text-sm" aria-live="polite">
+            <h4 className="font-semibold">{t('startRecipe.preview.title')}</h4>
+            {person.mode === 'contact' ? null : draft.person.resolved ? (
+              <p>{t('startRecipe.preview.personResolved', { name: draft.person.resolved.name ?? draft.person.resolved.email ?? t('startRecipe.unnamedContact') })}</p>
+            ) : draft.person.candidates.length > 0 ? (
+              <div className="space-y-1">
+                <p>{t('startRecipe.preview.personUnresolved')}</p>
+                <p className="text-xs text-muted-foreground">{t('startRecipe.preview.candidatesLabel')}</p>
+                <ul className="space-y-1">
+                  {draft.person.candidates.map((c) => (
+                    <li key={c.id}>
+                      <label className="inline-flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="start-recipe-candidate"
+                          data-testid={`start-recipe-candidate-${c.id}`}
+                          checked={false}
+                          onChange={() => chooseCandidate(c)}
+                        />
+                        {c.name ?? t('startRecipe.unnamedContact')}{c.email ? ` · ${c.email}` : ''}
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p>{t('startRecipe.preview.personNone')}</p>
+            )}
+
+            <div>
+              <h5 className="font-medium">{t('startRecipe.preview.plannedTitle')}</h5>
+              <p className="text-xs text-muted-foreground">{t('startRecipe.preview.orderNote')}</p>
+              {draft.plannedEffectTools.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{t('startRecipe.preview.plannedEmpty')}</p>
+              ) : (
+                <div className="mt-1 space-y-2">
+                  {groupByProvider(draft.plannedEffectTools).map(([provider, tools]) => (
+                    <div key={provider} data-testid={`start-recipe-preview-provider-${provider}`}>
+                      <p className="text-xs font-medium uppercase text-muted-foreground">{providerLabel(provider)}</p>
+                      <ul className="list-disc pl-5">
+                        {tools.map((tool) => <li key={tool}>{effectToolLabel(t, tool)}</li>)}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
 
-          {draft.manualWork.length > 0 && (
-            <div data-testid="start-recipe-preview-manual">
-              <h5 className="font-medium">{t('startRecipe.preview.manualTitle')}</h5>
-              <ul className="list-disc pl-5">
-                {draft.manualWork.map((item) => <li key={item.key}>{item.label}</li>)}
-              </ul>
-            </div>
-          )}
+            {draft.degradedEffectTools.length > 0 && (
+              <div data-testid="start-recipe-preview-degraded">
+                <h5 className="font-medium">{t('startRecipe.preview.degradedTitle')}</h5>
+                <ul className="list-disc pl-5">
+                  {draft.degradedEffectTools.map((tool) => <li key={tool}>{effectToolLabel(t, tool)}</li>)}
+                </ul>
+              </div>
+            )}
 
-          <p className="text-xs text-muted-foreground">
-            {launch.kind === 'ticket' ? t('startRecipe.preview.ticketSourceNote') : t('startRecipe.preview.ticketNote')}
-          </p>
-        </section>
-      )}
-    </form>
+            {draft.manualWork.length > 0 && (
+              <div data-testid="start-recipe-preview-manual">
+                <h5 className="font-medium">{t('startRecipe.preview.manualTitle')}</h5>
+                <ul className="list-disc pl-5">
+                  {draft.manualWork.map((item) => <li key={item.key}>{item.label}</li>)}
+                </ul>
+              </div>
+            )}
+
+            <p className="text-xs text-muted-foreground">
+              {launch.kind === 'ticket' ? t('startRecipe.preview.ticketSourceNote') : t('startRecipe.preview.ticketNote')}
+            </p>
+          </section>
+        )}
+      </form>
+      {discardDialog}
+    </>
   );
 }
 
@@ -783,7 +818,8 @@ function OffboardingStartRecipeForm({ workflow, orgId, launch, onClose }: StartR
  *    gesture in the list editors) never starts the task. Only the submit
  *    button, by click, does.
  */
-function OnboardingStartRecipeForm({ workflow, orgId, launch, onClose, onboardingOptions }: StartRecipeFormProps) {
+function OnboardingStartRecipeForm(props: StartRecipeFormProps) {
+  const { workflow, orgId, launch, onClose, onboardingOptions } = props;
   const { t } = useTranslation('aiOperator');
   // From a ticket the requester is usually the new hire's MANAGER: pre-fill
   // that, never the new hire's own name (the likeliest wrong-person error).
@@ -799,6 +835,10 @@ function OnboardingStartRecipeForm({ workflow, orgId, launch, onClose, onboardin
   /** The server's start-date limit, once a refusal has told us it. */
   const [deadlineDays, setDeadlineDays] = useState<number | null>(null);
   const idempotency = useRef<{ key: string; body: string | null }>({ key: newClientIdempotencyKey('onboard'), body: null });
+
+  // The manager that came from the ticket is not the technician's own input.
+  const [initial] = useState(() => JSON.stringify(value));
+  const { requestClose, discardDialog } = useFormClose(props, JSON.stringify(value) !== initial, busy === 'submit');
 
   const parsed = useMemo(() => identityOnboardingInputSchema.safeParse(toOnboardingInput(value)), [value]);
   const inputsKey = parsed.success ? JSON.stringify(parsed.data) : null;
@@ -917,96 +957,133 @@ function OnboardingStartRecipeForm({ workflow, orgId, launch, onClose, onboardin
   };
 
   return (
-    <form
-      data-testid="start-recipe-form"
-      data-recipe-key={workflow.recipeKey}
-      className="space-y-5 rounded-lg border bg-card p-4 shadow-xs"
-      // No implicit submission: Enter in a field must never start the task.
-      onSubmit={(e) => e.preventDefault()}
-    >
-      <header className="flex items-start justify-between gap-2">
-        <h3 className="text-base font-semibold">{t('startRecipe.onboarding.title')}</h3>
-        {onClose && (
-          <button type="button" data-testid="start-recipe-close" onClick={onClose} className="text-sm underline">
-            {t('startRecipe.close')}
-          </button>
+    <>
+      <form
+        data-testid="start-recipe-form"
+        data-recipe-key={workflow.recipeKey}
+        className="space-y-5 rounded-lg border bg-card p-4 shadow-xs"
+        // No implicit submission: Enter in a field must never start the task.
+        onSubmit={(e) => e.preventDefault()}
+      >
+        <header className="flex items-start justify-between gap-2">
+          <h3 className="text-base font-semibold">{t('startRecipe.onboarding.title')}</h3>
+          {onClose && (
+            <button type="button" data-testid="start-recipe-close" onClick={requestClose} className="text-sm underline">
+              {t('startRecipe.close')}
+            </button>
+          )}
+        </header>
+
+        <StartRecipeOnboardingFields
+          orgId={orgId}
+          value={value}
+          onChange={change}
+          draft={draft}
+          startAtError={startAtError}
+          managerPrefilled={managerFromTicket !== null}
+          options={onboardingOptions}
+          onCheckAvailability={() => void runPreview()}
+          busy={busy !== null}
+        />
+
+        {invalid && (
+          <div role="alert" data-testid="start-recipe-invalid" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <p>{t('startRecipe.onboarding.invalid')}</p>
+            <ul className="list-disc pl-5 text-xs">{invalid.map((m) => <li key={m}>{m}</li>)}</ul>
+          </div>
         )}
-      </header>
 
-      <StartRecipeOnboardingFields
-        orgId={orgId}
-        value={value}
-        onChange={change}
-        draft={draft}
-        startAtError={startAtError}
-        managerPrefilled={managerFromTicket !== null}
-        options={onboardingOptions}
-        onCheckAvailability={() => void runPreview()}
-        busy={busy !== null}
-      />
-
-      {invalid && (
-        <div role="alert" data-testid="start-recipe-invalid" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          <p>{t('startRecipe.onboarding.invalid')}</p>
-          <ul className="list-disc pl-5 text-xs">{invalid.map((m) => <li key={m}>{m}</li>)}</ul>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="start-recipe-preview-button"
+            disabled={busy !== null}
+            onClick={() => void runPreview()}
+            className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {draft ? t('startRecipe.preview.refresh') : t('startRecipe.preview.button')}
+          </button>
+          <button
+            type="button"
+            data-testid="start-recipe-submit"
+            disabled={!canSubmit}
+            onClick={() => void submit()}
+            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t('startRecipe.onboarding.submit')}
+          </button>
         </div>
-      )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          data-testid="start-recipe-preview-button"
-          disabled={busy !== null}
-          onClick={() => void runPreview()}
-          className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-        >
-          {draft ? t('startRecipe.preview.refresh') : t('startRecipe.preview.button')}
-        </button>
-        <button
-          type="button"
-          data-testid="start-recipe-submit"
-          disabled={!canSubmit}
-          onClick={() => void submit()}
-          className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {t('startRecipe.onboarding.submit')}
-        </button>
-      </div>
+        {error && (
+          <div role="alert" data-testid="start-recipe-error" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            <p>{error}</p>
+            {duplicateTaskId && (
+              <a data-testid="start-recipe-duplicate-link" href={`/operator/tasks/${duplicateTaskId}`} className="mt-1 inline-block font-medium underline">
+                {t('startRecipe.duplicateLink')}
+              </a>
+            )}
+            {existingContact && (
+              <a
+                data-testid="start-recipe-existing-contact-link"
+                data-contact-id={existingContact.id ?? undefined}
+                href={`/organizations/${orgId}#contacts`}
+                // The dialog also opens from this very tab: the click must be seen, and the list is behind it.
+                onClick={(event) => { if (claimSamePageHashClick(event)) requestClose(); }}
+                className="mt-1 inline-block font-medium underline"
+              >
+                {t('startRecipe.onboarding.existingContactLink')}
+              </a>
+            )}
+          </div>
+        )}
 
-      {error && (
-        <div role="alert" data-testid="start-recipe-error" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          <p>{error}</p>
-          {duplicateTaskId && (
-            <a data-testid="start-recipe-duplicate-link" href={`/operator/tasks/${duplicateTaskId}`} className="mt-1 inline-block font-medium underline">
-              {t('startRecipe.duplicateLink')}
-            </a>
-          )}
-          {existingContact && (
-            <a
-              data-testid="start-recipe-existing-contact-link"
-              data-contact-id={existingContact.id ?? undefined}
-              href={`/organizations/${orgId}#contacts`}
-              // The dialog also opens from this very tab: the click must be seen, and the list is behind it.
-              onClick={(event) => { if (claimSamePageHashClick(event)) onClose?.(); }}
-              className="mt-1 inline-block font-medium underline"
-            >
-              {t('startRecipe.onboarding.existingContactLink')}
-            </a>
-          )}
-        </div>
-      )}
+        {draft && !previewCurrent && (
+          <p data-testid="start-recipe-preview-stale" className="text-sm text-muted-foreground">{t('startRecipe.preview.stale')}</p>
+        )}
 
-      {draft && !previewCurrent && (
-        <p data-testid="start-recipe-preview-stale" className="text-sm text-muted-foreground">{t('startRecipe.preview.stale')}</p>
-      )}
-
-      {draft && <StartRecipeOnboardingPreview draft={draft} />}
-    </form>
+        {draft && <StartRecipeOnboardingPreview draft={draft} />}
+      </form>
+      {discardDialog}
+    </>
   );
 }
 
 export default function StartRecipeForm(props: StartRecipeFormProps) {
+  const { t } = useTranslation('aiOperator');
+  const mayStart = useMayStartIdentityRecipe();
+  const { permissions } = usePermissions();
+  if (!mayStart && props.launch.kind === 'library') {
+    // Its card offers no start then, but a link opens it. Until the permissions are known, nothing is said about them.
+    return permissions === undefined ? null : (
+      <div className="flex items-start justify-between gap-2 rounded-lg border bg-card p-4 text-sm shadow-xs">
+        <p data-testid="start-recipe-not-allowed">{t('startRecipe.notAllowed')}</p>
+        {props.onClose && (
+          <button type="button" data-testid="start-recipe-close" onClick={props.onClose} className="underline">
+            {t('startRecipe.close')}
+          </button>
+        )}
+      </div>
+    );
+  }
   return props.workflow.recipeKey === ONBOARDING_RECIPE_KEY
     ? <OnboardingStartRecipeForm {...props} />
     : <OffboardingStartRecipeForm {...props} />;
+}
+
+/** The start form in a window of its own, for a ticket and a contact. Every way to close it asks first. */
+export function StartRecipeDialog({ open, title, onClose, ...form }: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+} & Pick<StartRecipeFormProps, 'workflow' | 'orgId' | 'launch'>): JSX.Element {
+  const [unsaved, setUnsaved] = useState(NOTHING_UNSAVED);
+  const { requestClose, discardDialog } = useDiscardGuard({ ...unsaved, onClose });
+  return (
+    <>
+      <Dialog open={open} onClose={requestClose} title={title} maxWidth="3xl" alignTop className="p-0">
+        {open && <StartRecipeForm {...form} onClose={requestClose} onUnsaved={setUnsaved} />}
+      </Dialog>
+      {discardDialog}
+    </>
+  );
 }

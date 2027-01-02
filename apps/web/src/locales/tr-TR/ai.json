@@ -15,7 +15,7 @@
     "title": "Onay Gerekli",
     "pendingApproverTitle": "Onaylayıcı Bekleniyor",
     "selfApproveTitle": "Onayınız Gerekli",
-    "pendingApproverDescription": "Bu işlemin Onaylar alanında veya Breeze mobil uygulamasında onaylanması gerekiyor.",
+    "pendingApproverDescription": "Bu işlemin Eylem Onayları sayfasında veya Breeze mobil uygulamasında onaylanması gerekiyor.",
     "askReason": {
       "standing_instruction": "Kalıcı bir talimat bu istekteki bir cihazı kapsadığı için soruluyor",
       "chat_paused": "Bu sohbet duraklatıldığı için soruluyor",
@@ -81,9 +81,9 @@
     "expired": "Bu isteğin süresi, karar verilmeden doldu.",
     "notSoleApprover": "Artık başka bir onaylayan gerekiyor; artık kendi isteğinizi onaylayamazsınız.",
     "siteCeiling": "Bu onay, organizasyon genelinde yetki verir. Erişiminiz belirli sitelerle sınırlı olduğundan, artık başka bir onaylayan bu isteğe karar vermelidir.",
-    "mfaRequired": "Bu eylemi onaylamak için ikinci faktör gerekir. Oturumu kapatıp ikinci faktörünüzle yeniden oturum açın veya Onaylar sayfasında kimlik doğrulayıcı uygulamanızdaki bir kodla onaylayın.",
-    "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
-    "openInApprovals": "Onaylar'da aç",
+    "mfaRequired": "Bu eylemi onaylamak için ikinci faktör gerekir. Oturumu kapatıp ikinci faktörünüzle yeniden oturum açın veya Eylem Onayları sayfasında kimlik doğrulayıcı uygulamanızdaki bir kodla onaylayın.",
+    "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
+    "openInApprovals": "Eylem Onayları'nda aç",
     "codeRejected": "Bu kod kabul edilmedi. Her kod yalnızca bir kez geçerlidir; kimlik doğrulayıcı uygulamanızdaki sonraki kodu bekleyip yeniden deneyin.",
     "partnerApproverRequired": "Bu işlem iş ortağının kendi işlemidir; bu nedenle ilgili organizasyonun değil, iş ortağından birinin onaylaması gerekir.",
     "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
@@ -233,7 +233,7 @@
     "stepCount_other": "{{count}} adımlar",
     "approveAll": "Tümünü Onayla",
     "reject": "Reddet",
-    "policyRefused": "Organizasyonunuzun onay politikası bu planı onaylamak için daha güçlü bir doğrulama gerektiriyor. Plan hâlâ bekliyor: Onaylar sayfasında onaylayın."
+    "policyRefused": "Organizasyonunuzun onay politikası bu planı onaylamak için daha güçlü bir doğrulama gerektiriyor. Plan hâlâ bekliyor: Eylem Onayları sayfasında onaylayın."
   },
   "aiToolCallCard": {
     "running": "Çalışıyor...",
@@ -387,11 +387,11 @@
     "keepForever": "Sonsuza kadar sakla",
     "retentionScope": "İstemci yapay zeka (AI for Office) görüşmelerine uygulanır. Boş bırakılırsa süresiz saklanır. Teknisyen yapay zeka görüşmelerinin kendi süresi vardır.",
     "retentionTechnicianLink": "Teknisyen yapay zeka saklama ayarları",
-    "brandingDescription": "Eklenti altbilgisinde gösterilir: \"BT sağlayıcınız tarafından yönetilir\" — beyaz etiket kancası (özellik §11).",
+    "brandingDescription": "Eklenti altbilgisinde gösterilir: \"BT sağlayıcınız tarafından yönetilir\" — beyaz etiket kancası.",
     "displayName": "Görünen ad",
     "mspNamePlaceholder": "MSP adınız",
     "logoUrl": "Logo URL'si",
-    "dlpDescription": "Model için Breeze'den ayrılan her yük taranır (spec §6). Düzeltilmiş değerler, düzenlenmiş olarak saklanır; denetim takibi hiçbir zaman hassas formu saklamaz.",
+    "dlpDescription": "Model için Breeze'den ayrılan her yük taranır. Düzeltilmiş değerler, düzenlenmiş olarak saklanır; denetim takibi hiçbir zaman hassas formu saklamaz.",
     "builtins": {
       "creditCard": "Kredi kartı numaraları (Luhn onaylı)",
       "ssn": "SSN / ulusal kimlikler",
@@ -692,7 +692,7 @@
       "pending_one": "{{count}} adım onayınızı bekliyor",
       "pending_other": "{{count}} adım onayınızı bekliyor",
       "waiting": "Onayınızı bekleyen adımlar var",
-      "review": "Onaylar'da incele"
+      "review": "Eylem Onayları'nda incele"
     },
     "stepApprovals": {
       "title": "Onayınız bekleniyor",
@@ -734,7 +734,7 @@
     "waitingApproval": "Onayınız bekleniyor",
     "waitingApprovalPhone": "Onayınız bekleniyor (telefonunuza gönderildi)",
     "waitingOthers": "Başka bir onaylayıcı bekleniyor",
-    "openApprovals": "Onayları aç"
+    "openApprovals": "Eylem Onayları'nı aç"
   },
   "aiTurnModel": {
     "answeredBy": "Yanıtlayan: {{model}}",

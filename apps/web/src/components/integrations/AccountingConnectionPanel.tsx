@@ -13,7 +13,10 @@ import { navigateTo } from "@/lib/navigation";
 import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { HttpError } from "../../lib/httpError";
 import { showToast } from "../shared/Toast";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import AccountingCustomerImport from "./AccountingCustomerImport";
 import AccountingMappingWorkbench from "./AccountingMappingWorkbench";
@@ -148,7 +151,9 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
 
   const [status, setStatus] = useState<QuickbooksStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // Until the status was read, nothing says whether there is a connection.
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [mfaNeeded, setMfaNeeded] = useState(false);
   const [owed, setOwed] = useState<OwedOperations | null>(null);
   const [owedError, setOwedError] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -172,14 +177,10 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
     }
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(
-        t("accountingConnection.failedToLoadStatusCode", { provider: providerName,
-          status: res.status,
-        }),
-      );
+      throw Object.assign(new HttpError(res.status, res.statusText), { body: json });
     }
     return json as QuickbooksStatus;
-  }, [provider, providerName, onUnauthorized]);
+  }, [provider, onUnauthorized]);
 
   const fetchOwedOperations = useCallback(async () => {
     setOwed(null);
@@ -200,6 +201,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
+    setMfaNeeded(false);
     try {
       const data = await fetchStatus();
       if (data) {
@@ -213,11 +215,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         else { setOwed(null); setOwedError(false); }
       }
     } catch (err) {
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : t("accountingConnection.failedToLoadProviderStatus", { provider: providerName }),
-      );
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -269,7 +267,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
 
   const handleConnect = useCallback(async () => {
     setConnecting(true);
-    setLoadError(null);
+    setMfaNeeded(false);
     try {
       const result = await runAction<{ authUrl: string }>({
         request: () => fetchWithAuth(accountingPath(provider, "/connect")),
@@ -282,7 +280,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
       window.location.assign(result.authUrl);
     } catch (err) {
       if (isMfaError(err))
-        setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));
+        setMfaNeeded(true);
       else if (!(err instanceof ActionError))
         handleActionError(
           err,
@@ -310,7 +308,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
       await load();
     } catch (err) {
       if (isMfaError(err))
-        setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));
+        setMfaNeeded(true);
       else if (!(err instanceof ActionError))
         handleActionError(
           err,
@@ -346,7 +344,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         );
       } catch (err) {
         if (isMfaError(err))
-          setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));
+          setMfaNeeded(true);
         else if (!(err instanceof ActionError))
           handleActionError(
             err,
@@ -388,7 +386,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         );
       } catch (err) {
         if (isMfaError(err))
-          setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));
+          setMfaNeeded(true);
         else if (!(err instanceof ActionError))
           handleActionError(
             err,
@@ -428,7 +426,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         );
       } catch (err) {
         if (isMfaError(err))
-          setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));
+          setMfaNeeded(true);
         else if (!(err instanceof ActionError))
           handleActionError(
             err,
@@ -481,7 +479,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
       );
     } catch (err) {
       if (isMfaError(err))
-        setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));
+        setMfaNeeded(true);
       else if (!(err instanceof ActionError))
         handleActionError(err, t("accountingConnection.failedToSyncNow", { provider: providerName }));
     } finally {
@@ -518,7 +516,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
       );
     } catch (err) {
       if (isMfaError(err))
-        setLoadError(t("accountingConnection.mfaRequiredHint", { provider: providerName }));
+        setMfaNeeded(true);
       else if (!(err instanceof ActionError))
         handleActionError(
           err,
@@ -545,15 +543,30 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
     );
   }
 
-  if (loading) {
+  if (loading || !status) {
     return (
-      <div
-        className="flex items-center gap-2 py-12 text-sm text-muted-foreground"
-        data-testid={`${provider}-loading`}
-      >
-        <Loader2 className="h-4 w-4 animate-spin" />{" "}
-        {t("accountingConnection.loadingProviderStatus", { provider: providerName })}
-      </div>
+      <StateRegion label={providerName} className="space-y-6">
+        {!loading && loadError ? (
+          <>
+            <Header provider={provider} />
+            <LoadErrorState
+              error={loadError}
+              title={t("accountingConnection.failedToLoadProviderStatus", { provider: providerName })}
+              onRetry={() => void load()}
+              testId={`${provider}-load-error`}
+            />
+          </>
+        ) : (
+          <div
+            className="flex items-center gap-2 py-12 text-sm text-muted-foreground"
+            data-state-loading=""
+            data-testid={`${provider}-loading`}
+          >
+            <Loader2 className="h-4 w-4 animate-spin" />{" "}
+            {t("accountingConnection.loadingProviderStatus", { provider: providerName })}
+          </div>
+        )}
+      </StateRegion>
     );
   }
 
@@ -564,6 +577,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
   const ui = ACCOUNTING_PROVIDER_UI[provider];
 
   return (
+    <StateRegion label={providerName}>
     <div className="space-y-6" data-testid={`${provider}-panel`}>
       <div className="flex items-center gap-3">
         <Header provider={provider} />
@@ -595,17 +609,26 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
             className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
             data-testid={`${provider}-status-disconnected`}
           >
-            <Unplug className="h-3.5 w-3.5" /> {t("common:states.inactive")}
+            <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
           </span>
         )}
       </div>
 
       {loadError && (
+        <ReadFailed
+          variant="warning"
+          message={t("connectionCard.refreshFailed", { name: providerName })}
+          onRetry={load}
+          testId={`${provider}-refresh-failed`}
+        />
+      )}
+      {mfaNeeded && (
         <p
+          role="alert"
           className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
-          data-testid={`${provider}-load-error`}
+          data-testid={`${provider}-mfa-hint`}
         >
-          {loadError}
+          {t("accountingConnection.mfaRequiredHint", { provider: providerName })}
         </p>
       )}
 
@@ -1022,6 +1045,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         <AccountingCustomerImport provider={provider} onUnauthorized={onUnauthorized} />
       )}
     </div>
+    </StateRegion>
   );
 }
 

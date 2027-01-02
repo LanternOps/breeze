@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { CurrentActivity } from '@breeze/shared';
 import { useAiStore, type WispState } from '@/stores/aiStore';
 import { wispPaneHandedOff } from '@/stores/aiPageContext';
+import { useDockStore } from '@/stores/dockStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import WispRailStrip from './WispRailStrip';
 
@@ -20,10 +21,10 @@ export const WISP_RAIL_WIDE_QUERY = '(min-width: 1024px)';
  * mounting both would fetch every rail panel twice and put the `#needs-you`,
  * `#links` and `#activity` ids on the page twice.
  *
- * While the docked AI pane is open the rail collapses to the strip at every
- * width: the pane already carries the grant, spend and pause controls, and a
- * third column would repeat them and crush the conversation. The content
- * keeps clear of the fixed pane only while it is open. A pane handed off to
+ * While the right dock is open, with Breeze AI, Help or Ticket reply, the rail
+ * collapses to the strip at every width: a third column would crush the
+ * conversation, and the AI pane already carries the grant, spend and pause
+ * controls. The content keeps clear of the fixed dock only while it is open. A pane handed off to
  * the page's composer (AiChatSidebar) counts as closed: it carries none of
  * those controls, so the rail keeps them.
  *
@@ -56,16 +57,18 @@ export default function WispCompanionShell({
 }) {
   const { t } = useTranslation('ai');
   const wide = useMediaQuery(WISP_RAIL_WIDE_QUERY);
-  // The docked panel is fixed over the right 400 px on lg+: keep the content clear of it (as /ai/chat does).
-  // Handed off to this page's composer it counts as closed: the rail keeps the grant controls.
-  const panelOpen = useAiStore((s) => s.isOpen && !wispPaneHandedOff(s));
-  const showAside = wide && !panelOpen;
+  // The dock is fixed over the right 400 px on lg+: keep the content clear of it (as /ai/chat does).
+  // An AI pane handed off to this page's composer counts as closed: the rail keeps the grant controls.
+  const shown = useDockStore((s) => s.shown);
+  const aiHandedOff = useAiStore(wispPaneHandedOff);
+  const dockOpen = shown !== null && !(shown === 'ai' && aiHandedOff);
+  const showAside = wide && !dockOpen;
 
   return (
     <div
       data-testid={testId}
       data-wisp-shell=""
-      className={`-mb-4 flex min-h-[28rem] w-full flex-1 gap-6 md:-mb-6${panelOpen ? ' lg:pr-[400px]' : ''}`}
+      className={`-mb-4 flex min-h-[28rem] w-full flex-1 gap-6 md:-mb-6${dockOpen ? ' lg:pr-[400px]' : ''}`}
     >
       <div className="mx-auto flex min-w-0 max-w-[60rem] flex-1 flex-col gap-3">
         {banners}

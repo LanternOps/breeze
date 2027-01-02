@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Questa esecuzione si applica a tutte le organizzazioni del tuo account partner. Chiedi a un amministratore partner completo di annullarla, oppure interrompi singole esecuzioni sui tuoi dispositivi.",
       "confirmCancelRunTitle": "Annullare questa esecuzione?",
       "confirmCancelRunMessage": "Breeze interromperà ogni esecuzione di script che questa esecuzione sta ancora attendendo. Le azioni già in corso potrebbero terminare prima di poter essere interrotte.",
+      "cancelRunDone": "Esecuzione annullata.",
       "uncancellableActions_one": "{{count}} azione non è stata interrotta e potrebbe essere ancora in esecuzione per conto proprio.",
       "uncancellableActions_other": "{{count}} azioni non sono state interrotte e potrebbero essere ancora in esecuzione per conto proprio.",
-      "cancelRunSuccess_one": "Annullato — {{count}} esecuzione interrotta.",
-      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte.",
       "loadMore": "Carica altro"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Elimina attività",
       "message": "Eliminare “{{name}}”? Questa azione non può essere annullata."
+    },
+    "runDialog": {
+      "title": "Esegui attività",
+      "message": "Eseguire “{{name}}” ora? L’attività parte subito.",
+      "confirm": "Esegui ora",
+      "groups": "Gruppi di dispositivi: {{names}}",
+      "filter": "Dispositivi che corrispondono al filtro",
+      "conditions_one": "I dispositivi che soddisfano la sua {{count}} condizione",
+      "conditions_other": "I dispositivi che soddisfano le sue {{count}} condizioni",
+      "unknownTarget": "La destinazione salvata in questa attività"
     },
     "tabs": {
       "ariaLabel": "Tipi di attività",
@@ -669,8 +678,8 @@
       "title": "Approvazione richiesta",
       "approve": "Approva",
       "reject": "Rifiuta",
-      "policyRefused": "Il criterio di approvazione della tua organizzazione richiede una verifica più forte per approvare questa azione. È ancora in attesa: approvala nella pagina Approvazioni.",
-      "openInApprovals": "Apri in Approvazioni"
+      "policyRefused": "Il criterio di approvazione della tua organizzazione richiede una verifica più forte per approvare questa azione. È ancora in attesa: approvala nella pagina Approvazioni di azioni.",
+      "openInApprovals": "Apri in Approvazioni di azioni"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1209,8 +1218,6 @@
     },
     "bulk": {
       "changeCategory": "Cambia categoria",
-      "deleteTitle": "Elimina script",
-      "deleteMessage": "Eliminare gli script selezionati ({{formatted}})? Gli script che non possono essere eliminati vengono saltati e indicati dopo.",
       "categoryTitle": "Cambia categoria",
       "categoryMessage": "Imposta la categoria degli script selezionati ({{formatted}}).",
       "categoryPlaceholder": "Scegli o digita una categoria",
@@ -1333,9 +1340,6 @@
       "linkForbidden": "Non hai l'autorizzazione richiesta da questo link."
     },
     "toast": {
-      "deleting": "Eliminazione di \"{{name}}\"...",
-      "deleteCancelled": "Eliminazione script annullata",
-      "deleteTooLate": "Troppo tardi per annullare: “{{name}}” è già in fase di eliminazione",
       "deleted": "\"{{name}}\" eliminato"
     },
     "loading": "Caricamento script...",
@@ -1351,10 +1355,20 @@
       "title": "Ancora nessuno script",
       "description": "Crea il tuo primo script per automatizzare attività su tutto il parco dispositivi."
     },
-    "deleteDialog": {
-      "title": "Elimina script",
-      "confirmPrefix": "Vuoi davvero eliminare",
-      "confirmSuffix": "Questa azione non può essere annullata."
+    "deletion": {
+      "title_one": "Elimina script",
+      "title_other": "Elimina {{formatted}} script",
+      "question_one": "Eliminare “{{name}}”?",
+      "question_other": "Eliminare questi {{formatted}} script?",
+      "consequence_one": "Le attività e i flussi che lo usano non potranno più eseguirlo. Puoi annullare per 5 secondi dopo la conferma.",
+      "consequence_other": "Le attività e i flussi che li usano non potranno più eseguirli. Puoi annullare per 5 secondi dopo la conferma.",
+      "skipped": "Gli script che non possono essere eliminati vengono ignorati e indicati alla fine.",
+      "waiting_one": "Eliminazione di “{{name}}”…",
+      "waiting_other": "Eliminazione di {{formatted}} script…",
+      "undone_one": "“{{name}}” non è stato eliminato.",
+      "undone_other": "I {{formatted}} script non sono stati eliminati.",
+      "tooLate_one": "Troppo tardi per annullare: “{{name}}” è già in fase di eliminazione.",
+      "tooLate_other": "Troppo tardi per annullare: i {{formatted}} script sono già in fase di eliminazione."
     },
     "library": {
       "target": "Importa in",
@@ -1499,7 +1513,7 @@
     "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
     "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
     "deviceUnnamed": "Dispositivo senza nome",
-    "reviewInApprovals": "Rivedi in Approvazioni",
+    "reviewInApprovals": "Rivedi in Approvazioni di azioni",
     "status": {
       "proposed": "In attesa di revisione",
       "scan_rejected": "Rifiutato dalla scansione di sicurezza",

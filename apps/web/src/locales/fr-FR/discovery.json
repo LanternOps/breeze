@@ -477,10 +477,10 @@
     "subnetTopologyNote": "Les sous-réseaux saisis ici identifient aussi les réseaux de ce site sur la carte de topologie."
   },
   "networkChangeDetailModal": {
-    "acknowledgeTitle": "Accuser réception de l’événement",
+    "acknowledgeTitle": "Acquitter l’événement",
     "actions": {
-      "acknowledge": "Accuser réception",
-      "acknowledging": "En acquiesçant...",
+      "acknowledge": "Acquitter",
+      "acknowledging": "Acquittement...",
       "linkDevice": "Dispositif de liaison",
       "linking": "En liant..."
     },
@@ -488,7 +488,7 @@
     "alertRaised": "Une alerte a été déclenchée",
     "currentState": "État actuel",
     "errors": {
-      "acknowledge": "Impossible d’accuser réception de l’événement",
+      "acknowledge": "Impossible d’acquitter l’événement",
       "linkDevice": "Impossible de lier l’appareil",
       "selectDeviceBeforeLinking": "Sélectionnez un appareil avant de le lier."
     },
@@ -509,6 +509,7 @@
       "selectDevice": "Sélectionner l’appareil"
     },
     "openAlert": "Ouvrir l’alerte",
+    "openDevice": "Ouvrir l’appareil",
     "placeholders": {
       "ackNotes": "Notes de remerciement optionnelles"
     },
@@ -536,8 +537,7 @@
   },
   "networkChangesPanel": {
     "actions": {
-      "ack": "Acquitter",
-      "acknowledging": "En acquiesçant...",
+      "acknowledging": "Acquittement...",
       "details": "Détails",
       "goToProfiles": "Aller dans Profils",
       "link": "Lier",
@@ -571,8 +571,8 @@
       "noneUnacknowledged": "Aucun événement de changement non reconnu."
     },
     "errors": {
-      "acknowledgeEvent": "Impossible d’accuser réception de l’événement",
-      "acknowledgeSelected": "Impossible d’accuser réception des événements sélectionnés",
+      "acknowledgeEvent": "Impossible d’acquitter l’événement",
+      "acknowledgeSelected": "Impossible d’acquitter les événements sélectionnés",
       "linkDevice": "Impossible de lier l’appareil",
       "loadChanges": "Impossible de charger les changements réseau",
       "loadProfileFilters": "Impossible de charger les filtres de profil",

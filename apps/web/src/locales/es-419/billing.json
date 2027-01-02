@@ -318,7 +318,10 @@
       "actions": {
         "createContract": "Crear contrato",
         "activateContract": "Activar contrato",
-        "activateHint": "Agregue al menos una línea para activar."
+        "activateHint": "Agregue al menos una línea para activar.",
+        "activateUnsaved": "Este contrato tiene un cambio sin guardar. ¿Activar el contrato sin ese cambio?",
+        "activateUnread": "El contrato no se activó: no se pudo leer después del último cambio. Inténtelo de nuevo.",
+        "activeUnread": "Este contrato está activo, pero la página no pudo volver a leerlo."
       },
       "removeLineConfirm": {
         "title": "Quitar línea",
@@ -328,6 +331,7 @@
       }
     },
     "contractWorkspace": {
+      "unsavedConfirm": "Este contrato tiene un cambio sin guardar. ¿Salir de esta página y descartarlo?",
       "errors": {
         "missingContractId": "Falta la identificación del contrato",
         "notFound": "Contrato no encontrado.",
@@ -603,6 +607,11 @@
         "version": "Este texto parte del texto de la versión {{number}}. Al guardar se crea una versión nueva a partir de él.",
         "new": "Este es un texto nuevo. Al guardar se crea una versión nueva a partir de él.",
         "empty": "El editor contiene un texto vacío. Escriba aquí y guarde para crear una versión nueva."
+      },
+      "reading": {
+        "source": "Este es el texto de la versión {{number}}.",
+        "empty": "Esta plantilla no tiene texto escrito.",
+        "showText": "Mostrar texto"
       },
       "previewExamples": "Los nombres, las fechas y los importes de esta vista previa son ejemplos. Una cotización pone los suyos.",
       "preview": "Vista previa",
@@ -1068,6 +1077,7 @@
       "addSection": {
         "captionPlaceholder": "Título (opcional)",
         "headingPlaceholder": "Texto del encabezado",
+        "imageFileLabel": "Archivo de imagen",
         "imageHelp": "PNG o JPEG, hasta 5 MB.",
         "imageUrlPlaceholder": "https://example.com/photo.png",
         "insertHere": "Agregar sección",

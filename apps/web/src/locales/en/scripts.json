@@ -338,8 +338,7 @@
       "partnerScopeTooltip": "This run applies to every organization under your partner account. Ask a full partner admin to cancel it, or stop individual executions on your own devices instead.",
       "confirmCancelRunTitle": "Cancel this run?",
       "confirmCancelRunMessage": "Breeze will stop every execution this run is still waiting on. Actions already in progress may finish before they can be stopped.",
-      "cancelRunSuccess_one": "Cancelled — {{count}} execution stopped.",
-      "cancelRunSuccess_other": "Cancelled — {{count}} executions stopped.",
+      "cancelRunDone": "Run cancelled.",
       "uncancellableActions_one": "{{count}} action could not be stopped and may still be running on its own.",
       "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own.",
       "loadMore": "Load more"
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Delete job",
       "message": "Delete “{{name}}”? This action cannot be undone."
+    },
+    "runDialog": {
+      "title": "Run job",
+      "message": "Run “{{name}}” now? It starts at once.",
+      "confirm": "Run now",
+      "groups": "Device groups: {{names}}",
+      "filter": "Devices that match its filter",
+      "conditions_one": "The devices that match its {{count}} condition",
+      "conditions_other": "The devices that match its {{count}} conditions",
+      "unknownTarget": "The target this job was saved with"
     },
     "tabs": {
       "ariaLabel": "Job types",
@@ -669,8 +678,8 @@
       "title": "Approval Required",
       "approve": "Approve",
       "reject": "Deny",
-      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
-      "openInApprovals": "Open in Approvals"
+      "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Action approvals page.",
+      "openInApprovals": "Open in Action approvals"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1209,8 +1218,6 @@
     },
     "bulk": {
       "changeCategory": "Change category",
-      "deleteTitle": "Delete scripts",
-      "deleteMessage": "Delete the selected scripts ({{formatted}})? Scripts that cannot be deleted are skipped and named afterwards.",
       "categoryTitle": "Change category",
       "categoryMessage": "Set the category of the selected scripts ({{formatted}}).",
       "categoryPlaceholder": "Choose or type a category",
@@ -1333,9 +1340,6 @@
       "linkForbidden": "You do not have the permission that this link needs."
     },
     "toast": {
-      "deleting": "Deleting \"{{name}}\"...",
-      "deleteCancelled": "Script deletion cancelled",
-      "deleteTooLate": "Too late to undo: “{{name}}” is already being deleted",
       "deleted": "\"{{name}}\" deleted"
     },
     "loading": "Loading scripts...",
@@ -1351,10 +1355,20 @@
       "title": "No scripts yet",
       "description": "Create your first script to automate tasks across your fleet."
     },
-    "deleteDialog": {
-      "title": "Delete Script",
-      "confirmPrefix": "Are you sure you want to delete",
-      "confirmSuffix": "This action cannot be undone."
+    "deletion": {
+      "title_one": "Delete script",
+      "title_other": "Delete {{formatted}} scripts",
+      "question_one": "Delete “{{name}}”?",
+      "question_other": "Delete these {{formatted}} scripts?",
+      "consequence_one": "Jobs and flows that use it can no longer run it. You can undo this for 5 seconds after you confirm.",
+      "consequence_other": "Jobs and flows that use them can no longer run them. You can undo this for 5 seconds after you confirm.",
+      "skipped": "Scripts that cannot be deleted are skipped and named afterwards.",
+      "waiting_one": "Deleting “{{name}}”…",
+      "waiting_other": "Deleting {{formatted}} scripts…",
+      "undone_one": "“{{name}}” was not deleted.",
+      "undone_other": "The {{formatted}} scripts were not deleted.",
+      "tooLate_one": "Too late to undo: “{{name}}” is already being deleted.",
+      "tooLate_other": "Too late to undo: the {{formatted}} scripts are already being deleted."
     },
     "library": {
       "target": "Import into",
@@ -1499,7 +1513,7 @@
     "noDevices": "No target device that you can see.",
     "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
     "deviceUnnamed": "Device without a name",
-    "reviewInApprovals": "Review in Approvals",
+    "reviewInApprovals": "Review in Action approvals",
     "status": {
       "proposed": "Awaiting review",
       "scan_rejected": "Rejected by the security scan",

@@ -206,7 +206,6 @@ describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
     await waitFor(() => expect(has(container, '/devices')).toBe(true));
 
     expect(has(container, '/admin/account-deletion-requests')).toBe(false);
-    expect(has(container, '/admin/quarantined')).toBe(false);
     expect(has(container, '/admin/third-party-catalog')).toBe(false);
     expect(has(container, '/admin/connected-apps')).toBe(false);
   });
@@ -215,12 +214,40 @@ describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
     state.user.isPlatformAdmin = true;
     state.user.permissions = ADMIN;
     const { container } = render(<Sidebar currentPath="/fleet" />);
-    await waitFor(() => expect(has(container, '/admin/quarantined')).toBe(true));
+    await waitFor(() => expect(has(container, '/admin/third-party-catalog')).toBe(true));
 
-    expect(has(container, '/admin/third-party-catalog')).toBe(true);
     expect(has(container, '/admin/connected-apps')).toBe(true);
     expect(hasSectionHeader(container, 'Administration')).toBe(true);
   });
+
+  // Approve and Deny ask for devices:write, and the list for devices:read.
+  describe('Quarantined Devices', () => {
+    const entries = (container: HTMLElement) => [...container.querySelectorAll('a[href="/admin/quarantined"]')];
+
+    it.each([
+      ['a technician who may change devices', false, [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }]],
+      ['an administrator', false, ADMIN],
+      ['a platform administrator', true, ADMIN],
+    ])('is there once, under Fleet, for %s', async (_, isPlatformAdmin, permissions) => {
+      state.user.isPlatformAdmin = isPlatformAdmin;
+      state.user.permissions = permissions;
+      const { container } = render(<Sidebar currentPath="/fleet" />);
+      await waitFor(() => expect(entries(container)).toHaveLength(1));
+      expect(entries(container)[0]!.textContent).toBe('Quarantined Devices');
+      expect(entries(container)[0]!.closest('[data-testid="nav-section-fleet-management"]')).not.toBeNull();
+    });
+
+    it.each([
+      ['may only read devices', [{ resource: 'devices', action: 'read' }]],
+      ['could not read the list', [{ resource: 'devices', action: 'write' }, { resource: 'sites', action: 'read' }]],
+    ])('is not there for somebody who %s', async (_, permissions) => {
+      state.user.permissions = permissions;
+      const { container } = render(<Sidebar currentPath="/fleet" />);
+      await waitFor(() => expect(hasSectionHeader(container, 'Fleet')).toBe(true));
+      expect(entries(container)).toHaveLength(0);
+    });
+  });
+
   // #6498: the Wisp entry (was "AI Assistant" at /workspace; W08 #9921) points at /wisp, whose every API call
   // requires ai_sessions:use (#6396). Without the gate a devices:read-only role
   // navigated straight into a composer that 403s on send.

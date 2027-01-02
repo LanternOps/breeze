@@ -348,11 +348,11 @@ export const PSA_PROVIDER_NAMES: Record<string, string> = {
   zendesk: 'Zendesk',
 };
 
-/** Where a connector is repaired — the /integrations hub tab hashes (IntegrationsPage.tsx) and the PSA page. */
+/** Where a connector is repaired — the /integrations hub tab hashes (IntegrationsPage.tsx). */
 export const CONNECTOR_SETTINGS_HREF: Record<ConnectorSystem, string> = {
   quickbooks: '/integrations#quickbooks',
   xero: '/integrations#xero',
-  psa: '/integrations/psa',
+  psa: '/integrations#psa',
   pax8: '/integrations#pax8',
   huntress: '/integrations#huntress',
   sentinelone: '/integrations#sentinelone',

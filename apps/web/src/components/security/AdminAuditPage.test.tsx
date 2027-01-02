@@ -320,6 +320,80 @@ describe('Admin audit: the accounts with an issue', () => {
     expect(window.location.hash).toMatch(/^#q=host(?!.*accounts)/);
   });
 
+  const ANY: Audit = (query) => json(query.get('issue') === 'any_issue'
+    ? { data: [audited(1, ADMINS), audited(2, [account('old', { issues: ['stale_account'] }), account('fine')]), audited(3, [], { totalAdmins: 2, issueTypes: ['default_account'] })], pagination: { totalPages: 1, total: 3 } }
+    : { data: [audited(9, [account('everyone')])], pagination: { totalPages: 1, total: 1 } });
+
+  it('of any kind open from "With Issues": exactly the devices it counts', async () => {
+    serve(ANY);
+    render(<AdminAuditPage />);
+    await table();
+    await waitFor(() => expect(screen.getByTestId('admin-audit-stat-issues')).toHaveTextContent('With Issues3'));
+    fireEvent.click(screen.getByRole('button', { name: /With Issues/ }));
+    const drawer = await screen.findByTestId('admin-accounts');
+    await within(drawer).findByText('root');
+    // The accounts with an issue, whichever it is; a device that did not name them is there too.
+    expect(accountsOf(drawer)).toEqual([expect.stringMatching(/^roothost-1/), expect.stringMatching(/^oldhost-2/), 'Name not senthost-3']);
+    expect(auditCalls().map(([url]) => String(url))).toEqual([`${AUDIT}?page=1&limit=100&issue=any_issue`]);
+    expect(within(drawer).getByTestId('admin-accounts-issue')).toHaveDisplayValue('Any issue');
+    // The list is of accounts and the number of devices: the drawer says how many those are.
+    expect(within(drawer).getByTestId('admin-accounts-read')).toHaveTextContent('3 of 3 devices read');
+    expect(window.location.hash).toMatch(/[#&]accounts=any_issue$/);
+  });
+
+  it('of any kind open from a link', async () => {
+    window.history.replaceState(null, '', `${AUDIT}#accounts=any_issue`);
+    serve(ANY);
+    render(<AdminAuditPage />);
+    expect(await screen.findByText('old')).toBeInTheDocument();
+    expect(screen.queryByText('fine')).toBeNull();
+  });
+
+  describe('of several organizations', () => {
+    const open = (devices: unknown[]) => {
+      window.history.replaceState(null, '', `${AUDIT}#accounts=all`);
+      const server = serve(auditOf(devices));
+      render(<AdminAuditPage />);
+      return server;
+    };
+    const organizations = () => screen.getAllByTestId('admin-account-organization').map((cell) => cell.textContent);
+
+    it('each name their customer, and lead to it', async () => {
+      const server = open([
+        audited(1, [account('admin-1')], { orgId: ORG_A, orgName: 'Alpha Org' }),
+        // The same hostname at another customer.
+        audited(2, [account('admin-2')], { deviceName: 'host-1', orgId: 'org-b', orgName: 'Beta Org' }),
+        audited(3, [account('admin-3')], { orgId: 'org-c', orgName: null }),
+      ]);
+      const drawer = await screen.findByTestId('admin-accounts');
+      await within(drawer).findByText('admin-1');
+      // At once, with the accounts.
+      expect(organizations()).toEqual(['Alpha Org', 'Beta Org', 'Unknown']);
+      expect(within(drawer).getByRole('link', { name: 'Beta Org' })).toHaveAttribute('href', expect.stringContaining('org-b'));
+      expect(within(drawer).getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+      // Nothing is looked up by hostname.
+      expect(JSON.stringify(server.queries)).not.toContain('"hostname"');
+    });
+
+    it('name none when the server does not say whose the devices are: no column of "Unknown"', async () => {
+      const server = open([audited(1, [account('admin-1')])]);
+      const drawer = await screen.findByTestId('admin-accounts');
+      await within(drawer).findByText('admin-1');
+      expect(screen.queryByTestId('admin-account-organization')).toBeNull();
+      expect(within(drawer).queryByRole('columnheader', { name: 'Organization' })).toBeNull();
+      expect(JSON.stringify(server.queries)).not.toContain('"hostname"');
+    });
+
+    it('name none with one organization in view: the header says it', async () => {
+      useOrgStore.setState({ currentOrgId: ORG_A, allOrgs: false } as never);
+      open([audited(1, [account('admin-1')], { orgId: ORG_A, orgName: 'Alpha Org' })]);
+      const drawer = await screen.findByTestId('admin-accounts');
+      await within(drawer).findByText('admin-1');
+      expect(screen.queryByTestId('admin-account-organization')).toBeNull();
+      expect(within(drawer).queryByRole('columnheader', { name: 'Organization' })).toBeNull();
+    });
+  });
+
   it('open from a link', async () => {
     window.history.replaceState(null, '', `${AUDIT}#accounts=stale_account`);
     serve(byIssue);

@@ -177,7 +177,7 @@ describe('security posture card', () => {
     render(<SecurityPostureCard security={loaded({ ...security, securityScore: null, atRiskDevices: 0 })} />);
     expect(screen.getByTestId('dashboard-security-not-measured')).toHaveTextContent('security:securityScoreDetailPage.notMeasuredTitle');
     expect(screen.queryByText('/100')).toBeNull();
-    for (const word of ['good', 'fair', 'poor']) expect(screen.queryByText(`dashboard.security.${word}`)).toBeNull();
+    for (const status of ['good', 'warning', 'critical']) expect(screen.queryByText(`securityLabels.scoreStatus.${status}`)).toBeNull();
     expect(document.querySelector('[data-metric="security.atRisk"]')).toBeNull();
   });
 

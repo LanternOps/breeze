@@ -44,3 +44,9 @@ export const jobsPerson = (actions: readonly string[] = ['read', 'write'], canMa
   user: { id: 'u1', canManagePartnerWide, permissions: actions.map((action) => ({ resource: 'automations', action })) } as never,
   preferencesUnread: false,
 });
+
+/** Presses Run of a job and answers its question with yes. */
+export async function runJob(row: HTMLElement): Promise<void> {
+  fireEvent.click(jobAction(row, 'run')!);
+  fireEvent.click(await screen.findByTestId('job-run-confirm'));
+}

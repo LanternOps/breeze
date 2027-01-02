@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { AlertTriangle, Check, Layers, Loader2, RefreshCw, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { groupMembersByOrg, type CrossOrgGroup, type PendingApproval } from './approvalGrouping';
+import { DeviceName, OrganizationName } from './ApprovalNames';
 import { RegisterApproverDeviceLink } from './RegisterApproverDeviceLink';
 import { riskClass } from './riskClass';
 
@@ -179,7 +180,7 @@ export default function CrossOrgBatchPanel({
               <div key={org.orgId} data-testid={`cross-org-batch-org-${key}-${org.orgId}`}>
                 <p className="flex items-baseline justify-between gap-3 text-xs font-medium text-muted-foreground">
                   <span className="min-w-0 break-words">
-                    {org.orgName ?? t('unknownOrganization')}
+                    <OrganizationName id={org.orgName ? org.orgId : null} name={org.orgName ?? t('unknownOrganization')} />
                   </span>
                   <span className="shrink-0">
                     {t('batch.crossOrg.orgRequestCount', { count: org.members.length })}
@@ -194,7 +195,9 @@ export default function CrossOrgBatchPanel({
                     >
                       <span className="min-w-0">
                         <span className="block font-medium break-words">
-                          {member.targetDevice?.hostname ?? t('batch.crossOrg.unknownDevice')}
+                          {member.targetDevice
+                            ? <DeviceName id={member.targetDevice.id} name={member.targetDevice.hostname} />
+                            : t('batch.crossOrg.unknownDevice')}
                         </span>
                         <span className="block text-muted-foreground break-words">
                           {member.actionLabel}

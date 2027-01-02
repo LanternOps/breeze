@@ -4,7 +4,6 @@ import '@/lib/i18n';
 import { Plus } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useMayChange } from '../settings/PermissionFieldset';
-import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { ScopeBadge } from '../shared/ScopeBadge';
@@ -17,7 +16,7 @@ import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { listToolSources, type ToolSourceDto } from './api';
-import { ToolSourceForm } from './ToolSourceForm';
+import { ToolSourceDialog, ToolSourceForm } from './ToolSourceForm';
 import { useToolSourceActions } from './useToolSourceActions';
 import { StatusChip, formatDiscoveredAt } from './statusChip';
 
@@ -173,18 +172,18 @@ export default function ToolSourcesPage() {
 
       {dialogs}
       {creating && (
-        <Dialog open onClose={() => setCreating(false)} title={t('form.create')}>
-          <ToolSourceForm
+        <ToolSourceDialog onClose={() => setCreating(false)} title={t('form.create')}>
+          {(form) => <ToolSourceForm
+            {...form}
             source={null}
-            onCancel={() => setCreating(false)}
             onSaved={(saved) => {
               setCreating(false);
               // Straight to the detail page: a freshly created source has a
               // discovery job queued and nothing to show in the list yet.
               window.location.href = `/settings/tool-sources/${saved.id}`;
             }}
-          />
-        </Dialog>
+          />}
+        </ToolSourceDialog>
       )}
     </div>
   );

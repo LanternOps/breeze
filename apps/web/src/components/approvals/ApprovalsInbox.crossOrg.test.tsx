@@ -94,6 +94,9 @@ beforeEach(() => {
   authenticatorMock.getApprovalAssertion.mockResolvedValue(PROOF);
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox — cross-org batch panel', () => {
   it('renders one panel above the list when allowlisted cards span two orgs, leaving per-org groups intact', async () => {
     routeFetch([agentCard('a1', 'org-1'), agentCard('a2', 'org-1'), agentCard('b1', 'org-2')]);

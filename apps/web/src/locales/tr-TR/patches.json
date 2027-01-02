@@ -56,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "Cihaz bulunamadı.",
+    "counted": {
+      "ring": "Burada yalnızca doğrudan bu güncelleme halkası için onaylanan yamalar sayılır. Tüm halkalar için veya yalnızca halkanın kurallarıyla onaylanan yamalar sayılmaz; bu nedenle “{{ok}}” gösteren bir cihazda hâlâ eksik yama olabilir.",
+      "allRings": "Burada onaylı olsun olmasın bekleyen her yama sayılır. Herhangi bir güncelleme halkası veya tüm halkalar için verilen onay, onaylı sayılır; yalnızca bir halkanın kurallarının verdiği onay sayılmaz."
+    },
     "errors": {
       "summary": "Tüm cihazların toplamları yüklenemedi."
     },
@@ -328,13 +332,12 @@
       "deferredUndated": "Biri karar verene kadar ertelendi"
     },
     "actions": {
-      "deploy": "Dağıt",
+      "chooseDevices": "Yama yüklenecek cihazları seç",
       "review": "İnceleme",
       "unapprove": "Onayı kaldır",
       "details": "Ayrıntılar",
       "approveCount": "Onayla {{count}}",
       "declineCount": "Reddet {{count}}",
-      "deployCount": "Dağıtın {{count}}",
       "clearSelection": "Seçimi temizle",
       "tryAgain": "Tekrar deneyin",
       "change": "Değiştir"

@@ -77,11 +77,20 @@ const open = async () => {
   render(<MonitorActivityTab monitorId="m1" />);
   return screen.findByTestId('monitor-devices-list-table');
 };
+/** The list once it is known whose each device is: then it has every action of the Devices list. */
+const openSettled = async () => {
+  await open();
+  await waitFor(() => expect(screen.getByTestId('monitor-devices-list-table')).toHaveTextContent('Contoso'));
+  return screen.getByTestId('monitor-devices-list-table');
+};
+/** The monitor's own read, of every organization; the filter choices of the device list read the header's sites. */
+const ownerReads = () => h.fetch.mock.calls.filter(([url, init]) =>
+  String(url).startsWith('/orgs/sites') && (init as { skipOrgIdInjection?: boolean } | undefined)?.skipOrgIdInjection);
 const names = () => ['alpha', 'bravo', 'charlie'].filter((name) => within(screen.getByTestId('monitor-devices-list')).queryAllByRole('link', { name }).length > 0);
 
 describe('the devices of a monitor are the shared device list (#14958)', () => {
   it('each device opens its record and carries the state of the monitor, its own status and its site', async () => {
-    const table = within(await open());
+    const table = within(await openSettled());
     expect(table.getByRole('link', { name: 'bravo' })).toHaveAttribute('href', `/devices/${B}`);
     expect(table.getByTestId(`monitor-activity-state-${B}`)).toHaveTextContent('Breach');
     expect(table.getByTestId(`monitor-activity-state-${C}`)).toHaveTextContent('Disabled');
@@ -170,13 +179,12 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
     });
 
     it('each device says whose it is', async () => {
-      const table = within(await open());
-      expect(await table.findByRole('columnheader', { name: /^Organization/ })).toBeInTheDocument();
+      const table = within(await openSettled());
+      expect(table.getByRole('columnheader', { name: /^Organization/ })).toBeInTheDocument();
       expect(table.getAllByText('Contoso')).toHaveLength(1);
       expect(table.getAllByText('Fabrikam')).toHaveLength(2);
       // Of every organization, whichever the header shows.
-      const [, init] = h.fetch.mock.calls.find(([url]) => String(url).startsWith('/orgs/sites'))!;
-      expect(init).toMatchObject({ skipOrgIdInjection: true });
+      expect(ownerReads()).toHaveLength(1);
     });
 
     it('when the organizations cannot be read, that is said, and software is not offered across them', async () => {
@@ -198,7 +206,7 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
     render(<MonitorActivityTab monitorId="m1" orgId="o-1" />);
     const table = within(await screen.findByTestId('monitor-devices-list-table'));
     expect(table.queryByRole('columnheader', { name: /^Organization/ })).toBeNull();
-    expect(h.fetch.mock.calls.some(([url]) => String(url).startsWith('/orgs/sites'))).toBe(false);
+    expect(ownerReads()).toHaveLength(0);
   });
 
   describe('a device that was removed', () => {
@@ -274,7 +282,7 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
       hasMore = false;
       useOrgStore.setState({ organizations: [{ id: 'o-1', name: 'Contoso' }, { id: 'o-2', name: 'Fabrikam' }] } as never);
     });
-    const askedForSites = () => h.fetch.mock.calls.some(([url]) => String(url).startsWith('/orgs/sites'));
+    const askedForSites = () => ownerReads().length > 0;
 
     it('each device names its organization without a read of all sites, also for a person who may not read sites', async () => {
       grant(...ALL.filter((p) => p !== 'sites:read'));
@@ -310,7 +318,7 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
 
   it('without alerts:write no row offers to reset the escalation', async () => {
     grant(...ALL.filter((p) => p !== 'alerts:write'));
-    const table = within(await open());
+    const table = within(await openSettled());
     fireEvent.click(table.getByTestId(`monitor-devices-list-menu-agent:${B}`));
     expect(await screen.findByRole('menu')).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /reset escalation/i })).toBeNull();

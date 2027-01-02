@@ -322,7 +322,7 @@
     "title": "Akış çalıştırması",
     "object": "akış çalıştırması",
     "awaitingApproval": "Bu çalıştırma, biri bir adımı onaylayana kadar duraklatıldı.",
-    "openApprovals": "Onayları aç",
+    "openApprovals": "Eylem Onayları'nı aç",
     "openRequest": "İsteği aç",
     "openRequestOfItem": "{{step}} adımının {{index}}. öğesi için isteği aç",
     "cancel": {
@@ -396,6 +396,11 @@
       "output": "Çıktı",
       "records": {
         "script": "Betik:",
+        "result": {
+          "label": "Sonuç:",
+          "withScript": "Bu adım yalnızca betiğin gönderildiğini söyler. Nasıl sonuçlandığı betiğin sayfasındadır.",
+          "open": "Bu betiğin tüm çalıştırmalarını gör"
+        },
         "devices": {
           "all": "Cihazlar:",
           "sent": "Gönderilenler:",

@@ -80,8 +80,6 @@
     "incidents": "Risposta di sicurezza",
     "dashboard": "Dashboard",
     "integrations": "Integrazioni",
-    "integrationsPsa": "Integrazioni PSA",
-    "integrationsWebhooks": "Webhook",
     "login": "Accedi",
     "logs": "Registri",
     "monitoring": "Rete",
@@ -163,8 +161,8 @@
     "settingsWebhooks": "Webhook",
     "setup": "Configurazione iniziale",
     "software": "Libreria software",
-    "softwareInventory": "Software",
-    "softwarePolicies": "Software",
+    "softwareInventory": "Inventario software",
+    "softwarePolicies": "Criteri software",
     "ticketsDetail": "Ticket",
     "tickets": "Ticket",
     "ticketsNew": "Crea ticket",
@@ -364,6 +362,10 @@
     "search": {
       "label": "Cerca impostazioni",
       "placeholder": "Cerca impostazioni…"
+    },
+    "tabs": {
+      "heading": "All’interno di queste pagine",
+      "onPage": "Nella pagina {{page}}"
     },
     "noResults": "Nessuna impostazione corrisponde alla ricerca.",
     "noResultsAi": "Nessuna impostazione IA corrisponde alla ricerca.",

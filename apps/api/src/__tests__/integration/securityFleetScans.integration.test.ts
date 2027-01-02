@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { and, arrayContains, eq, sql } from 'drizzle-orm';
 
-import { deviceCommands, devices, organizationUsers, partnerUsers, securityScans, users } from '../../db/schema';
+import { deviceCommands, devices, organizationUsers, partnerUsers, securityScans, securityScanSweeps, users } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
 import { securityRoutes } from '../../routes/security';
 import { clearPermissionCache } from '../../services/permissions';
@@ -31,7 +31,7 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 type Item = {
   id: string; deviceId: string; deviceName: string; deviceDisplayName: string | null; orgId: string; orgName: string | null;
-  status: string; waitingForDevice: boolean; startedAt: string | null; finishedAt: string | null;
+  status: string; sweepId: string | null; failureReason: string | null; waitingForDevice: boolean; startedAt: string | null; finishedAt: string | null;
 };
 type Body = { data: Item[]; pagination: { page: number; limit: number; total: number; totalPages: number }; asOf: string; error?: string };
 
@@ -62,9 +62,9 @@ async function addDevices(
 
 type Device = Awaited<ReturnType<typeof addDevices>>[number];
 
-async function addScans(rows: Array<{ device: Device; status?: string; startedAt?: Date; completedAt?: Date | null; commandId?: string }>) {
-  return getTestDb().insert(securityScans).values(rows.map(({ device, status = 'completed', startedAt = minutesAgo(60), completedAt, commandId }) => ({
-    deviceId: device.id, orgId: device.orgId, scanType: 'quick', status, startedAt, commandId,
+async function addScans(rows: Array<{ device: Device; status?: string; startedAt?: Date; completedAt?: Date | null; commandId?: string; sweepId?: string }>) {
+  return getTestDb().insert(securityScans).values(rows.map(({ device, status = 'completed', startedAt = minutesAgo(60), completedAt, commandId, sweepId }) => ({
+    deviceId: device.id, orgId: device.orgId, scanType: 'quick', status, startedAt, commandId, sweepId,
     completedAt: completedAt !== undefined ? completedAt : ['queued', 'running'].includes(status) ? null : new Date(startedAt.getTime() + 30_000),
   }))).returning({ id: securityScans.id, deviceId: securityScans.deviceId });
 }
@@ -295,6 +295,103 @@ describe('GET /security/scans', () => {
     }
   });
 
+  /** A finished sweep of an organization, with the numbers its row shows. */
+  const addSweep = async (orgId: string) => (await getTestDb().insert(securityScanSweeps).values({
+    orgId, groupId: randomUUID(), ruleSetIds: [randomUUID()], ruleSetPins: [], scanType: 'quick', scope: { kind: 'all' }, targetedCount: 4, state: 'completed',
+    origin: 'web', expiresAt: new Date(Date.now() + 3_600_000), dedupeKey: randomUUID(), createdBy: fleet.env.user.id,
+  }).returning({ id: securityScanSweeps.id }))[0]!.id;
+
+  runDb('lists the failed scans a sweep counts, and only of the devices the caller may see', async () => {
+    const { firstSite, secondSite, two } = fleet.groups;
+    const [mine, other, elsewhere] = [await addSweep(fleet.one.id), await addSweep(fleet.one.id), await addSweep(fleet.two.id)];
+    await addScans([
+      { device: firstSite[0]!, status: 'failed', sweepId: mine },
+      { device: firstSite[1]!, status: 'failed', sweepId: mine },
+      { device: secondSite[0]!, status: 'failed', sweepId: mine },
+      { device: firstSite[2]!, status: 'completed', sweepId: mine },
+      { device: firstSite[3]!, status: 'timed_out', sweepId: mine },
+      { device: firstSite[0]!, status: 'failed', sweepId: other },
+      { device: firstSite[1]!, status: 'failed' },
+      { device: two[0]!, status: 'failed', sweepId: elsewhere },
+    ]);
+    const expected: Record<string, Device[]> = {
+      partner: [firstSite[0]!, firstSite[1]!, secondSite[0]!],
+      limited: [firstSite[0]!, firstSite[1]!, secondSite[0]!],
+      org: [firstSite[0]!, firstSite[1]!, secondSite[0]!],
+      site: [firstSite[0]!, firstSite[1]!],
+    };
+    for (const [caller, seen] of Object.entries(expected)) {
+      const token = fleet.tokens[caller as keyof typeof fleet.tokens];
+      const { body } = await call(token, `/scans?state=ended&status=failed&sweepId=${mine}`);
+      expect(deviceIds(body.data), caller).toEqual(ids(seen));
+      expect(body.data.every((item) => item.status === 'failed' && item.sweepId === mine), caller).toBe(true);
+      // The number on the sweep's row and the list it opens are of the same scans.
+      const sweep = (await call(token, `/sweeps/${mine}`)).body as unknown as { data: { progress: { failed: number } } };
+      expect(sweep.data.progress.failed, caller).toBe(body.pagination.total);
+    }
+    expect((await call(fleet.tokens.partner, `/scans?sweepId=${mine}`)).body.pagination.total).toBe(5);
+    // A sweep of another organization is no way around the limits of the list.
+    for (const caller of ['org', 'site'] as const) {
+      expect((await call(fleet.tokens[caller], `/scans?sweepId=${elsewhere}`)).body.data, caller).toEqual([]);
+    }
+    expect((await call(fleet.tokens.partner, `/scans?orgId=${fleet.two.id}&sweepId=${mine}`)).body.data).toEqual([]);
+  });
+
+  runDb('pages the scans of one ended status as they were, while one of them ends', async () => {
+    const { firstSite } = fleet.groups;
+    for (const filters of ['&status=failed', '&state=ended&status=failed']) {
+      const sweep = await addSweep(fleet.one.id);
+      const failed = await addScans(firstSite.slice(0, 5).map((device, i) => ({ device, status: 'failed', startedAt: minutesAgo(10 + i), sweepId: sweep })));
+      // It began after them: when it fails, it stands at the top of the first page.
+      const [running] = await addScans([{ device: firstSite[5]!, status: 'running', startedAt: minutesAgo(5), sweepId: sweep }]);
+      const path = `/scans?limit=3&sweepId=${sweep}${filters}`;
+      const first = (await call(fleet.tokens.partner, path)).body;
+      const now = new Date(Date.parse(first.asOf) + 1000);
+      await getTestDb().update(securityScans).set({ status: 'failed', completedAt: now }).where(eq(securityScans.id, running!.id));
+      const second = (await call(fleet.tokens.partner, `${path}&page=2&asOf=${encodeURIComponent(first.asOf)}`)).body;
+      expect([...first.data, ...second.data].map((item) => item.id), filters).toEqual(failed.map((scan) => scan.id));
+      expect(second.pagination.total, filters).toBe(5);
+    }
+  });
+
+  runDb('joins state and status: a status of the other state has nothing, and one without a state is found', async () => {
+    const [a, b] = fleet.groups.two as [Device, Device];
+    const sweep = await addSweep(fleet.two.id);
+    const [failed, running] = await addScans([
+      { device: a, status: 'failed', startedAt: minutesAgo(2), sweepId: sweep },
+      { device: b, status: 'running', startedAt: minutesAgo(1), sweepId: sweep },
+    ]);
+    for (const [filters, expected] of [
+      ['state=ended&status=failed', [failed!.id]], ['state=active&status=failed', []], ['status=failed', [failed!.id]],
+      ['state=active&status=running', [running!.id]], ['state=ended&status=running', []], ['status=running', [running!.id]],
+    ] as const) {
+      const { body } = await call(fleet.tokens.partner, `/scans?sweepId=${sweep}&${filters}`);
+      expect(body.data.map((item) => item.id), filters).toEqual(expected);
+    }
+  });
+
+  runDb('says why a scan failed where its device said so', async () => {
+    const [a, b, c, d] = fleet.groups.two as [Device, Device, Device, Device];
+    const command = (device: Device, result: unknown, submittedOrgId: string | null = fleet.two.id) =>
+      ({ deviceId: device.id, type: 'security_scan', payload: {}, status: 'failed', result, submittedOrgId });
+    const reason = 'custom scan requires one or more paths';
+    const [told, silent, former, fine] = await getTestDb().insert(deviceCommands).values([
+      command(a, { status: 'failed', error: reason }),
+      command(b, { status: 'failed' }),
+      // Queued while the device was in another organization: that one's answer.
+      command(c, { status: 'failed', error: 'C:\\Former\\Customer' }, fleet.one.id),
+      command(d, { status: 'completed', error: 'not a failure' }),
+    ]).returning({ id: deviceCommands.id });
+    await addScans([
+      { device: a, status: 'failed', startedAt: minutesAgo(1), commandId: told!.id },
+      { device: b, status: 'failed', startedAt: minutesAgo(2), commandId: silent!.id },
+      { device: c, status: 'failed', startedAt: minutesAgo(3), commandId: former!.id },
+      { device: d, status: 'completed', startedAt: minutesAgo(4), commandId: fine!.id },
+    ]);
+    const { body } = await call(fleet.tokens.partner, `/scans?state=ended&orgId=${fleet.two.id}&limit=4`);
+    expect(body.data.map((item) => item.failureReason)).toEqual([reason, null, null, null]);
+  });
+
   runDb('a caller without organizations has an empty list, not a failure', async () => {
     await getTestDb().update(partnerUsers).set({ orgAccess: 'none' }).where(eq(partnerUsers.userId, fleet.env.user.id));
     await clearPermissionCache(fleet.env.user.id);
@@ -317,7 +414,7 @@ describe('GET /security/scans', () => {
     const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: [{ resource: 'tickets', action: 'read' }] });
     expect((await call(env.token, '/scans')).status).toBe(403);
     expect((await call(env.token, `/scans/${randomUUID()}`)).status).toBe(403);
-    for (const bad of ['asOf=yesterday', 'state=done', 'deviceId=x']) {
+    for (const bad of ['asOf=yesterday', 'state=done', 'deviceId=x', 'sweepId=x', 'status=broken']) {
       expect((await call(fleet.tokens.partner, `/scans?${bad}`)).status, bad).toBe(400);
     }
   });

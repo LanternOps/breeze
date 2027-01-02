@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { ShieldAlert, ShieldCheck, Activity, AlertTriangle } from 'lucide-react';
+import { ShieldAlert, ShieldCheck, Activity, AlertTriangle, Plug } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatNumber } from '@/lib/i18n/format';
 import { useHashParams } from '@/lib/useHashParams';
+import { writeHashKeys } from '@/lib/hashParams';
+import { usePermissions } from '@/lib/permissions';
+import { useSiteLimit } from '@/lib/siteLimit';
+import { orgScopeKey, useOrgScope } from '../../hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 import HashLink from '../shared/HashLink';
-import { ErrorState } from '../shared/states/ErrorState';
+import { AccessDenied, EmptyState, ErrorState } from '../shared/states';
+import { coverageOf } from './DnsCoverage';
 import DnsRangeSelect from './DnsRangeSelect';
 import { DEFAULT_RANGE, DNS_TABS, categoryLabel, eventsHash, rangeStart, readRange, type DnsRange } from './dnsView';
 
@@ -44,7 +50,14 @@ interface TopBlockedEntry {
   category?: string | null;
 }
 
+/** Nothing of the former organization stays after a switch, and its late answer is dropped. */
 export default function DnsSecurityOverviewTab() {
+  return <Overview key={orgScopeKey(useOrgScope())} />;
+}
+
+const NOTHING_FAILED = { stats: false, top: false, connection: false };
+
+function Overview() {
   const { t } = useTranslation('security');
   const [params, setParams] = useHashParams(DNS_TABS);
   const range = params && readRange(params);
@@ -53,17 +66,28 @@ export default function DnsSecurityOverviewTab() {
   const [stats, setStats] = useState<DnsStats | null>(null);
   const [topBlocked, setTopBlocked] = useState<TopBlockedEntry[] | null>(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState<{ stats: boolean; top: boolean }>({ stats: false, top: false });
+  const [failed, setFailed] = useState(NOTHING_FAILED);
+  const [denied, setDenied] = useState(false);
+  // Whether an integration covers the organization in view; null when not read, or with several in view.
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const scope = useOrgScope();
+  const onlyOrgId = useOrgStore((s) => (s.organizationsLoaded && s.organizations.length === 1 ? s.organizations[0]!.id : null));
+  const orgId = scope.orgId ?? (scope.scope === 'all' ? onlyOrgId : null);
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayConnect = usePermissions().can('organizations', 'write') && !siteLimited;
 
   const fetchOverview = useCallback(async (period: DnsRange, signal: AbortSignal) => {
     setLoading(true);
-    setFailed({ stats: false, top: false });
+    setFailed(NOTHING_FAILED);
+    setDenied(false);
     let signedOut = false;
+    let refused = false;
     /** The answer's body, or null when this part could not be read: the other part is shown either way. */
     const read = async (url: string): Promise<Record<string, unknown> | null> => {
       try {
         const res = await fetchWithAuth(url, { signal });
         if (res.status === 401) signedOut = true;
+        if (res.status === 403) refused = true;
         return res.ok ? ((await res.json()) as Record<string, unknown> | null) : null;
       } catch (err) {
         if (!signal.aborted) console.error('[DnsSecurityOverviewTab] read failed:', url, err);
@@ -71,9 +95,10 @@ export default function DnsSecurityOverviewTab() {
       }
     };
     const start = encodeURIComponent(rangeStart(period));
-    const [statsBody, topBody] = await Promise.all([
+    const [statsBody, topBody, integrationsBody] = await Promise.all([
       read(`/dns-security/stats?start=${start}`),
       read(`/dns-security/top-blocked?limit=10&start=${start}`),
+      orgId ? read('/dns-security/integrations') : null,
     ]);
     if (signal.aborted) return;
     if (signedOut) {
@@ -98,9 +123,12 @@ export default function DnsSecurityOverviewTab() {
     }
     const domains = Array.isArray(topBody?.data) ? (topBody.data as TopBlockedEntry[]) : null;
     setTopBlocked(domains);
-    setFailed({ stats: !summary, top: !domains });
+    const integrations = Array.isArray(integrationsBody?.data) ? (integrationsBody.data as Parameters<typeof coverageOf>[0]) : null;
+    setConnected(orgId && integrations ? coverageOf(integrations)(orgId) : null);
+    setFailed({ stats: !summary, top: !domains, connection: orgId !== null && !integrations });
+    setDenied(refused);
     setLoading(false);
-  }, []);
+  }, [orgId]);
 
   const requestRef = useRef<AbortController | null>(null);
   const load = useCallback(() => {
@@ -117,26 +145,55 @@ export default function DnsSecurityOverviewTab() {
     return () => requestRef.current?.abort();
   }, [load]);
 
+  if (denied) return <AccessDenied testId="dns-overview-denied" />;
+
+  const notConnected = !loading && connected === false;
+  // What an integration counted before it was switched off stays in view.
+  const nothingCounted = stats?.total === 0 && topBlocked?.length === 0;
+
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
         <DnsRangeSelect value={range ?? DEFAULT_RANGE} onChange={setParams} testId="dns-overview-window" />
       </div>
-      {(failed.stats || failed.top) && (
+      {(failed.stats || failed.top || failed.connection) && (
         <ErrorState
           title={
             failed.stats && failed.top
               ? t('dnsSecurityDnsSecurityOverviewTab.messages.loadFailed')
               : failed.stats
                 ? t('dnsSecurityDnsSecurityOverviewTab.messages.countsFailed')
-                : t('dnsSecurityDnsSecurityOverviewTab.messages.topBlockedFailed')
+                : failed.top
+                  ? t('dnsSecurityDnsSecurityOverviewTab.messages.topBlockedFailed')
+                  : t('dnsSecurityDnsSecurityOverviewTab.messages.connectionFailed')
           }
+          message={failed.connection && (failed.stats || failed.top)
+            ? t('dnsSecurityDnsSecurityOverviewTab.messages.connectionFailed')
+            : undefined}
           onRetry={load}
           testId="dns-overview-error"
           retryTestId="dns-overview-retry"
         />
       )}
 
+      {notConnected && (
+        <EmptyState
+          icon={<Plug className="h-7 w-7" />}
+          title={t('dnsSecurityDnsSecurityOverviewTab.notConnected.title')}
+          description={t('dnsSecurityDnsSecurityOverviewTab.notConnected.description')}
+          action={mayConnect && (
+            <HashLink
+              hash={writeHashKeys('#integrations', { range: range && range !== DEFAULT_RANGE ? [range] : null }, DNS_TABS)}
+              className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              {t('dnsSecurityDnsSecurityOverviewTab.notConnected.open')}
+            </HashLink>
+          )}
+          testId="dns-overview-not-connected"
+        />
+      )}
+
+      {!(notConnected && nothingCounted) && <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={t('dnsSecurityDnsSecurityOverviewTab.stats.totalQueries')}
@@ -233,6 +290,7 @@ export default function DnsSecurityOverviewTab() {
           </ol>
         )}
       </div>
+      </>}
     </div>
   );
 }

@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { DiscoveredAsset } from '@/components/networkAssets/assetTypes';
 import { navigateTo } from '@/lib/navigation';
-import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
 import { extractApiError } from '@/lib/apiError';
 import { asList } from '@/lib/asList';
 import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '@/stores/auth';
-import { assetNameWithAddress } from '../assetNameWithAddress';
 import { SettingsSectionShell } from './SettingsSectionShell';
 import { SnmpConfigForm, type SnmpDraft, type SnmpTemplateOption } from './SnmpConfigForm';
 import { useNetworkAssetMutations, type SnmpUpsertInput, type TemplateSuggestion } from './useNetworkAssetMutations';
@@ -59,8 +56,7 @@ function draftFrom(snmp?: SnmpDevice | null): SnmpDraft {
 const buttonClass = 'rounded-md border px-3 py-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring';
 const collectionStates = new Set(['ok', 'failing', 'no_template', 'no_agent', 'asset_moved', 'never_polled', 'paused', 'warning', 'offline', 'unknown']);
 
-export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
-  asset: DiscoveredAsset;
+export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
   assetId: string;
   /** `monitoring`: the save changed what is monitored, or by what. */
   onSaved: (change?: { monitoring: boolean }) => void | boolean | Promise<void | boolean>;
@@ -68,7 +64,7 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
 }) {
   const { t } = useTranslation('devices');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const { putSnmp, patchSnmp, disableMonitoring } = useNetworkAssetMutations();
+  const { putSnmp, patchSnmp } = useNetworkAssetMutations();
   const [detail, setDetail] = useState<AssetMonitoringDetail | null>(null);
   const [checks, setChecks] = useState<AssetNetworkCheck[]>([]);
   const [templates, setTemplates] = useState<SnmpTemplateOption[]>([]);
@@ -81,7 +77,6 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [conflict, setConflict] = useState(false);
-  const [disableOpen, setDisableOpen] = useState(false);
   const [draft, setDraft] = useState<SnmpDraft>(() => draftFrom());
   const generation = useRef(0);
   const actionPending = useRef(false);
@@ -137,7 +132,6 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
     setDetailError(undefined);
     setError(undefined);
     setConflict(false);
-    setDisableOpen(false);
     void refresh();
     return () => { generation.current++; };
   }, [refresh]);
@@ -277,12 +271,6 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
             </button>
           </>
         )}
-        {!loading && snmp?.isActive && (
-          <div><button type="button" className={`${buttonClass} text-destructive`} disabled={blocked}
-            data-testid="network-settings-monitoring-disable" onClick={() => setDisableOpen(true)}>
-            {t('networkDeviceDetailPage.settings.monitoring.disable')}
-          </button></div>
-        )}
         <div className="space-y-3 border-t pt-4">
           <h4 className="text-sm font-semibold">{t('networkDeviceDetailPage.settings.monitoring.checksTitle')}</h4>
           {checksError && <p role="alert" className="text-sm text-destructive">{t('networkDeviceDetailPage.settings.monitoring.checksLoadFailed')}</p>}
@@ -308,17 +296,6 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
           </button>
         </div>
       </div>
-      <ConfirmDialog open={disableOpen} onClose={() => { if (!saving) setDisableOpen(false); }} isLoading={saving}
-        title={t('networkDeviceDetailPage.settings.monitoring.disableTitle')}
-        message={t('networkDeviceDetailPage.settings.monitoring.disableMessage', { asset: assetNameWithAddress({ name: asset.label || asset.hostname || asset.ip, ipAddress: asset.ip }) })}
-        confirmTestId="network-settings-monitoring-disable-confirm"
-        onConfirm={() => void perform(async () => {
-          await disableMonitoring(assetId);
-          setDisableOpen(false);
-          await refresh();
-          await notifySaved();
-          onAnnounce(t('networkDeviceDetailPage.settings.toasts.monitoringDisabled'));
-        }, t('networkDeviceDetailPage.settings.toasts.monitoringDisableFailed'))} />
     </SettingsSectionShell>
   );
 }

@@ -2,10 +2,11 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
 import { i18n } from '@/lib/i18n';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EndpointMessagesPage from './EndpointMessagesPage';
 import { fetchWithAuth } from '@/stores/auth';
-import { runAction } from '@/lib/runAction';
+import { ActionError, runAction } from '@/lib/runAction';
+import { useOrgStore } from '@/stores/orgStore';
 
 const granted = vi.hoisted(() => new Set<string>());
 
@@ -150,7 +151,7 @@ describe('EndpointMessagesPage', () => {
     expect(row.textContent).toContain('Displayed');
     expect(row.textContent).toContain('Assist card');
     expect(row.textContent).toContain('alice');
-    expect(screen.getByTestId('endpoint-delivery-row-d2').textContent).toContain('agent_unsupported');
+    expect(screen.getByTestId('endpoint-delivery-row-d2').textContent).toContain('The agent on this device does not support messages yet.');
   });
 
   it('opens the batch named in the hash on load, and shows a purge notice for purged bodies', async () => {
@@ -332,5 +333,59 @@ describe('EndpointMessagesPage', () => {
       const { successMessage } = runActionMock.mock.calls.at(-1)![0] as unknown as { successMessage: (d: unknown) => string };
       expect(successMessage(answer)).toMatch(text);
     });
+  });
+});
+
+describe('EndpointMessagesPage organizations and refusals', () => {
+  const ORGS = [{ id: 'o1', name: 'First Customer' }, { id: 'o2', name: 'Second Customer' }];
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    runActionMock.mockClear();
+    granted.clear();
+    granted.add('endpoint_messages:read');
+    granted.add('endpoint_messages:send');
+    window.history.replaceState(null, '', '/endpoint-messages');
+    route({
+      'GET /endpoint-messages/m1': () => json(detail()),
+      'GET /endpoint-messages?': () => json({ items: [item(), item({ id: 'm2', orgId: 'o2' })], nextCursor: null }),
+    });
+  });
+  afterEach(() => { useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [] }); });
+
+  it('names the organization of each message with all organizations in view', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: ORGS as never });
+    render(<EndpointMessagesPage />);
+    expect(await screen.findByTestId('endpoint-message-row-m1')).toHaveTextContent('First Customer');
+    expect(screen.getByTestId('endpoint-message-row-m2')).toHaveTextContent('Second Customer');
+    await userEvent.click(screen.getByTestId('endpoint-message-row-m1'));
+    expect(await screen.findByTestId('endpoint-message-detail')).toHaveTextContent('First Customer');
+  });
+
+  it('does not repeat the organization when only that one is in view', async () => {
+    useOrgStore.setState({ currentOrgId: 'o1', allOrgs: false, organizations: ORGS as never });
+    render(<EndpointMessagesPage />);
+    await userEvent.click(await screen.findByTestId('endpoint-message-row-m1'));
+    await screen.findByTestId('endpoint-message-detail');
+    expect(screen.queryByText('First Customer')).toBeNull();
+  });
+
+  it.each([
+    ['endpoint-message-resend', 'nothing_to_resend', 'No failed or expired devices to resend to.'],
+    ['endpoint-message-resend', 'feature_disabled', 'Endpoint messaging is not enabled for this organization.'],
+    ['endpoint-message-resend', 'rate_limited', 'Too many messages sent recently. Try again later.'],
+    ['endpoint-message-resend', 'not_found', 'This message was not found.'],
+    ['endpoint-message-retract', 'site_restricted', 'This message went to devices at sites that you cannot access, so you cannot retract it.'],
+    ['endpoint-message-retract', 'not_found', 'This message was not found.'],
+  ])('%s: a refusal with %s is told in words', async (button, code, words) => {
+    runActionMock.mockRejectedValueOnce(new ActionError('refused', 400, undefined, { error: code }));
+    render(<EndpointMessagesPage />);
+    await userEvent.click(await screen.findByTestId('endpoint-message-row-m1'));
+    await userEvent.click(await screen.findByTestId(button));
+    if (button.endsWith('retract')) await userEvent.click(await screen.findByTestId('endpoint-message-retract-confirm'));
+    await waitFor(() => expect(runActionMock).toHaveBeenCalled());
+    const { friendly } = runActionMock.mock.calls[0]![0] as { friendly?: (code: string) => string | undefined };
+    expect(friendly?.(code)).toBe(words);
+    expect(friendly?.('a_code_of_a_newer_server')).toBeUndefined();
   });
 });

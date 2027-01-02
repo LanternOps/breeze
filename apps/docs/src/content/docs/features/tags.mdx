@@ -19,7 +19,11 @@ Because tags are plain strings stored directly on the device record, reading and
 
 ## Setting tags on a device
 
-Tags are set by patching a device with the `tags` field. The value is an array of strings that **replaces** the entire tag list on the device (unlike custom fields, which are merged).
+Open the device, go to the **Details** tab and choose **Edit tags** (the pencil on the **Tags** card). Type a tag and choose **Add**, or remove one with its **×**, then choose **Save**. Tags added here are stored in lowercase. A manual asset has a **Tags** field, with commas between the tags, in its edit form.
+
+On the **Devices & Assets** page, **Add filter** filters by tag and the **Tags** column shows the tags of each row.
+
+Through the API, tags are set by patching a device with the `tags` field. This needs `devices:write` and a session signed in with MFA. The value is an array of strings that **replaces** the entire tag list on the device (unlike custom fields, which are merged).
 
 <Tabs>
   <TabItem label="cURL">
@@ -57,7 +61,7 @@ The update is validated with the Zod schema `z.array(z.string()).optional()`, so
 The `GET /api/v1/tags` endpoint returns every unique tag across all devices visible to your auth scope, along with the number of devices carrying each tag.
 
 <Aside type="note">
-  Manual assets (printers, monitors, and other equipment tracked without an agent) carry their own `tags` array and **are** included in the counts -- `deviceCount` counts every row of the unified Devices list, agent devices and manual assets alike. Retired manual assets, and manual assets already linked to a device or a discovered asset, are excluded so nothing is counted twice. Tags on discovered (network-scanned) assets are not yet included.
+  Manual assets (printers, monitors, and other equipment tracked without an agent) carry their own `tags` array and **are** included in the counts -- `deviceCount` counts every row of the **Devices & Assets** list, agent devices and manual assets alike. Retired manual assets, and manual assets already linked to a device or a discovered asset, are excluded so nothing is counted twice. Tags on discovered (network-scanned) assets are not yet included.
 </Aside>
 
 <Tabs>
@@ -138,7 +142,7 @@ curl "/api/v1/tags/devices?tag=production" \
 
 The `tag` query parameter is required and must be a non-empty string. The endpoint uses the PostgreSQL `ANY()` array operator to match devices efficiently.
 
-Rows carry a `deviceClass` discriminator matching the unified Devices list: `agent` for devices running the Breeze agent, `manual` for manual assets. A manual asset has no reachability and no operating system, so its `status` is always `unknown` and its `osType` is `null`; its asset name stands in for both `hostname` and `displayName`.
+Rows carry a `deviceClass` discriminator matching the **Devices & Assets** list: `agent` for devices running the Breeze agent, `manual` for manual assets. A manual asset has no reachability and no operating system, so its `status` is always `unknown` and its `osType` is `null`; its asset name stands in for both `hostname` and `displayName`.
 
 ---
 
@@ -152,7 +156,7 @@ Tag endpoints respect the same multi-tenant hierarchy as the rest of Breeze:
 | **Partner** | Tags on devices across all organisations the partner can access |
 | **System** | Tags on all devices in the platform |
 
-Both the tag listing and device-by-tag endpoints enforce these access rules. An organisation user will never see tags from devices in another organisation.
+Both the tag listing and device-by-tag endpoints enforce these access rules. An organisation user will never see tags from devices in another organisation. A user who is limited to some sites sees only tags on devices and manual assets at those sites. The tag endpoints need `devices:read`.
 
 ---
 
@@ -253,7 +257,7 @@ The `search` parameter on `GET /api/v1/tags` performs a case-insensitive substri
 
 ### Tags not matching policy targets
 
-When a policy uses `targetType: "tags"`, the `targetIds` array must contain the exact tag strings (case-sensitive). A policy targeting `["Production"]` will not match devices tagged `"production"`. Use a consistent casing convention across your fleet to avoid mismatches.
+When a policy uses `targetType: "tags"`, the `targetIds` array must contain the exact tag strings (case-sensitive). A policy targeting `["Production"]` will not match devices tagged `"production"`. Tags added on the device's **Details** tab are always lowercase; tags set through the API keep their casing. Use a consistent casing convention across your fleet to avoid mismatches.
 
 ### Updating tags removes existing ones
 

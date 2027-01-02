@@ -38,7 +38,9 @@ import {
   theadClass,
   theadRowClass,
   rowClass,
+  useSeveralOrganizations,
 } from './ui';
+import { RowOrganization } from '../security/RowOrganization';
 import { asList } from '@/lib/asList';
 
 const namesOf = (list: { id: string; name: string }[]): Names => new Map(list.map((one) => [one.id, one.name]));
@@ -47,6 +49,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
   const { t } = useTranslation('security');
   const { can } = usePermissions();
   const canManage = can('pam', 'manage_policy');
+  const showOrg = useSeveralOrganizations();
   // The default verdict holds for the whole organization; a rule can hold for one site.
   const siteLimited = useSiteLimit() === 'limited';
   const [editing, setEditing] = useState<PamRule | null>(null);
@@ -381,6 +384,7 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
               <tr className={theadRowClass}>
                 <th className={thClass}>{t('pamPamRulesTab.table.priority', { defaultValue: 'Priority' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.name', { defaultValue: 'Name' })}</th>
+                {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                 <th className={thClass}>{t('pamPamRulesTab.table.criteria', { defaultValue: 'Criteria' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.scope', { defaultValue: 'Scope' })}</th>
                 <th className={thClass}>{t('pamPamRulesTab.table.verdict', { defaultValue: 'Verdict' })}</th>
@@ -401,6 +405,11 @@ export default function PamRulesTab({ liveTick = 0, onRead }: { liveTick?: numbe
                       </div>
                     )}
                   </td>
+                  {showOrg && (
+                    <td className={tdClass}>
+                      {rule.orgId === null ? t('pamPamRequestsTab.filters.allOrganizations') : <RowOrganization orgId={rule.orgId} />}
+                    </td>
+                  )}
                   <td className={`${tdClass} min-w-[220px] max-w-[320px] text-xs text-muted-foreground`} data-testid={`pam-rule-criteria-${rule.id}`}>
                     <div className="flex items-start gap-1.5">
                       <RuleCriteria rule={rule} groupNames={groupNames} />

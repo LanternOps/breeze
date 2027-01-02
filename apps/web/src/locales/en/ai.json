@@ -15,7 +15,7 @@
     "title": "Approval Required",
     "pendingApproverTitle": "Waiting for an Approver",
     "selfApproveTitle": "Your Approval Is Required",
-    "pendingApproverDescription": "This action needs approval in the Approvals area or the Breeze mobile app.",
+    "pendingApproverDescription": "This action needs approval in Action approvals or the Breeze mobile app.",
     "askReason": {
       "standing_instruction": "Asking because a standing instruction covers a device in this request",
       "chat_paused": "Asking because this chat is paused",
@@ -81,9 +81,9 @@
     "expired": "This request expired before it could be decided.",
     "notSoleApprover": "Another approver is now required — you can no longer approve your own request.",
     "siteCeiling": "This approval grants organization-wide authority. Your access is limited to specific sites, so another approver needs to decide it.",
-    "mfaRequired": "Approving this action needs a second factor. Sign out and sign in again with your second factor, or approve it on the Approvals page with a code from your authenticator app.",
-    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
-    "openInApprovals": "Open in Approvals",
+    "mfaRequired": "Approving this action needs a second factor. Sign out and sign in again with your second factor, or approve it on the Action approvals page with a code from your authenticator app.",
+    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Action approvals page.",
+    "openInApprovals": "Open in Action approvals",
     "codeRejected": "That code was not accepted. Each code works once, so wait for the next code from your authenticator app and try again.",
     "partnerApproverRequired": "This action is the partner's own, so someone at the partner needs to approve it, not the organization it concerns.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
@@ -233,7 +233,7 @@
     "stepCount_other": "{{count}} steps",
     "approveAll": "Approve All",
     "reject": "Deny",
-    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this plan. It is still waiting: approve it on the Approvals page."
+    "policyRefused": "Your organization's approval policy needs a stronger verification to approve this plan. It is still waiting: approve it on the Action approvals page."
   },
   "aiToolCallCard": {
     "running": "Running...",
@@ -387,11 +387,11 @@
     "keepForever": "Keep forever",
     "retentionScope": "Applies to client AI (AI for Office) conversations. Blank keeps them forever. Technician AI conversations have their own window.",
     "retentionTechnicianLink": "Technician AI retention settings",
-    "brandingDescription": "Shown in the add-in footer: \"Governed by your IT provider\" — the white-label hook (spec §11).",
+    "brandingDescription": "Shown in the add-in footer: \"Governed by your IT provider\" — the white-label hook.",
     "displayName": "Display name",
     "mspNamePlaceholder": "Your MSP name",
     "logoUrl": "Logo URL",
-    "dlpDescription": "Every payload leaving Breeze for the model is scanned (spec §6). Redacted values are stored redacted — the audit trail never keeps the sensitive form.",
+    "dlpDescription": "Every payload leaving Breeze for the model is scanned. Redacted values are stored redacted — the audit trail never keeps the sensitive form.",
     "builtins": {
       "creditCard": "Credit card numbers (Luhn-validated)",
       "ssn": "SSN / national IDs",
@@ -692,7 +692,7 @@
       "pending_one": "{{count}} step is waiting for your approval",
       "pending_other": "{{count}} steps are waiting for your approval",
       "waiting": "Steps are waiting for your approval",
-      "review": "Review in Approvals"
+      "review": "Review in Action approvals"
     },
     "stepApprovals": {
       "title": "Waiting for your approval",
@@ -734,7 +734,7 @@
     "waitingApproval": "Waiting for your approval",
     "waitingApprovalPhone": "Waiting for your approval (sent to your phone)",
     "waitingOthers": "Waiting for another approver",
-    "openApprovals": "Open approvals"
+    "openApprovals": "Open Action approvals"
   },
   "aiTurnModel": {
     "answeredBy": "Answered by {{model}}",

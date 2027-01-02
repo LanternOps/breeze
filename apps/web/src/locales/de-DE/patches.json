@@ -56,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "Keine Geräte gefunden.",
+    "counted": {
+      "ring": "Hier zählen nur Patches, die für genau diesen Update-Ring freigegeben sind. Patches, die für alle Ringe oder nur durch die Regeln des Rings freigegeben sind, zählen nicht. Einem Gerät mit „{{ok}}“ können daher noch welche fehlen.",
+      "allRings": "Hier zählt jeder ausstehende Patch, ob freigegeben oder nicht. Als freigegeben zählt eine Freigabe für einen beliebigen Update-Ring oder für alle Ringe, nicht aber eine, die nur die Regeln eines Rings erteilen."
+    },
     "errors": {
       "summary": "Die Summen aller Geräte konnten nicht geladen werden."
     },
@@ -328,13 +332,12 @@
       "deferredUndated": "Zurückgestellt, bis jemand entscheidet"
     },
     "actions": {
-      "deploy": "Bereitstellen",
+      "chooseDevices": "Geräte zum Patchen auswählen",
       "review": "Prüfen",
       "unapprove": "Freigabe aufheben",
       "details": "Details",
       "approveCount": "{{count}} freigeben",
       "declineCount": "{{count}} ablehnen",
-      "deployCount": "{{count}} bereitstellen",
       "clearSelection": "Auswahl aufheben",
       "tryAgain": "Erneut versuchen",
       "change": "Ändern"

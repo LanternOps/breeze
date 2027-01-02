@@ -141,6 +141,9 @@ beforeEach(() => {
   fetchMock.mockResolvedValue(response({ approvals: [pendingApproval], nextCursor: null }));
 });
 
+// The filter, the order and the open part of the page stand in the address.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 describe('ApprovalsInbox — authenticator code after a second-factor refusal', () => {
   it('offers no code field until the server asks for a second factor', async () => {
     render(<ApprovalsInbox />);

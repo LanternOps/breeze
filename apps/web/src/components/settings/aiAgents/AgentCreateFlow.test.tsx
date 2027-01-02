@@ -398,6 +398,23 @@ describe('AgentCreateFlow — recipients (#5048 QA)', () => {
   });
 });
 
+describe('AgentCreateFlow — the daily budget is in dollars', () => {
+  it('takes a budget with cents in dollars and creates the agent with it in cents', async () => {
+    mockEndpoints();
+    renderFlow();
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Budget bot' } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    await screen.findByTestId('ai-agent-permissions');
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    const budget = await screen.findByLabelText('Daily budget ($)');
+    expect(budget).toHaveDisplayValue('10.00');
+    fireEvent.change(budget, { target: { value: '12.50' } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-next'));
+    fireEvent.click(await screen.findByTestId('agent-create-flow-create'));
+    await waitFor(() => expect(postBody().limits).toMatchObject({ maxBudgetCentsPerDay: 1250 }));
+  });
+});
+
 describe('AgentCreateFlow — forward jumps (#5064 review)', () => {
   it('lands on the first failing step when a stepper jump skips over an invalid one, so the issue names a control on screen', async () => {
     mockEndpoints();

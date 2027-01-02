@@ -27,8 +27,6 @@ pages/devices/compare.astro
 pages/flows/new.astro
 pages/forgot-password.astro
 pages/integrations/index.astro
-pages/integrations/psa/index.astro
-pages/integrations/webhooks/index.astro
 pages/jobs/new.astro
 pages/login.astro
 pages/oauth/consent/error.astro

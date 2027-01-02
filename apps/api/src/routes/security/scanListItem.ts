@@ -1,7 +1,7 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '../../db';
-import { deviceCommands, type devices, type securityScans } from '../../db/schema';
+import { deviceCommands, devices, type securityScans } from '../../db/schema';
 
 type Scan = Pick<
   typeof securityScans.$inferSelect,
@@ -28,6 +28,35 @@ export async function undeliveredCommandIds(
       eq(deviceCommands.status, 'pending'),
     ));
   return new Set(rows.map((row) => row.id));
+}
+
+/** A reason is a sentence of the agent; the list does not carry a whole log. */
+const REASON_MAX_CHARS = 500;
+
+/**
+ * Why these scans failed, by scan id, in the words their command ended with. Only of a
+ * command that was queued for the organization the device is in now: what a device said
+ * while it was another organization's is not shown to this one.
+ * The scans must be ones the caller was let through for.
+ */
+export async function scanFailureReasons(
+  scans: ReadonlyArray<{ id: string; deviceId: string; status: string; commandId: string | null }>,
+): Promise<Map<string, string>> {
+  const failed = scans.flatMap((scan) => (scan.status === 'failed' && scan.commandId ? [{ ...scan, commandId: scan.commandId }] : []));
+  if (failed.length === 0) return new Map();
+  const rows = await db
+    .select({ id: deviceCommands.id, error: sql<string | null>`left(${deviceCommands.result}->>'error', ${REASON_MAX_CHARS})` })
+    .from(deviceCommands)
+    .innerJoin(devices, and(eq(devices.id, deviceCommands.deviceId), eq(devices.orgId, deviceCommands.submittedOrgId)))
+    .where(and(
+      inArray(deviceCommands.deviceId, [...new Set(failed.map((scan) => scan.deviceId))]),
+      inArray(deviceCommands.id, failed.map((scan) => scan.commandId)),
+    ));
+  const errors = new Map(rows.map((row) => [row.id, row.error?.trim()]));
+  return new Map(failed.flatMap((scan) => {
+    const error = errors.get(scan.commandId);
+    return error ? [[scan.id, error] as const] : [];
+  }));
 }
 
 /** One scan of a list: of one device, and of all devices. */

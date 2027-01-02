@@ -1273,6 +1273,85 @@ export async function getUserRiskDetail(orgId: string, userId: string, siteIds?:
   };
 }
 
+export type UserRiskJudgement = {
+  outcome: 'true_positive' | 'false_positive';
+  /** The score it was given for; null when the caller sent none. */
+  score: number | null;
+  judgedAt: string;
+  /** Null when the reader may not see that account, or when none is recorded. */
+  judgedBy: string | null;
+  /** The score has another level now than the one it was given for. */
+  outdated: boolean;
+};
+
+export const userRiskPersonKey = (person: { orgId: string; userId: string }): string =>
+  `${person.orgId}:${person.userId}`;
+
+/**
+ * The newest judgement about each of these persons, by `userRiskPersonKey`, in
+ * one query. `people` are rows the caller was already shown, with the score of
+ * now. The labels are the append-only rows the feedback route writes. RLS on
+ * `users` decides whose name the reader sees; a site ceiling narrows that to
+ * members of those sites, as it does for the persons of the list.
+ */
+export async function readLatestUserRiskJudgements(
+  people: ReadonlyArray<{ orgId: string; userId: string; score: number }>,
+  siteIds?: string[],
+): Promise<Map<string, UserRiskJudgement>> {
+  const judgements = new Map<string, UserRiskJudgement>();
+  if (people.length === 0) return judgements;
+
+  const asked = sql.join(people.map(({ orgId, userId }) => sql`(${orgId}::uuid, ${userId}::text)`), sql`, `);
+  const rows = await db
+    .selectDistinctOn([mlFeedbackEvents.orgId, mlFeedbackEvents.sourceId], {
+      orgId: mlFeedbackEvents.orgId,
+      userId: mlFeedbackEvents.sourceId,
+      eventType: mlFeedbackEvents.eventType,
+      metadata: mlFeedbackEvents.metadata,
+      occurredAt: mlFeedbackEvents.occurredAt,
+      judgedBy: users.name,
+      thresholds: userRiskPolicies.thresholds
+    })
+    .from(mlFeedbackEvents)
+    .leftJoin(users, and(
+      eq(users.id, mlFeedbackEvents.actorUserId),
+      userRiskSiteCeiling(mlFeedbackEvents.orgId, users.id, siteIds)
+    ))
+    .leftJoin(userRiskPolicies, eq(userRiskPolicies.orgId, mlFeedbackEvents.orgId))
+    .where(and(
+      eq(mlFeedbackEvents.sourceType, 'user_risk'),
+      inArray(mlFeedbackEvents.eventType, ['user_risk.true_positive', 'user_risk.false_positive']),
+      sql`(${mlFeedbackEvents.orgId}, ${mlFeedbackEvents.sourceId}) in (${asked})`,
+      userRiskSiteCeiling(mlFeedbackEvents.orgId, mlFeedbackEvents.sourceId, siteIds)
+    ))
+    .orderBy(
+      mlFeedbackEvents.orgId,
+      mlFeedbackEvents.sourceId,
+      desc(mlFeedbackEvents.occurredAt),
+      desc(mlFeedbackEvents.createdAt),
+      desc(mlFeedbackEvents.id)
+    );
+
+  const scoreNow = new Map(people.map((person) => [userRiskPersonKey(person), person.score]));
+  for (const row of rows) {
+    const key = userRiskPersonKey(row);
+    const now = scoreNow.get(key);
+    if (now === undefined) continue;
+    const given = row.metadata?.score;
+    const score = typeof given === 'number' && Number.isFinite(given) ? clampScore(given) : null;
+    const thresholds = normalizeUserRiskThresholds(row.thresholds);
+    judgements.set(key, {
+      outcome: row.eventType === 'user_risk.true_positive' ? 'true_positive' : 'false_positive',
+      score,
+      judgedAt: row.occurredAt.toISOString(),
+      judgedBy: row.judgedBy ?? null,
+      outdated: score !== null
+        && classifyUserRiskSeverity(score, thresholds) !== classifyUserRiskSeverity(now, thresholds)
+    });
+  }
+  return judgements;
+}
+
 export async function listUserRiskEvents(filter: UserRiskEventFilter): Promise<{
   total: number;
   rows: Array<{

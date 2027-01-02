@@ -710,41 +710,39 @@ export async function updateMonitorDefinition(
     throw new MonitorValidationError(REARM_PAIR_MESSAGE);
   }
 
+  const named = (...fields: Array<keyof UpdateMonitorDefinitionInput>) => fields.some((field) => input[field] !== undefined);
+
   return executor.transaction(async (tx) => {
     const [updated] = await tx
       .update(monitorDefinitions)
+      // A field that the request does not name is not written (undefined): a request
+      // at the same time may have changed it since `existing` was read. Fields that
+      // are judged together above are written together, or two requests could leave
+      // a pair that neither of them would have been allowed to save.
       .set({
-        name: input.name ?? existing.name,
-        description: input.description !== undefined ? input.description : existing.description,
-        kind: merged.kind,
-        enabled: input.enabled !== undefined ? input.enabled : existing.enabled,
-        condition: shape.condition,
-        severity: input.severity ?? existing.severity,
-        // Omitted keeps the stored override; null saves inherit (#10765).
-        cooldownMinutes: input.cooldownMinutes !== undefined ? input.cooldownMinutes : existing.cooldownMinutes,
-        autoResolve: input.autoResolve !== undefined ? input.autoResolve : existing.autoResolve,
-        rearmMode,
-        rearmDelayMinutes,
-        autoResolveConditions:
-          input.autoResolveConditions !== undefined
-            ? (input.autoResolveConditions ?? null)
-            : existing.autoResolveConditions,
-        responses: shape.responses as unknown as Array<Record<string, unknown>>,
-        deliveryMode,
-        deliveryChannelIds,
-        escalationPolicyId:
-          input.escalationPolicyId !== undefined
-            ? (input.escalationPolicyId ?? null)
-            : existing.escalationPolicyId,
-        recurrenceThreshold: recurrenceThreshold ?? null,
-        recurrenceWindowHours: recurrenceWindowHours ?? null,
-        recurrenceActions: shape.recurrenceActions as unknown as Array<Record<string, unknown>>,
-        pauseResponsesOnEscalation:
-          input.pauseResponsesOnEscalation !== undefined
-            ? input.pauseResponsesOnEscalation
-            : existing.pauseResponsesOnEscalation,
-        aiAgentId: merged.aiAgentId ?? null,
-        psaBoardId: input.psaBoardId !== undefined ? input.psaBoardId : (existing.psaBoardId ?? null),
+        name: input.name ?? undefined,
+        description: input.description,
+        enabled: input.enabled,
+        severity: input.severity ?? undefined,
+        // null saves inherit (#10765).
+        cooldownMinutes: input.cooldownMinutes,
+        autoResolve: input.autoResolve,
+        autoResolveConditions: input.autoResolveConditions,
+        escalationPolicyId: input.escalationPolicyId,
+        pauseResponsesOnEscalation: input.pauseResponsesOnEscalation,
+        psaBoardId: input.psaBoardId,
+        ...(named('kind', 'condition') ? { kind: merged.kind, condition: shape.condition } : {}),
+        ...(named('responses', 'recurrenceActions', 'aiAgentId') ? {
+          responses: shape.responses as unknown as Array<Record<string, unknown>>,
+          recurrenceActions: shape.recurrenceActions as unknown as Array<Record<string, unknown>>,
+          aiAgentId: merged.aiAgentId ?? null,
+        } : {}),
+        ...(named('rearmMode', 'rearmDelayMinutes') ? { rearmMode, rearmDelayMinutes } : {}),
+        ...(named('deliveryMode', 'deliveryChannelIds') ? { deliveryMode, deliveryChannelIds } : {}),
+        ...(named('recurrenceThreshold', 'recurrenceWindowHours') ? {
+          recurrenceThreshold: recurrenceThreshold ?? null,
+          recurrenceWindowHours: recurrenceWindowHours ?? null,
+        } : {}),
         updatedAt: new Date(),
       })
       .where(eq(monitorDefinitions.id, id))

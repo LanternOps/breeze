@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import PasswordInput from './PasswordInput';
 import PasswordStrength from './PasswordStrength';
+import { meetsPasswordRule } from '@/lib/passwordRule';
 
 type ResetPasswordFormValues = {
   password: string;
@@ -29,8 +30,8 @@ export default function ResetPasswordForm({
     () =>
       z
         .object({
-          password: z.string().min(8, t('validation.passwordMin', { defaultValue: 'Password must be at least 8 characters' })),
-          confirmPassword: z.string().min(8, t('validation.passwordMin', { defaultValue: 'Password must be at least 8 characters' })),
+          password: z.string().refine(meetsPasswordRule, t('validation.passwordRule')),
+          confirmPassword: z.string().min(1, t('validation.confirmPassword', { defaultValue: 'Confirm your password' })),
         })
         .refine(values => values.password === values.confirmPassword, {
           message: t('validation.passwordsDoNotMatch', { defaultValue: 'Passwords do not match' }),

@@ -55,6 +55,16 @@ describe('HealthTab', () => {
     expect(document.body.textContent).not.toContain('boom');
   });
 
+  it('says that access is missing on a 403, as the other tabs do', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'platform admin access required' }, 403));
+    render(<HealthTab />);
+    const panel = await screen.findByTestId('health-requires-platform-admin');
+    expect(panel).toHaveTextContent('Platform admin access required');
+    expect(panel).toHaveTextContent('only platform administrators can view it');
+    expect(screen.queryByTestId('health-error')).toBeNull();
+    expect(screen.queryByTestId('health-refresh')).toBeNull();
+  });
+
   it('refreshes only on the manual control, with no background polling', async () => {
     fetchWithAuth.mockResolvedValue(jsonRes({ data: report() }));
     render(<HealthTab />);

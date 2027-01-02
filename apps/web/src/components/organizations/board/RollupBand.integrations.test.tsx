@@ -39,7 +39,7 @@ describe('RollupBand — W03', () => {
     expect(qbo).toHaveAttribute('aria-label', 'Open QuickBooks settings');
     const psa = screen.getByTestId('org-board-repair-psa');
     expect(psa).toHaveTextContent('Autotask connector is disabled');
-    expect(psa).toHaveAttribute('href', '/integrations/psa');
+    expect(psa).toHaveAttribute('href', '/integrations#psa');
     expect(screen.queryByTestId('org-board-repair-pax8')).not.toBeInTheDocument();
   });
 

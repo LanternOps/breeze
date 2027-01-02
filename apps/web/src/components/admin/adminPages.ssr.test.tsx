@@ -12,6 +12,7 @@ import PatchAdvisoriesAdmin from './PatchAdvisoriesAdmin';
 import SendingDomainsAdmin from './SendingDomainsAdmin';
 import SystemPage from './system/SystemPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
+import TrustActionPage from './TrustActionPage';
 import TrustQueue from './TrustQueue';
 import WispAdminPage from './WispAdminPage';
 import UserDevicesPage from './UserDevicesPage';
@@ -29,6 +30,7 @@ const PAGES: Array<[string, ReactElement]> = [
   ['the patch advisories', <PatchAdvisoriesAdmin />],
   ['the monitor conversion', <MonitorConversionAdmin />],
   ['the trust queue', <TrustQueue />],
+  ['the action of a trust mail', <TrustActionPage />],
   ["the user's phones", <UserDevicesPage userId="u1" />],
 ];
 

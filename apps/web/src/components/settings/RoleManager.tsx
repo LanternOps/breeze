@@ -11,6 +11,9 @@ import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
 import type { ListQueryState, ObjectAction } from '../shared/list/types';
 import { UserLink } from '../remote/UserLink';
+import { EntityLink } from '../shared/EntityLink';
+import { useFullPartnerAccess } from '@/lib/fullPartnerAccess';
+import { usePermissions } from '@/lib/permissions';
 import { permissionActionLabel, permissionResourceLabel } from './permissionLabels';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
@@ -1009,6 +1012,22 @@ export function DeleteRoleModal({
   );
 }
 
+/**
+ * A person's name, leading to where the person is listed. The people of an
+ * organization are not in a partner's Users: they are in that organization's
+ * own Users tab, which only a partner member with access to every organization has.
+ */
+function RoleUserName({ role, user }: { role: Role; user: { id: string; name: string; email: string } }) {
+  const jwt = useJwtClaims();
+  const { can } = usePermissions();
+  const fullPartnerAccess = useFullPartnerAccess();
+  const { orgId } = useOrgScope();
+  const inOwnUsers = role.scope !== 'organization' || (jwt.status === 'resolved' && jwt.claims.scope === 'organization');
+  if (inOwnUsers) return <UserLink id={user.id} name={user.name} />;
+  if (!orgId || !fullPartnerAccess || !can('users', 'read')) return <span>{user.name}</span>;
+  return <EntityLink kind="org" id={orgId} name={user.name} hash={`users&users.q=${encodeURIComponent(user.email)}`} testId="user-record-link" />;
+}
+
 // Users List Modal
 type RoleUsersModalProps = {
   isOpen: boolean;
@@ -1100,7 +1119,7 @@ export function RoleUsersModal({
               <tbody className="divide-y">
                 {list.pageRows.map((user) => (
                   <tr key={user.id} className="transition hover:bg-muted/40">
-                    <td className="px-4 py-3 text-sm font-medium"><UserLink id={user.id} name={user.name} /></td>
+                    <td className="px-4 py-3 text-sm font-medium"><RoleUserName role={role} user={user} /></td>
                     <td className="px-4 py-3 text-sm text-muted-foreground">{user.email}</td>
                     <td className="px-4 py-3 text-sm">
                       <span

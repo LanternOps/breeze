@@ -12,7 +12,8 @@ import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { fetchWithAuth } from '../../stores/auth';
-import { EntityLink } from '../shared/EntityLink';
+import { useHashParam } from '@/lib/useHashParam';
+import { DeviceName, OrganizationName, TicketName } from './ApprovalNames';
 import WispHandledLine, { approvalWispHandled } from './WispHandledLine';
 
 /**
@@ -93,20 +94,22 @@ function RecentTargets({ row }: { row: RecentApprovalRow }) {
   if (!row.targetDevice && !row.ticket) return null;
   return (
     <p className="flex flex-wrap items-center gap-x-3 text-xs">
-      {row.targetDevice && <EntityLink kind="device" id={row.targetDevice.id} name={row.targetDevice.hostname} />}
+      {row.targetDevice && <DeviceName id={row.targetDevice.id} name={row.targetDevice.hostname} />}
       {row.ticket && (
-        <EntityLink kind="ticket" id={row.ticket.id} name={t('ticketLink', { number: row.ticket.number ?? row.ticket.id.slice(0, 8) })} />
+        <TicketName id={row.ticket.id} name={t('ticketLink', { number: row.ticket.number ?? row.ticket.id.slice(0, 8) })} />
       )}
     </p>
   );
 }
 
 const OrgName = ({ row }: { row: RecentApprovalRow }) =>
-  row.orgName ? <EntityLink kind="org" id={row.orgId ?? ''} name={row.orgName} tone="muted" /> : null;
+  row.orgName ? <OrganizationName id={row.orgId} name={row.orgName} /> : null;
 
 export default function RecentApprovals() {
   const { t } = useTranslation('approvals');
-  const [open, setOpen] = useState(false);
+  // In the address, so that Back from a device or a ticket finds the list open.
+  const [recentParam, setRecent] = useHashParam('recent');
+  const open = recentParam === '1';
   const [rows, setRows] = useState<RecentApprovalRow[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -138,7 +141,7 @@ export default function RecentApprovals() {
     <section className="rounded-lg border" data-testid="approvals-recent">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setRecent(open ? '' : '1')}
         aria-expanded={open}
         className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium"
         data-testid="approvals-recent-toggle"

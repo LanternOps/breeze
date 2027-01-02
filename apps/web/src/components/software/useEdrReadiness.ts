@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { getJwtClaims } from '../../lib/authScope';
 import type { IntegrationProvider } from './providerBranding';
 
 export interface ReadinessCheck {
@@ -25,6 +26,7 @@ export function firstGap(readiness: EdrReadiness): ReadinessCheck | undefined {
 const LOADING: EdrReadiness = { status: 'loading', checks: [] };
 const UNKNOWN: EdrReadiness = { status: 'unknown', checks: [] };
 const INTEGRATIONS_FIX = '/integrations';
+const HUNTRESS_FIX = '/integrations#huntress';
 const SOFTWARE_FIX = '/software';
 
 function finalize(checks: ReadinessCheck[], mappedOrgCount?: number): EdrReadiness {
@@ -33,6 +35,24 @@ function finalize(checks: ReadinessCheck[], mappedOrgCount?: number): EdrReadine
     checks,
     mappedOrgCount,
   };
+}
+
+/** Organizations with at least one Huntress organization mapped to them; null when that cannot be read. */
+async function readHuntressMappedOrgs(): Promise<number | null> {
+  try {
+    // The connection is partner-wide, so the count does not follow the header.
+    const res = await fetchWithAuth('/huntress/organizations', { orgIdOverride: null });
+    if (!res.ok) {
+      console.warn(`[edr-readiness] huntress organizations fetch failed: ${res.status}`);
+      return null;
+    }
+    const json = (await res.json()) as { data?: Array<{ mappedOrgId?: string | null }> };
+    if (!Array.isArray(json.data)) return null;
+    return new Set(json.data.map((row) => row.mappedOrgId).filter(Boolean)).size;
+  } catch (err) {
+    console.warn('[edr-readiness] huntress organizations fetch failed:', err);
+    return null;
+  }
 }
 
 async function fetchHuntress(): Promise<EdrReadiness> {
@@ -44,29 +64,37 @@ async function fetchHuntress(): Promise<EdrReadiness> {
     return UNKNOWN;
   }
   const json = (await res.json()) as {
-    data?: { isActive?: boolean; hasAccountKey?: boolean; lastSyncOrgs?: number | null } | null;
+    data?: { isActive?: boolean; hasAccountKey?: boolean } | null;
   };
   const data = json.data ?? null;
   const connected = !!data && data.isActive === true;
   const accountKey = !!data?.hasAccountKey;
-  const mappedOrgCount = data?.lastSyncOrgs ?? 0;
   const checks: ReadinessCheck[] = [
-    { key: 'connected', label: 'Integration connected', ok: connected, fixHref: INTEGRATIONS_FIX },
+    { key: 'connected', label: 'Integration connected', ok: connected, fixHref: HUNTRESS_FIX },
     {
       key: 'accountKey',
       label: 'Account key configured',
       ok: accountKey,
       detail: accountKey ? undefined : 'Add your Huntress account key in Integrations',
-      fixHref: INTEGRATIONS_FIX,
-    },
-    {
-      key: 'orgsMapped',
-      label: 'Organizations mapped',
-      ok: mappedOrgCount > 0,
-      detail: `${mappedOrgCount} org${mappedOrgCount === 1 ? '' : 's'} mapped`,
-      fixHref: INTEGRATIONS_FIX,
+      fixHref: HUNTRESS_FIX,
     },
   ];
+  // An organization user is sent the connection only when the organization is
+  // mapped, and the list of all mappings answers the partner only.
+  if (connected && getJwtClaims().scope === 'organization') return finalize(checks);
+  // `lastSyncOrgs` counts what the last sync found at Huntress, mapped or not.
+  const mappedOrgCount = connected ? await readHuntressMappedOrgs() : null;
+  if (mappedOrgCount === null) {
+    // Without the count "ready" cannot be said; a gap that is known still is one.
+    return connected && accountKey ? UNKNOWN : finalize(checks);
+  }
+  checks.push({
+    key: 'orgsMapped',
+    label: 'Organizations mapped',
+    ok: mappedOrgCount > 0,
+    detail: `${mappedOrgCount} org${mappedOrgCount === 1 ? '' : 's'} mapped`,
+    fixHref: HUNTRESS_FIX,
+  });
   return finalize(checks, mappedOrgCount);
 }
 

@@ -82,7 +82,10 @@
     },
     "createPsaTicket": "Crear ticket PSA",
     "psaTicketRequested": "Ticket PSA solicitado",
+    "psaTicketExists": "Esta alerta ya tiene un ticket PSA: {{number}}.",
+    "psaTicketNotRequested": "No se solicitó un nuevo ticket PSA. Estado de la solicitud anterior de esta alerta: {{state}}.",
     "failedToCreatePsaTicket": "No se pudo solicitar el ticket PSA",
+    "psaTicketOnlyOpen": "Solo se puede crear un ticket PSA para una alerta activa o reconocida.",
     "lifecycleLine": {
       "text": "{{rearm}} · enfriamiento {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Se rearma con evidencia nueva",
@@ -470,7 +473,7 @@
     "feedbackFailed": "No se pudo registrar el comentario",
     "feedbackBy": "Comentario de {{name}}",
     "hideNoise": "Ocultar ruido marcado por IA",
-    "suggestionPending": "La IA sugirió una acción — revisar en Aprobaciones",
+    "suggestionPending": "La IA sugirió una acción — revisar en Aprobaciones de acciones",
     "none": "Aún no hay veredicto de IA"
   },
   "alertsPage": {
@@ -658,7 +661,9 @@
       "timesRange": "Ingresa un número entero de 1–10 veces.",
       "targetRequired": "Selecciona al menos un canal o usuario por paso.",
       "usersMissing": "Todavía no se leyó la lista de usuarios.",
-      "stepsInvalid": "Corrige los pasos con un mensaje en rojo: {{steps}}."
+      "stepsInvalid": "Corrige los pasos con un mensaje en rojo: {{steps}}.",
+      "deletedChannelSteps_one": "Canal eliminado en el paso {{steps}}",
+      "deletedChannelSteps_other": "Canal eliminado en los pasos {{steps}}"
     }
   },
   "correlatedAlertGroups": {
@@ -1083,7 +1088,11 @@
     "deleteEmptiesRoutingRules_other": "Deja {{count}} reglas de enrutamiento sin canales: {{names}}",
     "deleteReducesRoutingRules_one": "También se quita de {{count}} regla de enrutamiento: {{names}}",
     "deleteReducesRoutingRules_other": "También se quita de {{count}} reglas de enrutamiento: {{names}}",
-    "deleteRoutingImpactFailed": "No se pudo comprobar qué reglas de enrutamiento usan este canal. Eliminarlo puede dejar algunas reglas sin canales.",
+    "deleteStopsPolicies_one": "{{count}} política de escalamiento deja de notificar por él: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} políticas de escalamiento dejan de notificar por él: {{names}}",
+    "deleteHiddenPolicies_one": "También se usa en {{count}} política de escalamiento que no puedes ver.",
+    "deleteHiddenPolicies_other": "También se usa en {{count}} políticas de escalamiento que no puedes ver.",
+    "deleteRoutingImpactFailed": "No se pudo comprobar qué reglas de enrutamiento y políticas de escalamiento usan este canal. Eliminarlo puede dejar algunas sin canales.",
     "editRoutingRule": "Editar regla de enrutamiento",
     "newRoutingRule": "Nueva regla de enrutamiento",
     "saveRule": "Guardar regla",

@@ -32,6 +32,7 @@ import type { AiOriginRef } from '@breeze/shared';
 import { db } from '../db';
 import { deviceCommands, devices, securityScans } from '../db/schema';
 import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
+import { CUSTOM_SCAN_PATH_MESSAGE, lacksScanPath } from '../routes/security/schemas';
 import { checkAiRemoteToolsPolicy } from './aiRemoteToolsPolicy';
 import { cancelDeviceCommands } from './commandCancelPropagation';
 import { CommandTypes } from './commandQueue';
@@ -54,7 +55,7 @@ export type StartedDeviceScan = {
 
 export type StartDeviceScanResult =
   | { ok: true; scan: StartedDeviceScan }
-  | { ok: false; status: 403 | 404; error: string }
+  | { ok: false; status: 400 | 403 | 404; error: string }
   | { ok: false; status: 409; error: string; scanId: string };
 
 export async function startDeviceScan(
@@ -68,6 +69,7 @@ export async function startDeviceScan(
     aiOrigin?: AiOriginRef;
   },
 ): Promise<StartDeviceScanResult> {
+  if (lacksScanPath(input)) return { ok: false, status: 400, error: CUSTOM_SCAN_PATH_MESSAGE };
   const outcome = await withAuthDbAccessContext(auth, () => createQueuedScan(auth, input));
   if (!outcome.ok) return outcome;
 

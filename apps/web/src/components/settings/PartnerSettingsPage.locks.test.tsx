@@ -122,6 +122,49 @@ describe('the fields of a partner settings tab go by the right to save that tab'
     }
   });
 
+  describe('a role that can change only the approval rule', () => {
+    const APPROVAL_ONLY = ['organizations:read', 'users:read', 'users:write'];
+    const READ_ONLY = /^You can view these settings but not change/;
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (url: string) => json(url === '/authenticator/policy' ? {
+        policy: { floorOverrides: {}, requireEnrollment: false, enforceFrom: null },
+        effective: { source: 'explicit', mode: 'off', requireEnrollment: false, enforceFrom: null, enforcedTiers: [], defaultNotice: null },
+        platformDefault: { enforceFrom: null, enforcedTiers: [] },
+      } : ANSWERS[url] ?? { data: [] }));
+    });
+
+    it('is not told that nothing can be changed where that card stands, and an unsaved rule is named', async () => {
+      signIn(APPROVAL_ONLY);
+      await open('security');
+      const level = await screen.findByTestId('level-low');
+      expect(level).toBeEnabled();
+      expect(screen.queryAllByText(READ_ONLY)).toEqual([]);
+      expect(screen.getByTestId('partner-settings-approval-only')).toHaveTextContent('On this tab you can change only Approval Security.');
+      fireEvent.change(level, { target: { value: '2' } });
+      await waitFor(() => expect(screen.getByTestId('partner-settings-status')).toHaveAttribute('data-state', 'dirty'));
+      expect(screen.getByTestId('partner-settings-status')).toHaveTextContent('Security');
+      expect(screen.getByTestId('partner-settings-save')).toBeDisabled();
+    });
+
+    it('is still told so on a tab without that card', async () => {
+      signIn(APPROVAL_ONLY);
+      await open('regional');
+      expect(screen.getAllByText(READ_ONLY)).toHaveLength(1);
+      expect(screen.queryByTestId('partner-settings-approval-only')).toBeNull();
+    });
+
+    it.each([
+      ['may not change that rule either', ['organizations:read', 'users:read'], true],
+      ['has no rights over the whole partner', APPROVAL_ONLY, false],
+    ])('no such exception for a person who %s', async (_who, grants, wide) => {
+      signIn(grants, wide);
+      await open('security');
+      expect(await screen.findByTestId('level-low')).toBeDisabled();
+      expect(screen.getByTestId('partner-settings-status')).toHaveAttribute('data-state', 'readOnly');
+      expect(screen.queryByTestId('partner-settings-approval-only')).toBeNull();
+    });
+  });
+
   it('what explains a setting still works on a tab that is only read', async () => {
     signIn(['organizations:read', 'ai_agents:write']);
     await open('security');

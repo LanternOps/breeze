@@ -225,8 +225,8 @@ export default function ApiKeyForm({
   onSubmit,
   onCancel,
   loading = false,
-  title = 'Create API Key',
-  description = 'Create a new API key with specific permissions.',
+  title: givenTitle,
+  description: givenDescription,
   initialValues,
   isAdmin = false,
   mcpToolListDefault = 'full',
@@ -234,6 +234,8 @@ export default function ApiKeyForm({
 }: ApiKeyFormProps) {
   const { t } = useTranslation('settings');
   const { t: tc } = useTranslation('common');
+  const title = givenTitle ?? t('apiKeysPage.createAPIKey');
+  const description = givenDescription ?? t('apiKeysPage.createANewAPIKeyWithSpecificPermissions');
   const [name, setName] = useState(initialValues?.name ?? '');
   const [expiresAt, setExpiresAt] = useState(initialValues?.expiresAt ?? '');
   const [neverExpires, setNeverExpires] = useState(!initialValues?.expiresAt);
@@ -273,31 +275,31 @@ export default function ApiKeyForm({
     const newErrors: Record<string, string> = {};
 
     if (!name.trim()) {
-      newErrors.name = 'Name is required';
+      newErrors.name = t('apiKeyForm.errors.nameRequired');
     } else if (name.length > 100) {
-      newErrors.name = 'Name must be 100 characters or less';
+      newErrors.name = t('apiKeyForm.errors.nameTooLong');
     }
 
     if (!neverExpires) {
       if (!expiresAt) {
-        newErrors.expiresAt = 'Expiration date is required when not set to never expire';
+        newErrors.expiresAt = t('apiKeyForm.errors.expirationRequired');
       } else {
         // Sent as the end of the picked day in the user's timezone (#9654).
         const iso = endOfLocalDayIso(expiresAt);
         if (!iso) {
-          newErrors.expiresAt = 'Enter a valid expiration date';
+          newErrors.expiresAt = t('apiKeyForm.errors.expirationInvalid');
         } else if (new Date(iso).getTime() <= Date.now()) {
-          newErrors.expiresAt = 'Expiration date must be today or later';
+          newErrors.expiresAt = t('apiKeyForm.errors.expirationPast');
         }
       }
     }
 
     if (rateLimit && (isNaN(Number(rateLimit)) || Number(rateLimit) < 1)) {
-      newErrors.rateLimit = 'Rate limit must be a positive number';
+      newErrors.rateLimit = t('apiKeyForm.errors.rateLimitInvalid');
     }
 
     if (scopes.length === 0) {
-      newErrors.scopes = 'At least one scope is required';
+      newErrors.scopes = t('apiKeyForm.errors.scopesRequired');
     }
 
     if (needsOrgPick && !orgId) {

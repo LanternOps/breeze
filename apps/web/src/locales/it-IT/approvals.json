@@ -11,7 +11,7 @@
   },
   "requestedBy": "Richiesto da {{client}}",
   "proposedByAgent": "Proposto da {{agent}} (agente IA)",
-  "targetDevice": "Dispositivo di destinazione: {{hostname}}",
+  "targetDevice": "Dispositivo di destinazione: <device/>",
   "removalDevices": {
     "heading_one": "{{count}} dispositivo in {{org}}:",
     "heading_other": "{{count}} dispositivi in {{org}}:",
@@ -114,7 +114,7 @@
     "codeUnavailable": "Al momento non è possibile verificare i codici. Riprova tra un attimo.",
     "codeNotPermitted": "La tua organizzazione non consente i codici dell'app di autenticazione per questa operazione. Esci, accedi di nuovo con il secondo fattore, quindi approva.",
     "reauthRequired": "Questa è una richiesta critica. Conferma la tua identità con la password o con un codice della tua app di autenticazione, poi approva di nuovo.",
-    "reauthElsewhere": "Questa è una richiesta critica. Approvala dalla pagina Approvazioni, dove puoi confermare la password o un codice della tua app di autenticazione.",
+    "reauthElsewhere": "Questa è una richiesta critica. Approvala dalla pagina Approvazioni di azioni, dove puoi confermare la password o un codice della tua app di autenticazione.",
     "passwordRejected": "La password non è stata accettata. Controllala e riprova.",
     "passwordThrottled": "Troppi tentativi di password. Attendi qualche minuto e riprova.",
     "passwordUnavailable": "Al momento non è possibile verificare la password. Riprova tra un attimo.",

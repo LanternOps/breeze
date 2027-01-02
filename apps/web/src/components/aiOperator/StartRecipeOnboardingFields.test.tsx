@@ -10,7 +10,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiOperatorIdentityOnboardingTaskDraftDto, AiOperatorWorkflowDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const viewer = vi.hoisted(() => ({ permissions: [{ resource: '*', action: '*' }] }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (s: { user: { id: string; permissions: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: viewer.permissions } }),
+}));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 const showToast = vi.fn();
@@ -368,6 +372,8 @@ describe('StartRecipeForm — identity_onboarding variant', () => {
 
       expect(fireEvent.click(link)).toBe(false);
       expect(window.location.hash).toBe('#contacts');
+      // What was typed would go with the window.
+      fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
       expect(onClose).toHaveBeenCalledTimes(1);
       await waitFor(() => expect(onHashChange).toHaveBeenCalledTimes(1));
     } finally {

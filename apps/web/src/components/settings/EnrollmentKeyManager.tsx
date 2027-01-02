@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
+import { PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES, type ResolvedEnrollmentDefaults } from '@breeze/shared';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore, type Site } from '../../stores/orgStore';
 import { fallbackInstallerFilename, filenameFromContentDisposition } from '@/lib/downloadFilename';
@@ -149,6 +150,16 @@ export default function EnrollmentKeyManager() {
     for (const key of page.rows) keysById.current.set(key.id, key);
     return page;
   }, []);
+
+  /** The default expiry and whose it is, as `OrgDefaultsEditor` names it. */
+  const defaultExpiryText = ({ ttlMinutes, ttlConfigured }: ResolvedEnrollmentDefaults): string => {
+    const duration = formatDefaultDuration(ttlMinutes, i18n.language);
+    if (ttlConfigured !== false) return t('enrollmentKeys.expiresAtHelp', { duration });
+    // Shorter than Breeze's own: the partner's maximum cut it, nobody chose it as a default.
+    return ttlMinutes < PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES
+      ? t('enrollmentKeys.expiresAtHelpCapped', { duration })
+      : t('enrollmentKeys.expiresAtHelpBreeze', { duration });
+  };
 
   useEffect(() => {
     if (modalMode !== 'create' || defaultsInStore || !formOrgId) return;
@@ -797,7 +808,9 @@ export default function EnrollmentKeyManager() {
                   value={formMaxUsage}
                   onChange={(e) => setFormMaxUsage(e.target.value)}
                   placeholder={enrollmentDefaults
-                    ? t('enrollmentKeys.defaultDeviceLimit', { count: enrollmentDefaults.deviceCount })
+                    ? enrollmentDefaults.deviceCountConfigured === false
+                      ? t('enrollmentKeys.defaultDeviceLimitBreeze', { count: enrollmentDefaults.deviceCount })
+                      : t('enrollmentKeys.defaultDeviceLimit', { count: enrollmentDefaults.deviceCount })
                     : t('enrollmentKeys.defaultDeviceLimitUnread')}
                   min={1}
                   className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary"
@@ -822,9 +835,7 @@ export default function EnrollmentKeyManager() {
                 />
                 <p id={`${formId}-expires-at-help`} className="mt-1 text-xs text-muted-foreground">
                   {enrollmentDefaults
-                    ? `${t('enrollmentKeys.expiresAtHelp', {
-                        duration: formatDefaultDuration(enrollmentDefaults.ttlMinutes, i18n.language),
-                      })} ${t('enrollmentKeys.expiresAtLimit', { duration: expiryLimit })}`
+                    ? `${defaultExpiryText(enrollmentDefaults)} ${t('enrollmentKeys.expiresAtLimit', { duration: expiryLimit })}`
                     : t('enrollmentKeys.expiresAtHelpUnread')}
                 </p>
                 {(expiryInPast || expiryTooLate) && (

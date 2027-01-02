@@ -1,9 +1,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import type { CategoryKey } from '../../lib/postureCategories';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
-import { DeviceListView } from './list/DeviceListView';
+import { HostedDeviceList } from './DevicesPage';
 import {
   FLEET_POSTURE_DEFAULT_COLUMNS,
   FLEET_POSTURE_HASH_PREFIX,
@@ -14,7 +13,6 @@ import {
   postureInclude,
   posturePreset,
 } from './fleetPostureList';
-import { useListDeviceActions } from './useListDeviceActions';
 
 export interface FleetPostureDrillDownProps {
   category: CategoryKey;
@@ -30,7 +28,8 @@ const LIST_TEST_ID = 'posture-drilldown-list';
 /**
  * The devices behind one product count of the report, on the shared device
  * list: the `managementPosture` projection for the row's category, product and
- * status, locked to devices that report it, in the row's organization.
+ * status, locked to devices that report it, in the row's organization, with
+ * every action of the Devices list.
  */
 export function FleetPostureDrillDown({ category, product, status, orgId }: FleetPostureDrillDownProps) {
   const { t } = useTranslation('devices');
@@ -44,7 +43,6 @@ export function FleetPostureDrillDown({ category, product, status, orgId }: Flee
   const preset = useMemo(() => posturePreset(t, product, status), [t, product, status]);
   const columns = useMemo(() => postureColumns(t), [t]);
   const filterFields = useMemo(() => postureFilterFields(t), [t]);
-  const actions = useListDeviceActions({ context, scopeKey: JSON.stringify([category, product, status, orgId]) });
 
   // The scan defines three statuses and the projection takes no other; a
   // summary row with another one cannot be listed exactly, so it is not listed.
@@ -58,23 +56,21 @@ export function FleetPostureDrillDown({ category, product, status, orgId }: Flee
 
   return (
     <div className="border-t border-border bg-muted/30 p-3">
-      <DeviceListView
-        listId={FLEET_POSTURE_LIST_ID}
-        hashPrefix={FLEET_POSTURE_HASH_PREFIX}
-        label={preset.label}
+      <HostedDeviceList
         context={context}
-        preset={preset}
-        include={include}
-        extraColumns={columns}
-        defaultColumns={FLEET_POSTURE_DEFAULT_COLUMNS}
-        filterFields={filterFields}
-        handlers={actions.handlers}
-        onMatchingTargets={actions.onMatchingTargets}
-        messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
-        emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('fleetPosture.drilldownEmpty')}</p>}
-        testId={LIST_TEST_ID}
+        list={{
+          listId: FLEET_POSTURE_LIST_ID,
+          hashPrefix: FLEET_POSTURE_HASH_PREFIX,
+          label: preset.label,
+          preset,
+          include,
+          extraColumns: columns,
+          defaultColumns: FLEET_POSTURE_DEFAULT_COLUMNS,
+          filterFields,
+          emptyState: <p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('fleetPosture.drilldownEmpty')}</p>,
+          testId: LIST_TEST_ID,
+        }}
       />
-      {actions.dialogs}
     </div>
   );
 }

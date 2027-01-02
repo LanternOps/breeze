@@ -179,11 +179,20 @@ export const listThreatsQuerySchema = z.object({
   search: z.string().optional()
 });
 
+/** Said alike by the form (`securitySecurityScanManager.pathNeeded`), this schema and `startDeviceScan`. */
+export const CUSTOM_SCAN_PATH_MESSAGE = 'A custom scan needs a file or folder. Enter the file or folder to scan.';
+
+/** Whether a custom scan names neither a file nor a folder: the agent would only refuse it later. */
+export const lacksScanPath = (scan: { scanType: string; paths?: readonly string[] }): boolean =>
+  scan.scanType === 'custom' && !scan.paths?.some((path) => path.trim() !== '');
+
 export const scanRequestSchema = z.object({
   scanType: z.enum(['quick', 'full', 'custom']),
   // One path element definition, shared with IOC sweeps (#6263 W05): non-empty, ≤ 1024 chars.
   paths: z.array(securityScanPathSchema).optional()
-});
+}).refine((scan) => !lacksScanPath(scan), { message: CUSTOM_SCAN_PATH_MESSAGE });
+
+const scanStatusSchema = z.enum(['queued', 'running', 'completed', 'failed', 'timed_out', 'cancelled', 'expired']);
 
 export const listScansQuerySchema = z.object({
   page: z.string().optional(),
@@ -192,7 +201,7 @@ export const listScansQuerySchema = z.object({
   // before the deadline are still ingested, so it is an outcome, not a failure.
   // 'cancelled' / 'expired' (#6263 W05): sweep scans cancelled with their sweep,
   // or never delivered before the sweep expired.
-  status: z.enum(['queued', 'running', 'completed', 'failed', 'timed_out', 'cancelled', 'expired']).optional(),
+  status: scanStatusSchema.optional(),
   scanType: z.enum(['quick', 'full', 'custom']).optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional()
@@ -203,6 +212,9 @@ export const listFleetScansQuerySchema = z.object({
   limit: z.string().optional(),
   // 'active' = queued or running; 'ended' = every other status.
   state: z.enum(['active', 'ended']).optional(),
+  status: scanStatusSchema.optional(),
+  /** The scans of one sweep. */
+  sweepId: z.string().guid().optional(),
   deviceId: z.string().guid().optional(),
   orgId: z.string().guid().optional(),
   // The moment the first page was read (its `asOf`): later pages show the list of that moment.
@@ -334,7 +346,8 @@ export const passwordPolicyQuerySchema = z.object({
 export const adminAuditQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  issue: z.enum(['default_account', 'weak_password', 'stale_account', 'no_issues', 'not_reported']).optional(),
+  // 'any_issue': the devices that `summary.devicesWithIssues` counts.
+  issue: z.enum(['any_issue', 'default_account', 'weak_password', 'stale_account', 'no_issues', 'not_reported']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
   search: z.string().optional(),
   orgId: z.string().guid().optional()

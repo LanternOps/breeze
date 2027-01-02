@@ -51,7 +51,7 @@ describe('listLatestSecurityPosture — deviceIds filter', () => {
     // The last where is the page query; the first one only finds a device's newest row.
     const { sql, params } = dialect.sqlToQuery(captured.wheres.at(-1) as never);
     expect(sql).toContain('"devices"."id" in ($2)');
-    expect(params).toEqual(['org-1', 'dev-1']);
+    expect(params.slice(0, 2)).toEqual(['org-1', 'dev-1']);
     // ...and the page limit is applied to the ALREADY-narrowed set.
     expect(captured.limit).toBe(50);
   });
@@ -59,8 +59,9 @@ describe('listLatestSecurityPosture — deviceIds filter', () => {
   it('adds no device predicate for an unrestricted caller', async () => {
     await listLatestSecurityPosture({ orgIds: ['org-1'], limit: 50 });
     const { sql, params } = dialect.sqlToQuery(captured.wheres.at(-1) as never);
-    expect(sql).toBe('"devices"."org_id" in ($1)');
-    expect(params).toEqual(['org-1']);
+    expect(sql).toMatch(/^\("devices"\."org_id" in \(\$1\) and /);
+    expect(sql).not.toMatch(/"devices"\."id" in/);
+    expect(params[0]).toBe('org-1');
   });
 
   it('returns nothing, without querying, for an empty allowlist', async () => {

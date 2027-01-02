@@ -15,6 +15,7 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { Drawer } from '../shared/Drawer';
@@ -141,6 +142,11 @@ function withValue<T>(list: T[], value: T, on: boolean): T[] {
   return list.filter((item) => item !== value);
 }
 
+/** What a draft says, without the order in which its boxes were ticked. */
+function draftKey(draft: Draft): string {
+  return JSON.stringify({ ...draft, effort: [...draft.effort].sort(), thinkingDisplay: [...draft.thinkingDisplay].sort() });
+}
+
 /** Dollars with at least 2 and at most 4 decimals, so sub-cent-precision prices aren't rounded away. */
 function dollarsPerM(cents: number): string {
   const dollars = Number((cents / 100).toFixed(4));
@@ -206,11 +212,14 @@ export default function AiModels() {
     setDraft(draftFrom(model));
   };
 
-  const closeEditor = () => {
-    if (saving) return;
-    setEditing(null);
-    setDraft(null);
-  };
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: editing !== null && draft !== null && draftKey(draft) !== draftKey(draftFrom(editing)),
+    busy: saving,
+    onClose: () => {
+      setEditing(null);
+      setDraft(null);
+    },
+  });
 
   const updateDraft = (patch: Partial<Draft>) => {
     setConfirmingPrices(false);
@@ -406,7 +415,7 @@ export default function AiModels() {
 
       <Drawer
         open={editing !== null}
-        onClose={closeEditor}
+        onClose={requestClose}
         title={editing ? t('admin.aiModels.drawer.title', { name: editing.displayName }) : ''}
         width="max-w-lg"
         dataTestId="ai-models-drawer"
@@ -602,7 +611,7 @@ export default function AiModels() {
             )}
 
             <div className="flex justify-end gap-2 border-t pt-4">
-              <button type="button" data-testid="ai-models-cancel" onClick={closeEditor} disabled={saving} className="rounded border px-3 py-1.5">
+              <button type="button" data-testid="ai-models-cancel" onClick={requestClose} disabled={saving} className="rounded border px-3 py-1.5">
                 {t('admin.aiModels.drawer.cancel')}
               </button>
               <button
@@ -619,6 +628,7 @@ export default function AiModels() {
           </div>
         )}
       </Drawer>
+      {discardDialog}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiAgentImpactDto } from '@breeze/shared';
 
@@ -122,5 +122,41 @@ describe('the figure "Tickets triaged"', () => {
     for (const id of ['alerts-judged', 'noise-flagged', 'drafts-sent', 'fixes-executed']) {
       expect(screen.getByTestId(`ai-impact-tile-${id}`).closest('a')).toBeNull();
     }
+  });
+});
+
+describe('"Tickets triaged" of one organization', () => {
+  const row = (orgId: string, ticketsTriaged: number) => ({ orgId, orgName: `Name of ${orgId}`, alertsJudged: 11, ticketsTriaged, fixesExecuted: 12, estSecondsSaved: 60, llmCents: 100 });
+  beforeEach(() => {
+    mockCurrentOrgId = null;
+    session.scope = 'partner';
+    impact.byOrg = [row('org-a', 5), row('org-b', 0)] as unknown as AiAgentImpactDto['byOrg'];
+  });
+  const cellsOf = async (orgId: string) => within(await screen.findByTestId(`ai-impact-by-org-row-${orgId}`));
+
+  it('opens the runs it counts, of that organization and on the days of the answer', async () => {
+    render(<ImpactPage />);
+    const link = (await cellsOf('org-a')).getByRole('link', { name: '5' });
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    expect(path).toBe('/ai-agents/runs');
+    expect(countedFromHash(`#${hash}`)).toEqual({ counter: 'ticketsTriaged', from: '2026-08-02', to: '2026-08-31' });
+    expect(new URLSearchParams(hash).get('org')).toBe('org-a');
+  });
+
+  it('is no link when it is 0, and neither are the figures that count something else', async () => {
+    render(<ImpactPage />);
+    expect((await cellsOf('org-b')).queryByRole('link', { name: '0' })).toBeNull();
+    const first = await cellsOf('org-a');
+    for (const figure of ['11', '12']) expect(first.queryByRole('link', { name: figure })).toBeNull();
+  });
+
+  it('is no link for a person who is limited to certain sites', async () => {
+    session.scope = 'organization';
+    me = () => json({ id: 'u1', siteRestricted: true });
+    render(<ImpactPage />);
+    const first = await cellsOf('org-a');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/users/me'));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(first.queryByRole('link', { name: '5' })).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { useRecordPageContext } from '@/hooks/useRecordPageContext';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
@@ -9,6 +9,8 @@ import { writeHashFlag } from '@/lib/hashFlag';
 import '@/lib/i18n';
 import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
+import { UnsavedDraft } from '../billing/shared/draftWork';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import { usePermissions } from '../../lib/permissions';
 import type { StatusView } from '../agreements/SignedAgreementsPage';
 import { isSignedAgreementsAnchor } from '../agreements/signedAgreementsAnchor';
@@ -36,13 +38,25 @@ interface Props {
   contractId?: string;
 }
 
+interface PageProps extends Props {
+  /** The contract was created or deleted: what was typed on this page needs no question any more. */
+  onDone: () => void;
+}
+
 export default function ContractWorkspace({ contractId }: Props) {
+  const { t } = useTranslation('billing');
   // Another id is another page: nothing typed, open or still under way passes to it.
-  return contractId === 'new' ? <NewContract /> : <ContractRecord key={contractId} contractId={contractId} />;
+  return (
+    <UnsavedDraft key={contractId} question={t('contracts.contractWorkspace.unsavedConfirm')}>
+      {({ documentDone }) => (contractId === 'new'
+        ? <NewContract onDone={documentDone} />
+        : <ContractRecord contractId={contractId} onDone={documentDone} />)}
+    </UnsavedDraft>
+  );
 }
 
 /** The create form: there is no record yet, so none of the record's page either. */
-function NewContract() {
+function NewContract({ onDone }: PageProps) {
   const { t } = useTranslation('billing');
   // Deep-linked org (e.g. `/contracts/new#orgId=…`), adopted post-mount to avoid
   // SSR hydration mismatches (#2421).
@@ -58,12 +72,12 @@ function NewContract() {
         <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
         <PageHeader title={t('contracts.contractWorkspace.newContract')} headingTestId="contract-workspace-title" />
       </div>
-      <ContractEditor presetOrgId={presetOrgId ?? currentOrgId ?? undefined} />
+      <ContractEditor presetOrgId={presetOrgId ?? currentOrgId ?? undefined} onDone={onDone} />
     </div>
   );
 }
 
-function ContractRecord({ contractId }: Props) {
+function ContractRecord({ contractId, onDone }: PageProps) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -78,14 +92,31 @@ function ContractRecord({ contractId }: Props) {
   // `#edit=1`, so a reload and a link keep it. An anchor of this page
   // (`#signed-agreements`, with or without the keys of a list) is no change of state: the editor stays as it is.
   const editingRef = useRef(false);
-  const [editing, setEditing] = useHashState(false, (hash) => (
+  const editingIn = (hash: string) => (
     isSignedAgreementsAnchor(hash) ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
-  ));
+  );
+  const [editing, setEditing] = useHashState(false, editingIn);
   editingRef.current = editing;
-  const toggleEditing = () => {
+  // The editor of an active contract closes with Done editing or with the
+  // address, and what is typed in it goes: asked first. A draft's stays open.
+  const draftForms = useContext(UnsavedFormsContext);
+  const { register: activeForms, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: String(editing),
+    viewOf: (hash) => String(editingIn(hash)),
+  });
+  const toggleEditing = () => leaveView(() => {
     setEditing(!editing);
     writeHashFlag('edit', !editing);
-  };
+  });
+  // Done editing while a field is being saved: it may be refused, so the editor
+  // stays until the answer is there.
+  const [editorSaving, setEditorSaving] = useState(false);
+  const [doneAsked, setDoneAsked] = useState(false);
+  useEffect(() => {
+    if (!doneAsked || editorSaving) return;
+    setDoneAsked(false);
+    if (editing) toggleEditing();
+  }, [doneAsked, editorSaving]);
 
   // Mirrors `detail` for `load()` without making it a dependency: a background
   // refresh (editor autosave -> onChanged) must not change `load`'s identity and
@@ -95,45 +126,59 @@ function ContractRecord({ contractId }: Props) {
   // Sequence guard: overlapping refreshes (two quick autosaves) must not let a
   // slower, older response overwrite a newer one.
   const loadSeqRef = useRef(0);
+  const latestRead = useRef<Promise<boolean> | null>(null);
 
   // First load shows the loading / failed state. Once a detail is on screen, a
   // refetch is a background refresh (#9305): keep the tree mounted (focus, the
   // editor's per-field "Saved" cue), swap in the new detail on arrival, and let the
   // page say that a refresh failed rather than replacing it.
-  const load = useCallback(async () => {
+  const readContract = useCallback(async (): Promise<boolean> => {
     if (!contractId) {
       setStatus({ kind: 'error', message: stableT('contracts.contractWorkspace.errors.missingContractId'), retryable: false });
-      return;
+      return false;
     }
     const background = shownRef.current;
     const seq = ++loadSeqRef.current;
-    const failed = (failure: RecordStatus | null, message = stableT('contracts.contractWorkspace.errors.loadContract')) => {
-      if (seq !== loadSeqRef.current || !failure) return;
-      if (!background) { setStatus(failure); return; }
+    // Overtaken by a later read: what that one finds is the answer.
+    const overtaken = () => seq !== loadSeqRef.current && latestRead.current;
+    const failed = (failure: RecordStatus | null, message = stableT('contracts.contractWorkspace.errors.loadContract')): Promise<boolean> | false => {
+      const later = overtaken();
+      if (later || !failure) return later || false;
+      if (!background) { setStatus(failure); return false; }
       // The notice stands above the record; someone at work further down sees the toast.
       setRefreshFailed(true);
       showToast({ type: 'error', message });
+      return false;
     };
     try {
       if (!background) setStatus('loading');
       const res = await getContract(contractId);
-      if (seq !== loadSeqRef.current) return;
-      if (res.status === 401) return UNAUTHORIZED();
+      const later = overtaken();
+      if (later) return await later;
+      if (res.status === 401) { UNAUTHORIZED(); return false; }
       if (!res.ok) {
         const gone = res.status === 404 ? stableT('contracts.contractWorkspace.errors.notFound') : undefined;
-        failed(loadErrorFromStatus(res.status, await res.json().catch(() => null)), gone);
-        return;
+        return await failed(loadErrorFromStatus(res.status, await res.json().catch(() => null)), gone);
       }
       const body = (await res.json().catch(() => null)) as { data?: ContractDetailData } | null;
-      if (!body?.data?.contract) { failed({ kind: 'error', retryable: true }); return; }
-      if (seq !== loadSeqRef.current) return;
+      if (!body?.data?.contract) return await failed({ kind: 'error', retryable: true });
+      const laterStill = overtaken();
+      if (laterStill) return await laterStill;
       setDetail(body.data);
       setStatus('ready');
       setRefreshFailed(false);
+      return true;
     } catch (err) {
-      failed(loadErrorFromThrown(err), err instanceof Error ? err.message : undefined);
+      return await failed(loadErrorFromThrown(err), err instanceof Error ? err.message : undefined);
     }
   }, [contractId, stableT]);
+  /** Whether the contract was read. */
+  const load = useCallback(() => {
+    const read = readContract();
+    latestRead.current = read;
+    return read;
+  }, [readContract]);
+  const reload = useCallback(async () => { await load(); }, [load]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -243,7 +288,7 @@ function ContractRecord({ contractId }: Props) {
       id: 'edit',
       label: editing ? t('contracts.contractWorkspace.doneEditing') : t('common:actions.edit'),
       testId: 'contract-edit-toggle',
-      run: async () => toggleEditing(),
+      run: async () => (editing ? setDoneAsked(true) : toggleEditing()),
     };
     // The first one is the button in front, the others stand under More: the way
     // out of an open editor always is in front.
@@ -252,6 +297,7 @@ function ContractRecord({ contractId }: Props) {
 
   return (
     <div data-testid={status === 'ready' ? 'contract-workspace' : undefined}>
+      {leaveViewDialog}
       <RecordPage<ContractDetailData>
         kind="contract"
         id={contractId ?? ''}
@@ -262,7 +308,7 @@ function ContractRecord({ contractId }: Props) {
         record={detail}
         status={status}
         refreshFailed={refreshFailed}
-        reload={load}
+        reload={reload}
         breadcrumbs={({ contract }) => [{ label: t('contracts.contractsList.title'), href: '/contracts' }, { label: contract.name }]}
         header={(d) => ({
           title: d.contract.name,
@@ -278,7 +324,7 @@ function ContractRecord({ contractId }: Props) {
           // A read-only viewer (no contracts:write) never sees the editor, even for a
           // draft — the server enforces it too, this just hides the write affordance.
           const showEditor = canWrite && (d.contract.status === 'draft' || (d.contract.status === 'active' && editing));
-          const shared = { detail: d, agreementsVersion: recordedTick, agreementsView, onChanged: () => void load() };
+          const shared = { detail: d, agreementsVersion: recordedTick, agreementsView, onChanged: load };
           return (
             <>
               {can('agreements', 'send') && (
@@ -300,7 +346,11 @@ function ContractRecord({ contractId }: Props) {
                   onSent={(view = 'pending') => readAgreementsAgain(view)}
                 />
               )}
-              {showEditor ? <ContractEditor {...shared} autopayEnabled={d.autopayEnabled} /> : <ContractDetail {...shared} />}
+              {showEditor ? (
+                <UnsavedFormsContext.Provider value={d.contract.status === 'active' ? activeForms : draftForms}>
+                  <ContractEditor {...shared} autopayEnabled={d.autopayEnabled} onDone={onDone} onSaving={setEditorSaving} />
+                </UnsavedFormsContext.Provider>
+              ) : <ContractDetail {...shared} />}
             </>
           );
         }}

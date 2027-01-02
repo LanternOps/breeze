@@ -44,7 +44,7 @@ const requests = () => fetchMock.mock.calls
 const ticketQuery = (line: string) => Object.fromEntries(new URLSearchParams(line.split('?')[1]));
 
 beforeEach(() => {
-  window.history.replaceState(null, '', '/integrations/psa');
+  window.history.replaceState(null, '', '/integrations#psa');
   window.localStorage.clear();
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: [], organizationsLoaded: true } as never);
   fetchMock.mockReset().mockImplementation(async (url: string) => {

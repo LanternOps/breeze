@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ScanSearch, Plus, Trash2 } from "lucide-react";
 import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
@@ -131,6 +131,32 @@ export default function SensitiveDataTab({
   });
   const defaultTimezone = useDefaultTimezone(!effectiveLink);
   const timezone = settings.timezone || defaultTimezone;
+  const hasSchedule = settings.scheduleType !== "manual";
+  const savedScheduleType = (
+    effectiveLink?.inlineSettings as Partial<SensitiveDataSettings> | undefined
+  )?.scheduleType;
+  const scheduleRemoved =
+    !hasSchedule && !!savedScheduleType && savedScheduleType !== "manual";
+  // The button that removes the schedule goes with it, so its place takes the focus.
+  const removedNoticeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (scheduleRemoved) removedNoticeRef.current?.focus();
+  }, [scheduleRemoved]);
+  const removeSchedule = () =>
+    setSettings((prev) => ({
+      ...prev,
+      scheduleType: "manual",
+      intervalMinutes: undefined,
+      cron: undefined,
+    }));
+  let storedScheduleText: string | null = null;
+  if (settings.scheduleType === "cron" && settings.cron)
+    storedScheduleText = `${settings.cron} (${timezone})`;
+  else if (settings.scheduleType === "interval" && settings.intervalMinutes)
+    storedScheduleText = i18n.t(
+      "policies:configurationPolicies.featureTabs.sensitiveDataTab.storedScheduleInterval",
+      { count: settings.intervalMinutes },
+    );
   const [newIncludePath, setNewIncludePath] = useState("");
   const [newExcludePath, setNewExcludePath] = useState("");
   const [newFileType, setNewFileType] = useState("");
@@ -414,94 +440,65 @@ export default function SensitiveDataTab({
         />
       </div>
 
-      {/* Schedule */}
-      <div className="mt-6">
+      {/* Schedule: nothing on the server starts a scan from these settings, so none is offered. */}
+      <div className="mt-6" data-testid="sensitive-data-schedule">
         <h3 className="text-sm font-semibold">
           {i18n.t(
             "policies:configurationPolicies.featureTabs.sensitiveDataTab.schedule",
           )}
         </h3>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <label className="text-xs uppercase text-muted-foreground">
-              {i18n.t("common:labels.type")}
-            </label>
-            <select
-              value={settings.scheduleType}
-              onChange={(e) =>
-                update(
-                  "scheduleType",
-                  e.target.value as SensitiveDataSettings["scheduleType"],
-                )
-              }
-              className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+        <p className="mt-1 text-xs text-muted-foreground">
+          {i18n.t(
+            "policies:configurationPolicies.featureTabs.sensitiveDataTab.scheduleStartsNothing",
+          )}{" "}
+          <a
+            href="/sensitive-data#policies"
+            className="font-medium text-primary hover:underline"
+          >
+            {i18n.t(
+              "policies:configurationPolicies.featureTabs.sensitiveDataTab.openScanPolicies",
+            )}
+          </a>
+        </p>
+        {hasSchedule && (
+          <div
+            data-testid="sensitive-data-stored-schedule"
+            className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/20 p-3 text-sm"
+          >
+            <div className="min-w-0">
+              <p>
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.sensitiveDataTab.storedSchedule",
+                )}
+              </p>
+              {storedScheduleText && (
+                <p className="mt-1 break-words text-xs text-muted-foreground">
+                  {storedScheduleText}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={removeSchedule}
+              className="inline-flex h-8 items-center rounded-md border px-3 text-xs font-medium hover:bg-muted"
             >
-              <option value="manual">
-                {i18n.t(
-                  "policies:configurationPolicies.featureTabs.sensitiveDataTab.manual",
-                )}
-              </option>
-              <option value="interval">
-                {i18n.t(
-                  "policies:configurationPolicies.featureTabs.sensitiveDataTab.interval",
-                )}
-              </option>
-              <option value="cron">
-                {i18n.t(
-                  "policies:configurationPolicies.featureTabs.sensitiveDataTab.cron",
-                )}
-              </option>
-            </select>
+              {i18n.t(
+                "policies:configurationPolicies.featureTabs.sensitiveDataTab.removeSchedule",
+              )}
+            </button>
           </div>
-          {settings.scheduleType === "interval" && (
-            <div>
-              <label className="text-xs uppercase text-muted-foreground">
-                {i18n.t(
-                  "policies:configurationPolicies.featureTabs.sensitiveDataTab.intervalMinutes",
-                )}
-              </label>
-              <NumberInput
-                min={5}
-                max={10080}
-                value={settings.intervalMinutes ?? 60}
-                onValueChange={(n) => update("intervalMinutes", n)}
-                className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
-              />
-            </div>
-          )}
-          {settings.scheduleType === "cron" && (
-            <div>
-              <label className="text-xs uppercase text-muted-foreground">
-                {i18n.t(
-                  "policies:configurationPolicies.featureTabs.sensitiveDataTab.cronExpression",
-                )}
-              </label>
-              <input
-                value={settings.cron ?? ""}
-                onChange={(e) => update("cron", e.target.value)}
-                placeholder="0 2 * * *"
-                className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
-              />
-            </div>
-          )}
-          {settings.scheduleType !== "manual" && (
-            <div>
-              <label className="text-xs uppercase text-muted-foreground">
-                {i18n.t(
-                  "policies:configurationPolicies.featureTabs.sensitiveDataTab.timezone",
-                )}
-              </label>
-              <input
-                value={timezone}
-                onChange={(e) => update("timezone", e.target.value)}
-                placeholder={i18n.t(
-                  "policies:configurationPolicies.featureTabs.sensitiveDataTab.uTC",
-                )}
-                className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
-              />
-            </div>
-          )}
-        </div>
+        )}
+        {scheduleRemoved && (
+          <p
+            ref={removedNoticeRef}
+            tabIndex={-1}
+            className="mt-3 text-sm outline-none"
+          >
+            {i18n.t(
+              "policies:configurationPolicies.featureTabs.sensitiveDataTab.scheduleRemovedOnSave",
+            )}
+          </p>
+        )}
       </div>
     </FeatureTabShell>
   );

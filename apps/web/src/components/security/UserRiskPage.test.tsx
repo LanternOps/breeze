@@ -37,13 +37,13 @@ const response = (payload: unknown, ok = true, status = ok ? 200 : 500): Respons
   json: vi.fn().mockResolvedValue(payload),
 }) as unknown as Response;
 
-const flagsPayload = (enabled: boolean) => ({
+const flagsPayload = (enabled: boolean, source = 'org_settings') => ({
   mlFeatureFlags: {
     'ml.user_risk_v0.enabled': {
       flag: 'ml.user_risk_v0.enabled',
       enabled,
       defaultEnabled: true,
-      source: 'org_settings',
+      source,
     },
   },
 });
@@ -905,5 +905,195 @@ describe('UserRiskPage as a list of people', () => {
       expect(screen.queryByTestId('user-risk-assign-training') !== null).toBe(training);
       expect(screen.queryByRole('link', { name: 'Their actions in the audit log' }) !== null).toBe(audit);
     });
+  });
+});
+
+describe('UserRiskPage has its title in every state', () => {
+  const TITLE = 'Review user risk scores, the evidence behind them, and your evaluation labels.';
+  const answerWith = (scores: () => Promise<Response>, flags: unknown = flagsPayload(true)) =>
+    fetchWithAuthMock.mockImplementation((url: string) => {
+      if (url.includes('/config/ml-feature-flags')) return Promise.resolve(response(flags));
+      if (url.includes('/user-risk/scores?limit=25')) return scores();
+      if (url.includes('/user-risk/evaluation')) return Promise.resolve(response(evaluationPayload));
+      if (url.includes('/user-risk/users/')) return Promise.resolve(response(detailPayload));
+      return Promise.resolve(response({ data: [] }));
+    });
+  const titled = () => {
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading).toHaveTextContent('User Risk');
+    expect(within(heading).getByTestId('maturity-badge-user_risk')).toBeInTheDocument();
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
+  };
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+  });
+
+  it('while it loads', async () => {
+    answerWith(() => new Promise(() => {}));
+    render(<UserRiskPage />);
+    titled();
+    expect(await screen.findByTestId('user-risk-loading')).toBeInTheDocument();
+    titled();
+  });
+
+  it('when the read failed, and Retry reads again', async () => {
+    let fail = true;
+    answerWith(() => Promise.resolve(fail ? response({}, false) : response(scorePayload)));
+    render(<UserRiskPage />);
+    expect(await screen.findByTestId('user-risk-error')).toHaveTextContent('Failed to load user risk scores');
+    titled();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('user-risk-page')).toBeInTheDocument();
+    titled();
+  });
+
+  it('when the reader may not see it, and offers no Retry', async () => {
+    answerWith(() => Promise.resolve(response({}, false, 403)));
+    render(<UserRiskPage />);
+    expect(await screen.findByTestId('user-risk-denied')).toBeInTheDocument();
+    titled();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it.each([
+    ['on the whole server', 'global_kill_switch', 'User risk is switched off on this Breeze server, for every organization. The person who runs the server can switch it on.'],
+    ['in the settings', 'partner_settings', 'User risk is switched off in the settings that apply to this organization. No settings page has this switch: ask the person who runs your Breeze server to switch it on.'],
+  ])('when it is switched off %s, and says who can switch it on', async (_where, source, words) => {
+    answerWith(() => Promise.resolve(response(scorePayload)), flagsPayload(false, source));
+    render(<UserRiskPage />);
+    expect(await screen.findByTestId('user-risk-disabled')).toHaveTextContent(words);
+    titled();
+    expect(screen.queryByText(/v0|producer/i)).toBeNull();
+  });
+});
+
+describe('UserRiskPage keeps the judgement', () => {
+  const ALICE = scorePayload.data[0]!;
+  const given = (over: Record<string, unknown> = {}) => ({
+    outcome: 'true_positive', score: 86, judgedAt: '2026-06-17T09:30:00.000Z', judgedBy: 'Tess Technician', outdated: false, ...over,
+  });
+  /** `stored` is what the server answers now; a saved judgement replaces it. */
+  const serveJudgement = (first: unknown) => {
+    let stored = first;
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/config/ml-feature-flags')) return Promise.resolve(response(flagsPayload(true)));
+      if (url.includes('/user-risk/evaluation')) return Promise.resolve(response(evaluationPayload));
+      if (url.endsWith('/feedback')) {
+        const body = JSON.parse(String(init!.body));
+        stored = given({ outcome: body.outcome, score: body.score, judgedBy: 'Me Myself' });
+        return Promise.resolve(response({ success: true }));
+      }
+      if (url.includes('/user-risk/scores')) return Promise.resolve(response({ data: [{ ...ALICE, judgement: stored }], pagination: { total: 1 } }));
+      return Promise.resolve(response({ data: { ...detailPayload.data, judgement: stored } }));
+    });
+  };
+  const inList = () => screen.getByTestId(`user-risk-judgement-${ALICE.userId}`);
+  const inDetail = () => screen.findByTestId('user-risk-judgement');
+  const offered = () => screen.queryAllByTestId(/^user-risk-judge-/).map((button) => button.textContent);
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    showToast.mockReset();
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+  });
+
+  it('says in the list and for the person what was judged, for which score, by whom and when', async () => {
+    serveJudgement(given());
+    render(<UserRiskPage />);
+    for (const place of [await inDetail(), inList()]) {
+      expect(place).toHaveTextContent('True positive');
+      expect(place).toHaveTextContent('for score 86');
+      expect(place).toHaveTextContent('by Tess Technician');
+      expect(place).toHaveTextContent(/Jun 17, 2026/);
+      expect(place).not.toHaveTextContent(/older/i);
+    }
+  });
+
+  it('offers only to change a judgement that still holds, and shows the new one', async () => {
+    serveJudgement(given());
+    render(<UserRiskPage />);
+    await inDetail();
+    expect(offered()).toEqual(['Change to: False positive']);
+    fireEvent.click(screen.getByTestId('user-risk-judge-false_positive'));
+    await waitFor(() => expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('by Me Myself'));
+    expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('False positive');
+    expect(inList()).toHaveTextContent('False positive');
+    expect(offered()).toEqual(['Change to: True positive']);
+  });
+
+  it('keeps the keyboard at the judgement when its button goes', async () => {
+    serveJudgement(given());
+    render(<UserRiskPage />);
+    await inDetail();
+    const button = screen.getByTestId('user-risk-judge-false_positive');
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('by Me Myself'));
+    await waitFor(() => expect(screen.getByTestId('user-risk-judgement')).toHaveFocus());
+  });
+
+  it.each([
+    ['is still out', () => new Promise<Response>(() => {})],
+    ['failed', () => Promise.resolve(response({}, false))],
+  ])('shows the saved judgement, never the one before, while the next read %s', async (_how, next) => {
+    signIn('partner', { name: 'Me Myself', canManagePartnerWide: true });
+    serveJudgement(given());
+    render(<UserRiskPage />);
+    await inDetail();
+    const served = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url, init) => (String(url).endsWith('/feedback') ? served(url, init) : next()));
+    fireEvent.click(screen.getByTestId('user-risk-judge-false_positive'));
+    await waitFor(() => expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('False positive · for score 88 · by Me Myself'));
+    expect(inList()).toHaveTextContent('False positive · for score 88 · by Me Myself');
+    expect(offered()).toEqual(['Change to: True positive']);
+  });
+
+  it('leaves the keyboard where the person went meanwhile', async () => {
+    serveJudgement(given());
+    render(<UserRiskPage />);
+    await inDetail();
+    fireEvent.click(screen.getByTestId('user-risk-judge-false_positive'));
+    const box = screen.getByTestId('user-risk-search');
+    box.focus();
+    await waitFor(() => expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('by Me Myself'));
+    expect(box).toHaveFocus();
+  });
+
+  it('marks it as older once the risk has another level, and asks again', async () => {
+    serveJudgement(given({ score: 60, outdated: true }));
+    render(<UserRiskPage />);
+    expect(await inDetail()).toHaveTextContent('Older judgement');
+    expect(screen.getByTestId('user-risk-judgement')).toHaveTextContent('The risk level has changed since. Judge the current score.');
+    expect(inList()).toHaveTextContent('Older judgement');
+    expect(offered()).toEqual(['True positive', 'False positive']);
+  });
+
+  it('says when the name or the score is not known, never a blank', async () => {
+    serveJudgement(given({ judgedBy: null, score: null }));
+    render(<UserRiskPage />);
+    expect(await inDetail()).toHaveTextContent('score not recorded');
+    expect(inList()).toHaveTextContent('by a person whose name cannot be shown here');
+    // For which score it was is not known, so both are offered.
+    expect(offered()).toEqual(['True positive', 'False positive']);
+  });
+
+  it('shows the judgement to a person who may only read, without a button', async () => {
+    signIn('partner', { permissions: [{ resource: 'users', action: 'read' }] });
+    serveJudgement(given({ outdated: true }));
+    render(<UserRiskPage />);
+    expect(await inDetail()).toHaveTextContent('True positive');
+    expect(screen.getByTestId('user-risk-judgement')).not.toHaveTextContent('Judge the current score');
+    expect(offered()).toEqual([]);
+  });
+
+  it.each([['nobody judged', null], ['an older server sends no field', undefined]])('looks as before when %s', async (_why, judgement) => {
+    serveJudgement(judgement);
+    render(<UserRiskPage />);
+    await feedbackButton(/^true positive$/i);
+    expect(offered()).toEqual(['True positive', 'False positive']);
+    expect(screen.queryByTestId('user-risk-judgement')).toBeNull();
+    expect(screen.queryByTestId(`user-risk-judgement-${ALICE.userId}`)).toBeNull();
   });
 });

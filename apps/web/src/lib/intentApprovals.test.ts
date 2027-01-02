@@ -1192,6 +1192,6 @@ describe('decideIntentApproval — critical re-auth password (#13133)', () => {
     expect(rejection).toBeInstanceOf(ActionError);
     const toasted = showToast.mock.calls[0][0] as { message: string };
     expect(toasted.message).not.toBe('reauth_required');
-    expect(toasted.message).toMatch(/Approvals/);
+    expect(toasted.message).toMatch(/Action approvals/);
   });
 });

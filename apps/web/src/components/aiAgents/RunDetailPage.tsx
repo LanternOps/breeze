@@ -18,7 +18,7 @@ import { EntityLink } from '../shared/EntityLink';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import ReadFailed from '../shared/ReadFailed';
 import { RecordFacts, RecordPage, type RecordFact, type RecordHeaderSpec, type RecordStatus } from '../shared/record';
-import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { DeviceCell } from '../shared/list';
 import { reportRunHref } from '../reports/series/listModel';
 import { RunTrigger } from './RunTrigger';
@@ -1319,30 +1319,36 @@ function NarrativeDeliverySummary({
 function ExposureBudgetCard({ orgId, kind, t }: { orgId: string; kind: string; t: (key: string, opts?: Record<string, unknown>) => string }) {
   const [budget, setBudget] = useState<ExposureBudgetDto | null>(null);
   const [loading, setLoading] = useState(true);
+  /** The server's 404: no active agent policy. Any other failure says nothing about one. */
   const [unavailable, setUnavailable] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       setUnavailable(false);
+      setError(null);
+      setBudget(null);
       try {
         const params = new URLSearchParams({ orgId, kind });
         const response = await fetchWithAuth(`/ai/agents/exposure-budget?${params.toString()}`);
         if (cancelled) return;
-        if (!response.ok) {
+        if (response.status === 404) {
           setUnavailable(true);
+          return;
+        }
+        if (!response.ok) {
+          setError(loadErrorFromStatus(response.status));
           return;
         }
         const body = (await response.json()) as { data?: ExposureBudgetDto };
         if (cancelled) return;
-        if (!body.data) {
-          setUnavailable(true);
-          return;
-        }
+        if (!body.data) throw new Error('GET /ai/agents/exposure-budget returned no budget');
         setBudget(body.data);
-      } catch {
-        if (!cancelled) setUnavailable(true);
+      } catch (err) {
+        if (!cancelled) setError(loadErrorFromThrown(err));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -1350,7 +1356,7 @@ function ExposureBudgetCard({ orgId, kind, t }: { orgId: string; kind: string; t
     return () => {
       cancelled = true;
     };
-  }, [orgId, kind]);
+  }, [orgId, kind, attempt]);
 
   // UI critique finding #5: a readout of "0 of 0 devices" is not a fact worth
   // a card — the org has no recorded exposure and no allowance in the window,
@@ -1362,6 +1368,7 @@ function ExposureBudgetCard({ orgId, kind, t }: { orgId: string; kind: string; t
 
   return (
     <div data-testid="run-detail-budget-card" className="rounded-lg border bg-card p-4">
+      <StateRegion label={t('aiAgentsPage.runs.detail.budget.title')}>
       {/* Sibling to the other top-level sections (sweep/narrative/trace/
           ledger/intents all use h2) — was h3, which produced an h1 → h3 → h2
           document-outline gap (critique finding #5). */}
@@ -1377,6 +1384,18 @@ function ExposureBudgetCard({ orgId, kind, t }: { orgId: string; kind: string; t
         <p className="mt-2 text-sm text-muted-foreground" data-testid="run-detail-budget-unavailable">
           {t('aiAgentsPage.runs.detail.budget.unavailable')}
         </p>
+      )}
+
+      {!loading && error && (
+        <div className="mt-2">
+          <LoadErrorState
+            error={error}
+            title={t('aiAgentsPage.runs.detail.budget.loadFailed')}
+            onRetry={() => setAttempt((n) => n + 1)}
+            size="sm"
+            testId="run-detail-budget-error"
+          />
+        </div>
       )}
 
       {!loading && !unavailable && budget && (
@@ -1398,6 +1417,7 @@ function ExposureBudgetCard({ orgId, kind, t }: { orgId: string; kind: string; t
           )}
         </div>
       )}
+      </StateRegion>
     </div>
   );
 }

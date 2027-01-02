@@ -4,7 +4,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { NetworkAssetRowActions, assetNameWithAddress } from './NetworkAssetRowActions';
+import { NetworkAssetRowActions } from './NetworkAssetRowActions';
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 import { navigateTo } from '@/lib/navigation';
@@ -42,14 +42,6 @@ beforeEach(() => {
     if (init?.method) return Promise.resolve(res({ success: true }));
     if (url === '/discovery/assets/a1') return Promise.resolve(res({ data: RECORD }));
     return Promise.resolve(res({ data: [{ id: 'dev-1', hostname: 'pc-1', status: 'online' }] }));
-  });
-});
-
-describe('assetNameWithAddress', () => {
-  it('puts the address after the name, once', () => {
-    expect(assetNameWithAddress(ASSET)).toBe('core-sw-01 (10.0.0.2)');
-    expect(assetNameWithAddress({ name: '10.0.0.2', ipAddress: '10.0.0.2' })).toBe('10.0.0.2');
-    expect(assetNameWithAddress({ name: 'Status page', ipAddress: null })).toBe('Status page');
   });
 });
 
@@ -236,30 +228,18 @@ describe('NetworkAssetRowActions', () => {
     const onChanged = vi.fn();
     const { rerender } = render(<NetworkAssetRowActions asset={ASSET} snmp={{ configured: true, isActive: true }} onChanged={onChanged} />);
     await openMenu();
+    expect(screen.queryByRole('menuitem', { name: /disable/i })).toBeNull();
     await userEvent.click(screen.getByTestId('network-row-pause-a1'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     rerender(<NetworkAssetRowActions asset={ASSET} snmp={{ configured: true, isActive: false }} onChanged={onChanged} />);
     await openMenu();
-    expect(screen.queryByTestId('network-row-disable-a1')).toBeNull();
     await userEvent.click(screen.getByTestId('network-row-resume-a1'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     expect(writes()).toEqual([
       ['PATCH', '/monitoring/assets/a1/snmp', JSON.stringify({ isActive: false })],
       ['PATCH', '/monitoring/assets/a1/snmp', JSON.stringify({ isActive: true })],
     ]);
-  });
-
-  it('asks before it disables SNMP monitoring, and the question names the asset with its address', async () => {
-    const onChanged = vi.fn();
-    render(<NetworkAssetRowActions asset={ASSET} snmp={{ configured: true, isActive: true }} onChanged={onChanged} />);
-    await openMenu();
-    await userEvent.click(screen.getByTestId('network-row-disable-a1'));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('core-sw-01 (10.0.0.2)');
-    expect(writes()).toEqual([]);
-    await userEvent.click(screen.getByTestId('network-row-disable-confirm'));
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-    expect(writes()).toEqual([['PATCH', '/monitoring/assets/a1/snmp', JSON.stringify({ isActive: false })]]);
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it.each([
@@ -272,7 +252,7 @@ describe('NetworkAssetRowActions', () => {
     expect(itemIds().filter((id) => /approve|dismiss/.test(id!))).toEqual(expected.map((a) => `network-row-${a}-a1`));
   });
 
-  const CHANGES = ['pause', 'disable', 'approve', 'dismiss'];
+  const CHANGES = ['pause', 'approve', 'dismiss'];
   it.each([
     ['may only read', [READ], [], false],
     ['has permissions that are not loaded yet', undefined, [], false],

@@ -214,6 +214,10 @@ const problemText = (problem: RuleProblem): string => {
       return i18n.t(
         "policies:configurationPolicies.featureTabs.complianceTab.ruleNumberRequired",
       );
+    case "script":
+      return i18n.t(
+        "policies:configurationPolicies.featureTabs.complianceTab.ruleScriptRequired",
+      );
     default:
       return i18n.t(
         "policies:configurationPolicies.featureTabs.complianceTab.ruleValueRequired",
@@ -254,16 +258,6 @@ function StoredScriptName({ scriptId }: { scriptId: string }) {
   );
 }
 const osTypes = ["windows", "macos", "linux", "any"];
-function buildDefaultRemediation(ruleType: RuleType): RemediationAction {
-  switch (ruleType) {
-    case "prohibited_software":
-    case "registry_check":
-    case "config_check":
-      return { type: "script", scriptId: "" };
-    default:
-      return { type: "none" };
-  }
-}
 function loadItems(
   existingLink: FeatureTabProps["existingLink"],
 ): ComplianceItem[] {
@@ -363,8 +357,8 @@ export default function ComplianceTab({
           },
         )
       : undefined;
-  // A rule without what it is checked against fails on every device, so it is
-  // not saved. The marks go as soon as the fields are filled in.
+  // A rule without what it is checked against fails on every device, and a
+  // remedy without a script never runs, so neither is saved. The marks go as soon as the fields are filled in.
   const [showRuleProblems, setShowRuleProblems] = useState(false);
   const firstIncompleteItem = items.findIndex((item) =>
     item.rules.some(isIncomplete),
@@ -455,7 +449,7 @@ export default function ComplianceTab({
               softwareName: "",
               softwareVersion: "",
               versionOperator: "gte",
-              remediation: buildDefaultRemediation(ruleType),
+              remediation: { type: "none" },
             },
           ],
         };
@@ -542,7 +536,7 @@ export default function ComplianceTab({
       rules: [
         {
           ...defaultItem.rules[0],
-          remediation: buildDefaultRemediation(ruleType),
+          remediation: { type: "none" },
         },
       ],
     };
@@ -806,18 +800,6 @@ export default function ComplianceTab({
                                         minimumFreeGb(rule) === null
                                       )
                                         patch.minGb = DEFAULT_MIN_GB;
-                                      const cur = rule.remediation;
-                                      const hasConcreteSelection =
-                                        (cur?.type === "script" &&
-                                          "scriptId" in cur &&
-                                          cur.scriptId) ||
-                                        (cur?.type === "software_deploy" &&
-                                          "catalogId" in cur &&
-                                          cur.catalogId);
-                                      if (!hasConcreteSelection) {
-                                        patch.remediation =
-                                          buildDefaultRemediation(newType);
-                                      }
                                       updateRule(index, ri, patch);
                                     }}
                                     className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
@@ -1282,6 +1264,7 @@ export default function ComplianceTab({
                                         checked={
                                           rule.remediation?.type === "script"
                                         }
+                                        aria-describedby={problems.remediation && `${fieldId("remediation")}-problem`}
                                         onChange={() =>
                                           updateRemediation(index, ri, {
                                             type: "script",
@@ -1330,6 +1313,7 @@ export default function ComplianceTab({
                                           </span>
                                           <button
                                             type="button"
+                                            aria-describedby={problems.remediation && `${fieldId("remediation")}-problem`}
                                             onClick={() =>
                                               setScriptPickerRule({
                                                 itemIndex: index,
@@ -1358,6 +1342,7 @@ export default function ComplianceTab({
                                       ) : (
                                         <button
                                           type="button"
+                                          aria-describedby={problems.remediation && `${fieldId("remediation")}-problem`}
                                           onClick={() =>
                                             setScriptPickerRule({
                                               itemIndex: index,
@@ -1371,6 +1356,21 @@ export default function ComplianceTab({
                                           )}
                                         </button>
                                       )}
+                                      <FieldProblem id={fieldId("remediation")} problem={problems.remediation} />
+                                      {/* What triggerConfigPolicyRemediation in the API asks for. */}
+                                      <p
+                                        data-testid="compliance-script-condition"
+                                        className="mt-2 text-xs text-muted-foreground"
+                                      >
+                                        {i18n.t(
+                                          "policies:configurationPolicies.featureTabs.complianceTab.scriptRunsOnlyIf",
+                                          {
+                                            enforce: i18n.t(
+                                              "policies:configurationPolicies.featureTabs.complianceTab.enforce",
+                                            ),
+                                          },
+                                        )}
+                                      </p>
                                     </div>
                                   )}
 

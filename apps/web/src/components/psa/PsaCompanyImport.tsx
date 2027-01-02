@@ -7,6 +7,7 @@ import OrgImportPreviewTable, {
   type AnnotatedRow,
   type OrgImportSummary
 } from '../organizations/OrgImportPreviewTable';
+import { importOutcome } from '../organizations/importOutcome';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -155,18 +156,19 @@ export default function PsaCompanyImport({ connection, onClose, onImported, onUn
         onUnauthorized
       });
       // Outcome copy is shared with the CSV importer — same summary shape.
-      const parts = [t('settings:bulkOrgImport.summary.imported', { count: s.imported.length })];
+      const outcome = importOutcome(s);
+      const parts: string[] = [];
+      if (outcome !== 'nothing') parts.push(t('settings:bulkOrgImport.summary.imported', { count: s.imported.length }));
       if (s.updated.length) parts.push(t('settings:bulkOrgImport.summary.updated', { count: s.updated.length }));
       if (s.skipped.length) parts.push(t('settings:bulkOrgImport.summary.skipped', { count: s.skipped.length }));
       if (s.errors.length) parts.push(t('settings:bulkOrgImport.summary.failed', { count: s.errors.length }));
-      const message = parts.join(', ');
-      if (s.imported.length === 0 && s.updated.length === 0 && s.errors.length > 0) {
-        showToast({ type: 'error', message: t('settings:bulkOrgImport.summary.allFailed', { summary: message }) });
-      } else if (s.errors.length > 0) {
-        showToast({ type: 'warning', message: `${message}.` });
-      } else {
-        showToast({ type: 'success', message: `${message}.` });
-      }
+      const counts = parts.join(', ');
+      const message = outcome !== 'nothing'
+        ? `${counts}.`
+        : counts
+          ? t('settings:bulkOrgImport.summary.nothingImported', { summary: counts })
+          : t('settings:bulkOrgImport.summary.nothingImportedEmpty');
+      showToast({ type: outcome === 'all' ? 'success' : 'warning', message });
       setFailures(s.errors);
       setLastSummary(message);
       setPreviewRows(null);
@@ -174,7 +176,7 @@ export default function PsaCompanyImport({ connection, onClose, onImported, onUn
       // must not outlive it.
       setMeta(null);
       setSelected(new Set());
-      if (s.imported.length > 0 || s.updated.length > 0) onImported?.();
+      if (outcome !== 'nothing') onImported?.();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -365,7 +367,7 @@ export default function PsaCompanyImport({ connection, onClose, onImported, onUn
 
         {lastSummary && !previewRows && (
           <p className="mt-4 text-sm text-muted-foreground" data-testid="psa-company-import-summary">
-            {lastSummary}.
+            {lastSummary}
           </p>
         )}
 

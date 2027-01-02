@@ -168,7 +168,7 @@ describe('the columns of each page', () => {
         await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
         return ids;
       };
-      expect(await items('p-ok')).toEqual(['open', 'web-ui', 'settings', 'pause', 'disable']);
+      expect(await items('p-ok')).toEqual(['open', 'web-ui', 'settings', 'pause']);
       expect(await items('p-paused')).toEqual(['open', 'web-ui', 'settings', 'resume']);
       expect(await items('p-new')).toEqual(['open', 'web-ui', 'settings']);
     });
@@ -380,7 +380,7 @@ describe('a row', () => {
     expect(menu('a2')).toEqual(['open', 'web-ui', 'settings', 'resume', 'approve', 'dismiss']);
     await close();
     // The ports were not checked: the button finds out on a press.
-    expect(menu('a3')).toEqual(['open', 'web-ui', 'settings', 'pause', 'disable', 'approve']);
+    expect(menu('a3')).toEqual(['open', 'web-ui', 'settings', 'pause', 'approve']);
   });
 
   it('opens the page\'s quick view with the row', async () => {
@@ -392,14 +392,11 @@ describe('a row', () => {
     expect(onViewDetails).toHaveBeenCalledWith(ASSETS[1]);
   });
 
-  it('names its organization in the checkbox, the menu and the question, with all of them', async () => {
+  it('names its organization in the checkbox and the menu, with all of them', async () => {
     show('', { orgId: null });
     await table();
     expect(inRow('a1').getByRole('checkbox', { name: 'Select Asset 1, Contoso' })).toBeInTheDocument();
     expect(inRow('a1').getByRole('button', { name: 'Actions for Asset 1, Contoso' })).toBeInTheDocument();
-    menu('a1');
-    fireEvent.click(screen.getByTestId('network-row-disable-a1'));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Asset 1, Contoso (10.0.0.1)');
   });
 
   it('an action that worked, and a re-read that did not: the list says that it is old, and Retry reads it', async () => {

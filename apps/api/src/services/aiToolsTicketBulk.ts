@@ -1,22 +1,33 @@
 /**
  * `manage_tickets` `bulk_update` (full-control W06, #6776, W06-D3/D4).
  *
- * Mirrors `POST /tickets/bulk` (routes/tickets/bulk.ts): assign / status with the
- * per-id taxonomy `{updated, skipped, failed}` + `skippedReasons`, the request-
- * level assignee pre-validation, and `resolved` refused (resolving needs a
- * per-ticket note). Differences, all stricter or additive:
- *  - **No bulk delete** (the triage excludes it; the enum has no such value).
- *  - **`priority`** runs the same per-ticket path as `manage_tickets update_fields`
- *    (`updateTicketFields`). The route also has `category` and `type`; this tool does not.
+ * Mirrors `POST /tickets/bulk` (routes/tickets/bulk.ts): assign / status / priority
+ * with the per-id taxonomy `{updated, skipped, failed}` + `skippedReasons`, the
+ * request-level assignee pre-validation, and `resolved` refused (resolving needs a
+ * per-ticket note). The same three rules hold for the tickets of one call:
+ *  - **Each ticket in its own savepoint**, the lookup too: a statement that fails
+ *    for one ticket takes only that ticket back (`failed`), with its outbox rows
+ *    and after-commit work. So a caller must hold a DB context.
+ *  - **One fixed order**: by id in lower case, each once. `total` counts those ids.
+ *  - **Unchanged is not updated**: a ticket that has the status or the priority
+ *    already is `skipped` as `UNCHANGED` and not written. A custom status of the
+ *    same kind is replaced, and assigning the person who is assigned already is
+ *    written again, both as the route does it.
+ * Differences (no others in what is changed; the route also writes one audit row for
+ * the whole batch, on top of the one for each ticket):
+ *  - **No bulk delete** (the triage excludes it; the enum has no such value), and no
+ *    `category` or `type`.
  *  - **Single organization** (quorum QW4): the tier-2 class needs "single-org",
  *    so a batch whose accessible tickets span organizations is refused whole,
- *    before any write.
+ *    before any write. So every ticket is looked up before the first write, and
+ *    again when its turn comes.
  *  - **At most MAX_BULK_TICKETS (50) ids** (the route allows 100).
  *
  * This module takes the scope check and the actor as arguments so it can live
  * beside aiToolsTicketing (which imports it) without an import cycle.
  */
 import { z } from 'zod';
+import { withDbTransactionAndItsCommitWork } from '../db';
 import { ticketPrioritySchema, ticketStatusSchema } from '@breeze/shared';
 import {
   assignTicket,
@@ -68,7 +79,7 @@ export interface BulkDeps {
   actor: TicketActor;
   auth: { scope: string; partnerId: string | null };
   /** The caller's org + site + exact-device scope check; null = out of scope or missing. */
-  findTicket: (id: string) => Promise<{ id: string; orgId: string } | null | undefined>;
+  findTicket: (id: string) => Promise<{ orgId: string; priority: string } | null | undefined>;
 }
 
 export async function bulkUpdateTickets(input: Record<string, unknown>, deps: BulkDeps): Promise<string> {
@@ -76,7 +87,9 @@ export async function bulkUpdateTickets(input: Record<string, unknown>, deps: Bu
   if (!ids.success) {
     return jsonError(`ticketIds must be 1-${MAX_BULK_TICKETS} ticket UUIDs`, 'VALIDATION_ERROR');
   }
-  const ticketIds = [...new Set(ids.data.ticketIds)];
+  // By id, each once, as the route: two calls for the same tickets then lock their
+  // rows in the same order, and neither waits for a row of the other in a circle.
+  const ticketIds = [...new Set(ids.data.ticketIds.map((id) => id.toLowerCase()))].sort();
   const op = readOp(input);
   if ('error' in op) return jsonError(op.error, 'VALIDATION_ERROR');
 
@@ -96,31 +109,55 @@ export async function bulkUpdateTickets(input: Record<string, unknown>, deps: Bu
     skippedReasons[reason] = (skippedReasons[reason] ?? 0) + 1;
   };
 
+  const countFailure = (ticketId: string, err: unknown) => {
+    results.failed++;
+    console.error(`[ai bulk_update] Failed ${op.kind} on ticket ${ticketId}:`, err instanceof Error ? err.message : err);
+  };
+
   // Resolve every id through the caller's scope FIRST, so the single-org rule is checked before any write.
-  const accessible: Array<{ id: string; orgId: string }> = [];
+  const accessible: string[] = [];
+  const orgIds = new Set<string>();
   for (const ticketId of ticketIds) {
-    const ticket = await deps.findTicket(ticketId);
-    if (!ticket) countSkip('OUT_OF_SCOPE'); // out-of-scope or missing — indistinguishable by design
-    else accessible.push({ id: ticket.id, orgId: ticket.orgId });
+    try {
+      const ticket = await withDbTransactionAndItsCommitWork(async () => deps.findTicket(ticketId));
+      if (!ticket) {
+        countSkip('OUT_OF_SCOPE'); // out-of-scope or missing — indistinguishable by design
+        continue;
+      }
+      accessible.push(ticketId);
+      orgIds.add(ticket.orgId);
+    } catch (err) {
+      countFailure(ticketId, err);
+    }
   }
-  if (new Set(accessible.map((t) => t.orgId)).size > 1) {
+  if (orgIds.size > 1) {
     return jsonError('bulk_update tickets must all belong to one organization; split the call by organization', 'MULTIPLE_ORGANIZATIONS');
   }
 
-  for (const ticket of accessible) {
+  for (const ticketId of accessible) {
     try {
-      if (op.kind === 'assign') await assignTicket(ticket.id, op.assigneeId, deps.actor);
-      else if (op.kind === 'status') await changeTicketStatus(ticket.id, { status: op.status }, {}, deps.actor);
-      else await updateTicketFields(ticket.id, { priority: op.priority }, deps.actor);
-      results.updated++;
+      // The ticket is read again inside its savepoint: an earlier ticket may have
+      // waited for another change, which can have changed or moved this one.
+      const skip = await withDbTransactionAndItsCommitWork(async (): Promise<string | null> => {
+        const ticket = await deps.findTicket(ticketId);
+        if (!ticket) return 'OUT_OF_SCOPE';
+        if (!orgIds.has(ticket.orgId)) return 'CONCURRENT_MODIFICATION'; // moved: no longer the batch's organization
+        if (op.kind === 'priority' && ticket.priority === op.priority) return 'UNCHANGED';
+        if (op.kind === 'assign') await assignTicket(ticketId, op.assigneeId, deps.actor);
+        // Refused with UNCHANGED when there is nothing to write.
+        else if (op.kind === 'status') await changeTicketStatus(ticketId, { status: op.status }, { refuseUnchanged: true }, deps.actor);
+        else await updateTicketFields(ticketId, { priority: op.priority }, deps.actor);
+        return null;
+      });
+      if (skip) countSkip(skip);
+      else results.updated++;
     } catch (err) {
       if (err instanceof TicketMergedError) {
         countSkip(err.code); // a merged tombstone is read-only: a skip, not a failure
       } else if (err instanceof TicketServiceError) {
-        countSkip(err.code ?? 'OTHER'); // FSM-invalid transition, CAS conflict, per-ticket tenant validation
+        countSkip(err.code ?? 'OTHER'); // UNCHANGED, FSM-invalid transition, CAS conflict, per-ticket tenant validation
       } else {
-        results.failed++;
-        console.error(`[ai bulk_update] Failed ${op.kind} on ticket ${ticket.id}:`, err instanceof Error ? err.message : err);
+        countFailure(ticketId, err);
       }
     }
   }

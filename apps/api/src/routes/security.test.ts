@@ -16,6 +16,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
+  organizations: { id: 'organizations.id', name: 'organizations.name' },
   devices: {},
   securityStatus: {},
   securityThreats: {},
@@ -851,6 +852,12 @@ describe('security routes', () => {
         }
       ]);
 
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: '11111111-1111-1111-1111-111111111111', name: 'Acme' }])
+        })
+      } as any);
+
       const res = await app.request('/security/admin-audit?issue=weak_password', {
         method: 'GET',
         headers: { Authorization: 'Bearer token' }
@@ -862,6 +869,7 @@ describe('security routes', () => {
       expect(body.summary.totalDevices).toBe(1);
       expect(body.summary.weakPasswords).toBeGreaterThanOrEqual(1);
       expect(body.data[0].issueTypes).toContain('weak_password');
+      expect(body.data[0]).toMatchObject({ orgId: '11111111-1111-1111-1111-111111111111', orgName: 'Acme' });
     });
   });
 

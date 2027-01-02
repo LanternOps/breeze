@@ -7,11 +7,11 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 Fleet Hygiene turns per-device noise into fleet-wide signal. Instead of raising one alert per device, Breeze groups related device signals into a single **finding** — "CPU spike pattern on 7 devices", "Low reliability: 12 devices below 50" — and lets you fix the whole population with **one remediation run**, tracking the outcome on every device individually.
 
-The findings feed lives on the **AI → Findings** page (`/fleet`), under the fleet stat cards: *"Cross-device patterns worth one action instead of many."*
+The **Fleet Findings** feed is on the **Findings** page (`/fleet`), under the fleet stat cards. In the sidebar, open **AI** and choose **Findings** under **Workers**. The sidebar entry needs the permission to view AI agents (`ai_agents:read`): *"Cross-device patterns worth one action instead of many."*
 
-The feed shows open and acknowledged findings. Use the filter bar to narrow it by finding type, severity or status, and by organization while **All organizations** is selected at the top of the page. The filter is part of the page address, so a copied link opens the same list.
+The feed shows open and acknowledged findings. Use **Add filter** to narrow it by finding type, severity or status, and by organization while **All organizations** is selected at the top of the page. The filter is part of the page address, so a copied link opens the same list.
 
-To dismiss several findings at once, tick them and choose **Dismiss** in the bar above the list. You need the permission to change devices to see the checkboxes. A note is stored on every finding that is dismissed, so it can be given only when the ticked findings belong to one organization. Findings that could not be dismissed stay ticked, and the message says why.
+To dismiss several findings at once, tick them and choose **Dismiss** in the bar above the list. You need the permission to change devices (`devices:write`) to see the checkboxes. You must give a reason, as you do when you dismiss a single finding. It is stored on every finding that is dismissed. When the ticked findings belong to several organizations, do not name one of them in it. Findings that could not be dismissed stay ticked, and the message says why.
 
 Resolved findings are listed on their own, not together with another status, and only the newest 500 are shown.
 
@@ -25,16 +25,16 @@ Breeze currently detects three kinds of systemic defect. The fleet is re-scanned
 |---|---|---|
 | **Metric anomaly** | Open metric anomalies grouped by metric and anomaly type. A single device spiking is not a fleet pattern — a finding opens only when **2 or more devices** show the same anomaly. | Critical when the strongest anomaly is severe; Warning otherwise |
 | **Log correlation** | An active log correlation rule matching across devices; the finding lists the devices the rule flagged. | Inherited from the correlation rule |
-| **Reliability offenders** | One org-wide finding listing every device whose [reliability score](/features/reliability/) has dropped below 50. | Error if any device is below 25; Warning otherwise |
+| **Reliability offenders** | One org-wide finding listing every device whose [reliability score](/features/reliability/) has dropped below 50. Provisional scores (after a [baseline marker](/features/reliability/#baseline-markers)) are not counted. | Error if any device is below 25; Warning otherwise |
 
-Quick Support (ephemeral) devices and decommissioned devices are never counted — they aren't hygiene offenders, and nothing can be remediated on them.
+Quick Support (ephemeral) devices, **Removed** devices, and devices still waiting under **Unassigned Devices** are never counted — they aren't hygiene offenders, and nothing can be remediated on them.
 
 ## Finding Lifecycle
 
 A finding is **Open** when first detected. From there:
 
 - **Acknowledge** — mark it as seen; it stays in the default feed view.
-- **Dismiss** — suppress it (a dismissal note is required when you dismiss from the finding, and optional when you dismiss several at once). Dismissed findings stop updating but remain visible under the *Dismissed* quick filter.
+- **Dismiss** — suppress it (a reason is required, for one finding and for several at once). Dismissed findings stop updating but remain visible under the *Dismissed* quick filter.
 - **Reopen** — return an acknowledged or dismissed finding to Open.
 - **Resolved** — automatic only. When the underlying signal clears (anomalies close, the correlation deactivates, reliability recovers), the finding resolves itself on the next scan. You cannot resolve a finding by hand, and a resolved finding never reopens — if the pattern recurs, a **new** finding is created so each episode keeps its own history.
 
@@ -42,28 +42,28 @@ While a finding is open, each scan keeps it current: devices join and leave the 
 
 ## Remediating a Finding
 
-Remediation requires the device-execute permission and a fresh **MFA check** — it is the one action in this feature that re-prompts for MFA. A fix that runs a saved script also requires the script-execute permission, the same permission running that script directly needs.
+Remediation requires the device-execute permission and a fresh **MFA check** — it is the one action in this feature that re-prompts for MFA. A fix that runs a saved script also requires the script-execute permission, the same permission running that script directly needs. Only open and acknowledged findings can be remediated.
 
 <Steps>
-1. **Open the finding** from the Fleet Findings feed. The drawer shows the summary, evidence, the affected-devices table, and the finding's remediation history.
+1. **Open the finding** from the Fleet Findings feed. The drawer shows the **Summary**, **Evidence**, **Affected devices**, and **Remediation history**.
 
-2. **Click "Remediate across N devices"** and pick one of three fixes:
-   - **Run a script** — choose a script from your library and fill its parameters. Devices whose OS can't run the script are automatically excluded.
+2. **Choose "Remediate across N devices"** ("Remediate on 1 device" for a single one), pick one of three fixes, and choose **Next**:
+   - **Run a script** — choose a script from your library and fill its parameters. Scripts with parameters filled from variables, secrets, or device fields cannot be used here. Devices whose OS can't run the script are automatically excluded.
    - **Restart a service** — restart one named service on every selected device.
    - **Reboot devices** — restarts happen immediately on dispatch; active sessions end and unsaved work is lost.
 
 3. **Choose the targets.** Every affected device is pre-selected; deselect any you want to leave alone.
 
-4. **Confirm.** The run is created and dispatched in the background; the result step lists how many devices were targeted and which were skipped (with reasons), and links to live progress.
+4. **Confirm with "Start remediation".** The run is created and dispatched in the background, and its progress opens. If some devices were skipped, a list with the reasons comes first; choose **View progress** to go on.
 
 5. **Watch the run.** The progress panel refreshes every few seconds, showing each device as Pending → Queued → Succeeded / Failed / Skipped, and the run itself as Queued / Running / Partial / Succeeded / Failed. It stays open when you reload the page, and each run in the finding's remediation history opens it again.
 </Steps>
 
 ### How targets are validated
 
-Targets are re-validated **at dispatch time**, not when you click — so a device that was decommissioned, left the finding, or moved out of your site access between click and dispatch is skipped rather than acted on. Offline devices are skipped, not queued indefinitely. A run times out after 30 minutes; still-pending devices are marked failed with a timeout reason.
+Targets are re-validated **at dispatch time**, not when you click — so a device that was removed, left the finding, or moved out of your site access between click and dispatch is skipped rather than acted on. Offline devices are skipped, not queued indefinitely. A run times out after 30 minutes; still-pending devices are marked failed with a timeout reason.
 
-Skip reasons you may see per device: *Site not accessible to you*, *No longer affected by this finding*, *Device is decommissioned*, *Timed out after 30 minutes*, *Never dispatched — queueing failed*, or `unreachable` (the device was not online at dispatch time).
+Skip reasons you may see per device: *Site not accessible to you*, *No longer affected by this finding*, *Device is removed*, *Device is in a maintenance window* (script fixes only), *Timed out after 30 minutes*, *Never dispatched — queueing failed*, *Not sent in time — start it again if it is still needed* (reboots must be sent within 10 minutes), or `unreachable` (the device was not online at dispatch time).
 
 Every remediation run — and every acknowledge/dismiss/reopen — is recorded in the [audit log](/reference/audit-logs/).
 
@@ -71,8 +71,8 @@ Every remediation run — and every acknowledge/dismiss/reopen — is recorded i
 
 - **Findings are per-organization.** Partner-scope users see findings across all their organizations in one feed (each row shows its organization); filtering by organization narrows the view. There is no cross-org merging — the "all orgs" view is a union.
 - **Site-restricted technicians** see only findings with at least one device in their sites, with device counts computed from their in-scope devices; findings entirely outside their scope are hidden.
-- Viewing findings requires device-read permission; acknowledging/dismissing requires device-write; remediation requires device-execute plus MFA, and script-execute as well when the fix runs a script.
+- Viewing findings requires `devices:read`; acknowledging, dismissing, and reopening require `devices:write`; remediation requires `devices:execute` plus MFA, and `scripts:execute` as well when the fix runs a script.
 
 <Aside type="note">
-Fleet findings can be disabled per organization via the organization's fleet settings (they are enabled by default). The AI assistant can also read the findings feed through its `get_fleet_findings` tool.
+Fleet findings are enabled by default. Detection can be turned off for one organization through the API only, by setting `settings.fleet.findings.enabled` to `false` on the organization; the console has no switch for it. Send the organization's whole `settings` object, because the update replaces it. The AI assistant can read the findings feed through its `get_fleet_findings` tool, and acknowledge, dismiss, or reopen findings through `manage_fleet_findings`.
 </Aside>

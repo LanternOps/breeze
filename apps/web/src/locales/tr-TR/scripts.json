@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Bu çalıştırma, iş ortağı hesabınızdaki tüm kuruluşlar için geçerlidir. İptal etmesi için tam yetkili bir iş ortağı yöneticisinden isteyin veya bunun yerine kendi cihazlarınızdaki tek tek yürütmeleri durdurun.",
       "confirmCancelRunTitle": "Bu çalıştırma iptal edilsin mi?",
       "confirmCancelRunMessage": "Breeze, bu çalıştırmanın hâlâ beklediği her komut dosyası yürütmesini durduracak. Zaten devam etmekte olan işlemler durdurulmadan önce tamamlanabilir.",
+      "cancelRunDone": "Çalıştırma iptal edildi.",
       "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
-      "cancelRunSuccess_one": "İptal edildi — {{count}} yürütme durduruldu.",
-      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu.",
       "loadMore": "Daha fazla yükle"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "İşi sil",
       "message": "“{{name}}” silinsin mi? Bu işlem geri alınamaz."
+    },
+    "runDialog": {
+      "title": "İşi çalıştır",
+      "message": "“{{name}}” şimdi çalıştırılsın mı? İş hemen başlar.",
+      "confirm": "Şimdi çalıştır",
+      "groups": "Cihaz grupları: {{names}}",
+      "filter": "Filtresiyle eşleşen cihazlar",
+      "conditions_one": "{{count}} koşuluyla eşleşen cihazlar",
+      "conditions_other": "{{count}} koşuluyla eşleşen cihazlar",
+      "unknownTarget": "Bu işte kayıtlı hedef"
     },
     "tabs": {
       "ariaLabel": "İş türleri",
@@ -669,8 +678,8 @@
       "title": "Onay Gerekli",
       "approve": "Onayla",
       "reject": "Reddet",
-      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Onaylar sayfasında onaylayın.",
-      "openInApprovals": "Onaylar'da aç"
+      "policyRefused": "Organizasyonunuzun onay politikası bu eylemi onaylamak için daha güçlü bir doğrulama gerektiriyor. Eylem hâlâ bekliyor: Eylem Onayları sayfasında onaylayın.",
+      "openInApprovals": "Eylem Onayları'nda aç"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1209,8 +1218,6 @@
     },
     "bulk": {
       "changeCategory": "Kategoriyi değiştir",
-      "deleteTitle": "Komut dosyalarını sil",
-      "deleteMessage": "Seçili komut dosyaları ({{formatted}}) silinsin mi? Silinemeyen komut dosyaları atlanır ve sonradan belirtilir.",
       "categoryTitle": "Kategoriyi değiştir",
       "categoryMessage": "Seçili komut dosyalarının ({{formatted}}) kategorisini belirleyin.",
       "categoryPlaceholder": "Bir kategori seçin veya yazın",
@@ -1333,9 +1340,6 @@
       "linkForbidden": "Bu bağlantının gerektirdiği izne sahip değilsiniz."
     },
     "toast": {
-      "deleting": "\"{{name}}\" siliniyor...",
-      "deleteCancelled": "Komut dosyasının silinmesi iptal edildi",
-      "deleteTooLate": "Geri almak için çok geç: “{{name}}” zaten siliniyor",
       "deleted": "\"{{name}}\" silindi"
     },
     "loading": "Komut dosyaları yükleniyor...",
@@ -1351,10 +1355,20 @@
       "title": "Henüz komut dosyası yok",
       "description": "Filonuzdaki görevleri otomatikleştirmek için ilk komut dosyanızı oluşturun."
     },
-    "deleteDialog": {
-      "title": "Komut Dosyasını Sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "Bu işlem geri alınamaz."
+    "deletion": {
+      "title_one": "Komut dosyasını sil",
+      "title_other": "{{formatted}} komut dosyasını sil",
+      "question_one": "“{{name}}” silinsin mi?",
+      "question_other": "Bu {{formatted}} komut dosyası silinsin mi?",
+      "consequence_one": "Onu kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 5 saniye boyunca geri alabilirsiniz.",
+      "consequence_other": "Onları kullanan işler ve akışlar artık çalıştıramaz. Onayladıktan sonra 5 saniye boyunca geri alabilirsiniz.",
+      "skipped": "Silinemeyen komut dosyaları atlanır ve ardından adlarıyla bildirilir.",
+      "waiting_one": "“{{name}}” siliniyor…",
+      "waiting_other": "{{formatted}} komut dosyası siliniyor…",
+      "undone_one": "“{{name}}” silinmedi.",
+      "undone_other": "{{formatted}} komut dosyası silinmedi.",
+      "tooLate_one": "Geri almak için çok geç: “{{name}}” zaten siliniyor.",
+      "tooLate_other": "Geri almak için çok geç: {{formatted}} komut dosyası zaten siliniyor."
     },
     "library": {
       "target": "İçe aktarma hedefi",
@@ -1499,7 +1513,7 @@
     "noDevices": "Görebildiğiniz hedef cihaz yok.",
     "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
     "deviceUnnamed": "Adı olmayan cihaz",
-    "reviewInApprovals": "Onaylar’da incele",
+    "reviewInApprovals": "Eylem Onayları’nda incele",
     "status": {
       "proposed": "İnceleme bekliyor",
       "scan_rejected": "Güvenlik taramasında reddedildi",

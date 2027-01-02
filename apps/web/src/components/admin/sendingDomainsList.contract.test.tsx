@@ -42,7 +42,7 @@ describe('the page of the sending domains', () => {
 
   it('shows six facts of a domain in this order', async () => {
     render(<SendingDomainsAdmin />);
-    expect(await adminRow('mail.beta.test')).toHaveTextContent(/Beta IT.*mail\.beta\.test.*suspended \(abuse_auto\).*1,000.*9\.00%.*4/);
+    expect(await adminRow('mail.beta.test')).toHaveTextContent(/Beta IT.*mail\.beta\.test.*suspended \(automatically, after a deliverability problem\).*1,000.*9\.00%.*4/);
     expect(columnNames()).toEqual(['Partner', 'Domain', 'Status', '7-day messages', 'Bounce rate', 'Complaints']);
   });
 

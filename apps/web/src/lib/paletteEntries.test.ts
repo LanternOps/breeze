@@ -35,6 +35,7 @@ function declared(file: string, name: string): string {
 const PAGE_TAB_KEYS: Readonly<Record<string, readonly string[]>> = {
   '/devices/unassigned': /DEPLOY_KEYS_TAB\b[^\n]*'deploy-keys'/.test(source('components/devices/UnassignedDevicesPage.tsx')) ? ['deploy-keys'] : [],
   '/contracts': source('components/contracts/ContractsTabs.tsx').includes("'currency-mismatches'") ? ['currency-mismatches'] : [],
+  '/agreements/signed': quoted(declared('components/agreements/SignedAgreementsPage.tsx', 'STATUS_VIEWS')),
   '/patches': PATCHES_TABS,
   '/software': /\btab: "deployments"/.test(source('components/software/SoftwareCatalog.tsx')) ? ['deployments'] : [],
   '/monitoring': MONITORING_TABS,
@@ -67,8 +68,8 @@ const RECORD_TAB_KEYS: Readonly<Record<string, readonly string[]>> = {
 };
 
 const routeOf = (href: string) => href.split(/[?#]/)[0]!;
-/** Pages that write their tab as `#tab=` or `?tab=`; all others as `#<tab>`. */
-const TAB_FORM: Readonly<Record<string, string>> = { '/contracts': '#tab=', '/operator': '#tab=', '/admin/system': '?tab=' };
+/** Pages that write their tab as `#tab=`, `#status=` or `?tab=`; all others as `#<tab>`. */
+const TAB_FORM: Readonly<Record<string, string>> = { '/agreements/signed': '#status=', '/contracts': '#tab=', '/operator': '#tab=', '/admin/system': '?tab=' };
 function tabOf(href: string): string | undefined {
   const rest = href.slice(routeOf(href).length);
   const form = TAB_FORM[routeOf(href)] ?? '#';
@@ -113,7 +114,9 @@ function problems(entry: PaletteEntry): string[] {
   while (above && !listedAt(above)) above = above.slice(0, above.lastIndexOf('/'));
   const owner = above ? listedAt(above) : undefined;
   if (hasGate(owner) && !hasGate(entry) && !hasGate(parent)) found.push(`${entry.href}: ${above} has a gate, the entry has none`);
-  if (route.startsWith('/admin/') && !entry.gate.platformAdminOnly && !parent?.gate.platformAdminOnly) {
+  // Approve and Deny of a quarantined device ask for devices:write, not for a platform admin.
+  const ownGate = route === '/admin/quarantined' && entry.gate.requiredPermission?.resource === 'devices' && entry.gate.requiredPermission.action === 'write';
+  if (route.startsWith('/admin/') && !ownGate && !entry.gate.platformAdminOnly && !parent?.gate.platformAdminOnly) {
     found.push(`${entry.href}: a platform admin page without that gate`);
   }
   const feature = /isFeatureVisibleForPage\('(\w+)'/.exec(page)?.[1];
@@ -145,6 +148,7 @@ describe('every address the palette can open', () => {
     ['a page behind a feature flag', { href: '/devices/compare', parent: '/devices', gate: {} }, 'behind device_compare'],
     ['a page whose area has a gate', { href: '/reports/new', gate: {} }, 'has a gate'],
     ['a platform admin page', { href: '/admin/trust-queue', gate: {} }, 'platform admin'],
+    ['the quarantined devices for everybody', { href: '/admin/quarantined', gate: { requiredPermission: { resource: 'devices', action: 'read' } } }, 'platform admin'],
     ['an old address', { href: '/alerts/rules', parent: '/alerts', gate: {} }, 'only redirects'],
   ])('is refused for %s', (_what, entry, problem) => {
     expect(problems(entry).join('\n')).toContain(problem);
@@ -156,7 +160,9 @@ describe('every address the palette can open', () => {
     const LEFT_OUT = [
       '/patches#compliance', '/monitoring#assets', '/discovery#assets', '/cis-hardening#compliance', '/dns-security#overview',
       '/pam#overview', '/sensitive-data#dashboard', '/audit-baselines#dashboard', '/backup#overview', '/ai-risk#guardrails',
-      '/operator#tab=tasks', '/settings/billing#defaults',
+      '/operator#tab=tasks', '/settings/billing#defaults', '/agreements/signed#status=signed',
+      // Nothing is left to do there; the notice about a declined agreement opens it.
+      '/agreements/signed#status=closed',
       // The page itself lists it only once agents report into it.
       ...(patchOutcomesReleased() ? [] : ['/patches#missing-apps']),
       // Groups of the tabs that are offered.

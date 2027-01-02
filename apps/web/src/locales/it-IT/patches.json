@@ -56,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "Nessun dispositivo trovato.",
+    "counted": {
+      "ring": "Qui contano solo le patch approvate proprio per questo anello di aggiornamento. Le patch approvate per tutti gli anelli, o solo dalle regole dell’anello, non contano, quindi a un dispositivo che mostra «{{ok}}» possono ancora mancarne alcune.",
+      "allRings": "Qui conta ogni patch in sospeso, approvata o no. Un’approvazione per un qualsiasi anello di aggiornamento o per tutti gli anelli conta come approvata; quella data solo dalle regole di un anello no."
+    },
     "errors": {
       "summary": "Impossibile caricare i totali di tutti i dispositivi."
     },
@@ -328,13 +332,12 @@
       "deferredUndated": "Rimandata finché qualcuno non decide"
     },
     "actions": {
-      "deploy": "Distribuisci",
+      "chooseDevices": "Scegli i dispositivi da aggiornare",
       "review": "Rivedi",
       "unapprove": "Revoca approvazione",
       "details": "Dettagli",
       "approveCount": "Approva {{count}}",
       "declineCount": "Rifiuta {{count}}",
-      "deployCount": "Distribuisci {{count}}",
       "clearSelection": "Cancella selezione",
       "tryAgain": "Riprova",
       "change": "Modifica"

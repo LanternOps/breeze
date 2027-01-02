@@ -142,6 +142,14 @@ describe('a network asset that cannot be shown', () => {
     expect(screen.queryByText('This network asset was not found')).toBeNull();
   });
 
+  it('tells a person who may only read that the asset is pending, and offers no decision', async () => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'read' }] } as never });
+    open('', { approvalStatus: 'pending' });
+    await ready();
+    expect(screen.getByTestId('network-detail-approval-banner')).toHaveTextContent('Pending approval: not in Devices & Assets yet.');
+    for (const id of ['approve', 'dismiss']) expect(screen.queryByTestId(`network-detail-${id}`)).toBeNull();
+  });
+
   it('a refresh that failed keeps the page and says so, until one succeeds', async () => {
     open('', { approvalStatus: 'pending' });
     await ready();

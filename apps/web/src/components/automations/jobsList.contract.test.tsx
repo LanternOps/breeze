@@ -28,7 +28,7 @@ vi.mock('./AutomationRunHistory', () => ({
 import AutomationsPage from './AutomationsPage';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
-import { isOff, jobAction, jobRow, jobsAddress, jobsPerson, jobSwitch, listsJob } from './jobsListTestKit';
+import { isOff, jobAction, jobRow, jobSwitch, jobsAddress, jobsPerson, listsJob, runJob } from './jobsListTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const json = (payload: unknown, status = 200): Response =>
@@ -70,7 +70,7 @@ describe('Jobs: the requests', () => {
 
   it('"Run now" starts the job', async () => {
     render(<AutomationsPage />);
-    fireEvent.click(jobAction(await jobRow('Nightly cleanup'), 'run')!);
+    await runJob(await jobRow('Nightly cleanup'));
     await waitFor(() => expect(requests()).toContain('POST /automations/j-1/trigger'));
   });
 

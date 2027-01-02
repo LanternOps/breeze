@@ -54,7 +54,7 @@
     },
     "nextAction": {
       "label": "Next action",
-      "approveInInbox": "Approve in Approvals",
+      "approveInInbox": "Approve in Action approvals",
       "answerQuestion": "Answer a question",
       "waitingForDevice": "Waiting for device",
       "waitingForMaintenanceWindow": "Waiting for maintenance window",
@@ -243,6 +243,7 @@
   "startRecipe": {
     "title": "Offboard a person",
     "close": "Close",
+    "notAllowed": "Your role does not allow you to start this recipe.",
     "unnamedContact": "Contact without a name",
     "unnamedSite": "Site without a name",
     "person": {
@@ -539,7 +540,7 @@
     "availableTo": "Temporary password available to {{name}} until {{date}}",
     "availableToNoDate": "Temporary password available to {{name}}",
     "askTo": "Ask {{name}} to share the temporary password — only they can reveal it",
-    "reveal": "Reveal it in the AI activity feed (Approvals)",
+    "reveal": "Reveal it in AI governance, Approvals",
     "revealed": "Temporary password already revealed",
     "expired": "Temporary password expired without being revealed",
     "expiredRecovery": "Reset the password. Do not create a second account.",
@@ -549,6 +550,6 @@
     "theApprover": "the person who approved the account creation",
     "whoReveals": "Only the person who approved the account creation can reveal a temporary password, once — not the technician who started this task. Hand it over in person or by phone.",
     "noRevealer": "Breeze found nobody who can reveal this temporary password.",
-    "revealNeedsFeedAccess": "Only you can reveal it, in the AI activity feed (Approvals), but your role cannot open that page. Ask an administrator for AI session audit access."
+    "revealNeedsFeedAccess": "Only you can reveal it, in AI governance, Approvals, but your role cannot open that page. Ask an administrator for AI session audit access."
   }
 }

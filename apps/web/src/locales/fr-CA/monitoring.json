@@ -50,7 +50,7 @@
       "deleteConfirm": "Supprimer {{formatted}} moniteurs? Leurs règles d'alerte et automatisations de réponse sont aussi supprimées.",
       "deleteConfirm_one": "Supprimer {{formatted}} moniteur? Sa règle d'alerte et son automatisation de réponse sont aussi supprimées.",
       "deleteConfirm_other": "Supprimer {{formatted}} moniteurs? Leurs règles d'alerte et automatisations de réponse sont aussi supprimées.",
-      "disableTitle_one": "Désactiver ce moniteur?",
+      "disableTitle_one": "Désactiver le moniteur {{name}}?",
       "disableTitle_other": "Désactiver {{formatted}} moniteurs?",
       "disableMessage": "Un moniteur désactivé ne déclenche aucune alerte tant qu'il n'est pas réactivé.",
       "attached_one": "{{formatted}} d'entre eux est rattaché à des politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques.",
@@ -66,6 +66,7 @@
     },
     "attachedOne_one": "Il est rattaché à {{formatted}} politique de configuration : ses alertes s'arrêtent sur les appareils de cette politique.",
     "attachedOne_other": "Il est rattaché à {{formatted}} politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques.",
+    "attachedUnknown": "Impossible de vérifier à combien de politiques de configuration il est rattaché : ses alertes s'arrêtent sur les appareils de chacune d'elles.",
     "readOnly": "Vous n’avez pas l’autorisation de modifier les moniteurs.",
     "attachedOne": "Il est rattaché à {{formatted}} politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques."
   },
@@ -284,8 +285,7 @@
     },
     "load": {
       "notFound": "Ce moniteur est introuvable. Il a peut-être été supprimé.",
-      "noAccess": "Vous n’avez pas accès à ce moniteur.",
-      "reloadFailed": "Impossible de recharger le moniteur. Vos modifications sont toujours dans le formulaire."
+      "noAccess": "Vous n’avez pas accès à ce moniteur."
     },
     "pickers": {
       "scriptsFailed": "Impossible de charger les scripts.",

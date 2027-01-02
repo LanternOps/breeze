@@ -80,8 +80,6 @@
     "incidents": "Réponse de sécurité",
     "dashboard": "Tableau de bord",
     "integrations": "Intégrations",
-    "integrationsPsa": "Intégrations PSA",
-    "integrationsWebhooks": "Webhooks",
     "login": "Se connecter",
     "logs": "Journaux",
     "monitoring": "Réseau",
@@ -163,8 +161,8 @@
     "settingsWebhooks": "Webhooks",
     "setup": "Configuration initiale",
     "software": "Bibliothèque de logiciels",
-    "softwareInventory": "Logiciels",
-    "softwarePolicies": "Logiciels",
+    "softwareInventory": "Inventaire logiciel",
+    "softwarePolicies": "Politiques logicielles",
     "ticketsDetail": "Ticket",
     "tickets": "Tickets",
     "ticketsNew": "Créer un ticket",
@@ -364,6 +362,10 @@
     "search": {
       "label": "Rechercher des paramètres",
       "placeholder": "Rechercher des paramètres…"
+    },
+    "tabs": {
+      "heading": "À l’intérieur de ces pages",
+      "onPage": "Sur la page {{page}}"
     },
     "noResults": "Aucun paramètre ne correspond à votre recherche.",
     "noResultsAi": "Aucun paramètre d’IA ne correspond à votre recherche.",

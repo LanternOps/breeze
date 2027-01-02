@@ -51,13 +51,7 @@ type InviteFormValues = {
 
 export default function UsersPage() {
   const { t } = useTranslation('settings');
-  // #6111 — session idle timeout lives on the Security tab of the partner
-  // (partner scope) or organization (org scope) settings page.
   const jwt = useJwtClaims();
-  const securityHref =
-    jwt.status === 'resolved' && jwt.claims.scope === 'organization'
-      ? '/settings/organization#security'
-      : '/settings/partner#security';
   // GET /users lists by the session's scope, never by the selected customer.
   const listOwner =
     jwt.status === 'resolved' && (jwt.claims.scope === 'partner' || jwt.claims.scope === 'organization')
@@ -448,13 +442,20 @@ export default function UsersPage() {
         description={
           <>
             {t('usersPage.description')}{' '}
-            <a
-              href={securityHref}
-              className="text-sm underline underline-offset-2 hover:text-foreground"
-              data-testid="users-session-timeout-pointer"
-            >
-              {t('usersPage.sessionTimeoutPointer')}
-            </a>
+            {/* #6111 — the session idle timeout is a setting of the partner. The
+                server gives the settings of an organization to its partner only,
+                so a person of one organization gets no link. */}
+            {jwt.status !== 'resolved' ? null : jwt.claims.scope === 'organization' ? (
+              t('usersPage.sessionTimeoutByPartner')
+            ) : (
+              <a
+                href="/settings/partner#security"
+                className="text-sm underline underline-offset-2 hover:text-foreground"
+                data-testid="users-session-timeout-pointer"
+              >
+                {t('usersPage.sessionTimeoutPointer')}
+              </a>
+            )}
           </>
         }
       />

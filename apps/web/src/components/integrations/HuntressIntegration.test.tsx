@@ -192,9 +192,10 @@ describe("HuntressIntegration", () => {
     expect(screen.getByText("Organization mapping")).toBeInTheDocument();
     expect(screen.getByText("Acme Huntress")).toBeInTheDocument();
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/integration");
-    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status");
+    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status", { orgIdOverride: null });
     expect(fetchWithAuthMock).toHaveBeenCalledWith(
       "/huntress/incidents?limit=5",
+      { orgIdOverride: null },
     );
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/organizations");
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/orgs/organizations?page=1&limit=100", undefined);
@@ -245,7 +246,8 @@ describe("HuntressIntegration", () => {
       expect(screen.getByText("Sync status")).toBeInTheDocument(),
     );
     expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/integration");
-    expect(fetchWithAuthMock).toHaveBeenCalledWith("/huntress/status");
+    // That route answers the partner only.
+    expect(fetchWithAuthMock.mock.calls.map(([url]) => url)).not.toContain("/huntress/status");
     expect(fetchWithAuthMock).toHaveBeenCalledWith(
       "/huntress/incidents?limit=5",
     );
@@ -427,22 +429,13 @@ describe("HuntressIntegration", () => {
   });
 
   it("warns when live status fails to load instead of rendering an all-clear", async () => {
-    getJwtClaimsMock.mockReturnValue(orgClaims);
-    fetchWithAuthMock.mockImplementation(async (url) => {
-      if (url === "/huntress/integration")
-        return makeResponse({ data: existingIntegration });
-      if (url === "/huntress/status")
-        return makeResponse({ error: "upstream error" }, false, 502);
-      if (url === "/huntress/incidents?limit=5")
-        return makeResponse({ data: [] });
-      return makeResponse({}, false, 404);
-    });
+    mockPartnerLoad({ integration: existingIntegration, statusOk: false });
 
     render(<HuntressIntegration />);
 
     await waitFor(() =>
       expect(
-        screen.getByText(/Live Huntress status could not be fully loaded/),
+        screen.getByText(/The numbers and incidents of Huntress could not be loaded/),
       ).toBeInTheDocument(),
     );
   });
@@ -775,6 +768,7 @@ describe("HuntressIntegration", () => {
     render(<HuntressIntegration />);
     const unmapButton = await screen.findByRole("button", { name: /Unmap/ });
     fireEvent.click(unmapButton);
+    fireEvent.click(await screen.findByTestId("huntress-org-move-confirm"));
 
     await waitFor(() =>
       expect(

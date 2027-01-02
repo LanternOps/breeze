@@ -74,7 +74,7 @@ The rail, from the top:
 | Section | What it shows |
 |---|---|
 | Identity and grant controls | Wisp's name, its state ("Active" with the scope, or a live "Checking ..." line while an assessment runs; on the thread page, a note when what Wisp is checking now could not be read), and the grant controls: refresh, settings, turn off, the spend meter, and pause and resume. |
-| **Needs your attention** | Open and snoozed concerns for your grant, approvals first and then by severity, with a count of items waiting for your approval. Each concern names its organization, and links to it and to the ticket, device, alert, site, quote, invoice or contract it is about, where your role lets you open that. Snooze, dismiss and give feedback exactly as on the thread page. Approvals open in the Approvals page. |
+| **Needs your attention** | Open and snoozed concerns for your grant, approvals first and then by severity, with a count of items waiting for your approval. Each concern names its organization, and links to it and to the ticket, device, alert, site, quote, invoice or contract it is about, where your role lets you open that. Snooze, dismiss and give feedback exactly as on the thread page. Approvals open in the Action approvals page. |
 | **Workers** | Up to five recent specialist runs, or how many recent activities were searched when none of them is a specialist run, with **All runs** linking to the full list. |
 | **Linked items** | Pinned records, subjects of open concerns, and recent records Wisp worked on; see [Working set](#working-set). |
 | **Activity** | A timeline of what Wisp did. It starts collapsed; select **Show** to expand it. |
@@ -155,7 +155,7 @@ A grant can be **paused** rather than ended. You can pause and resume it yoursel
 |---|---|---|
 | Reads anything you may see. Drafts ticket replies. Nudges you. Opens a ticket from an alert that an existing rule already turns into a ticket. Re-runs a check. Runs an enabled sweep, or an on-demand assessment you ask for in chat. Stages work in a sandbox. | Sends anything to a client contact. Closes or reassigns tickets. Applies or edits a configuration policy. Runs a script on a device. Changes alert thresholds. Anything billing. Anything that grants access. | Acts outside the authority of the person it works for. Lets a sub-agent exceed that authority. |
 
-"Asks first" means an approval card in the Approvals inbox, on web and mobile. At the default level, Ask first, approving is a decision by a person and Wisp cannot approve for itself. A higher level, not yet available to customers, covers one narrow kind of fix; see [How far Wisp may go](#how-far-wisp-may-go).
+"Asks first" means an approval card in the Action approvals inbox, on web and mobile. At the default level, Ask first, approving is a decision by a person and Wisp cannot approve for itself. A higher level, not yet available to customers, covers one narrow kind of fix; see [How far Wisp may go](#how-far-wisp-may-go).
 
 ### Unattended reads
 
@@ -225,7 +225,7 @@ These apply at every level that can act:
 ### What you see
 
 - **Concern card.** The card reads from the one proposal record: "Wisp would do this (not sent)", "Wisp proposes", "Wisp did this on its own under your policy", with "It held", "It did not hold: the problem came back" or "Breeze could not tell whether it held". A restart that was not sent says so, for example "Wisp did not restart" the service with the reason, or "Wisp could not confirm whether this restart ran".
-- **Approvals.** A card can reach the Approvals inbox and then be handled by policy. It then shows as a read-only entry: "Handled by Wisp under your policy, in progress."
+- **Approvals.** A card can reach the Action approvals inbox and then be handled by policy. It then shows as a read-only entry: "Handled by Wisp under your policy, in progress."
 - **After-action post.** Each action Wisp takes on its own is recorded in the audit log, and posted to the Wisp thread while your grant is active. The post says the action was initiated by policy, and names the grant, the level and the outcome. A policy decision is never shown as a person's approval. The morning brief says how many times Wisp acted without asking.
 - **Trust report.** The **What Wisp proposed** section of the AI impact page counts, per organization, how many fixes were proposed, not sent, approved by a person, approved by policy, denied, done, failed, held and did not hold. It also lists **Paused fixes**, where you acknowledge failures, and shows promotion progress. Read it before you let Wisp do more.
 

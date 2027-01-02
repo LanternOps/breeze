@@ -92,9 +92,11 @@ import MaturityBadge from '../shared/MaturityBadge';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
 import { pollWhileVisible } from '../../lib/pollWhileVisible';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
+import NavCountLink, { COUNTED_ALERTS_HREF, COUNTED_TICKETS_HREF } from './NavCountLink';
 import { useNavCounts } from './useNavCounts';
 import { useNavPins } from './useNavPins';
 import { tabbableNodes } from '../shared/tabbable';
@@ -339,6 +341,9 @@ export const navSections: NavSection[] = [
       // Parked devices waiting for assignment — full partner admins only; the
       // pre-assignment routes also require devices:write and organizations:write.
       { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresHoldingArea: true, requiredPermission: { resource: 'devices', action: 'write' } },
+      // Approve and Deny ask for devices:write, the list for devices:read; each
+      // shows a person the devices of their own organizations and sites.
+      { name: 'Quarantined Devices', labelKey: 'nav.quarantinedDevices', href: '/admin/quarantined', icon: Ban, requiredPermission: { resource: 'devices', action: 'write' }, alsoRequiredPermissions: [{ resource: 'devices', action: 'read' }] },
       // The Network page: assets, SNMP templates and check results;
       // checks are authored under Alerts → Monitors (W05e).
       { name: 'Network', labelKey: 'nav.networkMonitor', href: '/monitoring', icon: Activity, requiredPermission: { resource: 'devices', action: 'read' } },
@@ -498,7 +503,6 @@ export const navSections: NavSection[] = [
     icon: ShieldEllipsis,
     items: [
       { name: 'Deletion Requests', labelKey: 'nav.deletionRequests', href: '/admin/account-deletion-requests', icon: UserX, badgeKind: 'deletion-requests', platformAdminOnly: true },
-      { name: 'Quarantined Devices', labelKey: 'nav.quarantinedDevices', href: '/admin/quarantined', icon: Ban, platformAdminOnly: true },
       { name: 'Third-Party Catalog', labelKey: 'nav.thirdPartyCatalog', href: '/admin/third-party-catalog', icon: Boxes, platformAdminOnly: true },
       { name: 'LLM Provider Catalog', labelKey: 'nav.llmProviderCatalog', href: '/admin/llm-provider-catalog', icon: Cpu, platformAdminOnly: true },
       { name: 'AI Models', labelKey: 'nav.aiModels', href: '/admin/ai-models', icon: Sparkles, platformAdminOnly: true },
@@ -1258,12 +1262,17 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     const isActive = item.href === activeHref;
     // The pinned link carries the highlight of a page that is in both places.
     const isFilled = isActive && !(placement === 'section' && activeIsPinned);
-    const linkHref = navItemHref(item, flowsEnabled);
     const labels = surface === 'sidebar' ? showLabels : true;
     const { count: badgeCount, label: badgeLabel, unknown: countFailed } = badgeOf(item.badgeKind);
     const showBadge = badgeCount !== undefined && badgeCount > 0;
     // Work that is there anyway, not a decision someone waits for: no color, no dot.
     const isQuietBadge = item.badgeKind === 'alerts' || item.badgeKind === 'tickets';
+    const shownCount = badgeCount !== undefined && badgeCount > 99 ? '99+' : String(badgeCount);
+    const linkHref = item.badgeKind === 'alerts' && showBadge ? COUNTED_ALERTS_HREF : navItemHref(item, flowsEnabled);
+    // The word opens the whole queue, the number the person's own tickets. The
+    // icon rail and the phone menu have no room for a second target.
+    const ownCountLink = item.badgeKind === 'tickets' && surface === 'sidebar';
+    const showCountLink = ownCountLink && labels && showBadge;
     const label = item.labelKey ? t(/* i18n-dynamic */ item.labelKey, { defaultValue: item.name }) : item.name;
     // #10135 (Review Focus 1): Wisp is never hidden and never plain chat — when
     // the server has it off the entry stays, locked, with the reason. The link
@@ -1295,7 +1304,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           if (text && text.scrollWidth > text.clientWidth) event.currentTarget.title = label;
           else event.currentTarget.removeAttribute('title');
         } : undefined}
-        onClick={surface === 'mobile' ? () => closeMobileMenu() : undefined}
+        onClick={(event) => {
+          // On the open page the address alone changes: no swap closes the tablet's menu.
+          if (claimSamePageHashClick(event, linkHref)) setPeek(false);
+          if (surface === 'mobile') closeMobileMenu();
+        }}
         data-nav-row={placement === 'section' ? 'page' : 'main'}
         className={cn(
           'relative flex min-w-0 flex-1 items-center gap-3 rounded-md text-[13px]/5 transition-colors',
@@ -1314,6 +1327,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           // Pages inside an area line up under its name; only areas and daily
           // pages carry an icon.
           placement === 'section' && surface !== 'flyout' && 'pl-11',
+          showCountLink && 'pr-11',
           isFilled
             ? 'bg-primary text-primary-foreground focus-visible:outline-primary-foreground'
             : isActive
@@ -1352,7 +1366,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             <MaturityBadge feature={item.feature} variant="nav" iconRail={!labels} />
           </span>
         )}
-        {labels && showBadge && (
+        {labels && showBadge && !showCountLink && (
           <span
             className={cn(
               'inline-flex h-5 min-w-5 items-center justify-center text-xs tabular-nums',
@@ -1364,7 +1378,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             aria-label={badgeLabel}
             title={isQuietBadge ? badgeLabel : undefined}
           >
-            {badgeCount > 99 ? '99+' : badgeCount}
+            {shownCount}
           </span>
         )}
         {countFailed && (
@@ -1393,6 +1407,15 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         )}
       </a>
     );
+    // Also without a number: the row's link must not lose the focus when one comes.
+    if (ownCountLink) {
+      return (
+        <div key={item.name} className="relative flex">
+          {link}
+          {showCountLink && <NavCountLink href={COUNTED_TICKETS_HREF} label={badgeLabel ?? ''} shown={shownCount} filled={isFilled} onSamePage={() => setPeek(false)} />}
+        </div>
+      );
+    }
     if (!canPin) return link;
     return (
       <div key={item.name} className="group/nav relative flex">

@@ -7,8 +7,10 @@ import {
   type EndpointMessageSeverity,
   type EndpointMessageTargets,
 } from '@breeze/shared';
+import { useDiscardGuard } from '@/components/settings/useDiscardGuard';
 import { Dialog } from '@/components/shared/Dialog';
 import { showToast } from '@/components/shared/Toast';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import {
   deviceMessagingCapability,
@@ -19,6 +21,7 @@ import {
   type EndpointMessageSendResponse,
 } from '@/lib/endpointMessages';
 import MessagePreviewCard from './MessagePreviewCard';
+import { useMessageErrorText } from './useMessageErrorText';
 import { randomUuid } from '@/lib/randomUuid';
 
 export interface MessageTargetDevice {
@@ -80,6 +83,8 @@ function newMessageId(): string {
 
 export default function SendMessageDialog({ open, onClose, targets, devices }: SendMessageDialogProps) {
   const { t } = useTranslation('devices');
+  const errorText = useMessageErrorText();
+  const { can } = usePermissions();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [severity, setSeverity] = useState<EndpointMessageSeverity>('info');
@@ -150,11 +155,19 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
   const canSubmit = trimmedTitle.length > 0 && trimmedBody.length > 0 && issues.length === 0 && !submitting && !messagingOff;
 
   const errorLabel = useCallback(
-    (code: string): string =>
-      // i18n-dynamic: code is a runtime API token
-      t(/* i18n-dynamic */ `endpointMessages.errors.${code}`, { defaultValue: t('endpointMessages.errors.send_failed') }),
-    [t],
+    (code: string): string => errorText(code) ?? t('endpointMessages.errors.send_failed'),
+    [errorText, t],
   );
+
+  const { requestClose, discardDialog } = useDiscardGuard({
+    // Once it is sent, nothing is left to lose.
+    dirty: open && step !== 'result' && (
+      title !== '' || body !== '' || severity !== 'info' || requiresAck
+      || expiry !== String(ENDPOINT_MESSAGE_LIMITS.defaultExpiresInMinutes)
+    ),
+    busy: submitting,
+    onClose,
+  });
 
   const send = async (confirmedCount?: number) => {
     if (!canSubmit && !(step === 'confirm' && !submitting)) return;
@@ -218,243 +231,258 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
   const preview = <MessagePreviewCard title={trimmedTitle} body={trimmedBody} severity={severity} requiresAck={requiresAck} />;
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('endpointMessages.dialogTitle')} maxWidth="4xl" className="flex max-h-[90vh] flex-col p-6">
-      <div data-testid="send-message-dialog" data-step={step} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
-        <h2 className="text-lg font-semibold">{t('endpointMessages.dialogTitle')}</h2>
+    <>
+      <Dialog open={open} onClose={requestClose} title={t('endpointMessages.dialogTitle')} maxWidth="4xl" className="flex max-h-[90vh] flex-col p-6">
+        <div data-testid="send-message-dialog" data-step={step} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+          <h2 className="text-lg font-semibold">{t('endpointMessages.dialogTitle')}</h2>
 
-        {step === 'compose' && messagingOff && (
-          <div
-            data-testid="send-message-unavailable"
-            role="alert"
-            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          >
-            {t('endpointMessages.errors.feature_disabled')}
-          </div>
-        )}
-
-        {step === 'compose' && (
-          <div className="grid gap-6 md:grid-cols-2">
-            <div className="space-y-3">
-              <label className="block text-sm font-medium">
-                {t('endpointMessages.fields.title')}
-                <input
-                  data-testid="send-message-title"
-                  type="text"
-                  value={title}
-                  maxLength={ENDPOINT_MESSAGE_LIMITS.titleMax}
-                  onChange={(e) => edit(setTitle)(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
-                />
-                <span className="text-xs text-muted-foreground">
-                  {title.length} / {ENDPOINT_MESSAGE_LIMITS.titleMax}
-                </span>
-              </label>
-              <label className="block text-sm font-medium">
-                {t('endpointMessages.fields.body')}
-                <textarea
-                  data-testid="send-message-body"
-                  value={body}
-                  rows={6}
-                  maxLength={ENDPOINT_MESSAGE_LIMITS.bodyMax}
-                  onChange={(e) => edit(setBody)(e.target.value)}
-                  className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
-                />
-                <span className="text-xs text-muted-foreground">
-                  {body.length} / {ENDPOINT_MESSAGE_LIMITS.bodyMax}
-                </span>
-              </label>
-              {issues.length > 0 && (
-                <ul data-testid="send-message-issues" className="list-disc pl-5 text-xs text-destructive">
-                  {[...new Set(issues.map(endpointMessageIssueKey))].map((key) => (
-                    // i18n-dynamic: key is a closed union from endpointMessageIssueKey
-                    <li key={key}>{t(/* i18n-dynamic */ `endpointMessages.issues.${key}`)}</li>
-                  ))}
-                </ul>
-              )}
-              <label className="block text-sm font-medium">
-                {t('endpointMessages.fields.severity')}
-                <select
-                  data-testid="send-message-severity"
-                  value={severity}
-                  onChange={(e) => edit(setSeverity)(e.target.value as EndpointMessageSeverity)}
-                  className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
-                >
-                  {ENDPOINT_MESSAGE_SEVERITIES.map((s) => (
-                    <option key={s} value={s}>
-                      {t(/* i18n-dynamic */ `endpointMessages.severity.${s}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  data-testid="send-message-requires-ack"
-                  type="checkbox"
-                  checked={requiresAck}
-                  onChange={(e) => edit(setRequiresAck)(e.target.checked)}
-                />
-                {t('endpointMessages.fields.requiresAck')}
-              </label>
-              <label className="block text-sm font-medium">
-                {t('endpointMessages.fields.expiry')}
-                <select
-                  data-testid="send-message-expiry"
-                  value={expiry}
-                  onChange={(e) => edit(setExpiry)(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
-                >
-                  {EXPIRY_OPTIONS.map((o) => (
-                    <option key={o.key} value={o.value}>
-                      {t(/* i18n-dynamic */ `endpointMessages.expiry.${o.key}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="space-y-3">
-              <p className="text-sm font-medium">{t('endpointMessages.preview.heading')}</p>
-              {preview}
-              {devices && devices.length > 0 && (
-                <div data-testid="send-message-capabilities">
-                  <p className="mb-1 text-sm font-medium">
-                    {t('endpointMessages.recipients', { count: devices.length })}
-                  </p>
-                  <div className="max-h-48 overflow-y-auto rounded-md border">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/50 text-left">
-                        <tr>
-                          <th className="px-2 py-1">{t('endpointMessages.columns.device')}</th>
-                          <th className="px-2 py-1">{t('endpointMessages.columns.delivery')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {devices.map((d) => {
-                          const capability = deviceMessagingCapability(d);
-                          return (
-                            <tr key={d.id} className="border-t">
-                              <td className="px-2 py-1">{d.hostname}</td>
-                              <td
-                                className="px-2 py-1"
-                                data-testid={`send-message-capability-${d.id}`}
-                                data-capability={capability}
-                              >
-                                {t(/* i18n-dynamic */ `endpointMessages.capability.${capability}`)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {step === 'confirm' && (
-          <div data-testid="send-message-confirm" className="space-y-3">
-            <p data-testid="send-message-confirm-count" className="text-sm font-medium">
-              {t('endpointMessages.confirm.text', { count: pendingCount ?? 0 })}
-            </p>
-            <div className="max-w-md">{preview}</div>
-          </div>
-        )}
-
-        {step === 'result' && response && (
-          <div data-testid="send-message-result" className="space-y-3">
-            <p className="text-sm font-medium">{t('endpointMessages.result.summary', { queued, failed })}</p>
-            <ul className="max-h-64 divide-y overflow-y-auto rounded-md border text-sm">
-              {response.results.map((r) => (
-                <li
-                  key={r.deviceId}
-                  data-testid={`send-message-result-${r.deviceId}`}
-                  data-status={r.status}
-                  data-error-code={r.errorCode ?? ''}
-                  className="flex items-center justify-between gap-3 px-3 py-1.5"
-                >
-                  <span className="truncate">{nameFor(r.deviceId)}</span>
-                  <span className={r.status === 'queued' ? 'text-emerald-600' : 'text-destructive'}>
-                    {r.status === 'queued'
-                      ? t('endpointMessages.result.queued')
-                      : r.errorCode
-                        ? errorLabel(r.errorCode)
-                        : t('endpointMessages.result.failed')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {errorCode && (
-          <div
-            data-testid="send-message-error"
-            role="alert"
-            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          >
-            {errorLabel(errorCode)}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2">
-          {step === 'compose' && (
-            <>
-              <button
-                type="button"
-                data-testid="send-message-cancel"
-                onClick={onClose}
-                className="h-10 rounded-md border px-4 text-sm hover:bg-muted"
-              >
-                {t('endpointMessages.actions.cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="send-message-submit"
-                disabled={!canSubmit}
-                onClick={onSubmitCompose}
-                className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-              >
-                {submitting ? t('endpointMessages.actions.sending') : t('endpointMessages.actions.send')}
-              </button>
-            </>
-          )}
-          {step === 'confirm' && (
-            <>
-              <button
-                type="button"
-                data-testid="send-message-confirm-back"
-                onClick={() => setStep('compose')}
-                className="h-10 rounded-md border px-4 text-sm hover:bg-muted"
-              >
-                {t('endpointMessages.actions.back')}
-              </button>
-              <button
-                type="button"
-                data-testid="send-message-confirm-submit"
-                disabled={submitting || pendingCount === null}
-                onClick={() => void send(pendingCount ?? undefined)}
-                className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-              >
-                {submitting
-                  ? t('endpointMessages.actions.sending')
-                  : t('endpointMessages.confirm.send', { count: pendingCount ?? 0 })}
-              </button>
-            </>
-          )}
-          {step === 'result' && (
-            <button
-              type="button"
-              data-testid="send-message-close"
-              onClick={onClose}
-              className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+          {step === 'compose' && messagingOff && (
+            <div
+              data-testid="send-message-unavailable"
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
             >
-              {t('endpointMessages.actions.close')}
-            </button>
+              {t('endpointMessages.errors.feature_disabled')}
+            </div>
           )}
+
+          {step === 'compose' && (
+            <div className="grid gap-6 md:grid-cols-2">
+              <div className="space-y-3">
+                <label className="block text-sm font-medium">
+                  {t('endpointMessages.fields.title')}
+                  <input
+                    data-testid="send-message-title"
+                    type="text"
+                    value={title}
+                    maxLength={ENDPOINT_MESSAGE_LIMITS.titleMax}
+                    onChange={(e) => edit(setTitle)(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    {title.length} / {ENDPOINT_MESSAGE_LIMITS.titleMax}
+                  </span>
+                </label>
+                <label className="block text-sm font-medium">
+                  {t('endpointMessages.fields.body')}
+                  <textarea
+                    data-testid="send-message-body"
+                    value={body}
+                    rows={6}
+                    maxLength={ENDPOINT_MESSAGE_LIMITS.bodyMax}
+                    onChange={(e) => edit(setBody)(e.target.value)}
+                    className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    {body.length} / {ENDPOINT_MESSAGE_LIMITS.bodyMax}
+                  </span>
+                </label>
+                {issues.length > 0 && (
+                  <ul data-testid="send-message-issues" className="list-disc pl-5 text-xs text-destructive">
+                    {[...new Set(issues.map(endpointMessageIssueKey))].map((key) => (
+                      // i18n-dynamic: key is a closed union from endpointMessageIssueKey
+                      <li key={key}>{t(/* i18n-dynamic */ `endpointMessages.issues.${key}`)}</li>
+                    ))}
+                  </ul>
+                )}
+                <label className="block text-sm font-medium">
+                  {t('endpointMessages.fields.severity')}
+                  <select
+                    data-testid="send-message-severity"
+                    value={severity}
+                    onChange={(e) => edit(setSeverity)(e.target.value as EndpointMessageSeverity)}
+                    className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+                  >
+                    {ENDPOINT_MESSAGE_SEVERITIES.map((s) => (
+                      <option key={s} value={s}>
+                        {t(/* i18n-dynamic */ `endpointMessages.severity.${s}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    data-testid="send-message-requires-ack"
+                    type="checkbox"
+                    checked={requiresAck}
+                    onChange={(e) => edit(setRequiresAck)(e.target.checked)}
+                  />
+                  {t('endpointMessages.fields.requiresAck')}
+                </label>
+                <label className="block text-sm font-medium">
+                  {t('endpointMessages.fields.expiry')}
+                  <select
+                    data-testid="send-message-expiry"
+                    value={expiry}
+                    onChange={(e) => edit(setExpiry)(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+                  >
+                    {EXPIRY_OPTIONS.map((o) => (
+                      <option key={o.key} value={o.value}>
+                        {t(/* i18n-dynamic */ `endpointMessages.expiry.${o.key}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="space-y-3">
+                <p className="text-sm font-medium">{t('endpointMessages.preview.heading')}</p>
+                {preview}
+                {devices && devices.length > 0 && (
+                  <div data-testid="send-message-capabilities">
+                    <p className="mb-1 text-sm font-medium">
+                      {t('endpointMessages.recipients', { count: devices.length })}
+                    </p>
+                    <div className="max-h-48 overflow-y-auto rounded-md border">
+                      <table className="w-full text-xs">
+                        <thead className="bg-muted/50 text-left">
+                          <tr>
+                            <th className="px-2 py-1">{t('endpointMessages.columns.device')}</th>
+                            <th className="px-2 py-1">{t('endpointMessages.columns.delivery')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {devices.map((d) => {
+                            const capability = deviceMessagingCapability(d);
+                            return (
+                              <tr key={d.id} className="border-t">
+                                <td className="px-2 py-1">{d.hostname}</td>
+                                <td
+                                  className="px-2 py-1"
+                                  data-testid={`send-message-capability-${d.id}`}
+                                  data-capability={capability}
+                                >
+                                  {t(/* i18n-dynamic */ `endpointMessages.capability.${capability}`)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {step === 'confirm' && (
+            <div data-testid="send-message-confirm" className="space-y-3">
+              <p data-testid="send-message-confirm-count" className="text-sm font-medium">
+                {t('endpointMessages.confirm.text', { count: pendingCount ?? 0 })}
+              </p>
+              <div className="max-w-md">{preview}</div>
+            </div>
+          )}
+
+          {step === 'result' && response && (
+            <div data-testid="send-message-result" className="space-y-3">
+              <p className="text-sm font-medium">{t('endpointMessages.result.summary', { queued, failed })}</p>
+              <ul className="max-h-64 divide-y overflow-y-auto rounded-md border text-sm">
+                {response.results.map((r) => (
+                  <li
+                    key={r.deviceId}
+                    data-testid={`send-message-result-${r.deviceId}`}
+                    data-status={r.status}
+                    data-error-code={r.errorCode ?? ''}
+                    className="flex items-center justify-between gap-3 px-3 py-1.5"
+                  >
+                    <span className="truncate">{nameFor(r.deviceId)}</span>
+                    <span className={r.status === 'queued' ? 'text-emerald-600' : 'text-destructive'}>
+                      {r.status === 'queued'
+                        ? t('endpointMessages.result.queued')
+                        : r.errorCode
+                          ? errorLabel(r.errorCode)
+                          : t('endpointMessages.result.failed')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {errorCode && (
+            <div
+              data-testid="send-message-error"
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {errorLabel(errorCode)}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2">
+            {step === 'compose' && (
+              <>
+                <button
+                  type="button"
+                  data-testid="send-message-cancel"
+                  disabled={submitting}
+                  onClick={requestClose}
+                  className="h-10 rounded-md border px-4 text-sm hover:bg-muted disabled:opacity-50"
+                >
+                  {t('endpointMessages.actions.cancel')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="send-message-submit"
+                  disabled={!canSubmit}
+                  onClick={onSubmitCompose}
+                  className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                >
+                  {submitting ? t('endpointMessages.actions.sending') : t('endpointMessages.actions.send')}
+                </button>
+              </>
+            )}
+            {step === 'confirm' && (
+              <>
+                <button
+                  type="button"
+                  data-testid="send-message-confirm-back"
+                  onClick={() => setStep('compose')}
+                  className="h-10 rounded-md border px-4 text-sm hover:bg-muted"
+                >
+                  {t('endpointMessages.actions.back')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="send-message-confirm-submit"
+                  disabled={submitting || pendingCount === null}
+                  onClick={() => void send(pendingCount ?? undefined)}
+                  className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                >
+                  {submitting
+                    ? t('endpointMessages.actions.sending')
+                    : t('endpointMessages.confirm.send', { count: pendingCount ?? 0 })}
+                </button>
+              </>
+            )}
+            {step === 'result' && (
+              <>
+                {can('endpoint_messages', 'read') && (
+                  <a
+                    href="/endpoint-messages"
+                    data-testid="send-message-history"
+                    className="inline-flex h-10 items-center rounded-md border px-4 text-sm hover:bg-muted"
+                  >
+                    {t('endpointMessages.actions.openHistory')}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  data-testid="send-message-close"
+                  onClick={onClose}
+                  className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+                >
+                  {t('endpointMessages.actions.close')}
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
-    </Dialog>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }

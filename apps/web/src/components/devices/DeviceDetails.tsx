@@ -537,7 +537,7 @@ export default function DeviceDetails({
     },
     {
       id: "eventlog",
-      hashKeys: ["from", "to", "source"],
+      hashKeys: ["from", "to", "source", ...TAB_FILTER_KEYS.eventlog],
       primary: true,
       group: groups.monitoring,
       label: t("deviceDetails.eventLog"),
@@ -687,6 +687,7 @@ export default function DeviceDetails({
     // --- History & Network ---
     {
       id: "activities",
+      hashKeys: TAB_FILTER_KEYS.activities,
       group: groups.history,
       label: t("deviceDetails.activities"),
       icon: <ScrollText className="h-4 w-4" />,
@@ -708,6 +709,7 @@ export default function DeviceDetails({
     },
     {
       id: "change-history",
+      hashKeys: TAB_FILTER_KEYS["change-history"],
       group: groups.history,
       label: t("deviceDetails.changeHistory"),
       icon: <History className="h-4 w-4" />,

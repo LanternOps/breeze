@@ -94,7 +94,7 @@ describe('ServicesManager headings', () => {
         services={[{ name, displayName: name, status: 'Running', startupType: 'Automatic', account: '' }]}
       />,
     );
-    const stop = screen.getByTitle('Cannot Stop Agent');
+    const stop = screen.getByTitle(/can't be stopped from here/);
     expect(stop).toBeDisabled();
     fireEvent.click(stop);
     expect(onStop).not.toHaveBeenCalled();

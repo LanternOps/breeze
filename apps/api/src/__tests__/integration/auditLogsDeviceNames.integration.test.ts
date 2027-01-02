@@ -148,6 +148,38 @@ describe('audit log list: device names, order and pages', () => {
     ))));
   });
 
+  describe('the list names the person and the object as the search does, with their ids', () => {
+    const SEEN = { a: 'in organization A', partner: 'of the whole partner' };
+    type Linked = { id: string; user: unknown; resource: unknown };
+
+    it.each([
+      ['a person of the whole partner', 'partner', false, [SEEN.partner, SEEN.a]],
+      ['a person of one organization', 'organization', false, [SEEN.a]],
+      ['a person limited to one site', 'organization', true, [SEEN.a]],
+    ] as const)('%s', async (_who, scope, siteLimited, seen) => {
+      // A person of organization A: each of the three may read their name.
+      const actor = await createUser({ partnerId: f.partner.id, orgId: f.orgA.id, email: `audit-links-${randomUUID()}@example.com` });
+      const objects = { [SEEN.a]: randomUUID(), [SEEN.partner]: randomUUID() };
+      await getTestDb().insert(auditLogs).values([
+        { orgId: f.orgA.id, partnerId: null, resourceName: SEEN.a, timestamp: new Date(Date.now() - 2 * HOUR) },
+        { orgId: null, partnerId: f.partner.id, resourceName: SEEN.partner, timestamp: new Date(Date.now() - HOUR) },
+      ].map((row) => ({
+        ...row, actorType: 'user' as const, actorId: actor.id, actorEmail: actor.email,
+        action: 'links.test', resourceType: 'ticket', resourceId: objects[row.resourceName], result: 'success' as const,
+      })));
+
+      const get = await reader(scope, f.partner.id, f.orgA.id, siteLimited ? [f.siteA.id] : undefined);
+      const read = async (path: string, key: string) => ((await (await get(path)).json()) as Record<string, Linked[]>)[key]!
+        .map(({ id, user, resource }) => ({ id, user, resource }));
+      const listed = await read('/audit-logs?action=links.test', 'entries');
+      expect(listed).toEqual(await read('/audit-logs/search?q=links.test', 'data'));
+      expect(listed.map(({ user, resource }) => ({ user, resource }))).toEqual(seen.map((name) => ({
+        user: { id: actor.id, name: actor.name, email: actor.email, role: 'user' },
+        resource: { type: 'ticket', id: objects[name], name },
+      })));
+    });
+  });
+
   it('search and export give the same names', async () => {
     const get = await reader('partner', f.partner.id, f.orgA.id);
     const want = sorted([...f.rows.a, ...f.rows.b, ...f.rows.partner]);

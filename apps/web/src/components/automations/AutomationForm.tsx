@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useForm, useFieldArray, Controller, FormProvider, type Resolver } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -141,6 +142,8 @@ type Group = { id: string; name: string };
 
 type AutomationFormProps = {
   onSubmit?: (values: AutomationFormValues) => void | Promise<void>;
+  /** Where Cancel leads: the list as the person left it. */
+  cancelHref?: string;
   /** Told whether the form differs from what it opened with. */
   onChangedChange?: (changed: boolean) => void;
   defaultValues?: Partial<AutomationFormValues>;
@@ -244,6 +247,7 @@ const isOrgBoundCondition = (condition: { type: string; value: string }): boolea
 
 export default function AutomationForm({
   onSubmit,
+  cancelHref = '/jobs',
   onChangedChange,
   defaultValues,
   webhookUrl,
@@ -1113,7 +1117,8 @@ export default function AutomationForm({
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         {/* A link, so that the page's unsaved-edits guard asks about it like about any other. */}
         <a
-          href="/jobs"
+          href={cancelHref}
+          onClick={(event) => claimSamePageHashClick(event)}
           className="flex h-11 w-full items-center justify-center rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted sm:w-auto sm:px-6"
         >
           {t('common:actions.cancel')}

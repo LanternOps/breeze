@@ -1,6 +1,8 @@
 import { AlertTriangle, CheckCircle2, Loader2, Unplug } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ErrorState, StateRegion } from "../shared/states";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import { useUnifiIntegration } from "./unifi/useUnifiIntegration";
 import ConnectionChooser from "./unifi/ConnectionChooser";
@@ -13,6 +15,17 @@ import SyncHistoryCard from "./unifi/SyncHistoryCard";
 import ApiKeysCard from "./unifi/ApiKeysCard";
 
 export default function UnifiIntegration() {
+  const { t } = useTranslation("integrations");
+  // The hook reads once when it is mounted, so Retry mounts it again.
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <StateRegion label={t("unifiIntegration.unifiNetwork")}>
+      <UnifiPanel key={attempt} onRetry={() => setAttempt((n) => n + 1)} />
+    </StateRegion>
+  );
+}
+
+function UnifiPanel({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation("integrations");
   const {
     isOrgScoped,
@@ -81,6 +94,15 @@ export default function UnifiIntegration() {
     handleDisconnect,
   } = useUnifiIntegration();
 
+  // `loadError` also holds what an action answered; only one that is there when
+  // a read ends says that the connection could not be read.
+  const [readFailed, setReadFailed] = useState(false);
+  const [wasLoading, setWasLoading] = useState(loading);
+  if (wasLoading !== loading) {
+    setWasLoading(loading);
+    setReadFailed(!loading && loadError !== null);
+  }
+
   if (isOrgScoped) {
     return (
       <div className="space-y-6" data-testid="unifi-panel">
@@ -95,14 +117,26 @@ export default function UnifiIntegration() {
     );
   }
 
-  if (loading) {
+  if (loading || (!status && !loadError)) {
     return (
       <div
         className="flex items-center gap-2 py-12 text-sm text-muted-foreground"
+        data-state-loading=""
         data-testid="unifi-loading"
       >
         <Loader2 className="h-4 w-4 animate-spin" />{" "}
         {t("unifiIntegration.loadingUniFiStatus")}
+      </div>
+    );
+  }
+
+  // Without a status there is nothing to say about the connection, and one from
+  // before a connect or disconnect may be outdated by it.
+  if (loadError && (!status || readFailed)) {
+    return (
+      <div className="space-y-6" data-testid="unifi-panel">
+        <Header />
+        <ErrorState title={loadError} onRetry={onRetry} testId="unifi-load-error" />
       </div>
     );
   }
@@ -140,7 +174,7 @@ export default function UnifiIntegration() {
             className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600"
             data-testid="unifi-status-disconnected"
           >
-            <Unplug className="h-3.5 w-3.5" /> {t("unifiIntegration.notConnected")}
+            <Unplug className="h-3.5 w-3.5" /> {t("connectionCard.notConnected")}
           </span>
         )}
       </div>

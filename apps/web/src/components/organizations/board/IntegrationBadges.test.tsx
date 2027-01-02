@@ -113,7 +113,7 @@ describe('IntegrationBadges', () => {
   it.each([
     ['quickbooks', '/integrations#quickbooks'],
     ['xero', '/integrations#xero'],
-    ['psa', '/integrations/psa'],
+    ['psa', '/integrations#psa'],
     ['pax8', '/integrations#pax8'],
     ['huntress', '/integrations#huntress'],
     ['sentinelone', '/integrations#sentinelone'],

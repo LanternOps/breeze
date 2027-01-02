@@ -50,11 +50,19 @@ function outcomeOf(scan: ScanRecord, t: TFunction<"security">) {
   };
 }
 
+/** Why it failed: the reason recorded for it, or that the rules of its sweep were changed before it began. */
+function reasonOf(scan: ScanRecord, t: TFunction<"security">) {
+  if (scan.status !== "failed") return null;
+  if (scan.failureReason) return scan.failureReason;
+  return scan.ruleSetErrors?.some(({ code }) => code === "rule_set_changed") ? t("sweeps.panel.rulesChanged") : null;
+}
+
 /** What came of an ended scan. */
 export default function ScanOutcome({ scan }: { scan: ScanRecord }) {
   const { t } = useTranslation("security");
   const outcome = outcomeOf(scan, t);
   const Icon = outcome.icon;
+  const reason = reasonOf(scan, t);
   return (
     <span data-testid={`scan-history-status-${scan.status}`}>
       <span
@@ -65,6 +73,7 @@ export default function ScanOutcome({ scan }: { scan: ScanRecord }) {
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         {outcome.label}
       </span>
+      {reason && <span className="mt-1 block max-w-xs text-xs text-muted-foreground wrap-anywhere" data-testid="scan-failure-reason">{reason}</span>}
     </span>
   );
 }

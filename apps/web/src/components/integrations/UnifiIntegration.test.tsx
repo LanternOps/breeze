@@ -15,7 +15,7 @@ import { showToast } from "../shared/Toast";
 
 vi.mock("../../stores/auth", () => ({
   useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
 }));
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/navigation", () => ({ navigateTo: vi.fn() }));

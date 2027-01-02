@@ -104,7 +104,7 @@ A policy can bundle multiple feature types:
 | **Vulnerability Scanning** | Turns on daily CVE correlation for the scope (off by default) -- see [vulnerability management](/features/vulnerability-management/) |
 | **Event Log Forwarding** | Destination and filters for shipping device event logs to an external store -- see [Event Log Forwarding](/features/event-log-forwarding/) |
 | **Software Policy** | Allowlist/blocklist/audit enforcement evaluated during software inventory scans -- see [Software Policies](/features/software-policies/) |
-| **Sensitive Data Discovery** | Scan schedule and rules for PII, credentials, and other sensitive data on endpoints -- see [Sensitive Data Discovery](/features/sensitive-data/) |
+| **Sensitive Data Discovery** | Detection rules for PII, credentials, and other sensitive data on endpoints. These settings start no scan: scheduled scans run only from the policies on the **Sensitive Data** page -- see [Sensitive Data Discovery](/features/sensitive-data/) |
 | **Peripheral Control** | USB, Bluetooth, and Thunderbolt device allow/block rules -- see [Peripheral Control](/features/peripheral-control/) |
 | **Warranty** | Warning and critical expiry thresholds that raise alerts before a device's warranty lapses -- see [Warranty Tracking](/features/warranty-tracking/) |
 | **Breeze Assist** | Deployment, tray menu options (portal link, **This computer**, **Requests in Assist**, custom links), the **Assistant** switch, the tab that opens first, the first-run notice and branding for the [Breeze Assist](/agents/helper/#assist-policy-settings) app (installed as Breeze Helper) |
@@ -140,7 +140,7 @@ Compliance rules support three enforcement levels:
 |---|---|
 | `monitor` | Report non-compliance only. No alert, no action. |
 | `warn` | Raise a **medium** alert for each non-compliant device. It is delivered like any other alert and resolves itself once the device is compliant again. |
-| `enforce` | Raise a **high** alert and auto-remediate using the linked remediation script. Without a script it behaves like `warn` at high severity. |
+| `enforce` | Raise a **high** alert and auto-remediate with the remediation script of each failed rule, if a job runs that script (see [when the script runs](#when-a-remediation-script-runs)). Otherwise it behaves like `warn` at high severity. |
 
 Compliance alerts always belong to the device's organization, including for partner-wide policies. Changing a rule to `monitor` resolves the alerts it already raised at its next evaluation.
 
@@ -251,9 +251,19 @@ blocked or unconvertible row deliberately.
 | **Rule definition** | The desired-state condition to evaluate |
 | **Enforcement level** | `monitor`, `warn`, or `enforce` |
 | **Check interval** | How often to re-evaluate (minutes) |
-| **Remediation script** | Script to run when `enforce` mode detects non-compliance. Choosing one needs the `scripts:execute` permission and access to that script (see [Automation](#security-monitoring-automation)) |
+| **Remediation script** | Script to run when `enforce` mode detects non-compliance (see [when the script runs](#when-a-remediation-script-runs)). Choosing one needs the `scripts:execute` permission and access to that script (see [Automation](#security-monitoring-automation)) |
 
-A rule's remediation is **None** (it only reports) or **Run Script**. A new software rule starts with **None**. A rule saved earlier with **Deploy Software** keeps that value until you change it, and the form shows it as *Not available yet, only reports*: nothing is installed. A script chosen for another rule of the same set can still run when the set fails. To install missing software, use a [software policy](/features/software-policies/).
+A rule's remediation is **None** (it only reports) or **Run Script**. Every new rule starts with **None**. With **Run Script**, the rules can be saved only once a script is chosen. A rule saved earlier with **Deploy Software** keeps that value until you change it, and the form shows it as *Not available yet, only reports*: nothing is installed. A script chosen for another rule of the same set can still run when the set fails. To install missing software, use a [software policy](/features/software-policies/).
+
+#### When a remediation script runs
+
+A compliance rule does not start its script by itself. It starts a job (**Automations → Jobs**) that already runs the script. All of this must be true:
+
+- The rule set is on `enforce`, and the rule that names the script failed on the device.
+- A job runs the same script, and that job is switched on.
+- The job belongs to the device's organization or to all organizations.
+
+The **whole job** then runs on the device, with every action it has, not only the script. [Flows](/features/flows/) and the **Automation** items of a configuration policy do not count. If no job fits, nothing runs and only the alert is raised.
 
 ### Backup
 
@@ -300,6 +310,8 @@ Saving **Automation** settings that run a script or a command (a **Run script** 
 The same permissions apply when a policy that already carries such settings, its own or its parent's, starts reaching devices it did not reach before: adding a target in **Applies to** (or through the AI assistant or MCP tool), raising a target's priority or widening its role or OS filter, activating the policy, and removing a child policy's own **Automation** or **Compliance Rules** so the parent's apply (**Reset to parent**). Removing a target, deactivating, lowering a priority, narrowing a filter, and anything on a policy that runs no script, command or deployment need nothing extra.
 
 A linked **Software Policy** that uninstalls or installs software by itself needs `devices:execute` and MFA when it is linked, when a policy that carries the link, its own or its parent's, is activated, gets a target, a higher priority, or a wider role or OS filter, and when such a policy is copied or gets a child policy. The same holds when you remove, narrow or deactivate a policy, or remove its link, and such a policy is the next one that applies to the devices. [Remediation Options](/features/software-policies/#remediation-options) says when a software policy does either by itself.
+
+The times of the scheduled scans in **Security** are in the partner's time zone, or in UTC if the partner has set none. For a policy that applies to all organizations they are always in UTC. The time zone of a device's site does not count.
 
 Saving **Security** settings with IOC auto-quarantine turned on needs `devices:execute` and MFA, and scheduled scans quarantine only under a user who still holds that permission; otherwise they run detect-only. See [Auto-quarantine runs under an approving user](/features/security/#auto-quarantine-runs-under-an-approving-user).
 
@@ -455,7 +467,7 @@ The panel always shows the precedence rule: **Most specific wins, per feature: D
 
 An MSP-managed policy assigned at a site, device group or device in an organization also shows on that site's page for users who can see the policy.
 
-To apply one policy to several device groups at once, select the groups on **Fleet → Device Groups** and click **Apply policy**. The groups are added in one change: all of them, or none if one of them already has the policy.
+To apply one policy to several device groups at once, select the groups on **Fleet → Device Groups** and click **Apply configuration policy**. You can choose among the active policies. The groups are added in one change: all of them, or none if one of them already has the policy.
 
 <Aside>
   A device-level assignment always takes precedence over all group, site, organization, and partner assignments, regardless of priority number. An **All organizations** assignment is the broadest scope and is overridden by any more-specific assignment.
@@ -653,7 +665,7 @@ Check all three skipped lists in the response: `missingDeviceIds`, `inaccessible
 
 **Enforcement not remediating**
 
-Enforcement mode must be set to `enforce` and a remediation script must be linked. Without a script, `enforce` falls back to `warn` behaviour.
+The rule set must be on `enforce`, the failed rule must name a remediation script, and a job that is switched on must run that script. See [When a remediation script runs](#when-a-remediation-script-runs). Otherwise `enforce` falls back to `warn` behaviour.
 
 **Feature type conflict between policies at the same level**
 

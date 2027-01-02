@@ -24,7 +24,7 @@ Currently supported EDR vendors:
 | **SentinelOne** | Agents, threats, site mappings | Device isolation, threat actions (kill, quarantine, rollback), manual sync |
 | **Bitdefender GravityZone** (v0.122.1, API only) | Endpoints, detections, company mappings | Connection test, manual sync |
 
-Both integrations are configured once at the **partner** level: with your scope selector set to **All orgs** you provide the vendor's API credentials, map each vendor's organizations/sites to your Breeze organizations, and Breeze syncs agent and threat data on a schedule. The synced data is attributed to the correct customer and matched to your existing Breeze devices. A technician whose access is restricted to specific sites only sees the synced agents and threats for devices in those sites, not the whole organization.
+Both integrations are configured once at the **partner** level: you provide the vendor's API credentials, map each vendor's organizations/sites to your Breeze organizations, and Breeze syncs agent and threat data on a schedule. The synced data is attributed to the correct customer and matched to your existing Breeze devices. A technician whose access is restricted to specific sites only sees the synced agents and threats for devices in those sites, not the whole organization.
 
 ### Auto-Linking: How EDR Agents Map to Breeze Devices
 
@@ -47,7 +47,7 @@ The Huntress integration syncs agent inventory and incident reports from your Hu
 ### Setting Up Huntress
 
 <Steps>
-1. Set your scope selector to **All orgs**, then navigate to **Settings → Integrations**, open the **Security** tab, and select **Huntress**. Huntress is configured once for the whole partner.
+1. Navigate to **Settings → Integrations**, open the **Security** tab, and select **Huntress**. Huntress is configured once for the whole partner.
 2. Provide a **name** for the integration (e.g., "Production Huntress").
 3. Enter your **Huntress API Key** and **API Secret** as shown in the Huntress portal. Paste each value into its own field — do not paste a Base64-encoded combination of the two; Breeze formats the API request automatically. Both values are encrypted at rest using AES before being stored.
 4. Enter your **Deployment Account Key**. This key is found on the Huntress agent-download page in your Huntress portal and is required to enable one-click Huntress deployment from Breeze's **Fleet → Software** catalog.
@@ -57,7 +57,7 @@ The Huntress integration syncs agent inventory and incident reports from your Hu
 </Steps>
 
 <Aside>
-  The Huntress integration is configured at the **partner** level — one Huntress account serves all of your customer organizations. Configure it with your scope selector set to **All orgs**; the connection and credential fields are only available in that view. You then map each Huntress organization to a Breeze organization (see [Organization Mappings](#organization-mappings) below). Organization users can view the agents and incidents for their mapped org but cannot change the connection or mappings.
+  The Huntress integration is configured at the **partner** level — one Huntress account serves all of your customer organizations. The connection and credential fields are shown to partner users, whatever organization the scope selector shows. The **Coverage** card counts all of your organizations. You then map each Huntress organization to a Breeze organization (see [Organization Mappings](#organization-mappings) below). Organization users can view the agents and incidents for their mapped org but cannot change the connection or mappings.
 </Aside>
 
 <Aside>
@@ -70,7 +70,7 @@ Huntress can push event notifications to Breeze in real time via webhooks.
 
 #### Getting the webhook URL and secret from Breeze
 
-You no longer need to hand-build the webhook URL. With your scope set to **All orgs**, open **Settings > Integrations > Security > Huntress**. Once the integration is connected, the **Inbound webhook** section shows:
+You no longer need to hand-build the webhook URL. Open **Settings > Integrations > Security > Huntress**. Once the integration is connected, the **Inbound webhook** section shows:
 
 <Steps>
 1. The exact, region-correct **Webhook URL** to paste into Huntress, with a **Copy** button. The URL includes an `integrationId` query parameter that tells Breeze which partner the events belong to — keep it in the URL.
@@ -118,13 +118,13 @@ If multiple active integrations match the same account and no explicit integrati
 Because the Huntress integration is partner-scoped, Breeze discovers the organizations in your Huntress account during each sync and lets you map each one to a Breeze organization. Mapping an organization attributes its agents and incidents to the correct customer, so organization users only see their own data.
 
 <Steps>
-1. With your scope selector set to **All orgs**, open **Settings > Integrations > Security > Huntress** and find the **Organization mapping** section.
+1. Open **Settings > Integrations > Security > Huntress** and find the **Organization mapping** section.
 2. Review the list of Huntress organizations discovered during sync, each shown with its agent and incident counts.
 3. For each Huntress organization, select the Breeze organization it should map to.
-4. The mapping saves immediately. Agents and incidents from that Huntress organization are attributed to the selected Breeze organization.
+4. A first mapping saves immediately. Agents and incidents from that Huntress organization are attributed to the selected Breeze organization.
 </Steps>
 
-To remove a mapping, clear the selected Breeze organization. Unmapped Huntress organizations remain visible in the partner view, but their agents and incidents are no longer attributed to a specific customer.
+To move a mapping to another Breeze organization, select that one. To remove it, clear the selection or click **Unmap**. Breeze asks first in both cases, names the organizations and says what happens to the agents and incidents it already has. Unmapped Huntress organizations remain visible in the partner view, but their agents and incidents are no longer attributed to a specific customer.
 
 ### Data Model (For Integrators)
 
@@ -196,7 +196,7 @@ The SentinelOne integration provides deeper operational capabilities beyond data
 ### Setting Up SentinelOne
 
 <Steps>
-1. Set your scope selector to **All orgs**, then navigate to **Settings → Integrations**, open the **Security** tab, and select **SentinelOne**. SentinelOne is configured once for the whole partner.
+1. Navigate to **Settings → Integrations**, open the **Security** tab, and select **SentinelOne**. SentinelOne is configured once for the whole partner.
 2. Provide a **name** for the integration.
 3. Enter your **SentinelOne management console URL** (e.g., `https://usea1.sentinelone.net`).
 4. Enter your **SentinelOne API token**. This is encrypted at rest before being stored.
@@ -204,7 +204,7 @@ The SentinelOne integration provides deeper operational capabilities beyond data
 </Steps>
 
 <Aside>
-  The SentinelOne integration is configured at the **partner** level — one SentinelOne tenant serves all of your customer organizations. The connection and credential fields are only available with your scope selector set to **All orgs**. You then map each SentinelOne site to a Breeze organization (see [Site Mappings](#site-mappings) below). Organization users can view the threats and agents for their mapped org but cannot change the connection or mappings.
+  The SentinelOne integration is configured at the **partner** level — one SentinelOne tenant serves all of your customer organizations. The connection and credential fields are shown to partner users, whatever organization the scope selector shows. You then map each SentinelOne site to a Breeze organization (see [Site Mappings](#site-mappings) below). Organization users can view the threats and agents for their mapped org but cannot change the connection or mappings.
 </Aside>
 
 <Aside>
@@ -272,13 +272,13 @@ The following SentinelOne operations require MFA verification before they can be
 SentinelOne organizes agents into "Sites." Breeze lets you map SentinelOne sites to Breeze organizations, enabling multi-tenant EDR management from a single SentinelOne console.
 
 <Steps>
-1. With your scope selector set to **All orgs**, open **Settings > Integrations > Security > SentinelOne** and find the **Site mapping** section.
+1. Open **Settings > Integrations > Security > SentinelOne** and find the **Site mapping** section.
 2. Review the list of discovered SentinelOne sites, each shown with its agent count.
 3. For each SentinelOne site, select the Breeze organization it should map to. Unmapped sites stay quarantined — their agents and threats are not attributed to any customer — until assigned. The next threat sync after you map a site also brings in its older threats.
-4. The mapping saves immediately.
+4. A first mapping saves immediately.
 </Steps>
 
-To remove a mapping, clear the selected Breeze organization.
+To move a mapping to another Breeze organization, select that one. To remove it, clear the selection. Breeze asks first in both cases, names the organizations and says what happens to the agents and threats it already has.
 
 ### Device Isolation
 

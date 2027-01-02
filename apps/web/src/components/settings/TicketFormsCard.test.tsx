@@ -354,23 +354,38 @@ describe('TicketFormsCard', () => {
     });
   });
 
-  it('two-step delete: first click arms, second click fires DELETE', async () => {
+  it('Delete asks with the name of the form, and deletes the one that was asked about', async () => {
+    const deletes = () => fetchMock.mock.calls.filter(([, i]) => i?.method === 'DELETE').map(([u]) => String(u));
+    let refuse = true;
+    const reads = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url === '/ticket-forms' && (!init || !init.method)) return makeJsonResponse({ data: [FORM] });
-      if (url === '/ticket-forms/f-1' && init?.method === 'DELETE') return makeJsonResponse({ success: true });
-      if (url === '/orgs/organizations?page=1&limit=100') return makeJsonResponse({ data: [] });
-      if (url === '/ticket-categories') return makeJsonResponse({ data: [] });
-      return makeJsonResponse({ error: 'unexpected' }, false, 404);
+      if (init?.method !== 'DELETE') return reads(input, init);
+      return refuse ? makeJsonResponse({ error: 'no' }, false, 500) : makeJsonResponse({ success: true });
     });
     render(<TicketFormsCard />);
     await screen.findByTestId('ticket-form-row-f-1');
     fireEvent.click(screen.getByTestId('ticket-form-delete-f-1'));
-    // Not yet deleted — armed.
-    expect(fetchMock.mock.calls.some(([u, i]) => String(u) === '/ticket-forms/f-1' && (i as RequestInit)?.method === 'DELETE')).toBe(false);
+    // A second press of the same button does not answer the question.
     fireEvent.click(screen.getByTestId('ticket-form-delete-f-1'));
-    await waitFor(() => {
-      expect(fetchMock.mock.calls.some(([u, i]) => String(u) === '/ticket-forms/f-1' && (i as RequestInit)?.method === 'DELETE')).toBe(true);
-    });
+    const question = await screen.findByTestId('ticket-form-delete-dialog');
+    expect(question).toHaveTextContent('Onboarding');
+    expect(deletes()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('ticket-form-delete-dialog')).toBeNull());
+    expect(deletes()).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('ticket-form-edit-f-1'));
+    fireEvent.click(screen.getByTestId('ticket-form-delete-f-1'));
+    fireEvent.click(screen.getByTestId('ticket-form-delete-confirm'));
+    // Refused: the question stays for another try, and so does the open form.
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByTestId('ticket-form-delete-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-form-editor')).toBeInTheDocument();
+    refuse = false;
+    await waitFor(() => expect(screen.getByTestId('ticket-form-delete-confirm')).toHaveTextContent('Delete'));
+    fireEvent.click(screen.getByTestId('ticket-form-delete-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('ticket-form-delete-dialog')).toBeNull());
+    expect(deletes()).toEqual(['/ticket-forms/f-1', '/ticket-forms/f-1']);
+    expect(screen.queryByTestId('ticket-form-editor')).toBeNull();
   });
 });

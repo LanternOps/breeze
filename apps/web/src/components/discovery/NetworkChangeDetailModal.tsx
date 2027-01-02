@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { eventTypeConfig, formatDateTime, type NetworkChangeEvent } from './networkTypes';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -6,6 +6,8 @@ import { Dialog } from '../shared/Dialog';
 import { EntityLink } from '../shared/EntityLink';
 import { MissingValue } from '../shared/states';
 import { usePermissions } from '../../lib/permissions';
+import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
+import { typeConfig, type DiscoveredAssetType } from '../networkAssets/assetTypes';
 import NetworkChangeStates from './NetworkChangeStates';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
@@ -68,15 +70,21 @@ export default function NetworkChangeDetailModal({
     (startAtLink ? linkPart : closeButton).current?.focus();
   }, [open, startAtLink, eventId]);
 
-  const selectedDeviceLabel = useMemo(() => {
-    if (!event?.linkedDeviceId) return null;
-    const device = deviceOptions.options.find((option) => option.id === event.linkedDeviceId);
-    return (device?.displayName ?? device?.hostname) || event.linkedDeviceId;
-  }, [deviceOptions.options, event?.linkedDeviceId]);
+  // Read apart from the picker, which follows its search and what is chosen in it,
+  // and which a person who may not link devices does not have.
+  const linkedDevice = useDeviceOptions({
+    orgId: event?.orgId,
+    includeIds: linkedDeviceId ? [linkedDeviceId] : [],
+    limit: 1,
+    enabled: open && linkedDeviceId !== '',
+  }).options.find(({ id }) => id === linkedDeviceId);
 
   if (!event) return null;
 
   const typeInfo = eventTypeConfig[event.eventType];
+  const assetType = event.assetType && Object.hasOwn(typeConfig, event.assetType)
+    ? t(/* i18n-dynamic */ typeConfig[event.assetType as DiscoveredAssetType].labelKey)
+    : event.assetType ?? t('common:states.unknown');
   const canAcknowledgeThisEvent = canAcknowledge && !event.acknowledged;
 
   const handleAcknowledge = async () => {
@@ -168,11 +176,21 @@ export default function NetworkChangeDetailModal({
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.assetType')}</dt>
-                  <dd className="font-medium">{event.assetType ?? t('common:states.unknown')}</dd>
+                  <dd className="font-medium">{assetType}</dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.linkedDevice')}</dt>
-                  <dd className="font-medium">{selectedDeviceLabel ?? t('networkChangeDetailModal.notLinked')}</dd>
+                  <dd className="min-w-0 font-medium">
+                    {linkedDeviceId
+                      ? (
+                        <EntityLink
+                          kind="device"
+                          id={linkedDeviceId}
+                          name={deviceLabelWithHostname(linkedDevice?.displayName, linkedDevice?.hostname, t('networkChangeDetailModal.openDevice'))}
+                        />
+                      )
+                      : t('networkChangeDetailModal.notLinked')}
+                  </dd>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-muted-foreground">{t('networkChangeDetailModal.fields.alert')}</dt>

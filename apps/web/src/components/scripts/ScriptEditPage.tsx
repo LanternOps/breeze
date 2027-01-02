@@ -9,11 +9,11 @@ import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
 import { useAskedLinks } from './useAskedLinks';
 import { followRun } from './followRun';
+import { deleteScriptsAfterUndo, ScriptDeleteDialog } from './deleteScripts';
 import type { ScriptParameter } from './ScriptFormSchema';
 import type { Script } from './ScriptList';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { RecordState } from '../shared/record';
@@ -21,6 +21,7 @@ import { loadErrorFromThrown, readBody, StateRegion, type LoadError } from '../s
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { listAddress, useListAddress } from '@/lib/listAddress';
 import { useJwtClaims } from '@/lib/authScope';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { cloneScript } from '@/lib/api/scripts';
@@ -61,7 +62,8 @@ export default function ScriptEditPage({ scriptId }: ScriptEditPageProps) {
 }
 
 function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
-  const { t } = useTranslation('scripts');
+  const { t } = useTranslation(['scripts', 'common']);
+  const home = useListAddress('scripts');
   // A new script that was changed while it was made stays in the form, and is that script from then on.
   const [created, setCreated] = useState<StoredScript | null>(null);
   const madeRef = useRef<StoredScript | null>(null);
@@ -216,7 +218,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         const canRescope =
           jwtScope === 'partner' && !scriptScope?.isSystem && _availability !== undefined;
         if (canRescope) {
-          const targetOrgId = _availability === 'org' ? (_orgId || undefined) : null;
+          // A new script made without choosing an organization went to the one of the header;
+          // the form does not know that one, and it is no wish to change the owner.
+          const targetOrgId = _availability === 'org' ? (_orgId || scriptScope?.orgId || undefined) : null;
           const scopeUnchanged = (scriptScope?.orgId ?? null) === (targetOrgId ?? null);
           if (!scopeUnchanged) {
             payload = { ...baseValues, availability: _availability, orgId: targetOrgId };
@@ -257,7 +261,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
     if (openedId || created) return;
     if (!made?.id) {
       // Without its id a second Save would make a second script.
-      void navigateTo('/scripts');
+      void navigateTo(listAddress('scripts'));
       return;
     }
     setCreated(made);
@@ -265,7 +269,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
     replaceUrl(`/scripts/${made.id}`);
   };
 
-  const cancel = useDiscardGuard({ dirty, busy: submitting || duplicating, onClose: () => setLeaving({ to: '/scripts' }) });
+  const cancel = useDiscardGuard({ dirty, busy: submitting || duplicating, onClose: () => setLeaving({ to: listAddress('scripts') }) });
   const links = useAskedLinks(dirty, (to, saved) => (saved ? void navigateTo(to) : setLeaving({ to })));
 
   const duplicatingRef = useRef(false);
@@ -358,25 +362,24 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
     return result;
   };
 
-  const handleDelete = async () => {
+  // The time for Undo and the request go on without the page; only what it shows then is its own.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  const handleDelete = () => {
+    setAsksDelete(false);
+    if (!scriptId) return;
     setDeleting(true);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/scripts/${scriptId}`, { method: 'DELETE' }),
-        errorFallback: t('scriptsPage.errors.delete'),
-        successMessage: t('scriptsPage.toast.deleted', { name: storedName }),
-        onUnauthorized: () => void navigateTo('/login', { replace: true }),
-      });
-      setDeleted(true);
-    } catch (err) {
-      handleActionError(err, t('scriptsPage.errors.deleteTryAgain'));
-    } finally {
-      setDeleting(false);
-      setAsksDelete(false);
-    }
+    deleteScriptsAfterUndo([{ id: scriptId, name: storedName ?? '' }], {
+      t,
+      onKept: () => { if (here.current) setDeleting(false); },
+      onDeleted: () => { if (here.current) setDeleted(true); },
+    });
   };
   // Once the form is gone: it would ask about unsaved changes of a script that is no more.
-  useEffect(() => { if (deleted) void navigateTo('/scripts'); }, [deleted]);
+  useEffect(() => { if (deleted) void navigateTo(listAddress('scripts')); }, [deleted]);
 
   usePageItemName(isNew ? undefined : storedName);
 
@@ -388,7 +391,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       <RecordState
         id={scriptId}
         object={t('scriptEditPage.object')}
-        home={{ href: '/scripts', label: t('scriptEditPage.actions.backToScripts') }}
+        home={{ href: home, label: t('scriptEditPage.actions.backToScripts') }}
         copy={{ errorTitle: t('scriptEditPage.errors.fetch') }}
         status={loadState}
         onRetry={refused ? undefined : () => void fetchScript()}
@@ -405,7 +408,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   return (
     <div className="space-y-6" data-testid="script-edit-page" ref={links.root}>
       <Breadcrumbs items={[
-        { label: t('scriptEditPage.breadcrumb.scripts'), href: '/scripts' },
+        { label: t('scriptEditPage.breadcrumb.scripts'), href: home },
         { label: isNew ? t('scriptEditPage.breadcrumb.new') : (storedName || t('scriptEditPage.breadcrumb.edit')) }
       ]} />
       <PageHeader
@@ -419,7 +422,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
               <button
                 type="button"
                 onClick={() => setAsksDelete(true)}
-                disabled={submitting || duplicating}
+                disabled={submitting || duplicating || deleting}
                 data-testid="script-page-delete"
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
               >
@@ -430,7 +433,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
             {can('scripts', 'write') && <button
               type="button"
               onClick={duplicate.requestClose}
-              disabled={submitting || duplicating}
+              disabled={submitting || duplicating || deleting}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Copy className="h-4 w-4" />
@@ -447,7 +450,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
               <button
                 type="button"
                 onClick={() => void handleRun()}
-                disabled={dirty || submitting}
+                disabled={dirty || submitting || deleting}
                 aria-describedby={dirty ? 'script-page-run-unsaved' : undefined}
                 data-testid="script-page-run"
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
@@ -471,8 +474,13 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         // The form takes its defaults when it mounts: a draft gets a form of its own.
         key={draft ? 'draft' : 'form'}
         onSubmit={handleSubmit}
-        // Not where the person is already on the way to another page.
-        onSaved={() => { if (!leaving) void navigateTo(links.take() ?? '/scripts'); }}
+        // Saving leaves the page only for a link that was clicked meanwhile, and not where it is being left already.
+        onSaved={() => {
+          if (leaving) return;
+          const to = links.take();
+          if (to !== null) void navigateTo(to);
+          else goOnWithCreated();
+        }}
         onSavedWithMore={goOnWithCreated}
         onEdit={noteEdit}
         onCancel={cancel.requestClose}
@@ -497,15 +505,11 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       {running && (
         <ScriptExecutionModal script={running} {...runSites} isOpen onClose={() => setRunning(null)} onExecute={handleExecute} />
       )}
-      <ConfirmDialog
-        open={asksDelete}
+      <ScriptDeleteDialog
+        scripts={asksDelete && scriptId ? [{ id: scriptId, name: storedName ?? '' }] : null}
         onClose={() => setAsksDelete(false)}
-        onConfirm={() => void handleDelete()}
-        title={t('scriptsPage.deleteDialog.title')}
-        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${storedName ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
-        confirmLabel={t('common:actions.delete')}
-        isLoading={deleting}
-        confirmTestId="script-page-delete-confirm"
+        onConfirm={handleDelete}
+        testId="script-page-delete"
       />
       {cancel.discardDialog}
       {duplicate.discardDialog}

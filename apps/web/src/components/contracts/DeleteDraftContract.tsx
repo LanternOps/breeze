@@ -15,10 +15,12 @@ interface Props {
   contract: ContractSummary;
   /** Reads the contract again after a delete whose answer never came. */
   onChanged: () => void;
+  /** The draft is gone: called before the page is left. */
+  onDeleted?: () => void;
 }
 
 /** Delete of a draft from its own page, for whoever may delete drafts in the list. */
-export default function DeleteDraftContract({ contract, onChanged }: Props) {
+export default function DeleteDraftContract({ contract, onChanged, onDeleted }: Props) {
   const { t } = useTranslation('billing');
   const { can } = usePermissions();
   // The contract that the question names; the request goes to this one.
@@ -41,6 +43,7 @@ export default function DeleteDraftContract({ contract, onChanged }: Props) {
         parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
+      onDeleted?.();
       void navigateTo('/contracts');
     } catch (err) {
       if (reportActionError(err, t('contracts.contractDetail.errors.deleteDraft'))) onChanged();

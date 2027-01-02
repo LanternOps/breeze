@@ -152,7 +152,7 @@ describe('partner device groups', () => {
   it('deletes a partner group without a reassignment target', async () => {
     serve([partner]); render(<DeviceGroupsPage />); await screen.findByText('Partner servers');
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(screen.getByText('This removes the group from every organization and deletes its policy assignments.')).toBeInTheDocument();
+    expect(screen.getByText('This removes the group from every organization and deletes its configuration policy assignments.')).toBeInTheDocument();
     expect(screen.queryByText('Reassign devices (optional)')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Delete group' }));
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/device-groups/partner-group', { method: 'DELETE' }));

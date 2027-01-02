@@ -105,8 +105,8 @@ beforeEach(() => {
         }),
       );
     }
-    if (href.includes('/alerts')) {
-      return Promise.resolve(jsonResponse({ data: [{ id: 'a1' }, { id: 'a2' }] }));
+    if (href.endsWith('/tab-counts')) {
+      return Promise.resolve(jsonResponse({ data: { alerts: 2, tickets: 3 } }));
     }
     return Promise.resolve(notFound());
   });
@@ -152,16 +152,39 @@ describe('DeviceDetails hash-link navigation (#4229)', () => {
     expect(router.intercepted).toHaveLength(0);
   });
 
-  it('opens the Alerts view when the pinned active-alert link is clicked', async () => {
+  it('opens the Alerts view when the pinned open-alerts link is clicked', async () => {
     const user = userEvent.setup();
     render(<DeviceDetails device={device} />);
 
-    const link = await screen.findByRole('link', { name: /active alerts/i });
+    const link = await screen.findByRole('link', { name: /open alerts\s*View/i });
     await user.click(link);
 
     expect(await screen.findByTestId('alert-history-stub')).toBeInTheDocument();
     expect(window.location.hash).toBe('#alerts');
     expect(router.intercepted).toHaveLength(0);
+  });
+
+  it('opens the open tickets that the Overview counted', async () => {
+    const user = userEvent.setup();
+    render(<DeviceDetails device={device} />);
+
+    await user.click(await screen.findByRole('link', { name: '3 open tickets' }));
+
+    expect(await screen.findByTestId('device-tickets-status')).toHaveValue('group-open');
+    expect(window.location.hash).toBe('#tickets&ticketStatus=group-open');
+    expect(router.intercepted).toHaveLength(0);
+  });
+
+  it.each([
+    '#activities&actCategory=script&actPage=2',
+    '#change-history&changeType=software',
+    '#eventlog&logLevel=error&logPage=3',
+  ])('leaves the filters of %s behind when another tab is opened', async (address) => {
+    const user = userEvent.setup();
+    window.location.hash = address;
+    render(<DeviceDetails device={device} />);
+    await user.click(await screen.findByRole('tab', { name: /^overview/i }));
+    expect(window.location.hash).not.toMatch(/act[A-Z]|change[A-Z]|log[A-Z]/);
   });
 
   it('keeps both links as real anchors carrying their fragment href', async () => {
@@ -171,7 +194,7 @@ describe('DeviceDetails hash-link navigation (#4229)', () => {
       'href',
       '#activities'
     );
-    expect(screen.getByRole('link', { name: /active alerts/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /open alerts\s*View/i })).toHaveAttribute(
       'href',
       '#alerts'
     );

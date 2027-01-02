@@ -1,6 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
+import { ErrorState } from '../shared/states';
+import { whatHappens } from './TrustActionDialog';
 import { signupSourceLabel } from './TrustClassifierBanner';
 
 type InvalidReason = 'bad_signature' | 'expired' | 'used' | 'operator_mismatch';
@@ -66,40 +69,49 @@ const displayAxis = (axis: EvidenceCard['matchedSuspendedAxes'][number]) =>
   axis === 'email_domain' ? 'Email domain' : 'Billing card fingerprint';
 
 export default function TrustActionPage() {
+  const { t } = useTranslation('admin');
   const [state, setState] = useState<PageState>({ kind: 'loading' });
+  /** The error stays on screen while it is read again, so that Retry keeps focus. */
+  const [reading, setReading] = useState(true);
   const [token, setToken] = useState('');
   const [totp, setTotp] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
+  // Only the newest read may answer, and none after the page is gone.
+  const readSeq = useRef(0);
+
+  const load = useCallback(async () => {
+    setReading(true);
+    const seq = ++readSeq.current;
     const queryToken = new URLSearchParams(window.location.search).get('token') ?? '';
     setToken(queryToken);
-    let active = true;
-
-    void (async () => {
-      try {
-        const response = await fetchWithAuth(
-          `/admin/trust/act/preview?token=${encodeURIComponent(queryToken)}`,
-        );
-        if (!active) return;
-        if (response.status === 401 || response.status === 403) {
-          setState({ kind: 'unauthorized' });
-          return;
-        }
-        if (!response.ok) {
-          setState({ kind: 'error' });
-          return;
-        }
-        const body = await response.json() as ValidPreview | { valid: false; reason: InvalidReason };
-        if (!active) return;
-        setState(body.valid ? { kind: 'ready', preview: body } : { kind: 'invalid', reason: body.reason });
-      } catch {
-        if (active) setState({ kind: 'error' });
+    try {
+      const response = await fetchWithAuth(
+        `/admin/trust/act/preview?token=${encodeURIComponent(queryToken)}`,
+      );
+      if (seq !== readSeq.current) return;
+      if (response.status === 401 || response.status === 403) {
+        setState({ kind: 'unauthorized' });
+        return;
       }
-    })();
-
-    return () => { active = false; };
+      if (!response.ok) {
+        setState({ kind: 'error' });
+        return;
+      }
+      const body = await response.json() as ValidPreview | { valid: false; reason: InvalidReason };
+      if (seq !== readSeq.current) return;
+      setState(body.valid ? { kind: 'ready', preview: body } : { kind: 'invalid', reason: body.reason });
+    } catch {
+      if (seq === readSeq.current) setState({ kind: 'error' });
+    } finally {
+      if (seq === readSeq.current) setReading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+    return () => { readSeq.current += 1; };
+  }, [load]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -134,7 +146,7 @@ export default function TrustActionPage() {
     return <p className="rounded-lg border bg-card p-6">{invalidReasonCopy[state.reason]}</p>;
   }
   if (state.kind === 'error') {
-    return <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-destructive">Unable to load this trust action</p>;
+    return <ErrorState testId="trust-action-error" title="Unable to load this trust action" busy={reading} onRetry={() => void load()} />;
   }
   if (state.kind === 'success') {
     return (
@@ -147,6 +159,7 @@ export default function TrustActionPage() {
 
   const { preview } = state;
   const { card } = preview;
+  const suspends = preview.action === 'suspend';
   const actionLabel = preview.action === 'approve' ? 'Approve partner' : 'Suspend partner';
 
   return (
@@ -214,6 +227,15 @@ export default function TrustActionPage() {
       </section>
 
       <form onSubmit={submit} className="rounded-lg border bg-card p-6">
+        {suspends && (
+          <p
+            id="trust-action-consequence"
+            data-testid="trust-action-consequence"
+            className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm [overflow-wrap:anywhere]"
+          >
+            {whatHappens(t, 'suspend', { name: preview.partner.name, deviceCount: card.devices.length }, false)}
+          </p>
+        )}
         <label htmlFor="trust-action-totp" className="block text-sm font-medium">Six-digit TOTP code</label>
         <input
           id="trust-action-totp"
@@ -223,6 +245,7 @@ export default function TrustActionPage() {
           pattern="[0-9]{6}"
           autoComplete="one-time-code"
           autoFocus
+          aria-describedby={suspends ? 'trust-action-consequence' : undefined}
           maxLength={6}
           value={totp}
           onChange={(event) => setTotp(event.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -232,7 +255,11 @@ export default function TrustActionPage() {
         <button
           type="submit"
           disabled={totp.length !== 6 || submitting}
-          className="mt-4 block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
+          className={`mt-4 block rounded-md px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60 ${
+            suspends
+              ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
+              : 'bg-primary text-primary-foreground'
+          }`}
         >
           {submitting ? 'Confirming…' : actionLabel}
         </button>

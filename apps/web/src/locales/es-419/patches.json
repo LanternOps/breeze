@@ -56,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "No se encontraron dispositivos.",
+    "counted": {
+      "ring": "Aquí cuentan solo los parches aprobados para este mismo anillo de actualización. Los parches aprobados para todos los anillos, o solo por las reglas del anillo, no cuentan, por lo que a un dispositivo que muestra “{{ok}}” todavía le pueden faltar algunos.",
+      "allRings": "Aquí cuentan todos los parches pendientes, aprobados o no. Una aprobación para cualquier anillo de actualización o para todos los anillos cuenta como aprobada; la que dan solo las reglas de un anillo, no."
+    },
     "errors": {
       "summary": "No se pudieron cargar los totales de todos los dispositivos."
     },
@@ -328,13 +332,12 @@
       "deferredUndated": "Diferido hasta que alguien decida"
     },
     "actions": {
-      "deploy": "Desplegar",
+      "chooseDevices": "Elegir dispositivos para parchear",
       "review": "Revisar",
       "unapprove": "Anular aprobación",
       "details": "Detalles",
       "approveCount": "Aprobar {{count}}",
       "declineCount": "Rechazar {{count}}",
-      "deployCount": "Implementar {{count}}",
       "clearSelection": "Borrar selección",
       "tryAgain": "Intentar otra vez",
       "change": "Cambiar"

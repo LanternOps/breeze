@@ -15,8 +15,8 @@ The Breeze agent detects container and virtual-machine runtimes on a device. Whe
 |---|---|---|
 | Docker | Linux, Windows | Linux, Windows |
 | Podman | Linux | Linux |
-| Hyper-V | Windows | Arrives with a later agent release |
-| Proxmox VE | Linux | Arrives with a later agent release |
+| Hyper-V | Windows | Windows |
+| Proxmox VE | Linux | Linux |
 | containerd | Linux | Never. containerd is detected only; its workloads are not listed. |
 
 macOS devices report no runtimes, and Docker Desktop's per-user socket is not supported.
@@ -29,7 +29,7 @@ For each workload Breeze shows the name, state, image (repository, tag and diges
 
 ## What the agent reads
 
-Collection is read-only. The agent only issues GET requests to the engine API and never starts, stops or changes a container or VM. Environment variables, command lines, mounts and labels are never collected.
+Collection is read-only. The agent only issues GET requests to the Docker or Podman engine API, lists Hyper-V machines with `Get-VM` and Proxmox guests with `pvesh get`, and never starts, stops or changes a container or VM. Environment variables, command lines, mounts and labels are never collected.
 
 The agent only connects to a runtime that is already running. It does not start a stopped Docker daemon or a socket-activated Podman service; that host reports the runtime as unavailable. Podman hosts therefore need `podman system service` (or an enabled socket service that keeps it running) for workloads to appear.
 
@@ -39,8 +39,8 @@ The agent only connects to a runtime that is already running. It does not start 
 
 1. Open **Fleet → Config Policies** and edit (or create) a policy. See [Configuration Policies](/features/configuration-policies/).
 2. Add the **Workload inventory** feature.
-3. Switch **Enabled** on and choose the runtimes to collect: **Docker**, **Podman**, **Hyper-V**, **Proxmox**.
-4. Set the **collection interval** in minutes (15 to 1440, default 60).
+3. Turn on **List workloads** and, under **Runtimes to list**, choose **Docker**, **Podman**, **Hyper-V** and **Proxmox VE**. Older agents ignore the Hyper-V and Proxmox VE choices.
+4. Set the **Collection interval (minutes)** (15 to 1440, default 60).
 5. Save and assign the policy as usual.
 
 </Steps>
@@ -49,25 +49,26 @@ Partner-wide and organization policies both work, and the setting follows normal
 
 ## The Workloads tab
 
-Open a device and select the **Workloads** tab (URL hash `#workloads`). It shows, for each detected runtime, the version and a plain-language collection status, then counts and a table of workloads.
+Open a device, open the **More** menu of the tab strip and select **Workloads** under **Inventory** (URL hash `#workloads`). It shows, for each detected runtime, the version and a plain-language collection status, then counts and a table of workloads.
 
 | Status you may see | What it means |
 |---|---|
 | Collection is off | Enable **Workload inventory** in a configuration policy that applies to the device. |
 | Permission denied | The agent could not read the runtime's socket or service. |
-| Unavailable | The runtime is installed but not running or not reachable. |
+| Runtime not running | The runtime is installed but not running or not reachable. |
+| Collection failed | The last collection ended with an error, shown below the status. |
 | Agent too old | The device's agent predates workload inventory. Update the agent. |
 
-A **partial snapshot**, where some data could not be read, is shown with a note rather than as an error. Devices without any detected runtime show no Workloads section.
+A **partial snapshot**, where some data could not be read, is shown with a note rather than as an error. Devices without any detected runtime have no **Workloads** tab.
 
 ## Fleet filters
 
 Two fields are available in the device filter bar:
 
-- **Hosts workloads**: yes or no.
-- **Workload runtimes**: contains a runtime, for example Docker.
+- **Hosts Workloads**: yes or no.
+- **Workload Runtimes**: contains a runtime, for example Docker.
 
-To keep a filter built on them, open the **Groups** menu on the Devices list and select **Save as group** to save it as a dynamic device group (see [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group)).
+To keep a filter built on them, open the **Groups** menu on the **Devices & Assets** list and select **Save as group** to save it as a dynamic device group (see [Saving a filter as a group](/features/device-groups/#saving-a-filter-as-a-group)).
 
 <Aside type="caution" title="Not usable for script targeting">
   These values are reported by the agent, so they are not trusted for targeting. Filters and groups built on them are refused when selecting devices to run scripts or other commands on.
@@ -94,7 +95,7 @@ Every 30 minutes Breeze compares each container's local image digest with the re
 | `error` | A transient failure. Breeze retries. |
 | `provenance_unknown` | Docker could not tell whether the image was pulled or built locally, so its name is not sent to any registry. See below. |
 
-In the **Workloads** tab each container row shows an image status badge, and the tab has a status filter. `pending`, `private`, `unsupported_registry`, `error` and `provenance_unknown` display as **Not checked**, never as up to date. Hover the badge for the reason.
+In the **Workloads** tab each container row shows an image status badge, and the tab has an **Image status** filter. `pending`, `private`, `unsupported_registry`, `error` and `provenance_unknown` display as **Not checked**, never as up to date. Hover the badge for the reason.
 
 ### Image provenance
 
@@ -116,7 +117,7 @@ Container images count toward patch compliance. Each distinct image (repository 
 
 - A `behind` image counts as one pending update.
 - A `current` image counts as one installed update.
-- Images that could not be checked (`pending`, `private`, `unsupported_registry`, `error`, `provenance_unknown`) are left out of the percentage and reported as "N images not checked" next to it, so coverage stays visible.
+- Images that could not be checked (`pending`, `private`, `unsupported_registry`, `error`, `provenance_unknown`) are left out of the percentage and reported as "N container images not checked" next to it, so coverage stays visible.
 - `pinned`, `local` and `not_found` images are not counted either way.
 - If replicas of one image disagree, the worst status wins: any `behind` makes it behind, otherwise any not-checked replica makes it not checked.
 
@@ -130,7 +131,7 @@ The **Container image currency** monitor (`container_image_currency`) is evaluat
 
 | Setting | Meaning |
 |---|---|
-| Minimum days behind (`minDaysBehind`) | 0 to 365, default 7. The image alerts once it has been `behind` for at least this many days. |
+| **Minimum days behind** (`minDaysBehind`) | 0 to 365, default 7. The image alerts once it has been `behind` for at least this many days. |
 
 - The clock starts when the image was first seen behind. A transient registry error does not restart it; a change of the local image does.
 - The alert recovers when the image is `current`. Any other status is unknown: it neither alerts nor recovers.

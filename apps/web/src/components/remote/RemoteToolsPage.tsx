@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import {
@@ -352,6 +352,19 @@ const REGISTRY_WRITE_TIMEOUT_MS = 75_000;
 
 const registryWriteSignal = () => AbortSignal.timeout(REGISTRY_WRITE_TIMEOUT_MS);
 
+/** What the device itself said, in its own words: the code alone would only say that it refused. */
+const DEVICE_REASON_CODES: ReadonlySet<string> = new Set(['AGENT_EXECUTION_FAILED', 'AGENT_COMMAND_REJECTED', 'PATH_NOT_FOUND', 'PATH_CONFLICT']);
+const deviceReason = (code: string, _message: string, body?: unknown): string | undefined => {
+  const raw = body && typeof body === 'object' ? (body as Record<string, unknown>).error : undefined;
+  return DEVICE_REASON_CODES.has(code) && typeof raw === 'string' && raw.length > 0 ? raw : undefined;
+};
+
+/** The agent's words for a process that ended before it was told to. */
+const processIsGone = (body: unknown): boolean => {
+  const raw = body && typeof body === 'object' ? (body as Record<string, unknown>).error : undefined;
+  return typeof raw === 'string' && /process does not exist|process already finished|no such process/i.test(raw);
+};
+
 /** For `runAction`: `deviceWrite` tells an outcome that nobody knows, in its own words. */
 const outcomeUnknown = (status: number, _code: string | undefined, body?: unknown) => isUnverifiedWrite(status, body);
 
@@ -440,9 +453,25 @@ export default function RemoteToolsPage({
   // The device has tasks it did not list.
   const [tasksCut, setTasksCut] = useState(false);
 
+  // Once opened the terminal stays, hidden behind the other tabs, so its session goes on.
+  // Another device starts without one.
+  const [terminalOpenedFor, setTerminalOpenedFor] = useState<string | null>(null);
+  const terminalOpened = terminalOpenedFor === deviceId;
+  const [terminalRunning, setTerminalRunning] = useState(false);
+  // In the first render the tab is still the page's own first one; the address
+  // can name another. Only then is it known whether the terminal is wanted.
+  const [addressRead, setAddressRead] = useState(false);
+  useLayoutEffect(() => setAddressRead(true), []);
+  const terminalShown = addressRead && activeTab === 'terminal';
+  useEffect(() => {
+    if (terminalShown) setTerminalOpenedFor(deviceId);
+  }, [terminalShown, deviceId]);
+
   const isWindows = resolvedDeviceOs === 'windows';
   const desktopMaturity = maturityForOs(resolvedDeviceOs);
   const availableTabs = tabs.filter(tab => !tab.windowsOnly || isWindows);
+  // Until the device is read the name can be a placeholder.
+  const readDeviceName = deviceRecord ? resolvedDeviceName : undefined;
   const shouldShowClose = showClose || Boolean(onClose);
 
   // Reflect tab clicks into the URL hash (CLAUDE.md "URL State in
@@ -599,7 +628,10 @@ export default function RemoteToolsPage({
   }, []);
 
   // Process API calls
+  const processSeq = useRef(0);
   const fetchProcesses = useCallback(async () => {
+    // An older answer never replaces a newer one.
+    const seq = ++processSeq.current;
     setProcessLoading(true);
     try {
       const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=500`, {}, systemToolsTimeoutMs(60));
@@ -614,11 +646,13 @@ export default function RemoteToolsPage({
         throw new Error(extractApiError(body, t('remoteToolsPage.errors.fetchProcesses')));
       }
       const json = await res.json();
+      if (seq !== processSeq.current) return;
       const data: ApiProcess[] = Array.isArray(json.data) ? json.data : [];
       setProcesses(data.map(mapProcess));
       setProcessTotal(typeof json.meta?.total === 'number' ? json.meta.total : null);
       setProcessError(null);
     } catch (err) {
+      if (seq !== processSeq.current) return;
       console.error('Failed to fetch processes:', err);
       // Drop any rows from an earlier successful fetch: leaving them beside the
       // error banner would show a stale list as if it were current.
@@ -627,11 +661,37 @@ export default function RemoteToolsPage({
         err instanceof Error ? err.message : t('remoteToolsPage.errors.fetchProcesses')
       );
     } finally {
-      setProcessLoading(false);
+      if (seq === processSeq.current) setProcessLoading(false);
     }
   }, [deviceId]);
 
-  const handleKillProcess = useCallback(async (pid: number) => {
+  const handleKillProcess = useCallback(async (pid: number, name: string) => {
+    const ended = async () => {
+      // What was wanted is so.
+      showToast({ type: 'success', message: t('processManager.alreadyEnded', { name, pid }) });
+      await fetchProcesses();
+    };
+    // The list can be minutes old, and a device gives the number of a process
+    // that ended to a new one: ask the device who has it now. Between this
+    // answer and the command there stays a moment in which that can change.
+    let nameNow: unknown;
+    try {
+      const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes/${pid}`);
+      if (res.status === 401) {
+        handleSessionExpired();
+        throw new ActionError('Unauthorized', 401);
+      }
+      const body = await res.json();
+      if (!res.ok && processIsGone(body)) return await ended();
+      nameNow = res.ok ? body?.data?.name : undefined;
+      if (typeof nameNow !== 'string' || nameNow === '') throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      if (err instanceof ActionError) throw err;
+      console.error('[RemoteToolsPage] The process could not be checked:', err);
+      throw new Error(t('processManager.errors.notChecked'), { cause: err });
+    }
+    if (nameNow !== name) return await ended();
+
     // Kill / task run-enable-disable / registry writes: runAction toasts the
     // failure (ScheduledTasks only console.error'd it, and the other panels'
     // inline errors can sit behind their confirm dialogs), and the rejection
@@ -642,10 +702,15 @@ export default function RemoteToolsPage({
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.killProcess'),
-        suppressErrorToast: outcomeUnknown,
+        successMessage: t('processManager.toldToEnd', { name, pid }),
+        friendly: deviceReason,
+        suppressErrorToast: (status, code, body) => outcomeUnknown(status, code, body) || processIsGone(body),
         onUnauthorized: handleSessionExpired,
       }));
     } catch (err) {
+      if (err instanceof ActionError && processIsGone(err.body)) {
+        return await ended();
+      }
       if (err instanceof UnverifiedOperationError) await fetchProcesses();
       throw err;
     }
@@ -663,7 +728,10 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   // Services API calls
+  const serviceSeq = useRef(0);
   const fetchServices = useCallback(async () => {
+    // An older answer never replaces a newer one.
+    const seq = ++serviceSeq.current;
     setServiceLoading(true);
     try {
       // Fetch with a high limit; ServicesManager paginates/filters client-side.
@@ -679,6 +747,7 @@ export default function RemoteToolsPage({
         throw new Error(extractApiError(body, t('remoteToolsPage.errors.fetchServices')));
       }
       const json = await res.json();
+      if (seq !== serviceSeq.current) return;
       const data: ApiService[] = Array.isArray(json.data) ? json.data : [];
       setServices(data.map(mapService));
       // The agent stops counting at its own limit, so this says only that there are more.
@@ -686,6 +755,7 @@ export default function RemoteToolsPage({
       setRestartGaveUp(false);
       setServiceError(null);
     } catch (err) {
+      if (seq !== serviceSeq.current) return;
       console.error('Failed to fetch services:', err);
       // Drop any rows from an earlier successful fetch — see fetchProcesses.
       setServices([]);
@@ -693,32 +763,19 @@ export default function RemoteToolsPage({
         err instanceof Error ? err.message : t('remoteToolsPage.errors.fetchServices')
       );
     } finally {
-      setServiceLoading(false);
+      if (seq === serviceSeq.current) setServiceLoading(false);
     }
   }, [deviceId]);
 
-  // Services actions (start/stop/restart) must keep the device's own error
-  // prose (permission denied, dependent services running, restart timeout,
-  // etc.) intact -- it's specific and actionable. runAction's `errors:<CODE>`
-  // i18n branch would otherwise flatten it to the generic AGENT_EXECUTION_FAILED
-  // copy now that the API sends the correctly-cased code (Part of #3859, E2b).
-  const keepServiceActionErrorMessage = (
-    _code: string,
-    _message: string,
-    body?: unknown,
-  ): string | undefined => {
-    const raw = body && typeof body === 'object' ? (body as Record<string, unknown>).error : undefined;
-    return typeof raw === 'string' && raw.length > 0 ? raw : undefined;
-  };
-
-  const handleStartService = useCallback(async (name: string) => {
+  const handleStartService = useCallback(async (name: string, displayName: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
         request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/start`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.startService'),
-        friendly: keepServiceActionErrorMessage,
+        successMessage: t('remoteToolsPage.done.serviceStarted', { service: displayName }),
+        friendly: deviceReason,
         suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
       }));
@@ -730,14 +787,15 @@ export default function RemoteToolsPage({
     }
   }, [deviceId, fetchServices, t]);
 
-  const handleStopService = useCallback(async (name: string) => {
+  const handleStopService = useCallback(async (name: string, displayName: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
         request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/stop`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.stopService'),
-        friendly: keepServiceActionErrorMessage,
+        successMessage: t('remoteToolsPage.done.serviceStopped', { service: displayName }),
+        friendly: deviceReason,
         suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
       }));
@@ -746,7 +804,7 @@ export default function RemoteToolsPage({
     }
   }, [deviceId, fetchServices, t]);
 
-  const handleRestartService = useCallback(async (name: string) => {
+  const handleRestartService = useCallback(async (name: string, displayName: string) => {
     const isAgent = isAgentService(name);
 
     try {
@@ -756,7 +814,8 @@ export default function RemoteToolsPage({
           { method: 'POST' }
         ),
         errorFallback: t('remoteToolsPage.errors.restartService'),
-        friendly: keepServiceActionErrorMessage,
+        successMessage: isAgent ? t('remoteToolsPage.done.agentRestarting') : t('remoteToolsPage.done.serviceRestarted', { service: displayName }),
+        friendly: deviceReason,
         suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
       }));
@@ -798,7 +857,7 @@ export default function RemoteToolsPage({
       }, 60000);
       restartPollRef.current = { interval, timeout };
     } else {
-      fetchServices();
+      await fetchServices();
     }
   }, [deviceId, fetchServices, t]);
 
@@ -862,7 +921,10 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   // Scheduled tasks API calls
+  const taskSeq = useRef(0);
   const fetchTasks = useCallback(async () => {
+    // An older answer never replaces a newer one.
+    const seq = ++taskSeq.current;
     setTaskLoading(true);
     try {
       const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/tasks?limit=${TASK_LIST_LIMIT}`);
@@ -872,6 +934,7 @@ export default function RemoteToolsPage({
         throw new Error(extractApiError(body, t('remoteToolsPage.errors.fetchTasks')));
       }
       const json = await res.json();
+      if (seq !== taskSeq.current) return;
       const data: ApiTask[] = Array.isArray(json.data) ? json.data : [];
       setTasks(data.map(mapTaskSummary));
       const total = typeof json.meta?.total === 'number' ? json.meta.total : data.length;
@@ -879,6 +942,7 @@ export default function RemoteToolsPage({
       setTasksCut(total > data.length || (json.meta?.truncated === true && total >= TASK_LIST_LIMIT));
       setTaskError(null);
     } catch (err) {
+      if (seq !== taskSeq.current) return;
       console.error('Failed to fetch tasks:', err);
       setTasks([]);
       setTasksCut(false);
@@ -886,17 +950,19 @@ export default function RemoteToolsPage({
         err instanceof Error ? err.message : t('remoteToolsPage.errors.fetchTasks')
       );
     } finally {
-      setTaskLoading(false);
+      if (seq === taskSeq.current) setTaskLoading(false);
     }
   }, [deviceId]);
 
-  const handleRunTask = useCallback(async (path: string) => {
+  const handleRunTask = useCallback(async (path: string, name: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
         request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/run`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.runTask'),
+        successMessage: t('remoteToolsPage.done.taskStarted', { task: name }),
+        friendly: deviceReason,
         suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
       }));
@@ -933,13 +999,15 @@ export default function RemoteToolsPage({
     return data.map(mapTaskHistoryEntry);
   }, [deviceId]);
 
-  const handleEnableTask = useCallback(async (path: string) => {
+  const handleEnableTask = useCallback(async (path: string, name: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
         request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/enable`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.enableTask'),
+        successMessage: t('remoteToolsPage.done.taskEnabled', { task: name }),
+        friendly: deviceReason,
         suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
       }));
@@ -950,13 +1018,15 @@ export default function RemoteToolsPage({
     await fetchTasks();
   }, [deviceId, fetchTasks, t]);
 
-  const handleDisableTask = useCallback(async (path: string) => {
+  const handleDisableTask = useCallback(async (path: string, name: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
         request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/disable`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.disableTask'),
+        successMessage: t('remoteToolsPage.done.taskDisabled', { task: name }),
+        friendly: deviceReason,
         suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
       }));
@@ -1160,6 +1230,11 @@ export default function RemoteToolsPage({
             >
               <Icon className="h-4 w-4" />
               {t(/* i18n-dynamic */ `remoteToolsPage.tabs.${tab.id}`)}
+              {tab.id === 'terminal' && terminalRunning && (
+                <span className="h-2 w-2 rounded-full bg-success" title={t('remoteToolsPage.terminalRunning')}>
+                  <span className="sr-only">{t('remoteToolsPage.terminalRunning')}</span>
+                </span>
+              )}
             </button>
           );
         })}
@@ -1187,7 +1262,7 @@ export default function RemoteToolsPage({
         {activeTab === 'processes' && (
           <ProcessManager
             deviceId={deviceId}
-            deviceName={resolvedDeviceName}
+            deviceName={readDeviceName}
             processes={processes}
             loading={processLoading}
             loadError={processError}
@@ -1219,7 +1294,7 @@ export default function RemoteToolsPage({
         {activeTab === 'services' && (
           <ServicesManager
             deviceId={deviceId}
-            deviceName={resolvedDeviceName}
+            deviceName={readDeviceName}
             deviceOs={resolvedDeviceOs}
             services={services}
             loading={serviceLoading}
@@ -1258,7 +1333,7 @@ export default function RemoteToolsPage({
         {activeTab === 'tasks' && isWindows && (
           <ScheduledTasks
             deviceId={deviceId}
-            deviceName={resolvedDeviceName}
+            deviceName={readDeviceName}
             tasks={tasks}
             cut={tasksCut}
             loading={taskLoading}
@@ -1271,11 +1346,18 @@ export default function RemoteToolsPage({
             onDisableTask={handleDisableTask}
           />
         )}
-        {activeTab === 'terminal' && (
+        {(terminalOpened || terminalShown) && (
+          <div
+            key={deviceId}
+            hidden={!terminalShown}
+            className={terminalShown ? 'flex min-h-0 flex-1 flex-col' : undefined}
+            data-testid="remote-terminal-pane"
+          >
           <RemoteTerminal
+            shown={terminalShown}
+            onRunningChange={setTerminalRunning}
             deviceId={deviceId}
-            // Until the device is read the name can be a placeholder.
-            deviceHostname={deviceRecord ? resolvedDeviceName : undefined}
+            deviceHostname={readDeviceName}
             // Without this the terminal's only failure report went nowhere: it
             // calls onError and, before #4152, did nothing else — so a dead
             // terminal was indistinguishable from an idle one. The in-pane
@@ -1286,6 +1368,7 @@ export default function RemoteToolsPage({
               showToast({ type: 'error', message: msg });
             }}
           />
+          </div>
         )}
         {activeTab === 'files' && (
           <FileManager

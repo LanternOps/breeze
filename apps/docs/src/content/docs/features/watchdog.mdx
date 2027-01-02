@@ -120,26 +120,25 @@ Recovery attempts are tracked within a cooldown window. If the window elapses wi
 
 When recovery is exhausted, the watchdog enters **Failover** mode and takes over communication with the Breeze server. In this state the watchdog:
 
-- Sends periodic heartbeats so the device remains visible in the dashboard
-- Polls for commands from the server (restart agent, collect diagnostics, update agent, update watchdog)
-- Ships watchdog health journal excerpts for remote diagnosis
+- Sends periodic heartbeats, so the devices list shows **Agent silent** next to the device's status. The device itself shows **Offline** until the agent is back
+- Polls for commands from the server (restart agent, update agent, update watchdog)
 - Accepts and applies agent or watchdog binary updates pushed from the server
 
 Failover keeps the device manageable even when the agent process is completely down. Once the agent is successfully restarted (either via a server command or manual intervention), the watchdog transitions back to **Monitoring**.
 
 <Aside type="tip">
-  If a device shows `watchdog_status: failover` in the dashboard, it means the agent on that device has crashed and could not be automatically recovered. Use the **Restart Agent** action from the device detail page — the watchdog will receive and execute this command.
+  To find devices whose agent could not be recovered automatically, filter the devices list by **Watchdog Status** = **Failover**. Then use **Restart agent** on the device page — the watchdog will receive and execute this command.
 </Aside>
 
 ### Restarting the agent from the device page
 
-**Restart agent** is in the device page's action menu. It asks the watchdog, not the agent, to restart the agent, so it works when the agent itself has stopped responding.
+**Restart agent** is in the **More actions** menu of the device page. It asks the watchdog, not the agent, to restart the agent, so it works when the agent itself has stopped responding.
 
-1. Open the device and choose **Restart agent** from the actions menu.
+1. Open the device and choose **More actions → Restart agent**.
 2. The confirmation names the host and shows when the watchdog last reported. If the watchdog has not reported in the last 10 minutes, or never has, the dialog says the request will be refused.
-3. Confirm with MFA. Breeze queues the request and says it was *requested*; the watchdog picks it up on its next poll, usually within about 30 seconds.
+3. Select **Restart agent** and confirm with MFA. Breeze queues the request and says it was *requested*; the watchdog picks it up on its next poll, usually within a minute.
 
-Only one restart can be waiting per device. The action needs the `devices:recover_agent` permission; the upgrade to v0.125.0 grants it to the built-in roles that hold `devices:execute` (Org Admin, Org Technician and Partner Technician; Partner Admin has every permission). Add it to custom roles that should use the action. Each request is recorded in the device's event log and the audit log. It is not offered for decommissioned devices.
+Only one restart can be waiting per device. The action needs the `devices:recover_agent` permission; the upgrade to v0.125.0 grants it to the built-in roles that hold `devices:execute` (Org Admin, Org Technician and Partner Technician; Partner Admin has every permission). Add it to custom roles that should use the action. Each request is recorded on the device's **Activities** tab (under **More**) and in **Reports → Audit Trail**. It is not offered for decommissioned devices.
 
 The watchdog reports only while it is in **Failover**, so on a device whose agent is healthy the request is refused with "Watchdog is not reporting". That is expected: the action is for an agent that has stopped.
 
@@ -149,9 +148,7 @@ The watchdog reports only while it is in **Failover**, so on a device whose agen
 
 The watchdog reports its own health to the server through its own connection. That means the watchdog can be perfectly healthy while the main agent has gone quiet — a "silent agent" condition that earlier versions of Breeze couldn't distinguish from a fully-offline device.
 
-The server now watches for this asymmetry on every device. When the main agent stops checking in but the watchdog stays online, the device row shows an amber **Agent silent (watchdog OK)** badge in the dashboard. The badge tells you the device is still reachable through the watchdog and a remote **Restart Agent** action will work — versus a fully-offline device where neither component is responding.
-
-The agent also supervises itself. If its main loop stops making forward progress for an extended period, the agent self-restarts before the watchdog needs to step in, keeping recovery fast for the common transient-stuck case.
+The server now watches for this asymmetry on every device. When the main agent stops checking in but the watchdog stays online, for more than 15 minutes, the device row in the devices list shows an **Agent silent** badge with the duration, for example **Agent silent · 20m**, in the **Status** column. The badge tells you the device is still reachable through the watchdog and a remote **Restart agent** action will work — versus a fully-offline device where neither component is responding.
 
 ---
 
@@ -167,7 +164,7 @@ You can export the journal locally:
 breeze-watchdog health-journal
 ```
 
-The watchdog also ships journal entries to the Breeze server as diagnostic logs (component prefix `watchdog.*`), which you can query via the API — see [Watchdog Logs](#watchdog-logs-api) below.
+It prints the last 50 entries; use `-n` for another number. The journal stays on the device. The Breeze server keeps only a short trail of the agent restarts the watchdog reports — see [Watchdog Logs](#watchdog-logs-api) below.
 
 ---
 
@@ -182,6 +179,7 @@ The watchdog reads its configuration from the same config directory as the agent
 | Heartbeat stale threshold | 3 min | How long since the last heartbeat before the agent is considered stale |
 | Max recovery attempts | 3 | Number of escalating recovery tries before entering failover |
 | Recovery cooldown | 10 min | Window in which recovery attempts are counted; resets after expiry |
+| Max restarts per 24 hours | 5 | At this number the watchdog stops restarting the agent and enters failover |
 | Standby grace | 2 min | How long an announced shutdown the agent itself signalled is tolerated before the watchdog starts the agent again |
 | Standby timeout | 30 min | Ceiling on any standby. Applies in full only to an unrecognised shutdown reason; the agent's own reasons use the standby grace above |
 | Failover poll interval | 30 s | How often to poll the server for commands during failover |
@@ -227,10 +225,10 @@ The banner clears when the agent stops reporting the failure. `service install -
 
 ## Watchdog Logs API
 
-Watchdog diagnostic logs are queryable through a dedicated API endpoint that filters specifically for watchdog-component logs.
+While the watchdog is in **Failover**, the server records the agent restarts it reports, with the component `watchdog`. Read them with the diagnostic logs endpoint:
 
 ```
-GET /devices/:id/watchdog-logs
+GET /devices/:id/diagnostic-logs?component=watchdog
 ```
 
 ### Query parameters
@@ -238,46 +236,45 @@ GET /devices/:id/watchdog-logs
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `level` | string | Comma-separated levels: `debug`, `info`, `warn`, `error` |
-| `component` | string | Filter to a specific watchdog sub-component (e.g., `watchdog.recovery`) |
+| `component` | string | `watchdog` for the restart trail |
 | `since` | ISO 8601 | Include only logs at or after this datetime |
 | `until` | ISO 8601 | Include only logs at or before this datetime |
 | `search` | string | Full-text search across message and structured fields |
 | `page` | number | Page number (1-based) |
-| `limit` | number | Results per page (max 500) |
+| `limit` | number | Results per page (default 50, max 1,000) |
 
 ### Example
 
 ```bash
-# Get recent watchdog error logs for a device
-GET /api/v1/devices/DEVICE_ID/watchdog-logs?level=warn,error&limit=50
+# Get the recent agent restarts reported by a device's watchdog
+GET /api/v1/devices/DEVICE_ID/diagnostic-logs?component=watchdog&level=warn,error&limit=50
 ```
 
 ---
 
 ## Dashboard Indicators
 
-The devices table includes three watchdog-specific fields:
-
-| Field | Description |
+| Where | What it shows |
 |-------|-------------|
-| `watchdog_status` | Current watchdog state: `connected` (monitoring), `failover`, or `offline` |
-| `watchdog_last_seen` | Timestamp of the last watchdog heartbeat or check-in |
-| `watchdog_version` | Installed watchdog binary version |
+| Devices list, **Status** column | The **Agent silent** badge, see [Agent-Silent Detection](#agent-silent-detection) |
+| Devices list, filter **Watchdog Status** | **Connected** or **Failover**, as last reported by the watchdog |
+| Device page, **Details** tab, **Watchdog Version** | Installed watchdog version |
+| Device page, **Restart agent** dialog | When the watchdog last reported |
 
-These fields update as the watchdog reports its state through heartbeats and failover polling.
+The watchdog reports only while it is not in contact with a healthy agent, so the filter and the last report can be old on a healthy device.
 
 ---
 
 ## Troubleshooting
 
-**Watchdog status shows `failover`.**
-The agent process crashed and could not be automatically recovered after the configured number of attempts. Use the **Restart Agent** action from the device detail page, or SSH into the device and manually restart the agent service. Check the watchdog logs for recovery failure details: `GET /devices/:id/watchdog-logs?level=error`.
+**Watchdog Status is Failover.**
+The agent process crashed and could not be automatically recovered after the configured number of attempts. Use **More actions → Restart agent** on the device page, or sign in to the device and restart the agent service yourself. For the recovery failure details, run `breeze-watchdog health-journal` on the device.
 
-**Watchdog status shows `offline`.**
-The watchdog service itself is not running. Check the system service manager on the device (`systemctl status breeze-watchdog` on Linux, `launchctl list | grep breeze-watchdog` on macOS, `Get-Service BreezeWatchdog` on Windows).
+**The device is offline and shows no Agent silent badge.**
+Either the device is off or has no network, or the watchdog service is not running. Check the system service manager on the device (`systemctl status breeze-watchdog` on Linux, `sudo launchctl list | grep com.breeze.watchdog` on macOS, `Get-Service BreezeWatchdog` on Windows).
 
 **Agent keeps restarting in a loop.**
-The watchdog recovers the agent, but it immediately crashes again. This is usually caused by a bad configuration file or a corrupted binary. Check the agent's own diagnostic logs for startup errors. The watchdog will eventually exhaust its recovery attempts and enter failover, preventing an infinite restart loop.
+The watchdog recovers the agent, but it immediately crashes again. This is usually caused by a bad configuration file or a corrupted binary. Check the agent's own diagnostic logs for startup errors. The watchdog enters failover after 3 failed attempts within 10 minutes, or after 5 restarts within 24 hours, which prevents an endless restart loop.
 
 **No watchdog logs appearing.**
-The watchdog ships logs through the same diagnostic log pipeline as the agent. Verify the watchdog service is running and the device is online. Watchdog logs use the `watchdog.*` component prefix — they do not appear in the standard agent logs filter unless you query the dedicated endpoint.
+The server has entries only when the watchdog reported agent restarts while in failover. For everything else, read the health journal on the device with `breeze-watchdog health-journal`.

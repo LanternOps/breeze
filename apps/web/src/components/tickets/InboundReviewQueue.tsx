@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -7,10 +7,13 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '../../lib/permissions';
 import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { entityHref } from '../shared/EntityLink';
+import { lastPage, ListPager } from '../shared/list/ListPager';
 import MaturityBadge from '../shared/MaturityBadge';
 import ReadFailed from '../shared/ReadFailed';
 import AccessDenied from '../shared/AccessDenied';
@@ -35,8 +38,8 @@ interface QueueRow {
   subject: string | null;
   // The list endpoint only ever returns review-queue rows, so the union is the
   // two review statuses. convert/dismiss responses carry the resolved status
-  // ('created'/'ignored') but this component discards those bodies and reloads
-  // the queue, so they never widen this type.
+  // ('created'/'ignored'), and of those this component reads only the ticket, so
+  // they never widen this type.
   parseStatus: 'quarantined' | 'failed';
   error: string | null;
   ticketId: string | null;
@@ -60,10 +63,14 @@ interface InboundReviewQueueProps {
 
 export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueueProps) {
   const { t } = useTranslation('tickets');
+  const mayReadTickets = usePermissions().can('tickets', 'read');
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [orgsError, setOrgsError] = useState<LoadError | null>(null);
   const [page, setPage] = useState(1);
+  // The page as of now: it can be turned while an email is being handled.
+  const livePage = useRef(1);
+  const [turning, setTurning] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -87,7 +94,9 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
   // Never throws: a failed read is a state of the queue. Only the newest read may land.
   const queueTurn = useRef(0);
   const loadQueue = useCallback(
-    async (p: number) => {
+    async (p: number): Promise<void> => {
+      livePage.current = p;
+      setPage(p);
       const turn = ++queueTurn.current;
       try {
         const res = await fetchWithAuth(`/ticket-config/email-inbound?page=${p}&limit=${PAGE_SIZE}`);
@@ -96,6 +105,9 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
         if (turn !== queueTurn.current) return;
         if (!Array.isArray(body.data)) throw new Error('inbound queue: malformed answer');
         const pending = body.pagination.total;
+        const last = lastPage(pending, PAGE_SIZE);
+        // The emails of this page are handled, and others still wait: the last page there is now is shown.
+        if (body.data.length === 0 && pending > 0 && p > last) return loadQueue(last);
         setRows(body.data);
         setTotal(pending);
         setError(null);
@@ -107,6 +119,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
         if (!failure) return;
         setError(failure);
       }
+      setTurning(false);
       setLoading(false);
     },
     [onTotalChange],
@@ -134,26 +147,34 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
         return;
       }
       try {
-        await runAction({
+        const answer = await runAction<{ data?: { ticketId?: string | null } } | null>({
           request: () =>
             fetchWithAuth(`/ticket-config/email-inbound/${id}/convert`, {
               method: 'POST',
               body: JSON.stringify({ orgId: convertOrgId }),
             }),
           errorFallback: t('inboundReviewQueue.convertFailed'),
-          successMessage: t('inboundReviewQueue.ticketCreated'),
           friendly: friendlyCode,
           onUnauthorized: UNAUTHORIZED,
         });
-        setConvertOpenId(null);
-        await loadQueue(page);
+        const ticketId = answer?.data?.ticketId;
+        showToast({
+          type: 'success',
+          message: t('inboundReviewQueue.ticketCreated'),
+          ...(ticketId && mayReadTickets && {
+            action: { label: t('ticketQueueList.menu.open'), onClick: () => void navigateTo(entityHref('ticket', ticketId)) },
+          }),
+        });
+        // Another email's form may have been opened meanwhile.
+        setConvertOpenId((open) => (open === id ? null : open));
+        await loadQueue(livePage.current);
       } catch (err) {
         handleActionError(err, t('inboundReviewQueue.convertFailed'));
         // An already-resolved row (409) means the list is stale — refresh so it clears.
-        await loadQueue(page);
+        await loadQueue(livePage.current);
       }
     },
-    [convertOrgId, friendlyCode, page, loadQueue, t],
+    [convertOrgId, friendlyCode, mayReadTickets, loadQueue, t],
   );
 
   const dismiss = useCallback(
@@ -177,21 +198,17 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
         }
       }
       // Read again in every case: a refused email may be handled already.
-      await loadQueue(page);
+      await loadQueue(livePage.current);
       setDismissBusy(false);
       setDismissing(null);
     },
-    [friendlyCode, page, loadQueue, t],
+    [friendlyCode, loadQueue, t],
   );
 
-  const totalPages = useMemo(() => Math.max(1, Math.ceil(total / PAGE_SIZE)), [total]);
-  const goPage = useCallback(
-    (p: number) => {
-      setPage(p);
-      void loadQueue(p);
-    },
-    [loadQueue],
-  );
+  const goPage = (p: number) => {
+    setTurning(true);
+    void loadQueue(p);
+  };
 
   let content: ReactNode;
   if (loading) content = <LoadingState layout="rows" columns={2} label={t('inboundReviewQueue.loading')} testId="inbound-review-loading" />;
@@ -315,32 +332,19 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
           </tbody>
         </table>
       )}
-      {!forbidden && totalPages > 1 && (
-        <div
-          className="mt-3 flex items-center justify-between text-sm"
-          data-testid="inbound-pagination"
-        >
-          <button
-            type="button"
-            onClick={() => goPage(page - 1)}
-            disabled={page <= 1}
-            className="rounded-md border px-2.5 py-1 disabled:opacity-40"
-            data-testid="inbound-page-prev"
-          >
-            {t('inboundReviewQueue.prev')}
-          </button>
-          <span className="text-muted-foreground">
-            {t('inboundReviewQueue.pageOf', { page, totalPages })}
-          </span>
-          <button
-            type="button"
-            onClick={() => goPage(page + 1)}
-            disabled={page >= totalPages}
-            className="rounded-md border px-2.5 py-1 disabled:opacity-40"
-            data-testid="inbound-page-next"
-          >
-            {t('common:actions.next')}
-          </button>
+      {!forbidden && total > PAGE_SIZE && (
+        <div className="mt-3">
+          <ListPager
+            page={page}
+            pageSize={PAGE_SIZE}
+            pageSizes={[PAGE_SIZE]}
+            total={total}
+            pageRowCount={rows.length}
+            onPageChange={goPage}
+            onPageSizeChange={() => {}}
+            busy={turning}
+            testId="inbound-pager"
+          />
         </div>
       )}
       <ConfirmDialog

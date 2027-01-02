@@ -21,6 +21,7 @@ export default function OperatorTaskActivityFeed({ deviceId }: { deviceId: strin
   const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('aiOperator');
   const [tasks, setTasks] = useState<AiOperatorTaskListItemDto[]>([]);
+  const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -40,6 +41,7 @@ export default function OperatorTaskActivityFeed({ deviceId }: { deviceId: strin
           return;
         }
         setTasks(body.data as AiOperatorTaskListItemDto[]);
+        setMore(Boolean(body.nextCursor));
       } else {
         setError(true);
       }
@@ -82,22 +84,29 @@ export default function OperatorTaskActivityFeed({ deviceId }: { deviceId: strin
   }
 
   return (
-    <ul className="divide-y" data-testid="operator-task-feed-list">
-      {tasks.map((task) => (
-        <li key={task.id}>
-          <a
-            href={`/operator/tasks/${task.id}`}
-            className="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted/50"
-            data-testid={`operator-task-feed-row-${task.id}`}
-          >
-            <span className={cn('inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium')}>
-              {taskStateLabel(t, task.state)}
-            </span>
-            <span className="truncate font-medium">{task.objective}</span>
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDateTime(task.updatedAt)}</span>
-          </a>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="divide-y" data-testid="operator-task-feed-list">
+        {tasks.map((task) => (
+          <li key={task.id}>
+            <a
+              href={`/operator/tasks/${task.id}`}
+              className="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted/50"
+              data-testid={`operator-task-feed-row-${task.id}`}
+            >
+              <span className={cn('inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium')}>
+                {taskStateLabel(t, task.state)}
+              </span>
+              <span className="truncate font-medium">{task.objective}</span>
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDateTime(task.updatedAt)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {more && (
+        <p className="border-t px-4 py-2.5 text-sm text-muted-foreground">
+          {t('devices:deviceDetails.operatorTasksNewestShown', { count: tasks.length })}
+        </p>
+      )}
+    </>
   );
 }

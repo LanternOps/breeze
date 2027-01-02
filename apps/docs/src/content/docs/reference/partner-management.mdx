@@ -78,7 +78,7 @@ Partner self-registration allows MSPs and IT companies to create their own Breez
 <Steps>
 1. **User visits `/register-partner`** -- The frontend checks the `ENABLE_REGISTRATION` feature flag. If registration is disabled, the user is redirected to `/login?reason=registration-disabled`.
 
-2. **User fills out the registration form** -- Required fields are company name (min 2 characters), full name, email address, password (min 8 characters), password confirmation, and terms of service acceptance.
+2. **User fills out the registration form** -- Required fields are company name (min 2 characters), full name, email address, password (8 to 128 characters, with a lowercase letter, an uppercase letter and a number), password confirmation, and terms of service acceptance.
 
 3. **Frontend submits to `POST /auth/register-partner`** -- The API validates the request body against the `registerPartnerSchema` Zod schema, enforces a rate limit of **3 attempts per IP address per hour** (`429` if exceeded), and checks server-side password strength (`400` with the first error message if it fails).
 
@@ -114,31 +114,29 @@ Partner self-registration allows MSPs and IT companies to create their own Breez
 | `companyName` | string | min 2, max 255 chars | The partner/company display name |
 | `name` | string | min 1, max 255 chars | The admin user's full name |
 | `email` | string | Valid email format | The admin user's email address |
-| `password` | string | min 8 chars, strength checked | The admin user's password |
+| `password` | string | 8 to 128 chars, with a lowercase letter, an uppercase letter and a digit | The admin user's password |
 | `confirmPassword` | string | Must match password | Client-side only; not sent to API |
 | `acceptTerms` | boolean | Must be `true` | Terms of service acceptance |
 
 ### Password Strength Indicator
 
-The registration form includes a client-side password strength meter that scores passwords on five criteria:
+The registration form lists what the server asks of a password, and ticks each point while you type:
 
-| Criterion | Score |
-|-----------|-------|
-| At least 8 characters | +1 |
-| Contains uppercase letter | +1 |
-| Contains lowercase letter | +1 |
-| Contains digit | +1 |
-| Contains special character | +1 |
+- 8 to 128 characters
+- A lowercase letter
+- An uppercase letter
+- A number
 
-| Score | Label |
-|-------|-------|
-| 0-1 | Too weak |
-| 2 | Weak |
-| 3 | Fair |
-| 4 | Good |
-| 5 | Strong |
+A symbol is not required. The bar above the list rates the password:
 
-The server-side password check (`isPasswordStrong`) performs its own validation independently of the client-side indicator.
+| Password | Label |
+|----------|-------|
+| Empty | Too short |
+| Misses a point of the list | Weak |
+| Meets the list | Good |
+| Meets the list and has a symbol, or at least 12 characters | Strong |
+
+The server applies the same rule (`isPasswordStrong`) when the form is sent. The pages for resetting a password, accepting an invitation and the first setup show the same list.
 
 ---
 

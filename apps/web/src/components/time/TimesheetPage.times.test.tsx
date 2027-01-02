@@ -421,8 +421,8 @@ describe('refusals', () => {
     type('end-day', '2026-06-03');
     save();
     await waitFor(() => expect(patches()).toHaveLength(1));
-    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
-    await screen.findByTestId('timesheet-day-2026-06-03');
+    // By the address: the arrows wait for the answer.
+    await goToNewWeek();
     await act(async () => { settle(); });
     expect(await screen.findByTestId('timesheet-entry-te-1')).toBeInTheDocument();
   });
@@ -472,6 +472,12 @@ describe('after the save of an entry that was approved meanwhile, by a person wh
   });
 });
 
+const goToNewWeek = async () => {
+  await act(async () => { window.location.hash = '#week=2026-06-01'; });
+  fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+  await screen.findByTestId('timesheet-day-2026-06-03');
+};
+
 describe('after the save', () => {
   it('a new day of the same week: the entry stands there, with the usual message', async () => {
     await open();
@@ -505,8 +511,8 @@ describe('after the save', () => {
     type('end-day', '2026-06-03');
     save();
     await waitFor(() => expect(patches()).toHaveLength(1));
-    fireEvent.click(screen.getByTestId('timesheet-prev-week'));
-    await screen.findByTestId('timesheet-day-2026-06-03');
+    // By the address: the arrows wait for the answer.
+    await goToNewWeek();
     await act(async () => { settle(); });
     expect(await screen.findByTestId('timesheet-entry-te-1')).toBeInTheDocument();
     expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Entry updated' });

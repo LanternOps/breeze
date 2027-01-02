@@ -3,10 +3,14 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { EndpointMessageDetail, EndpointMessageDeliveryStatus } from '@/lib/endpointMessages';
 import { DeviceCell } from '@/components/shared/list';
 import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { OrgName, useOrgName } from '../scripts/ScriptScope';
 import { RetractBadge, SeverityBadge, StatusSummary } from './messageBadges';
+import { useMessageErrorText } from './useMessageErrorText';
 
 export interface EndpointMessageDetailViewProps {
   detail: EndpointMessageDetail;
+  /** Name its organization: more than one is in view. */
+  showOrg?: boolean;
   canSend: boolean;
   busy: boolean;
   onRetract: () => void;
@@ -17,8 +21,10 @@ const RESENDABLE: EndpointMessageDeliveryStatus[] = ['failed', 'expired'];
 
 const fmt = (iso: string | null) => (iso ? formatDateTime(iso) : null);
 
-export default function EndpointMessageDetailView({ detail, canSend, busy, onRetract, onResend }: EndpointMessageDetailViewProps) {
+export default function EndpointMessageDetailView({ detail, showOrg = false, canSend, busy, onRetract, onResend }: EndpointMessageDetailViewProps) {
   const { t } = useTranslation('devices');
+  const errorText = useMessageErrorText();
+  const orgName = useOrgName(showOrg ? detail.orgId : null);
   const retracted = detail.retractedAt !== null;
   const resendCount = detail.deliveries.filter((d) => RESENDABLE.includes(d.status)).length;
   const showRetract = canSend && !retracted;
@@ -30,6 +36,7 @@ export default function EndpointMessageDetailView({ detail, canSend, busy, onRet
         <div className="min-w-0 space-y-1">
           <h2 className="truncate text-lg font-semibold">{detail.title ?? t('endpointMessages.history.purgedListTitle')}</h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {orgName && <span className="min-w-0 break-words text-foreground"><OrgName orgId={detail.orgId} name={orgName} /></span>}
             <SeverityBadge severity={detail.severity} />
             <span>{t('endpointMessages.history.fields.sent')}: {fmt(detail.createdAt)}</span>
             <span>{t('endpointMessages.history.fields.expires')}: {fmt(detail.expiresAt)}</span>
@@ -115,7 +122,9 @@ export default function EndpointMessageDetailView({ detail, canSend, busy, onRet
                     {openRetract === 'failed' ? (
                       <td className="px-3 py-2 text-xs">{t('endpointMessages.history.retractStates.failedHint')}</td>
                     ) : (
-                      <td className="px-3 py-2 font-mono text-xs">{d.errorCode ?? '-'}</td>
+                      <td className="px-3 py-2 text-xs">
+                        {d.errorCode ? errorText(d.errorCode) ?? t('endpointMessages.errors.undelivered') : '-'}
+                      </td>
                     )}
                     <td className="px-3 py-2 text-xs text-muted-foreground">
                       {times.filter(([, v]) => v).map(([label, v]) => (

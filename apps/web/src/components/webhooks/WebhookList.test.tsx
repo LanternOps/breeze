@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import WebhookList from './WebhookList';
 
 describe('WebhookList status filter select accessible name (#7156)', () => {
@@ -99,5 +99,25 @@ describe('WebhookList sorting and pages', () => {
     fireEvent.change(screen.getByTestId('webhooks-search'), { target: { value: 'hook' } });
     expect(shown()[0]).toBe('Hook 0');
     expect(shown()).toHaveLength(50);
+  });
+});
+
+describe('WebhookList opens a webhook without a mouse', () => {
+  const hook = { id: 'a', name: 'Alert relay', url: 'https://example.com/one', events: [], status: 'active' as const };
+
+  it('the name is a button that opens the webhook once; the row still opens it too', () => {
+    const onSelect = vi.fn();
+    render(<WebhookList webhooks={[hook]} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Alert relay' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith(hook);
+    fireEvent.click(screen.getByText('https://example.com/one'));
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers no button where there is nothing to open', () => {
+    render(<WebhookList webhooks={[hook]} />);
+    expect(screen.getByText('Alert relay')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Alert relay' })).toBeNull();
   });
 });

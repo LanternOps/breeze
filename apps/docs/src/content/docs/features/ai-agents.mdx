@@ -11,7 +11,7 @@ An AI agent is a named, permission-scoped worker you configure once. It wakes on
 Agents are off by default and must be enabled by your operator before they appear. See [Enabling agents](#enabling-agents).
 
 <Aside type="caution" title="Act mode runs unattended — read this before enabling it">
-  An agent has three modes: **Off**, **Shadow**, and **Act** — a new agent is always created disabled, in Shadow. Shadow observes, reasons, and proposes — it never executes an action by itself, but every proposal still lands in the Approvals inbox as a normal, real card: approving one executes it immediately, the same as approving any other request — shadow mode does not turn approval into a dry run. Act mode is different: for a small, fixed set of low-risk, narrowly-scoped operations it verifies and executes **without waiting for a person to approve, and without an automatic rollback if verification fails**. Everything outside that set — in every mode — still proposes and waits for a person. A separate path lets one specific operation skip that wait too, but only by earning it: once it has a long enough clean record, a **second, different person** has to pre-authorize it (see [Graduation](#graduation-feedback-loop)) — no operation is pre-authorized just because an operator typed it in. See [Act mode](#act-mode) before turning it on.
+  An agent has three modes: **Off**, **Shadow**, and **Act** — a new agent is always created disabled, in Shadow. Shadow observes, reasons, and proposes — it never executes an action by itself, but every proposal still lands in the Action approvals inbox as a normal, real card: approving one executes it immediately, the same as approving any other request — shadow mode does not turn approval into a dry run. Act mode is different: for a small, fixed set of low-risk, narrowly-scoped operations it verifies and executes **without waiting for a person to approve, and without an automatic rollback if verification fails**. Everything outside that set — in every mode — still proposes and waits for a person. A separate path lets one specific operation skip that wait too, but only by earning it: once it has a long enough clean record, a **second, different person** has to pre-authorize it (see [Graduation](#graduation-feedback-loop)) — no operation is pre-authorized just because an operator typed it in. See [Act mode](#act-mode) before turning it on.
 </Aside>
 
 ## What an agent does
@@ -95,7 +95,7 @@ An agent in **Act mode** is the one exception: for a small set of pre-approved o
 
 ## Act mode
 
-Act mode lets an agent execute a fixed, closed set of low-risk, narrowly-scoped operations — restarting a service, running an already-authorized script, executing a disk-cleanup plan it already previewed, running a built-in playbook — without a person approving each one in the moment. Anything not on that list still becomes a proposal in the Approvals inbox, exactly as in Shadow mode. The set is not configurable per agent beyond allowlisting which of those operations it may reach; you cannot add arbitrary tools to Act mode's unattended list.
+Act mode lets an agent execute a fixed, closed set of low-risk, narrowly-scoped operations — restarting a service, running an already-authorized script, executing a disk-cleanup plan it already previewed, running a built-in playbook — without a person approving each one in the moment. Anything not on that list still becomes a proposal in the Action approvals inbox, exactly as in Shadow mode. The set is not configurable per agent beyond allowlisting which of those operations it may reach; you cannot add arbitrary tools to Act mode's unattended list.
 
 <Aside type="caution">
   Act mode is only reachable from an **alert**-triggered or **manually**-triggered run. Ticket- and anomaly-triggered runs are always forced into Shadow mode regardless of the agent's configured mode (see [Ticket helpdesk lane](#ticket-helpdesk-lane) and [Anomaly lane](#anomaly-lane)), so switching an agent to Act does not change how it handles those triggers.
@@ -121,7 +121,7 @@ Set the agent's mode back to **Off** or **Shadow**, or disable the agent — eit
 
 ## Graduation (feedback loop)
 
-Graduation is how an agent earns narrower supervision by evidence rather than by an operator's optimism. Breeze records the outcome of every operation an agent completes, and once a single operation has a long enough clean record you can ask a second person to pre-authorize it — so future runs take that one action without waiting in the Approvals inbox.
+Graduation is how an agent earns narrower supervision by evidence rather than by an operator's optimism. Breeze records the outcome of every operation an agent completes, and once a single operation has a long enough clean record you can ask a second person to pre-authorize it — so future runs take that one action without waiting in the Action approvals inbox.
 
 Open **AI → Agents**, edit an existing agent, and scroll to **Graduation**. The panel only appears on an agent that already exists; there is nothing to show while you are creating one.
 
@@ -176,7 +176,7 @@ Promotion is never automatic, and never something an agent can do for itself.
 
 </Steps>
 
-The same request can be raised straight from the Approvals inbox. On an eligible card, **Approve and always allow** approves the request in front of you *and* raises the pre-authorization request in one step. It only appears on supervised cards whose operation is already eligible, and never on a critical-risk one.
+The same request can be raised straight from the Action approvals inbox. On an eligible card, **Approve and always allow** approves the request in front of you *and* raises the pre-authorization request in one step. It only appears on supervised cards whose operation is already eligible, and never on a critical-risk one.
 
 <Aside>
   Promotion applies to **future runs only**. It never authorizes the request you are looking at, or anything else already waiting for a decision — those still follow the normal approval.
@@ -223,7 +223,7 @@ Every mutating operation carries one outcome badge, for the agent's current mode
 
 | Badge | Meaning |
 |---|---|
-| **Approval request** | Tier 3. Recorded as a proposal; a technician decides in Approvals. |
+| **Approval request** | Tier 3. Recorded as a proposal; a technician decides in Action approvals. |
 | **Logged proposal** | Tier 2. Recorded in the run's outcome and never executed. |
 | **Executes unattended** | Act mode only, and only for the fixed, act-eligible operations described in [Act mode](#act-mode). **Run a script** is the one exception: it stays an approval request until at least one script is authorized for the agent (the **Scripts allowed to run unattended** list on the Safety step / edit drawer — a partner row's list is the ceiling, an organization's agent picks a subset of it), and the picker and review card say so rather than promising an unattended run. |
 
@@ -264,7 +264,7 @@ A triage agent can classify an alert without opening a full run. The verdict app
 
 Each verdict shows a confidence percentage and the agent's reasoning. Use **Hide AI-flagged noise** on the alert list to filter out the ones the agent judged non-actionable — the alerts are suppressed from your view, never deleted.
 
-Verdicts are advisory. If the agent thinks an action is warranted it does not take it: the alert shows **AI suggested an action — review in Approvals** and the proposal waits for a person.
+Verdicts are advisory. If the agent thinks an action is warranted it does not take it: the alert shows **AI suggested an action — review in Action approvals** and the proposal waits for a person.
 
 Thumbs-up and thumbs-down buttons on a verdict record whether it was useful. One person's feedback per verdict is kept.
 

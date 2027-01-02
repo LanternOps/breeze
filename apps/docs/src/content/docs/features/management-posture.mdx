@@ -29,7 +29,7 @@ Breeze detects tools across 11 categories:
 | **Zero Trust/VPN** | Zscaler, Cloudflare WARP, Tailscale |
 | **SIEM** | Splunk Universal Forwarder, Elastic Agent, Wazuh |
 | **DNS Filtering** | Cisco Umbrella, DNSFilter, Netskope |
-| **Patch Management** | Automox, Windows Update |
+| **Patch Management** | Automox |
 
 ### Detection status
 
@@ -37,12 +37,12 @@ Each detected tool is reported with one of three statuses:
 
 | Status | Meaning |
 |---|---|
-| `active` | The tool's service or process was found running at scan time |
-| `installed` | Supporting files or registry keys are present but the service or process is not currently running |
-| `unknown` | The tool was detected but its operational state could not be determined |
+| **Active** | The tool's service or process was found running at scan time |
+| **Installed** | Supporting files or registry keys are present but the service or process is not currently running |
+| **Unknown** | The tool was detected but its operational state could not be determined |
 
 <Aside>
-  A tool that is neither installed nor running produces no entry — it is simply absent from the results. In practice, only `active` and `installed` are currently emitted by the agent; `unknown` is reserved for future use.
+  A tool that is neither installed nor running produces no entry — it is simply absent from the results. In practice, the agent reports only **Active** and **Installed**; **Unknown** is reserved for future use. The API uses the values in lower case.
 </Aside>
 
 ### Identity and directory detection
@@ -57,10 +57,10 @@ In addition to management tool detection, Breeze reports the device's directory 
 | **Workplace joined** | Boolean — whether the device has a workplace (BYOD) registration |
 | **Domain name** | The Active Directory or Entra ID domain the device is joined to |
 | **Azure tenant ID** | The Azure AD / Entra ID tenant identifier (where applicable) |
-| **MDM enrollment URL** | The MDM enrollment endpoint reported by the device |
-| **Source** | Detection method used (e.g., `dsregcmd`, `dsconfigad`, `unsupported`) |
+| **MDM enrollment** | On Windows, the MDM enrollment address reported by the device. On macOS, only the word `enrolled` |
+| **Source** | Detection method used (e.g., `dsregcmd` or `registry` on Windows, `darwin` on macOS, `unsupported`) |
 
-On Windows, directory join status is gathered using `dsregcmd`. On macOS, it is gathered using `dsconfigad` for Active Directory binding and `profiles status -type enrollment` for MDM enrollment state.
+On Windows, directory join status is gathered using `dsregcmd`, with the registry as fallback. On macOS, it is gathered using `dsconfigad` for Active Directory binding, and the MDM client preferences and the `profiles` command for MDM enrollment state.
 
 On platforms with no join-detection implementation (Linux and other Unix variants), the agent reports a **Source** of `unsupported`. The identity card then shows **Join Detection Not Supported** and marks the three join flags as *Unknown* — it does **not** report the device as "Not Joined", because no check was performed. A Linux device that is in fact Entra ID or Intune enrolled will show this unknown state until Linux join detection is implemented.
 
@@ -71,7 +71,7 @@ On platforms with no join-detection implementation (Linux and other Unix variant
 | Platform | Detection methods |
 |---|---|
 | **Windows** | Service queries (SCM), registry keys, file existence, `dsregcmd` (Azure AD / Entra ID and on-premises AD join status), GPO enumeration |
-| **macOS** | Process checks, launch daemon plist file detection, `profiles status -type enrollment` (MDM enrollment state), `dsconfigad` (Active Directory binding) |
+| **macOS** | Process checks, launch daemon plist file detection, MDM client preferences and `profiles` (MDM enrollment state), `dsconfigad` (Active Directory binding) |
 | **Linux** | Process and file existence checks are supported, but no tool signatures currently target Linux. Linux detection coverage is planned for a future release. |
 
 Detection on Windows and macOS is signature-based: the agent evaluates each known tool's service name, process name, installation paths, and registry keys in order.
@@ -84,9 +84,9 @@ Detection on Windows and macOS is signature-based: the agent evaluates each know
 
 1. Navigate to a device's detail page.
 
-2. Click the **Management** tab.
+2. Select **More** at the end of the tab row, then **Management**.
 
-3. Detected tools are grouped by category. Each tool shows its name, optional version, and a status badge (`active` or `installed`).
+3. Detected tools are grouped by category. Each tool shows its name and a status badge (**Active** or **Installed**).
 
 4. Identity and directory information appears in a separate **Identity & Directory Status** card at the top of the tab.
 
@@ -102,11 +102,11 @@ If posture data has not yet been collected for a device, the Management tab disp
 
 Beyond the per-device tab, the **Fleet Posture** page (**Reports → Fleet Posture**, or `/devices/posture`) aggregates posture across the whole fleet — the primary surface for RMM migrations and decommissions:
 
-- **Counts by detected product and status** for a chosen category (RMM by default), with the device list behind each count one click away. Tick devices there, or select all matching, to run a script or deploy software on them.
-- **Coverage denominators next to every count**: total devices, never scanned, stale scans, and scanned-with-nothing-detected. A device that has never reported posture is shown as **unknown** — never as clean. "0 devices still run the old RMM" only means "safe to uninstall" when the scans backing it are fresh.
-- **Per-organization migration progress**: enrolled in Breeze, running both agents (the healthy mid-migration state), Breeze-only (verified clean), and unknown.
-- **Orphaned remote-access agents flagged as a security finding.** ScreenConnect survives a ConnectWise Automate uninstall; Splashtop survives Atera and Syncro uninstalls. These are called out separately as a standing exposure, not migration housekeeping.
-- **CSV export**, so the report can go to the customer as evidence of a completed migration.
+- **Counts by detected product and status** for a chosen **Category** (**RMM** by default), with the device list behind each count one click away. Tick devices there, or select all matching, to run a script or deploy software on them.
+- **Coverage denominators next to every count**: the cards **Enrolled devices**, **Competing product detected**, **Scanned, none detected**, **Stale scans** and **Never scanned**. Select **Stale scans** or **Never scanned** to list those devices. **Freshness window** sets the age at which a scan counts as stale: 7 (default), 14, 30 or 90 days. A device that has never reported posture is shown as **unknown** — never as clean. "0 devices still run the old RMM" only means "safe to uninstall" when the scans backing it are fresh.
+- **Per-organization migration progress**: enrolled in Breeze, running both agents (the healthy mid-migration state), Breeze-only (verified clean), and unknown. For categories that Breeze does not replace itself, such as Backup, it shows how many devices have a product detected and how many have none.
+- **Remote-access agents found**, a separate box for remote-access tools that can stay behind when an RMM is removed, such as Splashtop after an Atera or Syncro uninstall. Breeze does not check whether that RMM is still there, so review each one. ScreenConnect can stay behind too; it is listed under the **RMM** category.
+- **Export CSV** saves the counts per organization, without device names. Choose the customer's organization in the header first if the file goes to that customer as evidence of a completed migration.
 
 The fleet report is served by two aggregate endpoints (see the API reference below) — one request for the whole fleet instead of one call per device.
 
@@ -162,7 +162,7 @@ The summary response reports, per organization: `totalDevices`, `neverScanned`, 
 | `posture.errors` | string[] | Any non-fatal errors encountered during the scan |
 
 <Aside type="note">
-  The agent-facing `PUT` endpoint requires Bearer token authentication using the device's enrollment token. It is called automatically during each heartbeat cycle and is not intended for direct use.
+  The agent-facing `PUT` endpoint requires Bearer token authentication with the device's own agent token, which it receives at enrollment. The agent calls it every 15 minutes; it is not intended for direct use.
 </Aside>
 
 ---
@@ -179,7 +179,7 @@ The agent may lack the permissions needed to query services or registry keys. On
 
 **macOS MDM not detected**
 
-MDM enrollment detection uses `profiles status -type enrollment`. This command may require elevated permissions on some macOS versions. If the Breeze agent is not running with administrator privileges, the enrollment state may not be readable and the MDM category may be absent or incomplete.
+Breeze shows a Mac's enrollment in two places. **MDM Enrollment** in the identity card comes from the MDM client preferences and the `profiles` command, which may need elevated permissions on some macOS versions; the agent must run with administrator privileges. The **MDM** category lists only the products Breeze recognizes by their own software, so an enrolled Mac can have no entry there.
 
 **Posture not updating**
 

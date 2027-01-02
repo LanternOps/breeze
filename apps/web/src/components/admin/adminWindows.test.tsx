@@ -293,10 +293,10 @@ describe('after the action', () => {
   });
 });
 
-it('an override the server does not allow is told in the window, with the queue still there', async () => {
-  const { box } = await open(WINDOWS.find((w) => w.title === 'approve with an override')!, () => answer({ error: 'Second sign-in needed' }, 403));
+it('an override that needs a second factor is told in the window, with the queue still there', async () => {
+  const { box } = await open(WINDOWS.find((w) => w.title === 'approve with an override')!, () => answer({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403));
   confirmIn(box, 'Approve with override');
-  expect(await within(box).findByRole('alert')).toHaveTextContent('Second sign-in needed');
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Sign in again with your second factor.');
   expect(screen.getAllByTestId('trust-queue-fraud-restore-partner/1')[0]).toBeInTheDocument();
 });
 

@@ -11,7 +11,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { JOB_LIST_KEYS, jobListAcrossOrgSwitch } from './backupJobFilter';
+import { JOB_LIST_KEYS } from './backupJobFilter';
 import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { ALL_TABS, BackupTabPanel, BackupTabStrip, ENCRYPTION_TAB, tabLabel, useBackupTab, type BackupTab } from './BackupTabStrip';
@@ -639,14 +639,14 @@ export default function BackupDashboard() {
   const scope = useOrgScope();
   // A link to a tab still means that tab once an organization is chosen from the
   // view of all. Registered here, because the choice changes the view before the
-  // switch asks what to keep. Between two organizations only a filter of the job
-  // list that means the same in both is: the rest of the hash can name a snapshot,
-  // a job or a configuration of the first.
+  // switch asks what to keep. Between two organizations only the tab is kept: the
+  // rest of the hash can name a snapshot, a job or a configuration of the first.
   const cameFromAll = useRef(false);
   if (scope.status === 'resolved' && scope.scope === 'all') cameFromAll.current = true;
   useEffect(() => keepHashAcrossOrgSwitch(() => {
     if (cameFromAll.current) return window.location.hash;
-    return jobListOfHash(window.location.hash) === undefined ? null : jobListAcrossOrgSwitch(window.location.hash);
+    const tab = tabOfHash(window.location.hash.replace(/^#/, ''));
+    return tab === 'overview' ? null : tab;
   }), []);
   // The org gate renders OrgRequiredState for scope 'all' (OrgRequiredGate.tsx:40),
   // which would hide the very view all-organizations mode exists to show. The

@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { QUOTE_ACCEPT_ON_BEHALF_METHODS, autoVariablesNeedingQuote, type QuoteAcceptOnBehalfMethod } from '@breeze/shared';
 import { navigateTo } from '@/lib/navigation';
 import { runAction } from '../../lib/runAction';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { Dialog } from '../shared/Dialog';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
@@ -101,6 +102,8 @@ export default function RecordSignedAgreementDialog({
   const [signerName, setSignerName] = useState('');
   const [signerEmail, setSignerEmail] = useState('');
   const [signedDate, setSignedDate] = useState(localToday());
+  /** The day the form opened with, which is not the tech's own input. */
+  const [initialDate, setInitialDate] = useState(signedDate);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -115,7 +118,7 @@ export default function RecordSignedAgreementDialog({
     if (!open) return;
     setPickedOrgId(''); setContractOrgId(''); setTemplateId(''); setContractId(lockedContractId ?? '');
     setMethod('verbal'); setMethodTouched(false); setReference(''); setSignerName(''); setSignerEmail('');
-    setSignedDate(localToday()); setFile(null); setFileError(null); setValues({}); setUnresolved([]);
+    setSignedDate(localToday()); setInitialDate(localToday()); setFile(null); setFileError(null); setValues({}); setUnresolved([]);
     setLockedContractName(''); setOrgsFailed(false); setContractFailed(false); setContractsFailed(false);
     setSubmitting(false);
   }, [open, lockedContractId]);
@@ -329,232 +332,243 @@ export default function RecordSignedAgreementDialog({
   }, [submitting, ready, version, orgId, lockedContractId, contractId, file, variableFields, values, signerName,
     signerEmail, signedDate, method, reference, onRecorded, onResultUnknown, autoNames, t]);
 
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: pickedOrgId !== '' || templateId !== '' || (!lockedContractId && contractId !== '') || methodTouched
+      || reference !== '' || signerName !== '' || signerEmail !== '' || signedDate !== initialDate
+      || file !== null || Object.values(values).some((value) => value !== ''),
+    busy: submitting,
+    onClose,
+  });
+
   return (
-    <Dialog
-      open={open}
-      onClose={() => { if (!submitting) onClose(); }}
-      title={t('agreements.recordSigned.title')}
-      labelledBy="agreements-record-title"
-      maxWidth="lg"
-      alignTop
-      className="p-6"
-    >
-      <div data-testid="agreements-record-dialog">
-        <h3 id="agreements-record-title" className="text-base font-semibold text-foreground">
-          {t('agreements.recordSigned.title')}
-        </h3>
+    <>
+      <Dialog
+        open={open}
+        onClose={requestClose}
+        title={t('agreements.recordSigned.title')}
+        labelledBy="agreements-record-title"
+        maxWidth="lg"
+        alignTop
+        className="p-6"
+      >
+        <div data-testid="agreements-record-dialog">
+          <h3 id="agreements-record-title" className="text-base font-semibold text-foreground">
+            {t('agreements.recordSigned.title')}
+          </h3>
 
-        <div className="mt-4 space-y-3">
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.organization')}</span>
-            <select
-              value={orgId}
-              onChange={(e) => { setPickedOrgId(e.target.value); setTemplateId(''); setContractId(''); setUnresolved([]); }}
-              disabled={submitting || orgLocked}
-              data-testid="agreements-record-org"
-              className={inputCls}
-            >
-              {!orgId && <option value="">{t('agreements.recordSigned.organizationPlaceholder')}</option>}
-              {orgId && !orgs.some((o) => o.id === orgId) && <option value={orgId}>{orgName}</option>}
-              {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select>
-            {orgsFailed && !orgLocked && (
-              <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-orgs-error">
-                {t('agreements.recordSigned.orgsError')}
-              </span>
-            )}
-            {contractFailed && (
-              <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-contract-error">
-                {t('agreements.recordSigned.contractError')}
-              </span>
-            )}
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.template')}</span>
-            <select
-              value={templateId}
-              // Names a 422 reported belong to the previous template.
-              onChange={(e) => { setTemplateId(e.target.value); setUnresolved([]); }}
-              disabled={submitting || !orgId}
-              data-testid="agreements-record-template"
-              className={inputCls}
-            >
-              <option value="">{t('agreements.recordSigned.templatePlaceholder')}</option>
-              {usable.map((tpl) => (
-                <option key={tpl.id} value={tpl.id}>
-                  {t('contracts.contractDetail.documents.templateVersion', { name: tpl.name, number: tpl.latestVersion!.versionNumber })}
-                </option>
-              ))}
-            </select>
-            {templatesFailed && (
-              <span className="mt-1 block text-xs text-destructive">{t('agreements.recordSigned.templatesError')}</span>
-            )}
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.contract')}</span>
-            <select
-              value={lockedContractId ?? contractId}
-              onChange={(e) => setContractId(e.target.value)}
-              disabled={submitting || contractsLoading || Boolean(lockedContractId)}
-              data-testid="agreements-record-contract"
-              className={inputCls}
-            >
-              <option value="">{contractsLoading ? t('common:states.loading') : t('agreements.recordSigned.contractNone')}</option>
-              {lockedContractId && <option value={lockedContractId}>{lockedContractName || lockedContractId}</option>}
-              {contracts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-            {contractsFailed && (
-              <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-contracts-error">
-                {t('agreements.recordSigned.contractsError')}
-              </span>
-            )}
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.method')}</span>
-            <select
-              value={method}
-              onChange={(e) => { setMethodTouched(true); setMethod(e.target.value as QuoteAcceptOnBehalfMethod); }}
-              disabled={submitting}
-              data-testid="agreements-record-method"
-              className={inputCls}
-            >
-              {QUOTE_ACCEPT_ON_BEHALF_METHODS.map((m) => (
-                // i18n-dynamic: the key is built from the shared enum member.
-                <option key={m} value={m}>{t(/* i18n-dynamic */ `quotes.actions.acceptOnBehalf.method.${m}`)}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.reference')}</span>
-            <input
-              type="text"
-              value={reference}
-              maxLength={500}
-              onChange={(e) => setReference(e.target.value)}
-              disabled={submitting}
-              data-testid="agreements-record-reference"
-              aria-describedby="agreements-record-reference-help"
-              className={inputCls}
-            />
-            <span id="agreements-record-reference-help" className="mt-1 block text-xs text-muted-foreground">
-              {t('agreements.recordSigned.referenceHelp')}
-            </span>
-          </label>
-
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="mt-4 space-y-3">
             <label className="block">
-              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.signerName')}</span>
+              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.organization')}</span>
+              <select
+                value={orgId}
+                onChange={(e) => { setPickedOrgId(e.target.value); setTemplateId(''); setContractId(''); setUnresolved([]); }}
+                disabled={submitting || orgLocked}
+                data-testid="agreements-record-org"
+                className={inputCls}
+              >
+                {!orgId && <option value="">{t('agreements.recordSigned.organizationPlaceholder')}</option>}
+                {orgId && !orgs.some((o) => o.id === orgId) && <option value={orgId}>{orgName}</option>}
+                {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+              {orgsFailed && !orgLocked && (
+                <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-orgs-error">
+                  {t('agreements.recordSigned.orgsError')}
+                </span>
+              )}
+              {contractFailed && (
+                <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-contract-error">
+                  {t('agreements.recordSigned.contractError')}
+                </span>
+              )}
+            </label>
+
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.template')}</span>
+              <select
+                value={templateId}
+                // Names a 422 reported belong to the previous template.
+                onChange={(e) => { setTemplateId(e.target.value); setUnresolved([]); }}
+                disabled={submitting || !orgId}
+                data-testid="agreements-record-template"
+                className={inputCls}
+              >
+                <option value="">{t('agreements.recordSigned.templatePlaceholder')}</option>
+                {usable.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {t('contracts.contractDetail.documents.templateVersion', { name: tpl.name, number: tpl.latestVersion!.versionNumber })}
+                  </option>
+                ))}
+              </select>
+              {templatesFailed && (
+                <span className="mt-1 block text-xs text-destructive">{t('agreements.recordSigned.templatesError')}</span>
+              )}
+            </label>
+
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.contract')}</span>
+              <select
+                value={lockedContractId ?? contractId}
+                onChange={(e) => setContractId(e.target.value)}
+                disabled={submitting || contractsLoading || Boolean(lockedContractId)}
+                data-testid="agreements-record-contract"
+                className={inputCls}
+              >
+                <option value="">{contractsLoading ? t('common:states.loading') : t('agreements.recordSigned.contractNone')}</option>
+                {lockedContractId && <option value={lockedContractId}>{lockedContractName || lockedContractId}</option>}
+                {contracts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              {contractsFailed && (
+                <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-contracts-error">
+                  {t('agreements.recordSigned.contractsError')}
+                </span>
+              )}
+            </label>
+
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.method')}</span>
+              <select
+                value={method}
+                onChange={(e) => { setMethodTouched(true); setMethod(e.target.value as QuoteAcceptOnBehalfMethod); }}
+                disabled={submitting}
+                data-testid="agreements-record-method"
+                className={inputCls}
+              >
+                {QUOTE_ACCEPT_ON_BEHALF_METHODS.map((m) => (
+                  // i18n-dynamic: the key is built from the shared enum member.
+                  <option key={m} value={m}>{t(/* i18n-dynamic */ `quotes.actions.acceptOnBehalf.method.${m}`)}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.reference')}</span>
               <input
                 type="text"
-                value={signerName}
-                maxLength={255}
-                onChange={(e) => setSignerName(e.target.value)}
+                value={reference}
+                maxLength={500}
+                onChange={(e) => setReference(e.target.value)}
                 disabled={submitting}
-                data-testid="agreements-record-signer-name"
+                data-testid="agreements-record-reference"
+                aria-describedby="agreements-record-reference-help"
                 className={inputCls}
               />
+              <span id="agreements-record-reference-help" className="mt-1 block text-xs text-muted-foreground">
+                {t('agreements.recordSigned.referenceHelp')}
+              </span>
             </label>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.signerName')}</span>
+                <input
+                  type="text"
+                  value={signerName}
+                  maxLength={255}
+                  onChange={(e) => setSignerName(e.target.value)}
+                  disabled={submitting}
+                  data-testid="agreements-record-signer-name"
+                  className={inputCls}
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.signerEmail')}</span>
+                <input
+                  type="email"
+                  value={signerEmail}
+                  maxLength={255}
+                  onChange={(e) => setSignerEmail(e.target.value)}
+                  disabled={submitting}
+                  data-testid="agreements-record-signer-email"
+                  className={inputCls}
+                />
+              </label>
+            </div>
+
             <label className="block">
-              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.signerEmail')}</span>
+              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.signedAt')}</span>
               <input
-                type="email"
-                value={signerEmail}
-                maxLength={255}
-                onChange={(e) => setSignerEmail(e.target.value)}
+                type="date"
+                value={signedDate}
+                max={today}
+                onChange={(e) => setSignedDate(e.target.value)}
                 disabled={submitting}
-                data-testid="agreements-record-signer-email"
+                data-testid="agreements-record-signed-at"
                 className={inputCls}
               />
             </label>
+
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.file')}</span>
+              <input
+                type="file"
+                accept="application/pdf,image/png,image/jpeg"
+                onChange={onFileChange}
+                disabled={submitting}
+                required={signedCopyFor.length > 0}
+                data-testid="agreements-record-file"
+                aria-describedby={needsSignedCopy
+                  ? 'agreements-record-file-help agreements-record-needs-signed-copy'
+                  : 'agreements-record-file-help'}
+                className="block w-full text-sm text-foreground file:mr-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm file:font-medium disabled:opacity-60"
+              />
+              <span id="agreements-record-file-help" className="mt-1 block text-xs text-muted-foreground">
+                {t('agreements.recordSigned.fileHelp')}
+              </span>
+              {needsSignedCopy && (
+                <span
+                  id="agreements-record-needs-signed-copy"
+                  className="mt-1 block text-xs text-destructive"
+                  data-testid="agreements-record-needs-signed-copy"
+                >
+                  {t('agreements.recordSigned.needsSignedCopy', { names: signedCopyFor.join(', ') })}
+                </span>
+              )}
+              {fileError && (
+                <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-file-error">{fileError}</span>
+              )}
+            </label>
+
+            {needsVariables && (
+              <RecordSignedAgreementVariables
+                fields={variableFields}
+                values={values}
+                onChange={(name, value) => setValues((prev) => ({ ...prev, [name]: value }))}
+                disabled={submitting}
+              />
+            )}
           </div>
 
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.signedAt')}</span>
-            <input
-              type="date"
-              value={signedDate}
-              max={today}
-              onChange={(e) => setSignedDate(e.target.value)}
+          <p className="mt-4 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground" data-testid="agreements-record-consequence">
+            {t('agreements.recordSigned.consequence', { org: orgName })}
+          </p>
+
+          <div className="mt-4">
+            <MissingFieldsHint id="agreements-record-missing" fields={missing} testId="agreements-record-missing" />
+          </div>
+
+          <div className="mt-4 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={requestClose}
               disabled={submitting}
-              data-testid="agreements-record-signed-at"
-              className={inputCls}
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1 block text-sm font-medium text-foreground">{t('agreements.recordSigned.file')}</span>
-            <input
-              type="file"
-              accept="application/pdf,image/png,image/jpeg"
-              onChange={onFileChange}
-              disabled={submitting}
-              required={signedCopyFor.length > 0}
-              data-testid="agreements-record-file"
-              aria-describedby={needsSignedCopy
-                ? 'agreements-record-file-help agreements-record-needs-signed-copy'
-                : 'agreements-record-file-help'}
-              className="block w-full text-sm text-foreground file:mr-3 file:rounded-md file:border file:bg-background file:px-3 file:py-1.5 file:text-sm file:font-medium disabled:opacity-60"
-            />
-            <span id="agreements-record-file-help" className="mt-1 block text-xs text-muted-foreground">
-              {t('agreements.recordSigned.fileHelp')}
-            </span>
-            {needsSignedCopy && (
-              <span
-                id="agreements-record-needs-signed-copy"
-                className="mt-1 block text-xs text-destructive"
-                data-testid="agreements-record-needs-signed-copy"
-              >
-                {t('agreements.recordSigned.needsSignedCopy', { names: signedCopyFor.join(', ') })}
-              </span>
-            )}
-            {fileError && (
-              <span className="mt-1 block text-xs text-destructive" data-testid="agreements-record-file-error">{fileError}</span>
-            )}
-          </label>
-
-          {needsVariables && (
-            <RecordSignedAgreementVariables
-              fields={variableFields}
-              values={values}
-              onChange={(name, value) => setValues((prev) => ({ ...prev, [name]: value }))}
-              disabled={submitting}
-            />
-          )}
+              className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+            >
+              {t('common:actions.cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={submitting || !ready}
+              aria-describedby={ready ? undefined : 'agreements-record-missing'}
+              data-testid="agreements-record-submit"
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+            >
+              {t('agreements.recordSigned.submit')}
+            </button>
+          </div>
         </div>
-
-        <p className="mt-4 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground" data-testid="agreements-record-consequence">
-          {t('agreements.recordSigned.consequence', { org: orgName })}
-        </p>
-
-        <div className="mt-4">
-          <MissingFieldsHint id="agreements-record-missing" fields={missing} testId="agreements-record-missing" />
-        </div>
-
-        <div className="mt-4 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
-          >
-            {t('common:actions.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void submit()}
-            disabled={submitting || !ready}
-            aria-describedby={ready ? undefined : 'agreements-record-missing'}
-            data-testid="agreements-record-submit"
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-          >
-            {t('agreements.recordSigned.submit')}
-          </button>
-        </div>
-      </div>
-    </Dialog>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }

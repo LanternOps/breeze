@@ -82,7 +82,10 @@
     },
     "createPsaTicket": "PSA bileti oluştur",
     "psaTicketRequested": "PSA bileti istendi",
+    "psaTicketExists": "Bu uyarının zaten bir PSA bileti var: {{number}}.",
+    "psaTicketNotRequested": "Yeni bir PSA bileti istenmedi. Bu uyarı için önceki isteğin durumu: {{state}}.",
     "failedToCreatePsaTicket": "PSA bileti istenemedi",
+    "psaTicketOnlyOpen": "PSA bileti yalnızca etkin veya onaylanmış bir uyarı için oluşturulabilir.",
     "lifecycleLine": {
       "text": "{{rearm}} · bekleme süresi {{minutes}} dk ({{source}})",
       "rearmNewEvidence": "Yeni kanıtla yeniden devreye girer",
@@ -470,7 +473,7 @@
     "feedbackFailed": "Geri bildirim kaydedilemedi",
     "feedbackBy": "Geri bildiren: {{name}}",
     "hideNoise": "Yapay zeka tarafından işaretlenen gürültüyü gizle",
-    "suggestionPending": "Yapay zeka bir eylem önerdi — Onaylar'da inceleyin",
+    "suggestionPending": "Yapay zeka bir eylem önerdi — Eylem Onayları'nda inceleyin",
     "none": "Henüz yapay zeka değerlendirmesi yok"
   },
   "alertsPage": {
@@ -658,7 +661,9 @@
       "timesRange": "1–10 tekrar arasında bir tam sayı girin.",
       "targetRequired": "Her adım için en az bir kanal veya kullanıcı seçin.",
       "usersMissing": "Kullanıcı listesi henüz okunmadı.",
-      "stepsInvalid": "Kırmızı iletili adımları düzeltin: {{steps}}."
+      "stepsInvalid": "Kırmızı iletili adımları düzeltin: {{steps}}.",
+      "deletedChannelSteps_one": "Silinmiş kanal, adım: {{steps}}",
+      "deletedChannelSteps_other": "Silinmiş kanal, adımlar: {{steps}}"
     }
   },
   "correlatedAlertGroups": {
@@ -1083,7 +1088,11 @@
     "deleteEmptiesRoutingRules_other": "{{count}} yönlendirme kuralını kanalsız bırakır: {{names}}",
     "deleteReducesRoutingRules_one": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
     "deleteReducesRoutingRules_other": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
-    "deleteRoutingImpactFailed": "Bu kanalı hangi yönlendirme kurallarının kullandığı kontrol edilemedi. Silmek bazı kuralları kanalsız bırakabilir.",
+    "deleteStopsPolicies_one": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} yükseltme ilkesi artık bu kanaldan bildirim göndermez: {{names}}",
+    "deleteHiddenPolicies_one": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",
+    "deleteHiddenPolicies_other": "Göremediğiniz {{count}} yükseltme ilkesinde de kullanılıyor.",
+    "deleteRoutingImpactFailed": "Bu kanalı hangi yönlendirme kurallarının ve yükseltme ilkelerinin kullandığı kontrol edilemedi. Silmek bazılarını kanalsız bırakabilir.",
     "editRoutingRule": "Yönlendirme Kuralını Düzenle",
     "newRoutingRule": "Yeni Yönlendirme Kuralı",
     "saveRule": "Kuralı Kaydet",

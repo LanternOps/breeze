@@ -448,11 +448,18 @@ function openHashByPress(view: string) {
   act(() => { fireEvent.click(screen.getByTestId(`monitors-list-view-${view}`)); window.dispatchEvent(new HashChangeEvent('hashchange')); });
 }
 
+/** Switching off a monitor that is attached to a policy asks first. */
+const confirmOff = () => {
+  const confirm = screen.queryByTestId('monitors-list-disable-confirm');
+  if (confirm) fireEvent.click(confirm);
+};
+
 describe('a switch that takes its row out of the filter', () => {
   const press = (id: string) => {
     const el = table().getByTestId(`monitors-list-enabled-${id}`);
     el.focus();
     fireEvent.click(el);
+    confirmOff();
   };
 
   it('names the monitor, and focus goes to the row that took its place', async () => {
@@ -477,6 +484,7 @@ describe('a switch that takes its row out of the filter', () => {
     const el = cards().getByTestId('monitors-list-enabled-disk');
     el.focus();
     fireEvent.click(el);
+    confirmOff();
     await waitFor(() => expect(shown()).toEqual(['offline']));
     await waitFor(() => expect(cards().getByTestId('monitors-list-enabled-offline')).toHaveFocus());
   });
@@ -485,6 +493,7 @@ describe('a switch that takes its row out of the filter', () => {
     const el = within(screen.getByTestId('monitors-list-cards')).getByTestId(`monitors-list-enabled-${id}`);
     el.focus();
     fireEvent.click(el);
+    confirmOff();
   };
 
   it('on the phone cards: passes a switch that cannot be used', async () => {
@@ -664,6 +673,15 @@ describe('ticked rows and open questions', () => {
     expect(fetchMock.mock.calls.some(([, init]) => init?.method && init.method !== 'GET')).toBe(false);
   });
 
+  it('the question of the switch closes when the list becomes another one', async () => {
+    await open();
+    fireEvent.click(table().getByTestId('monitors-list-enabled-disk'));
+    await screen.findByTestId('monitors-list-disable-dialog');
+    openHash('#q=volume');
+    await waitFor(() => expect(screen.queryByTestId('monitors-list-disable-dialog')).toBeNull());
+    expect(patches()).toEqual([]);
+  });
+
   it('a sort leaves the question open', async () => {
     await open();
     tick('disk');
@@ -685,7 +703,7 @@ describe('another organization', () => {
   };
 
   it.each([
-    ['a switch', () => fireEvent.click(table().getByTestId('monitors-list-enabled-disk')), 'PATCH'],
+    ['a switch', () => { fireEvent.click(table().getByTestId('monitors-list-enabled-disk')); confirmOff(); }, 'PATCH'],
     ['a bulk action', () => { tick('disk'); fireEvent.click(screen.getByTestId('monitors-list-bulk-action-enable')); }, 'POST'],
   ])('the answer to %s pressed before does not bring the old rows back', async (_name, act1, method) => {
     inOrg(ORG_A);
@@ -745,6 +763,7 @@ describe('a read under a filter', () => {
     await open();
     const next = hold(isRead);
     fireEvent.click(table().getByTestId('monitors-list-enabled-disk'));
+    confirmOff();
     await waitFor(() => expect(next).toHaveLength(1));
     await next[0]!.answer(json({ error: 'x' }, 500));
     fireEvent.click(screen.getByTestId('monitors-list-state-retry'));

@@ -80,11 +80,11 @@ describe('DeviceGroupsPage overlays use shared dialogs (#13450)', () => {
     render(<DeviceGroupsPage />);
     await screen.findByText('Servers');
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
-    fireEvent.click(await screen.findByRole('button', { name: /^apply policy$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^apply configuration policy$/i }));
     const body = await screen.findByTestId('bulk-policy-dialog');
     const dialog = body.closest('[role="dialog"]') as HTMLElement;
     expect(dialog).not.toBeNull();
-    expect(dialog).toHaveAccessibleName(/apply policy to groups/i);
-    expect(within(body).getByLabelText(/^policy$/i)).toBeInTheDocument();
+    expect(dialog).toHaveAccessibleName(/apply configuration policy to groups/i);
+    expect(within(body).getByLabelText(/^configuration policy$/i)).toBeInTheDocument();
   });
 });

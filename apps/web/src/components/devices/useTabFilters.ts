@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { pageFromHash } from '@/lib/useHashParam';
 import { useHashState } from '@/lib/useHashState';
 
 /** The keys each tab keeps its filters under (`RecordTab.hashKeys`): they leave the address with the tab. */
@@ -11,6 +12,10 @@ export const TAB_FILTER_KEYS = {
   performance: ['perfRange', 'storageRange'],
   software: ['swSearch', 'swPublisher', 'swType', 'swPage'],
   vulnerabilities: ['vulnStatus', 'vulnShow'],
+  activities: ['actSearch', 'actCategory', 'actSource', 'actResult', 'actPage'],
+  'change-history': ['changeType', 'changeAction'],
+  // A link from another page names its source and window by `source`, `from` and `to` (`deviceEventLogLink`).
+  eventlog: ['logLevel', 'logCategory', 'logSource', 'logFrom', 'logTo', 'logPage'],
 } as const;
 
 /** The rows a tab shows at first, and how many "Show more" adds. */
@@ -22,6 +27,15 @@ export const MAX_TAB_ROWS = 1000;
 export function tabRowsWanted(value: string): number {
   const rows = Number(value);
   return Number.isInteger(rows) && rows > TAB_ROWS_STEP ? Math.min(Math.ceil(rows / TAB_ROWS_STEP) * TAB_ROWS_STEP, MAX_TAB_ROWS) : TAB_ROWS_STEP;
+}
+
+/** The last page the lists of the record can be asked for. */
+const MAX_TAB_PAGE = 10_000;
+
+/** The page an address asks for; the first one when it names none that exists. */
+export function tabPageWanted(value: string): number {
+  const page = pageFromHash(value);
+  return page <= MAX_TAB_PAGE ? page : 1;
 }
 
 /**

@@ -103,7 +103,7 @@ export function NetworkAssetSettingsModal({
             <IdentitySection asset={asset} assetId={assetId} extras={extras} onSaved={onSaved} onAnnounce={onAnnounce} />
           )}
           {section === 'monitoring' && (
-            <MonitoringSection asset={asset} assetId={assetId} onSaved={onSaved} onAnnounce={onAnnounce} />
+            <MonitoringSection assetId={assetId} onSaved={onSaved} onAnnounce={onAnnounce} />
           )}
           {section === 'link' && (
             <LinkSection asset={asset} assetId={assetId} extras={extras} onSaved={onSaved} onAnnounce={onAnnounce} />

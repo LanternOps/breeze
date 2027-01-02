@@ -22,7 +22,7 @@ const missingKey: EdrReadiness = {
       label: 'Account key configured',
       ok: false,
       detail: 'Add your Huntress account key in Integrations',
-      fixHref: '/integrations',
+      fixHref: '/integrations#huntress',
     },
     { key: 'orgsMapped', label: 'Organizations mapped', ok: true, detail: '2 orgs mapped' },
   ],
@@ -47,6 +47,7 @@ describe('BuiltinPackageDetail', () => {
     const deploy = screen.getByRole('button', { name: /^Deploy$/ });
     expect(deploy).toBeDisabled();
     expect(deploy).toHaveAttribute('title', expect.stringMatching(/account key/i));
+    expect(screen.getByRole('link', { name: 'Open Integrations' })).toHaveAttribute('href', '/integrations#huntress');
   });
 
   it('leaves the package identity to the dialog header (no second name, icon tile or label)', () => {

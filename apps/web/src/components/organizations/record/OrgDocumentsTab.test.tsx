@@ -76,6 +76,14 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     expect(orgFetch.mock.calls).toHaveLength(1);
   });
 
+  it('names the file field and reads its hint with it', async () => {
+    renderTab();
+    await userEvent.click(await screen.findByTestId('org-documents-upload-open'));
+    const file = screen.getByTestId('org-document-file');
+    expect(file).toHaveAccessibleName('orgRecord.documents.form.file');
+    expect(file).toHaveAccessibleDescription('orgRecord.documents.form.fileHint');
+  });
+
   describe('empty-state portal hint (#9350)', () => {
     const emptyLibrary = (portalDocs: boolean | 'fail') => {
       orgFetch.mockImplementation(async (path: string) => {

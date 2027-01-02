@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { DeviceRow } from '@/lib/deviceList/types';
 import type { DeviceListContext } from '@/lib/deviceList/deviceListClient';
 import { useOrgStore } from '@/stores/orgStore';
+import { useDeviceConnect } from '../remote/useDeviceConnect';
 import { isCommandQueueable } from './bulkActionGating';
 import { deviceActionFor } from './list/deviceActions';
 import type { DeviceListViewProps } from './list/DeviceListView';
@@ -18,16 +19,18 @@ const toScriptTarget = (row: DeviceRow): ScriptTarget => ({
 });
 
 /**
- * The actions of a device list that a report shows: Run script and Deploy
- * software, on ticked rows and on every matching device. `scopeKey` says what
- * the list shows; another value closes an open dialog without sending.
+ * The actions that need no more than a device's id and name, for a list whose
+ * devices' own facts could not be read: Connect, Run script and Deploy
+ * software. With the facts a list takes `HostedDeviceList` (or
+ * `FixedRowsDeviceList`), which has every action. `scopeKey` says what the list
+ * shows; another value closes an open dialog without sending.
  */
 export function useListDeviceActions({ context, scopeKey }: { context: DeviceListContext; scopeKey: string }): {
   handlers: DeviceListViewProps['handlers'];
-  onMatchingTargets: NonNullable<DeviceListViewProps['onMatchingTargets']>;
   dialogs: ReactNode;
 } {
   const { t } = useTranslation('devices');
+  const connect = useDeviceConnect();
   // The list's own action, for its rule alone: the list offers it only to a person who may run it.
   const runScript = useMemo(() => deviceActionFor('run-script', { t, can: () => true }), [t]);
   const headerOrgId = useOrgStore((state) => state.currentOrgId);
@@ -64,18 +67,15 @@ export function useListDeviceActions({ context, scopeKey }: { context: DeviceLis
 
   return {
     handlers: {
+      connect: ([row]) => { if (row) connect.open(row); },
+      'connect-with': ([row]) => { if (row) connect.open(row, 'choose'); },
       'run-script': startRun,
       // The list itself hands the selection to the wizard; the handler only has to exist.
       ...(canDeploy ? { 'deploy-software': () => undefined } : {}),
     },
-    onMatchingTargets: (id, targets) => {
-      if (id !== 'run-script') return;
-      const known = new Map(targets.knownRows.map((row) => [row.id, toScriptTarget(row)]));
-      run(targets.deviceIds.map((deviceId) =>
-        known.get(deviceId) ?? { id: deviceId, hostname: deviceId, os: '' as ScriptTarget['os'], orgId: listOrgId ?? '' }));
-    },
     dialogs: (
       <>
+        {connect.dialog}
         {removedSkip.dialog}
         {scriptRun.dialogs}
       </>

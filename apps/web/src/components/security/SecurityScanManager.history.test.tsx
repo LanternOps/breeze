@@ -83,6 +83,21 @@ describe('SecurityScanManager history outcome', () => {
     expect(pill.getAttribute('data-outcome')).toBe('failed');
   });
 
+  it('says why a scan failed where its device said so, and nothing where it did not', async () => {
+    const reason = 'custom scan requires one or more paths';
+    mockScans([{ ...scan('s1', 'failed', 0), failureReason: reason }, { ...scan('s2', 'failed', 0), failureReason: null }]);
+    render(<SecurityScanManager />);
+
+    const rows = (await table()).getAllByTestId('scan-history-status-failed');
+    expect(rows.map((row) => row.textContent)).toEqual([`Failed${reason}`, 'Failed']);
+  });
+
+  it('says that a scan of a sweep failed because the rules changed', async () => {
+    mockScans([{ ...scan('s1', 'failed', 0), ruleSetErrors: [{ id: 'r', code: 'rule_set_changed' }] }]);
+    render(<SecurityScanManager />);
+    expect((await table()).getByTestId('scan-history-status-failed')).toHaveTextContent('FailedRules changed since this sweep started');
+  });
+
   it('renders cancelled and expired scans (sweep outcomes) with their own labels', async () => {
     mockScans([scan('s1', 'cancelled', 0), scan('s2', 'expired', 0)]);
     render(<SecurityScanManager />);

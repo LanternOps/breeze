@@ -133,6 +133,12 @@ for (const t of ALL_TABS) {
 }
 HASH_TO_TAB['ai-models'] = 'aiProvider'; // AI Providers & Models (W04 #7602) — canonical stays #ai-provider
 
+/** Cards inside a tab that have an address of their own. The card brings itself into view. */
+export const CARD_HASHES: readonly { hash: string; tab: TabKey }[] = [
+  { hash: 'approval-security', tab: 'security' },
+];
+for (const card of CARD_HASHES) HASH_TO_TAB[card.hash] = card.tab;
+
 /** Map a URL hash (leading `#` optional) to a tab key, or null when unknown. */
 export function tabFromHash(hash: string): TabKey | null {
   return HASH_TO_TAB[hash.replace(/^#/, '')] ?? null;

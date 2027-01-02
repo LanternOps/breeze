@@ -12,7 +12,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const rows: MonitorRow[] = [
-  { id: 'm-1', name: 'Disk usage', kind: 'disk', severity: 'high', enabled: true, orgId: 'org-1', partnerId: null },
+  { id: 'm-1', name: 'Disk usage', kind: 'disk', severity: 'high', enabled: true, orgId: 'org-1', partnerId: null, attachmentCount: 1 },
 ];
 
 function setup() {
@@ -77,5 +77,14 @@ describe('useMonitorListActions (#7947 W7b)', () => {
     expect(await confirm()).toHaveAttribute('aria-disabled', 'true');
     await act(async () => answers[1]!(true));
     await waitFor(() => expect(screen.queryByTestId(`monitors-list-${id}-dialog`)).toBeNull());
+  });
+
+  it('the question of Disable keeps naming its monitor when the list no longer holds it', async () => {
+    const hook = renderHook(({ list }) => useMonitorListActions({ rows: list, refresh: vi.fn() }), { initialProps: { list: rows } });
+    await act(() => hook.result.current.actions.find((a) => a.id === 'disable')!.run({ mode: 'ids', ids: ['m-1'], facts: [] }));
+    hook.rerender({ list: [] });
+    render(<>{hook.result.current.element}</>);
+    expect(screen.getByTestId('monitors-list-disable-dialog')).toHaveTextContent('Disable monitor Disk usage?');
+    expect(screen.getByTestId('monitors-list-disable-dialog')).toHaveTextContent('It is attached to 1 configuration policy');
   });
 });

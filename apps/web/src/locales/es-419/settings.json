@@ -211,6 +211,7 @@
     "retentionAboveCeiling": "Su socio conserva los resultados como máximo {{days}} días.",
     "saved": "Política de datos de IA guardada",
     "failedToSave": "No se pudo guardar la política de datos de IA",
+    "failedToLoad": "No se pudo cargar la política de datos de IA",
     "partnerInheritDefault": "Predeterminado de Breeze: {{value}}",
     "readOnly": "No tiene permiso para cambiar estos valores predeterminados.",
     "retentionKeepDays": "Conservar durante (días)",
@@ -1012,7 +1013,7 @@
     }
   },
   "partnerEventLogs": {
-    "enable": "Habilitar el envío centralizado de registros de eventos",
+    "enable": "Reenviar los registros de eventos de todas las organizaciones",
     "endpoint": "Punto final de registro URL",
     "indexPrefix": "Prefijo de índice",
     "apiKey": "Clave API",
@@ -1021,7 +1022,7 @@
     "notSet": "No configurado: las organizaciones se configuran individualmente",
     "endpointPlaceholder": "https://logs.example.com:9200",
     "indexPlaceholder": "breeze-logs",
-    "description": "Cuando esté habilitado, todas las organizaciones secundarias enviarán registros de eventos al punto final configurado. Funciona con cualquier tienda <bulk>_bulk</bulk> compatible con Elasticsearch/OpenSearch (Elasticsearch, OpenSearch, indexador Wazuh, AWS OpenSearch Service). Déjelo deshabilitado para permitir que cada organización se configure individualmente."
+    "description": "Cuando está activado, los registros de eventos de todas las organizaciones se reenvían a este punto final. Funciona con cualquier almacén <bulk>_bulk</bulk> compatible con Elasticsearch/OpenSearch (Elasticsearch, OpenSearch, indexador Wazuh, AWS OpenSearch Service). Déjelo desactivado para que cada organización defina el suyo."
   },
   "savedSecret": {
     "savedPlaceholder": "Guardado: déjelo en blanco para conservarlo",
@@ -1065,7 +1066,7 @@
   },
   "partnerSettingsCard": {
     "title": "Configuración de socios",
-    "description": "Configure los valores predeterminados de MSP, el horario comercial y la información de contacto."
+    "description": "Configure los valores predeterminados de MSP y la información de contacto."
   },
   "partnerCompany": {
     "company": "Compañía",
@@ -1309,7 +1310,7 @@
       },
       "regional": {
         "label": "Regional",
-        "description": "Zona horaria, idioma, formatos, horas"
+        "description": "Zona horaria, idioma y formatos"
       },
       "defaults": {
         "label": "Valores predeterminados",
@@ -1317,7 +1318,7 @@
       },
       "security": {
         "label": "Seguridad",
-        "description": "Contraseñas, sesiones, MFA y lista de IP permitidas"
+        "description": "Contraseñas, sesiones, MFA, lista de IP permitidas y seguridad de aprobación"
       },
       "remoteAccess": {
         "label": "Acceso remoto",
@@ -1445,6 +1446,7 @@
       "retentionDays": "Ingresa un número entero de días entre 1 y 3650."
     },
     "unsavedConfirm": "Tienes cambios sin guardar. ¿Salir de esta página y descartarlos?",
+    "approvalOnly": "En esta pestaña solo puede cambiar {{card}}.",
     "knownGuests": {
       "added": "Invitado conocido agregado",
       "removed": "Invitado conocido eliminado"
@@ -1803,8 +1805,11 @@
     "createASite": "Crear un sitio",
     "maxUsage": "Uso máximo (opcional)",
     "defaultDeviceLimit": "{{count}} (predeterminado de la organización)",
+    "defaultDeviceLimitBreeze": "{{count}} (predeterminado de Breeze)",
     "defaultDeviceLimitUnread": "Valor predeterminado de la organización, o 1 dispositivo",
     "expiresAtHelp": "Déjalo en blanco para {{duration}} (predeterminado de la organización).",
+    "expiresAtHelpBreeze": "Déjalo en blanco para {{duration}} (predeterminado de Breeze).",
+    "expiresAtHelpCapped": "Déjalo en blanco para {{duration}} (limitado por el partner).",
     "expiresAtHelpUnread": "Déjelo en blanco para usar el valor predeterminado de la organización o, si no tiene, el de este servidor.",
     "usageFromDefault": "predeterminado",
     "usageFromDefaultTitle": "El límite de dispositivos proviene del valor predeterminado de la organización.",
@@ -2159,6 +2164,12 @@
   "orgApprovalSecurityTab": {
     "title": "Seguridad de aprobación",
     "description": "Exija que los técnicos verifiquen con un dispositivo registrado al aprobar. Sólo puede elevar el nivel de seguridad por encima del valor predeterminado Breeze; nunca bajarlo.",
+    "inForce": {
+      "device": "Dispositivo de aprobación",
+      "required": "Obligatorio para todos los niveles de riesgo.",
+      "requiredFrom": "Obligatorio para todos los niveles de riesgo a partir del {{date}}.",
+      "levels": "Nivel que necesita una aprobación"
+    },
     "riskTiers": {
       "low": "Bajo riesgo",
       "medium": "Riesgo medio",
@@ -2189,11 +2200,10 @@
     },
     "errors": {
       "load": "No se pudo cargar la política de seguridad de aprobación.",
-      "save": "No se pudo guardar la política de seguridad de aprobación.",
-      "unavailable": "No hay política disponible."
+      "save": "No se pudo guardar la política de seguridad de aprobación."
     },
-    "scopeNote": "Esta configuración se aplica a todas las organizaciones de su cuenta de partner, no solo a esta.",
-    "partnerSettingsLink": "Abrir la sección de seguridad de la configuración del partner"
+    "scopeNote": "Su cuenta de partner define esta regla para todas las organizaciones. Solo se puede cambiar en la configuración del partner.",
+    "partnerSettingsLink": "Abrir la seguridad de aprobación en la configuración del partner"
   },
   "orgAuditRetentionSettings": {
     "title": "Retención de Registros de Auditoría",
@@ -2332,13 +2342,16 @@
     }
   },
   "orgEventLogSettings": {
-    "title": "Reenvío de registros",
+    "title": "Registros de eventos",
     "description": "Reenvíe los registros de eventos recopilados a un almacén externo compatible con Elasticsearch u OpenSearch (Elasticsearch, OpenSearch, indexador Wazuh, AWS OpenSearch Service) para almacenamiento y análisis a largo plazo.",
     "save": "Guardar configuración",
     "managedByPartner": "Gestionado por socio",
-    "disabledDescription": "Habilite el reenvío de registros arriba para configurar las opciones de conexión.",
+    "partnerInForce": "Los registros de eventos de esta organización van al destino definido en la configuración del partner. Aquí se muestra y solo se puede cambiar allí.",
+    "providerForwards": "Tu proveedor de servicios reenvía los registros de eventos de esta organización. Aquí no hay nada que configurar.",
+    "openPartnerSettings": "Abrir Registros de eventos en la configuración del partner",
+    "disabledDescription": "Active el reenvío arriba para configurar la conexión.",
     "enable": {
-      "title": "Habilitar el reenvío de registros",
+      "title": "Reenviar registros de eventos",
       "description": "Cuando está habilitado, los registros de eventos se reenvían a su almacén de registros a medida que cada dispositivo los informa."
     },
     "connection": {
@@ -2360,6 +2373,8 @@
       "password": "Contraseña",
       "passwordPlaceholder": "Ingrese la contraseña",
       "savedSecretPlaceholder": "Guardado: déjelo en blanco para conservarlo",
+      "partnerSecretPlaceholder": "Guardado en la configuración del partner",
+      "notSet": "No definido",
       "credentialsDescription": "Las credenciales se almacenan cifradas. Las credenciales existentes se enmascaran cuando se cargan."
     },
     "collection": {
@@ -2368,12 +2383,13 @@
       "link": "Ir a Políticas de Configuración"
     },
     "toasts": {
-      "saved": "Configuración de reenvío de registros guardada"
+      "saved": "Configuración de registros de eventos guardada"
     },
     "errors": {
-      "loadForwarding": "No se pudo cargar la configuración de reenvío de registros",
+      "loadForwarding": "No se pudo cargar la configuración de registros de eventos",
+      "loadPartner": "Breeze no pudo leer si tu partner reenvía los registros de eventos",
       "load": "No se pudo cargar la configuración",
-      "saveForwarding": "No se pudo guardar la configuración de reenvío de registros",
+      "saveForwarding": "No se pudo guardar la configuración de registros de eventos",
       "save": "No se pudo guardar la configuración"
     }
   },
@@ -3140,7 +3156,7 @@
       "actUnavailable": "Todavía no está disponible para este agente.",
       "designerAct": "Activado",
       "designerActConsequence": "Se ejecuta según programación o bajo demanda y escribe un Fleet Design. Nunca cambia un dispositivo.",
-      "shadowApprovalNotice": "Las propuestas llegan a Aprobaciones; aprobar una la ejecuta de verdad, no es una simulación."
+      "shadowApprovalNotice": "Las propuestas llegan a Aprobaciones de acciones; aprobar una la ejecuta de verdad, no es una simulación."
     },
     "allOrgs": "Todas las organizaciones",
     "allOrgsHint": "Para todo el partner: se aplica a cada organización, salvo que una organización la restrinja.",
@@ -3155,7 +3171,73 @@
       "title": "Los agentes de IA están deshabilitados en este servidor",
       "envFlag": "Configure {{flag}} para permitir que los agentes se ejecuten. Hasta entonces, se omite cada activación.",
       "killSwitch": "El interruptor de emergencia de la plataforma está activado. Los agentes no se ejecutarán hasta que un administrador lo libere.",
-      "skips": "{{total}} activación(es) omitida(s) recientemente: {{reasons}}"
+      "skips": "{{total}} activación(es) omitida(s) recientemente: {{reasons}}",
+      "reasons": {
+        "kill_switch_off": "los agentes estaban desactivados en este servidor",
+        "no_effective_agent": "no hay ningún agente activo de este tipo para todo el partner",
+        "agent_disabled": "el agente está desactivado",
+        "mode_off": "el modo del agente es «Apagado»",
+        "circuit_open": "el agente se pausó tras varias ejecuciones que fallaron o requerían atención",
+        "trigger_filter_mismatch": "fuera de lo que activa al agente",
+        "maintenance_window": "el dispositivo estaba en una ventana de mantenimiento",
+        "cooldown": "el agente aún estaba en enfriamiento",
+        "max_concurrent_runs": "demasiadas ejecuciones simultáneas",
+        "max_runs_per_hour": "se alcanzó el límite de ejecuciones por hora",
+        "org_budget_exceeded": "la IA está desactivada para esta organización, o se agotaron su presupuesto o sus créditos",
+        "agent_daily_budget_exceeded": "se agotó el presupuesto diario del agente",
+        "duplicate": "ya existe una ejecución para la misma activación",
+        "ownership_mismatch": "el agente no se puede usar para esta ejecución",
+        "device_not_in_org": "no se encontró un dispositivo en esta organización",
+        "agent_profile_daily_budget_exceeded": "este tipo de ejecución agotó su parte del presupuesto diario",
+        "max_concurrent_research_runs": "demasiadas investigaciones simultáneas",
+        "research_rate": "se alcanzó el límite de investigaciones por hora",
+        "research_auto_cap": "se alcanzó el límite de investigaciones automáticas por hora",
+        "max_concurrent_verdict_runs": "demasiadas revisiones de alertas simultáneas",
+        "verdict_rate": "se alcanzó el límite de revisiones de alertas por hora",
+        "max_concurrent_sweep_runs": "demasiados barridos simultáneos",
+        "sweep_rate": "se alcanzó el límite de barridos por hora",
+        "max_concurrent_narrative_runs": "demasiados informes semanales simultáneos",
+        "narrative_rate": "se alcanzó el límite de informes semanales por hora",
+        "max_concurrent_triage_runs": "demasiados triajes de tickets simultáneos",
+        "triage_rate": "se alcanzó el límite de triajes de tickets por hora",
+        "max_concurrent_design_runs": "demasiados diseños de flota simultáneos",
+        "design_rate": "se alcanzó el límite diario de diseños de flota",
+        "max_concurrent_patch_runs": "demasiadas ejecuciones de parches simultáneas",
+        "patch_rate": "se alcanzó el límite diario de ejecuciones de parches",
+        "max_concurrent_assessment_runs": "demasiadas evaluaciones de Wisp simultáneas",
+        "assessment_rate": "se alcanzó el límite de evaluaciones de Wisp por hora",
+        "max_concurrent_troubleshoot_runs": "demasiados diagnósticos de dispositivos simultáneos",
+        "troubleshoot_rate": "se alcanzó el límite de diagnósticos de dispositivos por hora",
+        "troubleshoot_requires_grant": "el diagnóstico de dispositivos necesita un permiso de Wisp",
+        "max_concurrent_ticket_work_runs": "demasiadas ejecuciones de tickets simultáneas",
+        "ticket_work_rate": "se alcanzó el límite de ejecuciones de tickets por hora",
+        "ticket_work_requires_ticket_device": "la ejecución no partió de un ticket con un dispositivo",
+        "ticket_work_run_active": "otra ejecución para el ticket ya está en espera o en curso",
+        "ticket_work_ceiling": "el ticket alcanzó su límite de ejecuciones",
+        "ticket_work_device_changed": "el ticket ya no existe o ya no está vinculado al dispositivo",
+        "assessment_requires_grant": "la evaluación necesita un permiso de Wisp",
+        "analysis_not_available": "este análisis no está disponible",
+        "external_processing_disabled": "el procesamiento fuera de Breeze está desactivado",
+        "workspace_capability_missing": "el agente no puede usar las herramientas de análisis",
+        "analysis_region_unavailable": "este servidor no tiene una región válida configurada para el análisis",
+        "max_concurrent_analysis_runs": "demasiados análisis simultáneos",
+        "analysis_rate": "se alcanzó el límite de análisis por hora",
+        "compute_budget_exceeded": "no queda suficiente presupuesto diario de cómputo",
+        "compute_credits_exhausted": "la IA no está incluida en el plan de la organización, o se agotaron sus créditos",
+        "too_many_input_devices": "se seleccionaron demasiados dispositivos",
+        "frame_too_large": "el análisis abarca demasiados dispositivos",
+        "site_not_in_scope": "el sitio falta o está fuera de lo que el análisis puede abarcar",
+        "frame_empty": "no hay ningún dispositivo para analizar",
+        "analysis_continuation_not_found": "no se puede continuar el análisis anterior",
+        "analysis_chain_too_long": "el análisis alcanzó su límite de continuaciones, o su primera ejecución ya no existe",
+        "analysis_chain_budget_exceeded": "no queda suficiente presupuesto para continuar el análisis",
+        "workspace_unavailable": "el espacio de trabajo de análisis no está disponible en este momento",
+        "model_unavailable": "el modelo de IA del agente no se puede usar en este momento",
+        "proven_fix_available": "ya se conocía una solución probada",
+        "grant_inactive": "el permiso de Wisp no se puede usar",
+        "grant_org_out_of_ceiling": "el permiso de Wisp no abarca esta organización",
+        "alert_has_no_device": "la alerta no corresponde a un dispositivo"
+      }
     },
     "reenableNote": "Restaurado, pero apagado. Revise su política antes de activarlo.",
     "chipLabels": {
@@ -3317,7 +3399,7 @@
       "protectedPaths": "Rutas protegidas",
       "protectedRegistryKeys": "Claves de registro protegidas",
       "maxRunsPerHour": "Máx. de ejecuciones por hora",
-      "maxBudgetCentsPerDay": "Presupuesto diario (centavos)",
+      "maxBudgetCentsPerDay": "Presupuesto diario ($)",
       "wallClockSeconds": "Duración máx. de la ejecución (segundos)",
       "maxFleetPercentPerDay": "Porción máx. de la flota por día (%)",
       "cooldownSeconds": "Enfriamiento por dispositivo (segundos)",
@@ -3666,7 +3748,7 @@
             "inconclusive": "Verificación no concluyente",
             "skipped": "Verificación omitida"
           },
-          "viewApproval": "Revisar en Aprobaciones"
+          "viewApproval": "Revisar en Aprobaciones de acciones"
         },
         "artifacts": {
           "title": "Archivos generados por esta ejecución",
@@ -3725,7 +3807,7 @@
         "intents": {
           "title": "Aprobaciones vinculadas",
           "empty": "No hay aprobaciones vinculadas.",
-          "viewAll": "Revisar en Aprobaciones"
+          "viewAll": "Revisar en Aprobaciones de acciones"
         },
         "anomalyLink": "Anomalías del dispositivo abierto",
         "budget": {
@@ -3735,6 +3817,7 @@
           "decisionsToday": "{{count}} de {{max}} decisiones de política hoy",
           "partialNote": "Contabilización parcial mientras la autorización de política desatendida está deshabilitada — esto puede subestimar la exposición real.",
           "unavailable": "No hay una política de agente activa para la organización de esta ejecución.",
+          "loadFailed": "No se pudo cargar el presupuesto.",
           "loading": "Cargando presupuesto…"
         },
         "scope": {
@@ -4235,7 +4318,7 @@
       "readOnlyNote": "La ejecución preautorizada está desactivada en esta instalación; estas cifras son solo informativas.",
       "byOrgTruncated": "Se muestran las primeras {{limit}} organizaciones por nombre. Elige una sola organización en el selector de organizaciones para ver el resto.",
       "thresholdPerOrgNote": "Cada organización resuelve su propio umbral de promoción, por eso aquí las ejecuciones verificadas se muestran sin objetivo. Elige una sola organización en el selector de organizaciones para ver su objetivo.",
-      "approvalsLink": "Seguir esta solicitud en Aprobaciones",
+      "approvalsLink": "Seguir esta solicitud en Aprobaciones de acciones",
       "ceilingHint": "Las claves del nivel de socio son un techo, no una concesión. El agente de cada organización debe recibir la clave por separado: mediante la graduación o editando el agente de esa organización.",
       "grantOnlyHint": "Las claves preautorizadas de un agente de organización solo se conceden a través del panel de graduación por un segundo aprobador, y también se revocan allí.",
       "promote": "Promover",
@@ -5565,10 +5648,10 @@
       "runsPerHourCount_other": "{{count}} ejecuciones por hora",
       "minuteCount_one": "{{count}} minuto",
       "minuteCount_other": "{{count}} minutos",
-      "approvers_one": "Se consulta a {{roles}}, por Aprobaciones, chat y notificaciones push móviles. Gana la primera decisión.",
-      "approvers_other": "Se consulta a {{roles}}, por Aprobaciones, chat y notificaciones push móviles. Gana la primera decisión.",
-      "approversCount_one": "Se consulta a {{count}} rol, por Aprobaciones, chat y notificaciones push móviles. Gana la primera decisión.",
-      "approversCount_other": "Se consulta a {{count}} roles, por Aprobaciones, chat y notificaciones push móviles. Gana la primera decisión.",
+      "approvers_one": "Se consulta a {{roles}}, por Aprobaciones de acciones, chat y notificaciones push móviles. Gana la primera decisión.",
+      "approvers_other": "Se consulta a {{roles}}, por Aprobaciones de acciones, chat y notificaciones push móviles. Gana la primera decisión.",
+      "approversCount_one": "Se consulta a {{count}} rol, por Aprobaciones de acciones, chat y notificaciones push móviles. Gana la primera decisión.",
+      "approversCount_other": "Se consulta a {{count}} roles, por Aprobaciones de acciones, chat y notificaciones push móviles. Gana la primera decisión.",
       "scriptGateNote": "{{list}} solo se ejecutará sin supervisión cuando se autorice un script para este agente; hasta entonces genera una solicitud de aprobación.",
       "scriptsAuthorized_one": "{{count}} script está autorizado para ejecutarse sin supervisión.",
       "scriptsAuthorized_other": "{{count}} scripts están autorizados para ejecutarse sin supervisión."
@@ -5674,15 +5757,15 @@
           "hint": "Máximo de investigaciones iniciadas automáticamente por alertas altas y críticas. 0 apaga la investigación automática."
         },
         "researchQuickBudgetCentsPerRun": {
-          "label": "Presupuesto de investigación rápida (centavos)",
+          "label": "Presupuesto de investigación rápida ($)",
           "hint": "Límite de gasto de una investigación rápida."
         },
         "researchDeepBudgetCentsPerRun": {
-          "label": "Presupuesto de investigación profunda (centavos)",
+          "label": "Presupuesto de investigación profunda ($)",
           "hint": "Límite de gasto de una investigación profunda."
         },
         "maxBudgetCentsPerDay": {
-          "label": "Gasto diario de investigación (centavos)",
+          "label": "Gasto diario de investigación ($)",
           "hint": "Límite total de gasto por día entre todas las ejecuciones de este agente."
         }
       }
@@ -5762,6 +5845,15 @@
     "organization": "Organización",
     "selectOrganization": "Selecciona una organización…",
     "organizationRequired": "Elige la organización a la que pertenece esta clave",
+    "errors": {
+      "nameRequired": "Ingrese un nombre",
+      "nameTooLong": "El nombre puede tener como máximo 100 caracteres",
+      "expirationRequired": "Elija una fecha de vencimiento o «Nunca caduca»",
+      "expirationInvalid": "Ingrese una fecha de vencimiento válida",
+      "expirationPast": "La fecha de vencimiento debe ser hoy o posterior",
+      "rateLimitInvalid": "El límite de solicitudes debe ser 1 o más",
+      "scopesRequired": "Seleccione al menos un alcance"
+    },
     "readCustomFieldValues": "Leer los valores de los campos personalizados de los dispositivos",
     "writeCustomFieldValues": "Cambiar los valores de los campos personalizados de los dispositivos",
     "closeWithoutCopying": "¿Cerrar sin copiar la clave?"
@@ -6613,6 +6705,9 @@
     "roles": "Roles",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Administrar roles y permisos de usuarios. Los roles del sistema no se pueden modificar.",
     "roleCreated": "Rol \"{{name}}\" creado",
+    "roleCreatedElsewhere": "Rol \"{{name}}\" creado para {{organization}}. Aparece en la lista de esa organización, no aquí.",
+    "openThisOrganization": "Abrir esta organización",
+    "organizationRolesNeedSelection": "Los roles de una organización solo aparecen mientras esa organización está seleccionada.",
     "roleUpdated": "Rol \"{{name}}\" actualizado",
     "roleCloned": "Rol \"{{name}}\" clonado",
     "roleDeleted": "Rol \"{{name}}\" eliminado",
@@ -7018,7 +7113,6 @@
     "inactive": "Inactivo",
     "deactivate": "Desactivar",
     "activate": "Activar",
-    "slaMinutesMustBeNumbers": "Los minutos del SLA deben ser números.",
     "categorySlaOverridesOrgNote": "Este SLA tiene prioridad sobre cualquier anulación de SLA a nivel de organización para tickets en esta categoría."
   },
   "ticketPrioritiesTab": {
@@ -7169,7 +7263,8 @@
     "categoryFallback": "Categoría",
     "edit": "Editar",
     "delete": "Eliminar",
-    "confirmDelete": "Confirmar eliminación",
+    "deleteTitle": "¿Eliminar el formulario de admisión?",
+    "deleteMessage": "«{{name}}» ya no se podrá completar en los tickets nuevos. Los tickets que ya tienen sus respuestas las conservan. No se puede restaurar.",
     "validation": {
       "nameRequired": "El nombre es obligatorio.",
       "selectOrgRequired": "Seleccione una organización para un formulario con ámbito de organización.",
@@ -7300,11 +7395,11 @@
       "security": "Seguridad",
       "securityDescription": "Políticas de acceso y MFA",
       "approvalSecurity": "Seguridad de aprobación",
-      "approvalSecurityDescription": "Verificación intensificada",
+      "approvalSecurityDescription": "La regla de toda la cuenta de partner",
       "remoteAccess": "Acceso remoto",
       "remoteAccessDescription": "VNC, proxy, túneles",
       "eventLogs": "Registros de eventos",
-      "eventLogsDescription": "Reenvío y retención",
+      "eventLogsDescription": "Reenvío a su almacén de registros",
       "auditRetention": "Retención de Auditoría",
       "auditRetentionDescription": "Cuánto tiempo se conservan los registros de auditoría",
       "communications": "Comunicaciones",
@@ -7718,7 +7813,6 @@
       "updated": "{{count}} actualizadas",
       "skipped": "{{count}} omitidas",
       "failed": "{{count}} con errores",
-      "allFailed": "La importación falló — {{summary}}.",
       "nothingImported": "No se importó nada: {{summary}}.",
       "nothingImportedEmpty": "No se importó nada."
     },
@@ -8488,6 +8582,7 @@
     "accessDenied": "No tiene permiso para ver usuarios.",
     "title": "Usuarios",
     "description": "Administre el acceso, los roles y los permisos de los usuarios.",
+    "sessionTimeoutByPartner": "Su partner define el tiempo de inactividad de la sesión.",
     "sessionTimeoutPointer": "El tiempo de inactividad de la sesión se configura en Seguridad",
     "linkedUserMissing": "El usuario vinculado no está en esta lista. Es posible que se haya eliminado o que no esté entre los usuarios que puede ver.",
     "never": "Nunca",
@@ -9207,7 +9302,7 @@
     "productDefault": "Predeterminado del producto ({{minutes}} minutos)",
     "range": "Elija entre {{min}} y {{max}} minutos.",
     "description": "Cuánto tiempo espera un turno activo de Breeze AI a que alguien apruebe una acción restringida (Tier 2/3) antes de desistir.",
-    "notForUnattendedNote": "Esto no es para trabajo nocturno o desatendido: el trabajo de larga duración pasa por la cola de aprobaciones, que tiene su propio vencimiento.",
+    "notForUnattendedNote": "Esto no es para trabajo nocturno o desatendido: el trabajo de larga duración pasa por Aprobaciones de acciones, que tiene su propio vencimiento.",
     "modeDescription": "Cómo el chat de Breeze AI pide confirmación antes de ejecutar acciones protegidas. Se aplica haya o no un límite de gasto."
   },
   "orgAiApprovalTimeout": {

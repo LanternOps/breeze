@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const showToast = vi.hoisted(() => vi.fn());
@@ -68,6 +68,19 @@ async function fillAndCreate() {
   await waitFor(() => expect(select.querySelectorAll('option').length).toBeGreaterThan(1));
   fireEvent.change(select, { target: { value: 't-1' } });
   fireEvent.click(screen.getByTestId('agreements-send-create'));
+}
+
+/** Each way to close the window. */
+const WAYS_TO_CLOSE: [string, () => void][] = [
+  ['Cancel', () => { fireEvent.click(screen.getByTestId('agreements-send-cancel')); }],
+  ['Escape', () => { fireEvent.keyDown(document.querySelector('[role="dialog"]')!, { key: 'Escape' }); }],
+  ['a click beside the window', () => { fireEvent.click(document.querySelector('.dialog-backdrop')!); }],
+];
+
+/** Cancel, and "yes" to the question whether what was filled in may go. */
+async function cancelAndDiscard() {
+  fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+  fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
 }
 
 describe('SendAgreementDialog', () => {
@@ -188,6 +201,46 @@ describe('SendAgreementDialog', () => {
     await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
   });
 
+  describe('when another organization is chosen', () => {
+    const choose = async (contactOfSecond: () => Promise<Response>) => {
+      fetchWithAuth.mockImplementation(async (path: string) => {
+        if (path === '/orgs/organizations/org-1') return resp({ billingContact: { email: 'billing@acme.test' } });
+        if (path === '/orgs/organizations/org-2') return contactOfSecond();
+        return resp({ data: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] });
+      });
+      renderDialog({ lockedOrgId: undefined });
+      const orgs = screen.getByTestId('agreements-send-org');
+      await waitFor(() => expect(orgs.querySelectorAll('option').length).toBeGreaterThan(2));
+      fireEvent.change(orgs, { target: { value: 'org-1' } });
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
+      return orgs;
+    };
+
+    it("the first one's billing contact goes at once, before the answer for the new one", async () => {
+      let release!: (r: Response) => void;
+      const orgs = await choose(() => new Promise((resolve) => { release = resolve; }));
+      fireEvent.change(orgs, { target: { value: 'org-2' } });
+      expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('');
+      release(resp({ billingContact: { email: 'office@globex.test' } }));
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('office@globex.test'));
+    });
+
+    it('it does not come back when the new one cannot be read', async () => {
+      const orgs = await choose(async () => resp({}, 500));
+      fireEvent.change(orgs, { target: { value: 'org-2' } });
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/organizations/org-2'));
+      expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('');
+    });
+
+    it('an address that somebody typed stays', async () => {
+      const orgs = await choose(async () => resp({ billingContact: { email: 'office@globex.test' } }));
+      fireEvent.change(screen.getByTestId('agreements-send-recipients'), { target: { value: 'ceo@acme.test' } });
+      fireEvent.change(orgs, { target: { value: 'org-2' } });
+      await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/organizations/org-2'));
+      expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('ceo@acme.test');
+    });
+  });
+
   it('does not clobber recipients the tech already typed', async () => {
     let release: (r: Response) => void = () => {};
     fetchWithAuth.mockImplementation((path: string) =>
@@ -273,7 +326,7 @@ describe('SendAgreementDialog', () => {
     await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
     await fillAndCreate();
     await screen.findByTestId('agreements-send-preview');
-    fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+    await cancelAndDiscard();
     await waitFor(() => expect(api.deleteAgreementRequest).toHaveBeenCalledWith('r-1'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
@@ -283,6 +336,55 @@ describe('SendAgreementDialog', () => {
     fireEvent.click(await screen.findByTestId('agreements-send-cancel'));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.deleteAgreementRequest).not.toHaveBeenCalled();
+  });
+
+  describe.each(WAYS_TO_CLOSE)('closing with %s', (_way, close) => {
+    it('asks before a typed message goes, and keeps it at "Cancel"', async () => {
+      const { onClose } = renderDialog();
+      fireEvent.change(await screen.findByTestId('agreements-send-cover'), { target: { value: 'Dear customer' } });
+      close();
+      expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+      expect(screen.getByTestId('agreements-send-cover')).toHaveValue('Dear customer');
+      close();
+      fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+
+    it('asks nothing when only what Breeze filled in stands there', async () => {
+      const { onClose } = renderDialog();
+      await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
+      await waitFor(() => expect(screen.getByTestId('agreements-send-expiry')).not.toHaveValue(''));
+      close();
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    });
+
+    it('asks before a draft is deleted, and deletes it only after "yes"', async () => {
+      renderDialog();
+      await fillAndCreate();
+      await screen.findByTestId('agreements-send-preview');
+      close();
+      const yes = await screen.findByTestId('settings-discard-confirm');
+      expect(api.deleteAgreementRequest).not.toHaveBeenCalled();
+      fireEvent.click(yes);
+      await waitFor(() => expect(api.deleteAgreementRequest).toHaveBeenCalledWith('r-1'));
+    });
+  });
+
+  it.each([
+    ['recipient', 'agreements-send-recipients', 'boss@acme.test'],
+    ['expiry date', 'agreements-send-expiry', '2099-01-15'],
+    ['label', 'agreements-send-label', 'Renewal'],
+  ])('asks before a changed %s goes', async (_field, testId, value) => {
+    renderDialog();
+    await waitFor(() => expect(screen.getByTestId('agreements-send-recipients')).toHaveValue('billing@acme.test'));
+    await waitFor(() => expect(screen.getByTestId('agreements-send-expiry')).not.toHaveValue(''));
+    fireEvent.change(screen.getByTestId(testId), { target: { value } });
+    fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
   });
 
   it('names what is still missing while a button is off (F9)', async () => {
@@ -492,7 +594,7 @@ describe('SendAgreementDialog', () => {
         await screen.findByTestId('agreements-send-still-draft');
         api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'Only a draft can be deleted', code: 'INVALID_STATE' }, 409));
         await waitFor(() => expect(screen.getByTestId('agreements-send-cancel')).toBeEnabled());
-        fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+        await cancelAndDiscard();
         await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
         expect(onClose).not.toHaveBeenCalled();
       });
@@ -514,7 +616,8 @@ describe('SendAgreementDialog', () => {
       const { onSent, onClose } = renderDialog();
       await fillAndCreate();
       api.deleteAgreementRequest.mockRejectedValue(new TypeError('Failed to fetch'));
-      fireEvent.click(await screen.findByTestId('agreements-send-cancel'));
+      await screen.findByTestId('agreements-send-preview');
+      await cancelAndDiscard();
       await unknown();
       expect(onSent).toHaveBeenCalledTimes(1);
       expect(onClose).not.toHaveBeenCalled();
@@ -539,7 +642,7 @@ describe('SendAgreementDialog', () => {
     api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'Internal Server Error' }, 500));
     const { onClose, onSent } = renderDialog();
     await toPreview();
-    fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+    await cancelAndDiscard();
     await waitFor(() => expect(onSent).toHaveBeenCalled());
     expect(onClose).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
@@ -549,7 +652,7 @@ describe('SendAgreementDialog', () => {
     api.deleteAgreementRequest.mockResolvedValue(resp({ code: 'DELETE_REFUSED' }, 500));
     const { onClose } = renderDialog();
     await toPreview();
-    fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+    await cancelAndDiscard();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error', message: expect.stringMatching(/still listed under Awaiting signature/),
@@ -560,7 +663,7 @@ describe('SendAgreementDialog', () => {
     api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'Not found' }, 404));
     const { onClose } = renderDialog();
     await toPreview();
-    fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+    await cancelAndDiscard();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(showToast).not.toHaveBeenCalled();
   });

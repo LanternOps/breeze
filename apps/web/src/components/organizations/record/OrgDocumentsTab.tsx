@@ -460,16 +460,18 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
             </p>
           )}
           <div className="text-sm">
-            <span className="mb-1 block text-muted-foreground">{tr('form.file')}</span>
+            <label htmlFor="org-document-file" className="mb-1 block text-muted-foreground">{tr('form.file')}</label>
             <input
+              id="org-document-file"
               type="file"
               name="file"
+              aria-describedby="org-document-file-hint"
               data-testid="org-document-file"
               accept="application/pdf,image/jpeg,image/png,image/webp"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               required
             />
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p id="org-document-file-hint" className="mt-1 text-xs text-muted-foreground">
               {form.mode === 'replace' ? tr('form.replaceHint') : tr('form.fileHint')}
             </p>
           </div>

@@ -75,7 +75,7 @@ export function toRunHistoryRun(raw: unknown, automation: { id: string; name: st
   };
 }
 
-const DEVICE_RESULT_STATUSES = ['pending', 'running', 'success', 'failed', 'skipped'] as const;
+const DEVICE_RESULT_STATUSES = ['pending', 'running', 'success', 'failed', 'skipped', 'cancelled'] as const;
 
 /** Parse the per-device script executions a run queued (#3162). */
 function toDeviceScriptResults(raw: unknown): DeviceScriptResult[] | undefined {

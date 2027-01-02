@@ -27,6 +27,7 @@ describe('partner settings tab registry', () => {
     expect(tabFromHash('#eventLogs')).toBe('eventLogs');
     expect(tabFromHash('event-logs')).toBe('eventLogs');
     expect(tabFromHash('ai-models')).toBe('aiProvider');
+    expect(tabFromHash('#approval-security')).toBe('security');
     expect(tabFromHash('caller-verification')).toBe('callerVerification');
     expect(tabFromHash('known-guests')).toBe('knownGuests');
     expect(tabFromHash('ticketing')).toBe('ticketing');

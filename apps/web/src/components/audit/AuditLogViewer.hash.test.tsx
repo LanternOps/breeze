@@ -63,9 +63,9 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     fireEvent.click(screen.getByTestId('audit-date-preset-7d'));
     fireEvent.click(within(screen.getByTestId('audit-action-option-script')).getByRole('checkbox'));
     fireEvent.change(screen.getByTestId('audit-details-search'), { target: { value: 'disk & fan' } });
+    fireEvent.click(screen.getByTestId('audit-user-filter-trigger'));
+    await screen.findByText(`${DANA.name} · ${DANA.email}`);
     fireEvent.change(screen.getByPlaceholderText('Search users'), { target: { value: DANA.email } });
-    fireEvent.focus(screen.getByPlaceholderText('Search users'));
-    await screen.findByText(DANA.name);
     apply();
     await tableScreen.findByText('Person p1');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
@@ -90,7 +90,7 @@ describe('the audit trail keeps its filters and length in the hash', () => {
     expect(screen.getByTestId('audit-filter-count')).toHaveTextContent('4');
 
     await openPanel();
-    expect(await screen.findByText(DANA.name)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('audit-user-filter-trigger')).toHaveTextContent(DANA.name));
     expect(screen.getByTestId('audit-date-preset-7d')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('audit-details-search')).toHaveValue('disk & fan');
   });

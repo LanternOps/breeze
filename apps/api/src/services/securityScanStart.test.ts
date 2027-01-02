@@ -153,6 +153,15 @@ describe('startDeviceScan', () => {
     expect(insertedRow().paths).toBeNull();
   });
 
+  it.each([[undefined], [[]], [['  ']]])('400 for a custom scan without a file or folder (%j); nothing read, written or enqueued', async (paths) => {
+    expect(await startDeviceScan(auth, { deviceId: DEVICE_ID, scanType: 'custom', paths, mfaSatisfied: true })).toEqual({
+      ok: false, status: 400, error: 'A custom scan needs a file or folder. Enter the file or folder to scan.',
+    });
+    expect(h.events).toEqual([]);
+    expect(scanInserts()).toEqual([]);
+    expect(h.enqueue).not.toHaveBeenCalled();
+  });
+
   it('enqueues the claim job only after the write context has committed', async () => {
     const result = await startDeviceScan(auth, { deviceId: DEVICE_ID, scanType: 'quick', mfaSatisfied: true });
     if (!result.ok) throw new Error('expected ok');

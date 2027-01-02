@@ -686,11 +686,23 @@ describe('monitor lifecycle overrides (alert re-arm W2, #10765)', () => {
     return set.mock.calls[0]![0];
   };
 
+  it('writes no field that the request does not name, so that a request at the same time keeps its own', async () => {
+    const row = existingRow({ cooldownMinutes: 10, description: 'Stored', psaBoardId: 12 });
+    const written = (set: Record<string, unknown>) => Object.keys(set).filter((key) => set[key] !== undefined).sort();
+    expect(written(await patch(row, { enabled: false }))).toEqual(['enabled', 'updatedAt']);
+    expect(written(await patch(row, { name: 'Renamed' }))).toEqual(['name', 'updatedAt']);
+    // Judged together, so written together.
+    expect(written(await patch(row, { condition: row.condition }))).toEqual(['condition', 'kind', 'updatedAt']);
+    expect(written(await patch(row, { responses: [] }))).toEqual(['aiAgentId', 'recurrenceActions', 'responses', 'updatedAt']);
+    expect(written(await patch(row, { deliveryMode: 'none' }))).toEqual(['deliveryChannelIds', 'deliveryMode', 'updatedAt']);
+    expect(written(await patch(row, { rearmMode: null }))).toEqual(['rearmDelayMinutes', 'rearmMode', 'updatedAt']);
+    expect(written(await patch(row, { recurrenceThreshold: null, recurrenceWindowHours: null }))).toEqual(['recurrenceThreshold', 'recurrenceWindowHours', 'updatedAt']);
+  });
+
   it('update omitting cooldownMinutes leaves it unchanged', async () => {
     const row = existingRow({ cooldownMinutes: 10, autoResolve: true, rearmMode: 'after_delay', rearmDelayMinutes: 30 });
-    expect(await patch(row, { description: 'x' })).toMatchObject({
-      cooldownMinutes: 10, autoResolve: true, rearmMode: 'after_delay', rearmDelayMinutes: 30,
-    });
+    const set = await patch(row, { description: 'x' });
+    for (const field of ['cooldownMinutes', 'autoResolve', 'rearmMode', 'rearmDelayMinutes']) expect(set[field]).toBeUndefined();
   });
 
   it('update with null saves inherit, where it used to keep the stored value', async () => {
@@ -1209,7 +1221,7 @@ describe('per-monitor PSA board override (#10528, W2-A)', () => {
     const compile = stubCompile();
     try {
       await updateMonitorDefinition(row.id as string, { description: 'x' }, auth(), executor);
-      expect(set).toHaveBeenCalledWith(expect.objectContaining({ psaBoardId: 12 }));
+      expect((set.mock.calls as unknown as Array<[Record<string, unknown>]>)[0]![0].psaBoardId).toBeUndefined();
       // Re-sending the unchanged value is not a change either.
       set.mockClear();
       await updateMonitorDefinition(row.id as string, { psaBoardId: 12 } as UpdateMonitorDefinitionInput, auth(), executor);
@@ -1286,8 +1298,8 @@ describe('recovery condition is checked against the MERGED kind (alert re-arm W3
     const compiled = { alertTemplateId: 't', alertRuleId: 'r', automationId: 'a', hash: 'h' };
 
     it.each([
-      ['omitted keeps a stored raw blob', { name: 'Renamed' }, RAW_LEAF, RAW_LEAF],
-      ['omitted keeps a stored kind-shaped value', { name: 'Renamed' }, RECOVERY, RECOVERY],
+      ['omitted keeps a stored raw blob', { name: 'Renamed' }, RAW_LEAF, undefined],
+      ['omitted keeps a stored kind-shaped value', { name: 'Renamed' }, RECOVERY, undefined],
       ['null clears it', { autoResolveConditions: null }, RAW_LEAF, null],
       ['a new value replaces it', { autoResolveConditions: RECOVERY }, RAW_LEAF, RECOVERY],
     ])('%s', async (_name, body, stored, expected) => {

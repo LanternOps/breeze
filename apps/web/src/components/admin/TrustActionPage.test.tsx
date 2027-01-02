@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const showToast = vi.fn();
@@ -169,5 +170,42 @@ describe('TrustActionPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Suspend partner' }));
 
     await waitFor(() => expect(screen.getByTestId('trust-action-success').textContent).toContain('suspended'));
+  });
+
+  const WHAT_SUSPENDING_DOES = /Acme MSP is suspended at once\. Its users are signed out and disabled, its API keys are revoked, and its billing subscription, if it has one, is canceled\. An uninstall is queued for its devices \(1\)\./;
+
+  it('says above the code what a suspension does, to whom and to how many devices, and asks with a red button', async () => {
+    fetchWithAuth.mockResolvedValue(jsonResponse({ ...preview, action: 'suspend' }));
+    render(<TrustActionPage />);
+
+    const consequence = await screen.findByText(WHAT_SUSPENDING_DOES);
+    const code = screen.getByLabelText('Six-digit TOTP code');
+    expect(consequence.compareDocumentPosition(code) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(code).toHaveAccessibleDescription(WHAT_SUSPENDING_DOES);
+    expect(screen.getByRole('button', { name: 'Suspend partner' })).toHaveClass('bg-destructive', 'text-destructive-foreground');
+  });
+
+  it('keeps the look of an approval', async () => {
+    fetchWithAuth.mockResolvedValue(jsonResponse(preview));
+    render(<TrustActionPage />);
+
+    expect(await screen.findByRole('button', { name: 'Approve partner' })).toHaveClass('bg-primary');
+    expect(screen.queryByTestId('trust-action-consequence')).toBeNull();
+  });
+
+  it.each([
+    ['the server fails', () => Promise.resolve(jsonResponse({}, 500))],
+    ['the network fails', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('offers Retry when %s, and shows the action once it can be read', async (_how, failure) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuth.mockImplementationOnce(failure).mockResolvedValue(jsonResponse(preview));
+    render(<TrustActionPage />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load this trust action');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Approve partner' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/admin/trust/act/preview?token=signed-token');
   });
 });

@@ -130,6 +130,8 @@
     "checklistTitle": "Checkliste: {{done}} von {{total}} Schritten erledigt",
     "merged": "Zusammengeführt",
     "ageTitle": "Eröffnet {{created}} · Aktualisiert {{updated}}",
+    "due": "Fällig am {{date}}",
+    "noDueDate": "Kein Fälligkeitsdatum",
     "imported": "Importiert",
     "wantsPerson": "Möchte eine Person sprechen"
   },
@@ -364,8 +366,6 @@
       "confirm": "E-Mail verwerfen",
       "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die E-Mail verworfen wurde. Die Warteschlange wird neu geladen."
     },
-    "prev": "Vorher",
-    "pageOf": "Seite {{page}} von {{totalPages}}",
     "pickOrgFirst": "Wählen Sie zunächst eine Organisation aus.",
     "convertFailed": "Die Konvertierung in ein Ticket ist fehlgeschlagen. Wiederholen.",
     "ticketCreated": "Ticket aus E-Mail erstellt",
@@ -467,7 +467,7 @@
     "createTicket": "Ticket erstellen",
     "reviewQueue": "Prüfwarteschlange",
     "archived": "Archiviert",
-    "searchPlaceholder": "Tickets suchen",
+    "searchPlaceholder": "Nach Nummer oder Betreff suchen",
     "assigneeLockedTitle": "Die Registerkarte filtert bereits nach Beauftragtem",
     "sortTickets": "Tickets sortieren",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",

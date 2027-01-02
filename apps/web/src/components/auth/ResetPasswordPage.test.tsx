@@ -30,15 +30,15 @@ describe('ResetPasswordPage', () => {
     });
 
     fireEvent.change(screen.getByLabelText('New password'), {
-      target: { value: 'strong-password' },
+      target: { value: 'Password1' },
     });
     fireEvent.change(screen.getByLabelText('Confirm password'), {
-      target: { value: 'strong-password' },
+      target: { value: 'Password1' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
 
     await waitFor(() => {
-      expect(authMocks.apiResetPassword).toHaveBeenCalledWith('reset-token', 'strong-password');
+      expect(authMocks.apiResetPassword).toHaveBeenCalledWith('reset-token', 'Password1');
     });
   });
 
@@ -47,8 +47,8 @@ describe('ResetPasswordPage', () => {
     render(<ResetPasswordPage />);
     await waitFor(() => expect(window.location.search).toBe(''));
 
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'strong-password' } });
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'strong-password' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'Password1' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Password1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
 
     const link = await screen.findByRole('link', { name: 'Request a new link' });
@@ -60,8 +60,8 @@ describe('ResetPasswordPage', () => {
     render(<ResetPasswordPage />);
     await waitFor(() => expect(window.location.search).toBe(''));
 
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'strong-password' } });
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'strong-password' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'Password1' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'Password1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
 
     expect(await screen.findByText('Password is too weak')).toBeTruthy();

@@ -12,6 +12,8 @@ import { isNavGateVisible } from '../../lib/navGates';
 import { usePreviewFeatures } from '../../lib/featureMaturity';
 import MaturityBadge from '../shared/MaturityBadge';
 import { SETTINGS_CATALOG, SETTINGS_GROUPS, type SettingsGroup } from '../../lib/settingsCatalog';
+import { searchPalette } from '../../lib/paletteIndex';
+import { PALETTE_VIEWS } from '../../lib/palettePages';
 import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
 
 /**
@@ -19,10 +21,12 @@ import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
  * gated by the same `isNavGateVisible` predicate the sidebar uses. With `group`
  * it is that group's hub page (Settings → AI, W04 #10135): only that group's
  * cards, no group heading (the page title names it). `sidebarOnly` hub entries
- * never render as cards.
+ * never render as cards. The search is the one of Cmd+K (`searchPalette`), so a
+ * word finds the same settings in both places; the index also lists the tabs
+ * inside a page that the word belongs to.
  */
 export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {}) {
-  const { t } = useTranslation(['common', 'pages', 'settings']);
+  const { t } = useTranslation(['common', 'pages', 'settings', 'billing']);
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const permissions = useAuthStore((s) => s.user?.permissions);
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
@@ -44,7 +48,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
   const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const [query, setQuery] = useState('');
 
-  const entries = useMemo(() => {
+  const { entries, tabs } = useMemo(() => {
     const ctx = {
       isPlatformAdmin,
       permissions,
@@ -59,14 +63,35 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
       loadedExtensions,
       previewFeatures,
     };
-    const q = query.trim().toLowerCase();
-    return SETTINGS_CATALOG.filter((e) => !e.sidebarOnly && (!group || e.group === group) && isNavGateVisible(e, ctx))
+    const q = query.trim();
+    const translate = (key: string, fallback: string, values?: Record<string, string>) =>
+      t(/* i18n-dynamic */ key, { defaultValue: fallback, ...values }) as string;
+    const { settings: found, pages } = searchPalette(q, ctx, translate);
+    // A card that is in the menu too is also found by its menu words.
+    const foundHrefs = new Set([...found, ...pages].map((hit) => hit.href));
+    // A word of a tab of its records: the hit says how to get there.
+    const wayTo = new Map(pages.filter((hit) => hit.id !== hit.href && hit.id.startsWith(`${hit.href}:`)).map((hit) => [hit.href, hit.description]));
+    const shown = SETTINGS_CATALOG.filter((e) => !e.sidebarOnly && (!group || e.group === group) && isNavGateVisible(e, ctx))
       .map((e) => ({
         ...e,
         title: t(/* i18n-dynamic */ e.labelKey, { defaultValue: e.name }),
-        description: e.descriptionKey ? t(/* i18n-dynamic */ e.descriptionKey, { defaultValue: '' }) : '',
+        description: wayTo.get(e.href) ?? (e.descriptionKey ? t(/* i18n-dynamic */ e.descriptionKey, { defaultValue: '' }) : ''),
       }))
-      .filter((e) => !q || `${e.title} ${e.description}`.toLowerCase().includes(q));
+      .filter((e) => !q || foundHrefs.has(e.href));
+    // What is left is a tab: it has no card, so it says which page it is on.
+    const pageHrefs = new Set(SETTINGS_CATALOG.filter((e) => isNavGateVisible(e, ctx)).map((e) => e.href));
+    const inside = group ? [] : found.filter((hit) => !pageHrefs.has(hit.href)).map((hit) => {
+      const view = PALETTE_VIEWS.find((v) => v.href === hit.href);
+      const page = SETTINGS_CATALOG.find((e) => e.href === (view ? view.parent : '/settings/partner'));
+      return {
+        href: hit.href,
+        title: hit.title,
+        page: page ? translate(page.labelKey, page.name) : '',
+        // Of a view it is the name of its page.
+        description: view ? '' : hit.description,
+      };
+    });
+    return { entries: shown, tabs: inside };
   }, [isPlatformAdmin, permissions, canManagePartnerWide, scope, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, previewFeatures, group, query, t]);
 
   return (
@@ -84,7 +109,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
         />
       </div>
 
-      {entries.length === 0 && (
+      {entries.length === 0 && tabs.length === 0 && (
         <p data-testid="settings-no-results" className="text-sm text-muted-foreground">
           {group ? (
             <>
@@ -132,6 +157,27 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
           </section>
         );
       })}
+
+      {tabs.length > 0 && (
+        <section data-testid="settings-group-tabs" className="space-y-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+            {t('pages:settingsIndex.tabs.heading')}
+          </h2>
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {tabs.map((tab) => (
+              <a
+                key={tab.href}
+                href={tab.href}
+                className="min-w-0 space-y-1 rounded-lg border bg-card p-4 shadow-xs transition hover:border-primary hover:shadow-md"
+              >
+                <span className="block font-medium">{tab.title}</span>
+                <span className="block text-sm text-muted-foreground">{t('pages:settingsIndex.tabs.onPage', { page: tab.page })}</span>
+                {tab.description && <span className="block text-sm text-muted-foreground">{tab.description}</span>}
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

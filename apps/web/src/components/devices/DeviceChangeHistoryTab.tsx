@@ -7,6 +7,7 @@ import "../../lib/i18n";
 import { useStableT } from '@/lib/i18n/useStableT';
 import { HistoryTable, type HistoryColumn } from '@/components/history/HistoryTable';
 import { MissingValue } from '@/components/shared/states/MissingValue';
+import { useTabFilters } from './useTabFilters';
 
 type ChangeItem = {
   id: string;
@@ -211,8 +212,9 @@ export default function DeviceChangeHistoryTab({
   const [hasMore, setHasMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
 
-  const [typeFilter, setTypeFilter] = useState("");
-  const [actionFilter, setActionFilter] = useState("");
+  const [filters, setFilters] = useTabFilters("change-history", { changeType: "", changeAction: "" });
+  const typeFilter = CHANGE_TYPES.find((value) => value === filters.changeType) ?? "";
+  const actionFilter = CHANGE_ACTIONS.find((value) => value === filters.changeAction) ?? "";
 
   // Monotonic request id. Every fetch captures the current value; a fresh
   // page-1 load (filter change / retry) bumps it so a late append response —
@@ -418,7 +420,7 @@ export default function DeviceChangeHistoryTab({
             data-testid="change-history-type-filter"
             aria-label={t("deviceChangeHistoryTab.filterType")}
             value={typeFilter}
-            onChange={(event) => setTypeFilter(event.target.value)}
+            onChange={(event) => setFilters({ changeType: event.target.value })}
             className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
           >
             <option value="">{t("deviceChangeHistoryTab.allTypes")}</option>
@@ -433,7 +435,7 @@ export default function DeviceChangeHistoryTab({
             data-testid="change-history-action-filter"
             aria-label={t("deviceChangeHistoryTab.filterAction")}
             value={actionFilter}
-            onChange={(event) => setActionFilter(event.target.value)}
+            onChange={(event) => setFilters({ changeAction: event.target.value })}
             className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
           >
             <option value="">{t("deviceChangeHistoryTab.allActions")}</option>

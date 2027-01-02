@@ -219,6 +219,7 @@
     "adminAccountAudit": "Yönetici Hesabı Denetimi",
     "administrators": "Yöneticiler",
     "allAccounts": "Tüm hesaplar",
+    "anyIssue": "Herhangi bir sorun",
     "namesNotSent": "Ad gönderilmedi",
     "noAdministrators": "Bu cihazda yönetici yok",
     "numberUnknown": "Yönetici sayısı bilinmiyor",
@@ -309,7 +310,8 @@
     "realTimeProtection": "Gerçek Zamanlı Koruma",
     "reviewThreats": "Tehditleri inceleyin",
     "running": "Çalışıyor",
-    "threatsDetectedCount": "{{count}} tehditler",
+    "threatsDetectedCount_one": "{{count}} tehdit",
+    "threatsDetectedCount_other": "{{count}} tehdit",
     "unknownProvider": "Bilinmeyen Sağlayıcı",
     "unknownVendor": "Bilinmeyen satıcı",
     "unknown": "Bilinmiyor"
@@ -668,16 +670,7 @@
     "org": "Kuruluş: {{name}}"
   },
   "securityScoreDetailPage": {
-    "a": "A",
-    "a2": "A+",
-    "a3": "A-",
     "affected": "Etkilendi",
-    "b": "B",
-    "b2": "B+",
-    "b3": "B-",
-    "c": "C",
-    "c2": "C+",
-    "c3": "C-",
     "category": "Kategori",
     "devicesAudited": "Denetlenen Cihazlar",
     "grade": "Sınıf",
@@ -703,20 +696,18 @@
     "critical": "Kritik",
     "dataUnavailable": "Veri mevcut değil",
     "defaultAdmins": "Varsayılan yöneticiler",
-    "devicesAudited": "{{count}} cihazlar denetlendi",
+    "devicesAudited_one": "{{countLabel}} cihaz denetlendi",
+    "devicesAudited_other": "{{countLabel}} cihaz denetlendi",
     "devicesReviewed_one": "{{countLabel}} cihaz incelendi",
     "devicesReviewed_other": "{{countLabel}} cihazlar incelendi",
-    "devicesTracked": "{{count}} cihaz takip edildi",
-    "disabled": "Devre Dışı",
+    "devicesTracked_one": "{{countLabel}} cihaz izleniyor",
+    "devicesTracked_other": "{{countLabel}} cihaz izleniyor",
     "diskProtection": "Disk koruması",
-    "elevated": "Yükseltilmiş",
-    "enabled": "Etkin",
     "encryptionStatus": "Şifreleme Durumu",
     "encryptedShare": "%{{percent}} şifreli",
     "firewallStatus": "Güvenlik Duvarı Durumu",
     "goToDevices": "Cihazlara git",
     "high": "Yüksek",
-    "highRisk": "Yüksek risk",
     "low": "Düşük",
     "medium": "Orta",
     "moreDevices": "+{{count}} daha fazla",
@@ -731,7 +722,6 @@
     "passwordPolicy": "Şifre Politikası",
     "policyAdherence": "Politikaya bağlılık",
     "privilegedAccess": "Ayrıcalıklı erişim",
-    "protected": "Korumalı",
     "realTimeProtection": "Gerçek zamanlı koruma",
     "refresh": "Yenile",
     "remediationGuidance": "Düzeltme kılavuzu",
@@ -746,21 +736,17 @@
     "someSecurityDataCouldNotBeLoaded": "Bazı güvenlik verileri yüklenemedi. Gösterilen değerler eksik olabilir.",
     "accessDeniedMessage": "Bu kuruluşun güvenlik verilerini görüntüleme izniniz yok.",
     "someSecurityDataPermissionDenied": "Bazı güvenlik verileri size gösterilmiyor. Erişime ihtiyacınız olup olmadığını yöneticiye sorun.",
-    "strong": "Güçlü",
     "trackProtectionCoverageVulnerabilitiesAndPolicyCompliance": "Koruma kapsamını, güvenlik açıklarını ve politika uyumluluğunu izleyin.",
     "trendInsights": "Trend öngörüleri",
-    "unprotected": "Korumasız",
     "updated": "Güncellendi {{time}}",
     "viewDetails": "Ayrıntıları görüntüle",
     "vulnerabilities": "Güvenlik Açıkları",
     "weakAdmins": "180 günden eski parolalar",
-    "unknown": "Bilinmiyor",
     "refreshTooltip": "En son güvenlik anlık görüntüsünü yeniden yükler. Puanlar tıklamayla değil, zamanlanmış olarak yeniden hesaplanır.",
     "devicesFlagged_one": "{{countLabel}} cihaz işaretlendi",
     "devicesFlagged_other": "{{countLabel}} cihaz işaretlendi",
     "devicesFlaggedAtLeast_one": "En az {{countLabel}} cihaz işaretlendi",
     "devicesFlaggedAtLeast_other": "En az {{countLabel}} cihaz işaretlendi",
-    "viewAllFlagged": "İşaretlenen tüm cihazları görüntüle",
     "adminReportingUnknown": "Kaç cihazın yönetici hesaplarını bildirdiği bilinmiyor.",
     "adminNotReported_one": "{{countLabel}} cihaz yönetici hesaplarını bildirmedi.",
     "adminNotReported_other": "{{countLabel}} cihaz yönetici hesaplarını bildirmedi.",
@@ -768,11 +754,7 @@
     "compliantDevices": "Uyumlu cihazlar",
     "passwordCompliantOf_one": "Ölçülen {{measured}} cihazdan {{compliant}} tanesi",
     "passwordCompliantOf_other": "Ölçülen {{measured}} cihazdan {{compliant}} tanesi",
-    "passwordNoData": "Henüz hiçbir cihaz şifre politikası verisi göndermedi.",
-    "passwordNotReported_one": "{{countLabel}} cihaz veri göndermedi",
-    "passwordNotReported_other": "{{countLabel}} cihaz veri göndermedi",
-    "passwordUnknown_one": "Şifre politikası okunamayan {{countLabel}} cihaz",
-    "passwordUnknown_other": "Şifre politikası okunamayan {{countLabel}} cihaz"
+    "passwordNoData": "Henüz hiçbir cihaz şifre politikası verisi göndermedi."
   },
   "securitySecurityPageHeader": {
     "refresh": "Yenile"
@@ -838,8 +820,13 @@
     "scanAlreadyEnded": "Tarama zaten sona erdi.",
     "scanOfSweep": "Bu tarama bir toplu taramanın parçası. Bunun yerine toplu taramayı iptal edin.",
     "partOfSweep": "Toplu taramanın parçası",
+    "failedOfSweep": "Yalnızca bir toplu taramanın başarısız taramaları. O zamandan beri kaldırılan cihazlar listelenmez.",
+    "showAllScans": "Tüm taramaları göster",
+    "noFailedOfSweep": "Bu toplu taramanın gösterilecek başarısız taraması yok.",
+    "noFailedOfSweepOnDevice": "Bu cihazın bu toplu taramada gösterilecek başarısız taraması yok.",
     "customPath": "Özel yol",
     "customScan": "Özel tarama",
+    "pathNeeded": "Özel tarama için bir dosya veya klasör gerekir. Taranacak dosyayı veya klasörü girin.",
     "device": "Cihaz",
     "devices": "Cihazlar",
     "devicesSelected": "{{count}} cihaz seçildi",
@@ -1115,7 +1102,20 @@
     "searchUsers": "Kullanıcı ara",
     "scoringQuality_one": "Puanlamanın isabeti, son {{count}} gün",
     "scoringQuality_other": "Puanlamanın isabeti, son {{count}} gün",
-    "scoresEvidenceAndLabelsWillAppearHere": "Kullanıcı riski v0 üreticisi etkinleştirildiğinde puanlar, kanıtlar ve etiketler burada görünecektir.",
+    "switchedOff": {
+      "onServer": "Kullanıcı riski bu Breeze sunucusunda tüm kuruluşlar için kapalı. Sunucuyu işleten kişi açabilir.",
+      "inSettings": "Kullanıcı riski, bu kuruluş için geçerli olan ayarlarda kapalı. Hiçbir ayar sayfasında bu anahtar yok: Breeze sunucunuzu işleten kişiden açmasını isteyin."
+    },
+    "judgement": {
+      "last": "Son değerlendirme",
+      "older": "Daha eski değerlendirme",
+      "forScore": "{{score}} puanı için",
+      "noScore": "puan kaydedilmemiş",
+      "by": "değerlendiren: {{name}}",
+      "byUnknown": "değerlendirenin adı burada gösterilemiyor",
+      "change": "Şuna değiştir: {{outcome}}",
+      "judgeAgain": "Risk o zamandan beri başka bir düzeye geçti. Şimdiki puanı değerlendirin."
+    },
     "selectAUserToInspectRiskEvidence": "Risk kanıtlarını incelemek için bir kullanıcı seçin.",
     "topDrivers": "En iyi sürücüler",
     "trainingCompletion": "Eğitimin tamamlanması",
@@ -1813,6 +1813,22 @@
       "device": "Cihaz",
       "lastSeen": "Son görülme"
     },
+    "removal": {
+      "action": {
+        "encrypt": "Şifreleme",
+        "quarantine": "Karantina",
+        "secure_delete": "Güvenli silme"
+      },
+      "waiting": "{{action}}: {{when}} istendi, cihaz bekleniyor",
+      "silent": "{{action}}: {{when}} istendi, cihazdan yanıt yok",
+      "failed": "{{action}}: {{when}} başarısız oldu. {{reason}}",
+      "done": "{{action}}: {{when}} tamamlandı",
+      "notQueued": "{{action}}: sıraya alınmadı. {{reason}}",
+      "reason": {
+        "failed": "Cihaz bir hata bildirdi.",
+        "timeout": "Cihaz zamanında bitiremedi."
+      }
+    },
     "empty": {
       "neverScannedTitle": "Henüz hiçbir şey taranmadı",
       "neverScannedDescription": "Cihazlarınızda hassas veri aramak için bir tarama başlatın.",
@@ -1912,6 +1928,13 @@
     "selectedCount_other": "{{count}} bulgular seçildi",
     "badges": {
       "destructive": "Yıkıcı"
+    },
+    "waiting": {
+      "some_one": "Seçilen {{formatted}} bulgu bunu zaten bekliyor",
+      "some_other": "Seçilen {{formatted}} bulgu bunu zaten bekliyor",
+      "all": "Seçilen tüm bulgular bunu zaten bekliyor",
+      "leftOut_one": "{{formatted}} bulgu dışarıda bırakılıyor: bu işlemi zaten bekliyor.",
+      "leftOut_other": "{{formatted}} bulgu dışarıda bırakılıyor: bu işlemi zaten bekliyorlar."
     },
     "actions": {
       "processing": "İşleniyor...",
@@ -2129,9 +2152,15 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
+      "connectionFailed": "DNS filtrelemesinin bağlı olup olmadığı okunamadı.",
       "countsFailed": "Sorgu sayıları yüklenemedi.",
       "loadFailed": "Genel bakış yüklenemedi",
       "topBlockedFailed": "En çok engellenen alan adları yüklenemedi."
+    },
+    "notConnected": {
+      "title": "Bu kuruluş için bağlı bir DNS filtrelemesi yok",
+      "description": "Breeze, DNS sorgularını yalnızca etkin bir DNS entegrasyonu üzerinden alır.",
+      "open": "Entegrasyonları aç"
     },
     "stats": {
       "totalQueries": "Toplam sorgu",
@@ -2192,6 +2221,7 @@
       "provider": "Sağlayıcı",
       "lastSync": "Son senkronizasyon",
       "events": "Etkinlikler",
+      "eventsTotal": "Toplam {{total}}",
       "actions": "Eylemler"
     },
     "lastSyncFailedSuffix": "— başarısız oldu",
@@ -2448,6 +2478,7 @@
     "osFilterLabel": "İşletim sistemi"
   },
   "cisHardeningCisComplianceRow": {
+    "toggle": "{{device}} cihazının başarısız denetimleri",
     "severity": {
       "low": "düşük",
       "medium": "orta",
@@ -2673,6 +2704,35 @@
       "rejectFailed": "Düzeltme reddedilemedi",
       "queueFailed": "Onay kaydedildi ancak düzeltme kuyruğa alınamadı. Yeniden onay bekliyor; tekrar deneyin.",
       "mfaRequired": "Bir düzeltmeyi onaylamak veya reddetmek için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Çıkış yapıp MFA ile yeniden giriş yapın."
+    },
+    "bulk": {
+      "onlyWaiting": "Yalnızca onay bekleyen istekler seçilebilir",
+      "rollback": "Bir geri alma onaylanamaz, yalnızca reddedilebilir.",
+      "approveTitle_one": "{{formatted}} istek onaylansın mı?",
+      "approveTitle_other": "{{formatted}} istek onaylansın mı?",
+      "rejectTitle_one": "{{formatted}} istek reddedilsin mi?",
+      "rejectTitle_other": "{{formatted}} istek reddedilsin mi?",
+      "approveMessage_one": "Bu işlem CIS değişikliklerini {{formatted}} cihaz için kuyruğa alır. Ajan cihazın yapılandırmasını değiştirecek.",
+      "approveMessage_other": "Bu işlem CIS değişikliklerini {{formatted}} cihaz için kuyruğa alır. Ajan bu cihazların yapılandırmasını değiştirecek.",
+      "rejectMessage_one": "Bu işlem {{formatted}} cihaz için bekleyen CIS değişikliklerini iptal eder. Cihazda hiçbir şey çalışmaz.",
+      "rejectMessage_other": "Bu işlem {{formatted}} cihaz için bekleyen CIS değişikliklerini iptal eder. Bu cihazlarda hiçbir şey çalışmaz.",
+      "checks": "Denetimler",
+      "onDevices_one": "{{formatted}} cihaz",
+      "onDevices_other": "{{formatted}} cihaz",
+      "approved_one": "{{formatted}} istek onaylandı ve kuyruğa alındı.",
+      "approved_other": "{{formatted}} istek onaylandı ve kuyruğa alındı.",
+      "rejected_one": "{{formatted}} istek reddedildi.",
+      "rejected_other": "{{formatted}} istek reddedildi.",
+      "approvedPart": "{{total}} istekten {{done}} tanesi onaylandı ve kuyruğa alındı.",
+      "rejectedPart": "{{total}} istekten {{done}} tanesi reddedildi.",
+      "seeRows": "Nedenler listede gösterilir.",
+      "refused": {
+        "notQueued": "Kuyruğa alınamadı. Yeniden onay bekliyor; tekrar deneyin.",
+        "decided": "Artık onay beklemiyor. Başka biri karar vermiş olabilir.",
+        "missing": "İstek bulunamadı veya artık göremiyorsunuz.",
+        "denied": "Cihaz, sitelerinizin dışında.",
+        "unknown": "Sunucu isteğe ne olduğunu bildirmedi."
+      }
     },
     "detail": {
       "toggle": "Ayrıntıları aç/kapat",
@@ -3497,8 +3557,8 @@
     },
     "scoreStatus": {
       "good": "İyi",
-      "warning": "Uyarı",
-      "critical": "Kritik",
+      "warning": "İyileştirilmeli",
+      "critical": "Risk altında",
       "noData": "Veri yok"
     },
     "trend": {

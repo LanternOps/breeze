@@ -84,12 +84,21 @@ describe('device group review counts', () => {
     expect(screen.queryByTestId('group-review-count-g-members')).not.toBeInTheDocument();
   });
 
-  it('links partner-wide counts to their sets too', async () => {
+  it('links partner-wide counts to their sets with all organizations selected', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
     serve([partnerReviewed]); render(<DeviceGroupsPage />);
     const proposed = await screen.findByTestId('group-proposed-count-g-partner');
     expect(referencedGroupId(decodeFilterFromHash(hashOf(proposed)))).toBe('g-partner');
     expect(readAdmissionStateFromHash(hashOf(proposed))).toBe('proposed');
     expect(screen.getByTestId('group-review-count-g-partner')).toHaveAttribute('href');
+  });
+
+  it('shows partner-wide counts as plain text while one organization is selected', async () => {
+    serve([partnerReviewed]); render(<DeviceGroupsPage />);
+    expect(await screen.findByTestId('group-proposed-count-g-partner')).toHaveTextContent('2 proposed');
+    for (const count of ['admitted', 'proposed', 'review']) {
+      expect(screen.getByTestId(`group-${count}-count-g-partner`)).not.toHaveAttribute('href');
+    }
   });
 });
 

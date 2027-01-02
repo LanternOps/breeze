@@ -2,9 +2,13 @@ import '@/lib/i18n';
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApprovalBanner } from './ApprovalBanner';
+
+const { can } = vi.hoisted(() => ({ can: vi.fn((_resource: string, _action: string) => true) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can }) }));
+beforeEach(() => { can.mockReset().mockReturnValue(true); });
 
 describe('ApprovalBanner', () => {
   it('renders nothing when the asset is approved', () => {
@@ -23,7 +27,9 @@ describe('ApprovalBanner', () => {
 
     const banner = screen.getByTestId('network-detail-approval-banner');
     expect(banner).toHaveAttribute('role', 'alert');
-    expect(banner.textContent).toContain('nothing is monitored yet');
+    expect(banner).toHaveTextContent('Pending approval: not in Devices & Assets yet.');
+    // An asset is polled whatever its approval.
+    expect(banner).not.toHaveTextContent(/monitored/i);
 
     await userEvent.click(screen.getByTestId('network-detail-approve'));
     await waitFor(() => expect(onApprove).toHaveBeenCalledTimes(1));
@@ -39,6 +45,16 @@ describe('ApprovalBanner', () => {
     expect(screen.getByTestId('network-detail-approval-banner').textContent).toContain('hidden from device lists');
     expect(screen.getByTestId('network-detail-approve')).toBeInTheDocument();
     expect(screen.queryByTestId('network-detail-dismiss')).toBeNull();
+  });
+
+  it.each([
+    ['pending', 'Pending approval: not in Devices & Assets yet.'],
+    ['dismissed', 'Dismissed: hidden from device lists.'],
+  ] as const)('tells a person who may not change devices that the asset is %s, without a button', (approvalStatus, text) => {
+    can.mockImplementation((resource, action) => !(resource === 'devices' && action === 'write'));
+    render(<ApprovalBanner approvalStatus={approvalStatus} onApprove={vi.fn()} onDismiss={vi.fn()} busy={false} />);
+    expect(screen.getByTestId('network-detail-approval-banner')).toHaveTextContent(text);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('disables both actions while a decision is in flight', () => {

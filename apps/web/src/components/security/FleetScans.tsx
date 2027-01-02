@@ -128,10 +128,13 @@ interface FleetScansProps {
   view: ScansView;
   onViewChange: (view: ScansView) => void;
   scans: FleetScansRead;
+  /** The history holds only the failed scans of one sweep. */
+  failedOfSweep?: boolean;
+  onShowAll?: () => void;
 }
 
 /** The running scans and the history of all devices the user may see, with their filters. */
-export default function FleetScans({ view, onViewChange, scans }: FleetScansProps) {
+export default function FleetScans({ view, onViewChange, scans, failedOfSweep = false, onShowAll }: FleetScansProps) {
   const { t } = useTranslation(["security", "devices"]);
   // What POST /security/scans/:scanId/cancel asks for.
   const canCancel = usePermissions().can("devices", "execute");
@@ -161,7 +164,17 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
   // The scan whose sweep is being looked up; the answer leads there only while this list is still on screen.
   const [following, setFollowing] = useState<string | null>(null);
   const lookup = useRef<object | null>(null);
-  const { device, active: activePage, state } = view;
+  const { device, active: activePage } = view;
+  const listsRef = useRef<HTMLDivElement>(null);
+  const showAll = () => {
+    onShowAll?.();
+    // The button goes; whoever used it by keyboard goes on from the lists.
+    listsRef.current?.focus({ preventScroll: true });
+  };
+  const emptyOfSweep = view.device ? t("securitySecurityScanManager.noFailedOfSweepOnDevice") : t("securitySecurityScanManager.noFailedOfSweep");
+  const emptyOfAll = view.device ? t("securitySecurityScanManager.noScanHistoryOnDevice") : t("securitySecurityScanManager.noScanHistoryYet");
+  // A scan that failed has ended.
+  const state = failedOfSweep ? "ended" : view.state;
   useIsomorphicLayoutEffect(() => {
     // The question and the way were about rows of the former list.
     setAsked(null);
@@ -231,9 +244,17 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
   const asOf = view.page && view.page > 1 ? (view.asOf ?? scans.history.read.data?.asOf) : null;
 
   return (
-    <div className="space-y-4">
+    <div ref={listsRef} tabIndex={-1} className="space-y-4 outline-hidden" data-testid="scan-lists">
+      {failedOfSweep && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/40 px-4 py-3 text-sm" data-testid="scan-failed-of-sweep">
+          <p>{t("securitySecurityScanManager.failedOfSweep")}</p>
+          <button type="button" onClick={showAll} className="font-medium text-primary hover:underline pointer-coarse:min-h-11">
+            {t("securitySecurityScanManager.showAllScans")}
+          </button>
+        </div>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
-        <FilterSelect
+        {!failedOfSweep && <FilterSelect
           label={t("securitySecurityScanManager.filterState")}
           value={view.state ?? "all"}
           onChange={(event) => filter({ state: event.target.value === "all" ? undefined : (event.target.value as ScansView["state"]) })}
@@ -243,12 +264,12 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
           <option value="all">{t("securitySecurityScanManager.stateAll")}</option>
           <option value="active">{t("securitySecurityScanManager.stateActive")}</option>
           <option value="ended">{t("securitySecurityScanManager.stateEnded")}</option>
-        </FilterSelect>
+        </FilterSelect>}
         <ScanDeviceFilter deviceId={view.device} onChange={(device) => filter({ device })} />
       </div>
 
-      <div className={cn("grid gap-6", !view.state && "xl:grid-cols-3")}>
-        {view.state !== "ended" && (
+      <div className={cn("grid gap-6", !state && "xl:grid-cols-3")}>
+        {state !== "ended" && (
           <ScansSection
             title={t("securitySecurityScanManager.activeScans")}
             icon={<Activity className="h-5 w-5 text-muted-foreground" />}
@@ -283,15 +304,15 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
           </ScansSection>
         )}
 
-        {view.state !== "active" && (
+        {state !== "active" && (
           <ScansSection
             title={t("securitySecurityScanManager.scanHistory")}
             icon={<HardDrive className="h-5 w-5 text-muted-foreground" />}
             scans={scans.history}
             name="history"
             errorTitle={t("securitySecurityScanManager.scanHistoryUnavailable")}
-            empty={view.device ? t("securitySecurityScanManager.noScanHistoryOnDevice") : t("securitySecurityScanManager.noScanHistoryYet")}
-            className={cn(!view.state && "xl:col-span-2")}
+            empty={failedOfSweep ? emptyOfSweep : emptyOfAll}
+            className={cn(!state && "xl:col-span-2")}
           >
             {(rows) => (
               <div className="space-y-3">

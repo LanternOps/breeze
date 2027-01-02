@@ -56,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "Nenhum dispositivo encontrado.",
+    "counted": {
+      "ring": "Aqui contam somente os patches aprovados para este próprio anel de atualização. Os patches aprovados para todos os anéis, ou somente pelas regras do anel, não contam; por isso, ainda podem faltar alguns em um dispositivo que mostra “{{ok}}”.",
+      "allRings": "Aqui contam todos os patches pendentes, aprovados ou não. Uma aprovação para qualquer anel de atualização ou para todos os anéis conta como aprovada; a que é dada somente pelas regras de um anel, não."
+    },
     "errors": {
       "summary": "Não foi possível carregar os totais de todos os dispositivos."
     },
@@ -328,13 +332,12 @@
       "deferredUndated": "Adiado até alguém decidir"
     },
     "actions": {
-      "deploy": "Implantar",
+      "chooseDevices": "Escolher dispositivos para aplicar patches",
       "review": "Revisar",
       "unapprove": "Remover aprovação",
       "details": "Detalhes",
       "approveCount": "Aprovar {{count}}",
       "declineCount": "Recusar {{count}}",
-      "deployCount": "Implantar {{count}}",
       "clearSelection": "Limpar seleção",
       "tryAgain": "Tentar novamente",
       "change": "Alterar"

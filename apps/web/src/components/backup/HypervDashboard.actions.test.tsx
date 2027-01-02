@@ -147,8 +147,10 @@ describe('HypervDashboard: actions and discoveries', () => {
       await wait(20);
     };
     const button = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+    // A new checkpoint is named by typing, one of the host's list is chosen.
     const checkpoint = (name: RegExp) => () => {
-      fireEvent.change(screen.getByLabelText(/Checkpoint name/i), { target: { value: 'PrePatch' } });
+      const field = name.source.includes('Create') ? null : screen.queryByLabelText('Checkpoint');
+      fireEvent.change(field ?? screen.getByLabelText(/Checkpoint name/i), { target: { value: 'PrePatch' } });
       button(name);
     };
     const cp = (id: string, name: string, createdAt = '2026-03-14T12:00:00Z') => ({ id, name, createdAt });
@@ -586,7 +588,7 @@ describe('HypervDashboard: actions and discoveries', () => {
         window.location.hash = '#hyperv&vm=two';
         render(<HypervDashboard orgId="org-1" />);
         await screen.findByTestId('hyperv-vm-details');
-        fireEvent.change(screen.getByLabelText(/Checkpoint name/i), { target: { value: 'Base' } });
+        fireEvent.change(screen.getByLabelText('Checkpoint'), { target: { value: 'Base' } });
         fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}$`) }));
         const question = screen.getByTestId('hyperv-action-dialog');
         expect(within(question).getByRole('heading')).toHaveTextContent('on host hv-b');

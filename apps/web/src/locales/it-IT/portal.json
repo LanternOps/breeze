@@ -60,32 +60,6 @@
       "passwordLength": "La password deve contenere almeno 8 caratteri"
     }
   },
-  "passwordReset": {
-    "confirm": {
-      "code": "Codice di reimpostazione",
-      "codePlaceholder": "123456",
-      "confirmPassword": "Conferma password",
-      "confirmPasswordPlaceholder": "Reinserisci la nuova password",
-      "newPassword": "Nuova password",
-      "newPasswordPlaceholder": "Inserisci una nuova password",
-      "resetting": "Reimpostazione della password...",
-      "submit": "Reimposta password"
-    },
-    "email": "Email",
-    "emailPlaceholder": "you@company.com",
-    "rememberedPassword": "Ti sei ricordato la password?",
-    "request": {
-      "sending": "Invio dell'email di reimpostazione...",
-      "submit": "Invia link di reimpostazione"
-    },
-    "signIn": "Accedi",
-    "validation": {
-      "code": "Inserisci il codice di reimpostazione a 6 cifre",
-      "email": "Inserisci un indirizzo email valido",
-      "passwordLength": "La password deve contenere almeno 8 caratteri",
-      "passwordsMatch": "Le password non corrispondono"
-    }
-  },
   "sidebar": {
     "collapse": "Comprimi navigazione del portale",
     "expand": "Espandi navigazione del portale",

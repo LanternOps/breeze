@@ -28,6 +28,7 @@ import AlertSuppressedUntil from './AlertSuppressedUntil';
 import AlertStaleNote from './AlertStaleNote';
 import ResolveButton from './ResolveButton';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
+import { offersPsaTicket, usePsaTicket } from './usePsaTicket';
 import { anomalyDeepLinkHash, formatAnomalyConfidence, formatAnomalyType, formatAnomalyValue } from './alertMlContext';
 
 /** A ticket linked to the alert (GET /alerts/:id/tickets). */
@@ -46,7 +47,7 @@ type AlertDetailsProps = {
   onRetryNotificationHistory?: () => void;
   /** With all organizations selected the drawer names the organization beside the site. */
   showOrg?: boolean;
-  /** Org Service Management mode; the ticket action is offered only in 'native'. */
+  /** Org Service Management mode; 'native' offers a ticket in Breeze, 'external' one in the PSA. */
   serviceManagementMode?: string | null;
   linkedTickets?: LinkedAlertTicket[];
   /** True when the linked-tickets lookup failed — the duplicate check is unknown. */
@@ -90,6 +91,7 @@ export default function AlertDetails({
   // (409) and 'external' must not strand a Breeze-side ticket outside the
   // partner's system of record.
   const canCreateTicket = serviceManagementMode === 'native' && can('tickets', 'write');
+  const psaTicket = usePsaTicket(serviceManagementMode);
   const openLinkedTicket = linkedTickets.find((tk) => isOpenTicketStatus(tk.status));
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const linkable = useLinkableUsers(isOpen ? [alert.acknowledgedBy, alert.resolvedBy] : []);
@@ -327,6 +329,18 @@ export default function AlertDetails({
             <Ticket className="mr-1.5 inline-block h-4 w-4" />
             {t('alertDetails.createTicket')}
           </button>
+          )}
+          {psaTicket.mayCreate && offersPsaTicket(serviceManagementMode, alert.status) && (
+            <button
+              type="button"
+              onClick={() => void psaTicket.create(alert.id)}
+              disabled={psaTicket.pendingIds.has(alert.id)}
+              className="h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              data-testid="alert-create-psa-ticket-button"
+            >
+              <Ticket className="mr-1.5 inline-block h-4 w-4" />
+              {t('alertDetailPage.createPsaTicket')}
+            </button>
           )}
           {canWrite && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
             <button

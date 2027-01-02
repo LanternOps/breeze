@@ -1123,7 +1123,7 @@ describe('PrintersPage — Open Web UI', () => {
       await userEvent.keyboard('{Escape}');
       return ids.map((i) => i!.replace('network-row-', '').replace(`-${id}`, ''));
     };
-    expect(await items('p-on')).toEqual(['open', 'web-ui', 'settings', 'pause', 'disable']);
+    expect(await items('p-on')).toEqual(['open', 'web-ui', 'settings', 'pause']);
     expect(await items('p-paused')).toEqual(['open', 'web-ui', 'settings', 'resume']);
     expect(await items('p-new')).toEqual(['open', 'web-ui', 'settings']);
     expect(vi.mocked(navigateTo)).not.toHaveBeenCalled();

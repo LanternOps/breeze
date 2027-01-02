@@ -60,32 +60,6 @@
       "passwordLength": "La contraseña debe tener al menos 8 caracteres."
     }
   },
-  "passwordReset": {
-    "confirm": {
-      "code": "Restablecer código",
-      "codePlaceholder": "123456",
-      "confirmPassword": "Confirmar Contraseña",
-      "confirmPasswordPlaceholder": "Vuelva a ingresar su nueva contraseña",
-      "newPassword": "Nueva contraseña",
-      "newPasswordPlaceholder": "Ingrese una nueva contraseña",
-      "resetting": "Restableciendo contraseña...",
-      "submit": "Restablecer contraseña"
-    },
-    "email": "Correo electrónico",
-    "emailPlaceholder": "you@company.com",
-    "rememberedPassword": "¿Recordó su contraseña?",
-    "request": {
-      "sending": "Enviando correo electrónico de reinicio...",
-      "submit": "Enviar enlace de reinicio"
-    },
-    "signIn": "Iniciar sesión",
-    "validation": {
-      "code": "Ingrese el código de reinicio de 6 dígitos",
-      "email": "Introduzca una dirección de correo electrónico válida",
-      "passwordLength": "La contraseña debe tener al menos 8 caracteres.",
-      "passwordsMatch": "Las contraseñas no coinciden"
-    }
-  },
   "sidebar": {
     "collapse": "Contraer navegación del portal",
     "expand": "Ampliar la navegación del portal",

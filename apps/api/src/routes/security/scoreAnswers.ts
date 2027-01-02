@@ -13,8 +13,15 @@ import { postureComponentModel } from './schemas';
 // The score answers of the security overview and the score page. The AI tool
 // `get_security_compliance` answers from the same functions.
 
+/**
+ * From which score on a score is good or needs work; below both it is at risk.
+ * The same for the overall score and for its parts. The web console has them in
+ * `components/security/scoreBand.ts`; `scoreAnswers.test.ts` compares the two.
+ */
+const SCORE_LIMITS = { good: 80, warning: 60 } as const;
+
 /** A factor score under this counts the device as affected. */
-const AFFECTED_BELOW = 80;
+const AFFECTED_BELOW = SCORE_LIMITS.good;
 
 type StatusResponse = ReturnType<typeof toStatusResponse>;
 
@@ -33,8 +40,8 @@ function gradeOf(score: number | null): string | null {
 
 function stateOf(score: number | null): 'good' | 'warning' | 'critical' | 'no_data' {
   if (score === null) return 'no_data';
-  if (score >= 90) return 'good';
-  return score >= 75 ? 'warning' : 'critical';
+  if (score >= SCORE_LIMITS.good) return 'good';
+  return score >= SCORE_LIMITS.warning ? 'warning' : 'critical';
 }
 
 /** The average of the devices' overall scores; null when none of them sent a reading, only stand-ins. */

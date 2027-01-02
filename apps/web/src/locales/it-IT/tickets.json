@@ -130,6 +130,8 @@
     "checklistTitle": "Checklist: {{done}} passaggi su {{total}} completati",
     "merged": "Unito",
     "ageTitle": "Aperto {{created}} · Aggiornato {{updated}}",
+    "due": "Scade il {{date}}",
+    "noDueDate": "Nessuna data di scadenza",
     "imported": "Importato",
     "wantsPerson": "Vuole parlare con una persona"
   },
@@ -364,8 +366,6 @@
       "confirm": "Scarta email",
       "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se l’email è stata scartata. La coda viene ricaricata."
     },
-    "prev": "Prec",
-    "pageOf": "Pagina {{page}} di {{totalPages}}",
     "pickOrgFirst": "Seleziona prima un'organizzazione.",
     "convertFailed": "Conversione in ticket non riuscita. Riprova.",
     "ticketCreated": "Ticket creato dall'email",
@@ -467,7 +467,7 @@
     "createTicket": "Crea ticket",
     "reviewQueue": "Coda di revisione",
     "archived": "Archiviati",
-    "searchPlaceholder": "Cerca ticket",
+    "searchPlaceholder": "Cerca per numero o oggetto",
     "assigneeLockedTitle": "La scheda filtra già per assegnatario",
     "sortTickets": "Ordina ticket",
     "loadFailed": "Impossibile caricare i ticket.",

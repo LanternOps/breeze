@@ -58,6 +58,11 @@ describe('the first result for a word', () => {
   it.each([
     // Devices
     ['unassigned devices', '/devices/unassigned'],
+    // The partner's rule, edited in one place.
+    ['approval security', '/settings/partner#approval-security'],
+    ['step-up', '/settings/partner#approval-security'],
+    ['siem', '/settings/partner#event-logs'],
+    ['log forwarding', '/settings/partner#event-logs'],
     ['unassigned', '/devices/unassigned'],
     ['deploy keys', '/devices/unassigned#deploy-keys'],
     ['device comparison', '/devices/compare'],
@@ -184,12 +189,15 @@ describe('a tab of a record', () => {
     ['wake on lan', '/configuration-policies', 'Open a policy, then Wake on LAN'],
     ['wol', '/configuration-policies', 'Open a policy, then Wake on LAN'],
     ['apply baseline', '/audit-baselines', 'Open a baseline, then Apply'],
-    ['approval security', '/organizations', 'Open the settings of an organization, then Approval Security'],
     ['customer portal', undefined, undefined],
   ])('%s leads to the list a person chooses the record from', (query, href, description) => {
     const hit = first(query);
     if (href) expect(hit).toMatchObject({ href, description });
     else expect(hit?.href).not.toBe('/organizations');
+  });
+
+  it('does not offer the event logs of the partner for "retention", which that tab does not set', () => {
+    expect(all('retention')).not.toContain('/settings/partner#event-logs');
   });
 
   it.each([

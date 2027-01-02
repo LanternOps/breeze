@@ -92,6 +92,15 @@ describe('DeviceEffectiveConfigTab names what applies', () => {
     expect(auth.fetchWithAuth).toHaveBeenCalledTimes(1);
   });
 
+  it('shows no schedule for sensitive data: the policy starts no scan', async () => {
+    serve([feature('sensitive_data', { inlineSettings: {
+      scheduleType: 'cron', intervalMinutes: 60, cron: '0 2 * * *', timezone: 'UTC', detectionClasses: ['credential', 'pci'], workers: 4,
+    } })]);
+    render(<DeviceEffectiveConfigTab deviceId="dev-1" />);
+    const lines = within(await card('Data Discovery')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(lines).toEqual(['Detection classes: 2 items', 'Workers: 4']);
+  });
+
   it('settings and feature lines speak the language of the page', async () => {
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');

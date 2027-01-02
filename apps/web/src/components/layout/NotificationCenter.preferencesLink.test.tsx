@@ -17,6 +17,7 @@ const { fetchMock, scrollMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), scroll
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchMock,
+  registerOrgIdProvider: vi.fn(),
   createPasskeyCredential: vi.fn(),
   getPasskeyCredential: vi.fn(),
   useAuthStore: Object.assign(

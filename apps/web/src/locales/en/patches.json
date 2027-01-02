@@ -56,6 +56,10 @@
   "patchComplianceView": {
     "emptyValue": "—",
     "empty": "No devices found.",
+    "counted": {
+      "ring": "Only patches approved for this update ring itself count here. Patches approved for all rings, or only by the rules of the ring, do not count, so a device that shows “{{ok}}” can still be missing some.",
+      "allRings": "Every outstanding patch counts here, approved or not. An approval for any update ring or for all rings counts as approved; one that only the rules of a ring give does not."
+    },
     "errors": {
       "summary": "The totals of all devices could not be loaded."
     },
@@ -328,13 +332,12 @@
       "deferredUndated": "Deferred until somebody decides"
     },
     "actions": {
-      "deploy": "Deploy",
+      "chooseDevices": "Choose devices to patch",
       "review": "Review",
       "unapprove": "Unapprove",
       "details": "Details",
       "approveCount": "Approve {{count}}",
       "declineCount": "Decline {{count}}",
-      "deployCount": "Deploy {{count}}",
       "clearSelection": "Clear selection",
       "tryAgain": "Try again",
       "change": "Change"

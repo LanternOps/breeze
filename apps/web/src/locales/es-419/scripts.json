@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Esta ejecución se aplica a todas las organizaciones de su cuenta de socio. Pídale a un administrador de socio completo que la cancele, o detenga ejecuciones individuales en sus propios dispositivos.",
       "confirmCancelRunTitle": "¿Cancelar esta ejecución?",
       "confirmCancelRunMessage": "Breeze detendrá cada ejecución de script que esta ejecución aún esté esperando. Las acciones ya en curso pueden finalizar antes de poder detenerse.",
+      "cancelRunDone": "Ejecución cancelada.",
       "uncancellableActions_one": "{{count}} acción no se pudo detener y puede seguir ejecutándose por su cuenta.",
       "uncancellableActions_other": "{{count}} acciones no se pudieron detener y pueden seguir ejecutándose por su cuenta.",
-      "cancelRunSuccess_one": "Cancelado: {{count}} ejecución detenida.",
-      "cancelRunSuccess_other": "Cancelado: {{count}} ejecuciones detenidas.",
       "loadMore": "Cargar más"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Eliminar trabajo",
       "message": "¿Eliminar «{{name}}»? Esta acción no se puede deshacer."
+    },
+    "runDialog": {
+      "title": "Ejecutar trabajo",
+      "message": "¿Ejecutar «{{name}}» ahora? Comienza de inmediato.",
+      "confirm": "Ejecutar ahora",
+      "groups": "Grupos de dispositivos: {{names}}",
+      "filter": "Dispositivos que coinciden con su filtro",
+      "conditions_one": "Los dispositivos que cumplen su {{count}} condición",
+      "conditions_other": "Los dispositivos que cumplen sus {{count}} condiciones",
+      "unknownTarget": "El destino guardado en este trabajo"
     },
     "tabs": {
       "ariaLabel": "Tipos de trabajo",
@@ -669,8 +678,8 @@
       "title": "Aprobación requerida",
       "approve": "Aprobar",
       "reject": "Denegar",
-      "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar esta acción. Sigue pendiente: apruébala en la página Aprobaciones.",
-      "openInApprovals": "Abrir en Aprobaciones"
+      "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar esta acción. Sigue pendiente: apruébala en la página Aprobaciones de acciones.",
+      "openInApprovals": "Abrir en Aprobaciones de acciones"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1209,8 +1218,6 @@
     },
     "bulk": {
       "changeCategory": "Cambiar categoría",
-      "deleteTitle": "Eliminar scripts",
-      "deleteMessage": "¿Eliminar los scripts seleccionados ({{formatted}})? Los scripts que no se pueden eliminar se omiten y se nombran después.",
       "categoryTitle": "Cambiar categoría",
       "categoryMessage": "Establece la categoría de los scripts seleccionados ({{formatted}}).",
       "categoryPlaceholder": "Elige o escribe una categoría",
@@ -1333,9 +1340,6 @@
       "linkForbidden": "No tiene el permiso que este enlace requiere."
     },
     "toast": {
-      "deleting": "Eliminando \"{{name}}\"...",
-      "deleteCancelled": "Eliminación del script cancelada",
-      "deleteTooLate": "Demasiado tarde para deshacer: “{{name}}” ya se está eliminando",
       "deleted": "\"{{name}}\" eliminado"
     },
     "loading": "Cargando scripts...",
@@ -1351,10 +1355,20 @@
       "title": "Aún no hay scripts",
       "description": "Cree su primer script para automatizar tareas en toda su flota."
     },
-    "deleteDialog": {
-      "title": "Eliminar script",
-      "confirmPrefix": "¿Está seguro de que desea eliminar?",
-      "confirmSuffix": "Esta acción no se puede deshacer."
+    "deletion": {
+      "title_one": "Eliminar script",
+      "title_other": "Eliminar {{formatted}} scripts",
+      "question_one": "¿Eliminar «{{name}}»?",
+      "question_other": "¿Eliminar estos {{formatted}} scripts?",
+      "consequence_one": "Los trabajos y flujos que lo usan ya no podrán ejecutarlo. Puedes deshacerlo durante 5 segundos después de confirmar.",
+      "consequence_other": "Los trabajos y flujos que los usan ya no podrán ejecutarlos. Puedes deshacerlo durante 5 segundos después de confirmar.",
+      "skipped": "Los scripts que no se pueden eliminar se omiten y se nombran después.",
+      "waiting_one": "Eliminando «{{name}}»…",
+      "waiting_other": "Eliminando {{formatted}} scripts…",
+      "undone_one": "«{{name}}» no se eliminó.",
+      "undone_other": "Los {{formatted}} scripts no se eliminaron.",
+      "tooLate_one": "Demasiado tarde para deshacer: «{{name}}» ya se está eliminando.",
+      "tooLate_other": "Demasiado tarde para deshacer: los {{formatted}} scripts ya se están eliminando."
     },
     "library": {
       "target": "Importar en",
@@ -1499,7 +1513,7 @@
     "noDevices": "Ningún dispositivo objetivo que puedas ver.",
     "visibleDevicesOnly": "Aquí y en Ejecuciones solo aparecen los dispositivos objetivo que puedes ver. Puede haber otros.",
     "deviceUnnamed": "Dispositivo sin nombre",
-    "reviewInApprovals": "Revisar en Aprobaciones",
+    "reviewInApprovals": "Revisar en Aprobaciones de acciones",
     "status": {
       "proposed": "Pendiente de revisión",
       "scan_rejected": "Rechazado por el análisis de seguridad",

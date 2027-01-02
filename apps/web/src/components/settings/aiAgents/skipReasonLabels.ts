@@ -1,0 +1,141 @@
+// Why a trigger started no run, in words. The codes are `AgentRunSkipReason` of the API
+// (apps/api/src/services/aiAgents/runService.ts), which also counts `alert_has_no_device`.
+// Literal keys (not dynamic t()) so the keyUsage guard can verify every one.
+
+type T = (key: string) => string;
+
+export function skipReasonLabel(t: T, code: string): string {
+  switch (code) {
+    case 'kill_switch_off':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.kill_switch_off');
+    case 'no_effective_agent':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.no_effective_agent');
+    case 'agent_disabled':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.agent_disabled');
+    case 'mode_off':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.mode_off');
+    case 'circuit_open':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.circuit_open');
+    case 'trigger_filter_mismatch':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.trigger_filter_mismatch');
+    case 'maintenance_window':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.maintenance_window');
+    case 'cooldown':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.cooldown');
+    case 'max_concurrent_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_runs');
+    case 'max_runs_per_hour':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_runs_per_hour');
+    case 'org_budget_exceeded':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.org_budget_exceeded');
+    case 'agent_daily_budget_exceeded':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.agent_daily_budget_exceeded');
+    case 'duplicate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.duplicate');
+    case 'ownership_mismatch':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.ownership_mismatch');
+    case 'device_not_in_org':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.device_not_in_org');
+    case 'agent_profile_daily_budget_exceeded':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.agent_profile_daily_budget_exceeded');
+    case 'max_concurrent_research_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_research_runs');
+    case 'research_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.research_rate');
+    case 'research_auto_cap':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.research_auto_cap');
+    case 'max_concurrent_verdict_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_verdict_runs');
+    case 'verdict_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.verdict_rate');
+    case 'max_concurrent_sweep_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_sweep_runs');
+    case 'sweep_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.sweep_rate');
+    case 'max_concurrent_narrative_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_narrative_runs');
+    case 'narrative_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.narrative_rate');
+    case 'max_concurrent_triage_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_triage_runs');
+    case 'triage_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.triage_rate');
+    case 'max_concurrent_design_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_design_runs');
+    case 'design_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.design_rate');
+    case 'max_concurrent_patch_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_patch_runs');
+    case 'patch_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.patch_rate');
+    case 'max_concurrent_assessment_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_assessment_runs');
+    case 'assessment_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.assessment_rate');
+    case 'max_concurrent_troubleshoot_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_troubleshoot_runs');
+    case 'troubleshoot_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.troubleshoot_rate');
+    case 'troubleshoot_requires_grant':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.troubleshoot_requires_grant');
+    case 'max_concurrent_ticket_work_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_ticket_work_runs');
+    case 'ticket_work_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.ticket_work_rate');
+    case 'ticket_work_requires_ticket_device':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.ticket_work_requires_ticket_device');
+    case 'ticket_work_run_active':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.ticket_work_run_active');
+    case 'ticket_work_ceiling':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.ticket_work_ceiling');
+    case 'ticket_work_device_changed':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.ticket_work_device_changed');
+    case 'assessment_requires_grant':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.assessment_requires_grant');
+    case 'analysis_not_available':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.analysis_not_available');
+    case 'external_processing_disabled':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.external_processing_disabled');
+    case 'workspace_capability_missing':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.workspace_capability_missing');
+    case 'analysis_region_unavailable':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.analysis_region_unavailable');
+    case 'max_concurrent_analysis_runs':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.max_concurrent_analysis_runs');
+    case 'analysis_rate':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.analysis_rate');
+    case 'compute_budget_exceeded':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.compute_budget_exceeded');
+    case 'compute_credits_exhausted':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.compute_credits_exhausted');
+    case 'too_many_input_devices':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.too_many_input_devices');
+    case 'frame_too_large':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.frame_too_large');
+    case 'site_not_in_scope':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.site_not_in_scope');
+    case 'frame_empty':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.frame_empty');
+    case 'analysis_continuation_not_found':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.analysis_continuation_not_found');
+    case 'analysis_chain_too_long':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.analysis_chain_too_long');
+    case 'analysis_chain_budget_exceeded':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.analysis_chain_budget_exceeded');
+    case 'workspace_unavailable':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.workspace_unavailable');
+    case 'model_unavailable':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.model_unavailable');
+    case 'proven_fix_available':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.proven_fix_available');
+    case 'grant_inactive':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.grant_inactive');
+    case 'grant_org_out_of_ceiling':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.grant_org_out_of_ceiling');
+    case 'alert_has_no_device':
+      return t('settings:aiAgentsPage.subsystemDisabled.reasons.alert_has_no_device');
+    default:
+      // A newer server may count a reason this page has no words for.
+      return code.replace(/_+/g, ' ').trim();
+  }
+}

@@ -271,11 +271,6 @@ export default function MonitorsTab({
     if (result) {
       setCheckIntervalEdited(false);
       onLinkChanged(result, "monitors");
-    } else {
-      // Failed save (#8372): roll the optimistic selection back to the last
-      // persisted state so the list doesn't show attachments that never saved.
-      setItems(seedItems(existingLink ?? parentLink));
-      setInheritance(readInheritance(existingLink));
     }
     return !!result;
   };

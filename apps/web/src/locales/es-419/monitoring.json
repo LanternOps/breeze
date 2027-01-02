@@ -50,7 +50,7 @@
       "deleteConfirm": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta.",
       "deleteConfirm_one": "¿Eliminar {{formatted}} monitor? También se eliminan su regla de alerta y su automatización de respuesta.",
       "deleteConfirm_other": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta.",
-      "disableTitle_one": "¿Deshabilitar este monitor?",
+      "disableTitle_one": "¿Deshabilitar el monitor {{name}}?",
       "disableTitle_other": "¿Deshabilitar {{formatted}} monitores?",
       "disableMessage": "Un monitor deshabilitado no genera alertas hasta que se vuelva a habilitar.",
       "attached_one": "{{formatted}} de ellos está adjunto a políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas.",
@@ -66,6 +66,7 @@
     },
     "attachedOne_one": "Está adjunto a {{formatted}} política de configuración: sus alertas se detienen en los dispositivos de esa política.",
     "attachedOne_other": "Está adjunto a {{formatted}} políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas.",
+    "attachedUnknown": "No se pudo comprobar a cuántas políticas de configuración está adjunto: sus alertas se detienen en los dispositivos de cada una de ellas.",
     "readOnly": "No tiene permiso para cambiar monitores.",
     "attachedOne": "Está adjunto a {{formatted}} políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas."
   },
@@ -284,8 +285,7 @@
     },
     "load": {
       "notFound": "No se encontró este monitor. Es posible que se haya eliminado.",
-      "noAccess": "Usted no tiene acceso a este monitor.",
-      "reloadFailed": "No se pudo volver a cargar el monitor. Sus cambios siguen en el formulario."
+      "noAccess": "Usted no tiene acceso a este monitor."
     },
     "pickers": {
       "scriptsFailed": "No se pudieron cargar los scripts.",

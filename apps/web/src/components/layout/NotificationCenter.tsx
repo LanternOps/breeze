@@ -4,6 +4,7 @@ import {
   Bell,
   CreditCard,
   Bot,
+  CircleAlert,
   FileCode,
   Monitor,
   Plug,
@@ -18,7 +19,10 @@ import {
 } from 'lucide-react';
 import { NOTIFICATION_TYPES, type NotificationType } from '@breeze/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
+import { runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import ReadFailed from '../shared/ReadFailed';
+import { ErrorState, LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { replyArrivalCounts, replyHref, replyToastsFor, type ReplyFields } from './replyToast';
 import { NOTIFICATIONS_CHANGED_EVENT, announceTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
@@ -292,8 +296,14 @@ export const normalizeNotification = (raw: RawNotification, index: number): Noti
 export default function NotificationCenter() {
   const { t } = useTranslation('common');
   const [isOpen, setIsOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  /** Once true, a failed read leaves the rows and the number as they are. */
+  const [loaded, setLoaded] = useState(false);
+  const [readError, setReadError] = useState<LoadError | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const lastAsked = useRef(0);
+  const lastAnswered = useRef(0);
+  const changing = useRef(0);
+  const mustReadAgain = useRef(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   // Unread and stored rows that the loaded page does not hold; null when the
   // server did not count them.
@@ -376,20 +386,20 @@ export default function NotificationCenter() {
   }, [t]);
 
   const fetchNotifications = useCallback(async () => {
+    const mine = (lastAsked.current += 1);
+    // Of two reads under way the later one wins, whichever answers first. Neither
+    // may undo a change that is on its way: `change` reads again after it.
+    const isOld = () => {
+      if (changing.current > 0 || mine <= lastAnswered.current) return true;
+      lastAnswered.current = mine;
+      return false;
+    };
     try {
-      setIsLoading(true);
-      setError(null);
       const response = await fetchWithAuth('/notifications');
-      if (!response.ok) {
-        // Handle auth errors and server errors silently
-        if (response.status === 401 || response.status === 403 || response.status >= 500) {
-          setNotifications([]);
-          setBeyond(null);
-          return;
-        }
-        throw new Error('Unable to load notifications');
-      }
+      // Null for an ended session: the sign-in redirect handles it.
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const data = await response.json();
+      if (isOld()) return;
       const items = Array.isArray(data)
         ? data
         : Array.isArray(data?.notifications)
@@ -409,13 +419,23 @@ export default function NotificationCenter() {
             rows: Math.max(0, (typeof data.total === 'number' ? data.total : normalized.length) - normalized.length),
           }
         : null);
+      setLoaded(true);
+      setReadError(null);
       ringForArrivals(normalized);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load notifications');
-    } finally {
-      setIsLoading(false);
+      // What was read before stays on screen.
+      if (!isOld()) setReadError((before) => loadErrorFromThrown(err) ?? before);
     }
   }, [ringForArrivals]);
+
+  const retry = useCallback(async () => {
+    setRetrying(true);
+    try {
+      await fetchNotifications();
+    } finally {
+      setRetrying(false);
+    }
+  }, [fetchNotifications]);
 
   const { subscribe, unsubscribe } = useEventStream({
     onEvent: (event) => {
@@ -493,96 +513,94 @@ export default function NotificationCenter() {
   // A full page that nobody counted may not be all of them.
   const uncounted = beyond === null && loadedUnread >= PAGE_ROWS;
   const unreadDisplay = unreadCount > 99 ? '99+' : uncounted ? `${loadedUnread}+` : unreadCount.toString();
+  /** Nothing was ever read, and the last try failed: no number may stand for that. */
+  const unknown = !loaded && readError !== null;
   const totalRows = notifications.length + (beyond?.rows ?? 0);
   // Two literal calls, not one with a ternary key: the key-usage check reads literals.
   const soundLabel = soundEnabled ? t('layout.notifications.muteSound') : t('layout.notifications.unmuteSound');
 
-  const persistNotificationRead = useCallback(
-    async (payload: { ids?: string[]; all?: boolean; read?: boolean }) => {
-      const response = await fetchWithAuth('/notifications/read', {
-        method: 'PATCH',
-        body: JSON.stringify(payload)
+  /** Sends a change whose result is already on screen, and takes it back if it fails. */
+  const change = async (method: 'PATCH' | 'DELETE', body: unknown, undo: () => void) => {
+    changing.current += 1;
+    let failed = false;
+    try {
+      await runAction({
+        request: () => method === 'DELETE'
+          ? fetchWithAuth('/notifications', { method })
+          : fetchWithAuth('/notifications/read', { method, body: JSON.stringify(body) }),
+        errorFallback: method === 'DELETE' ? t('layout.notifications.clearFailed') : t('layout.notifications.changeFailed'),
       });
-
-      if (!response.ok) {
-        throw new Error('Unable to update notification status');
+    } catch {
+      // `runAction` said what went wrong, or the sign-in redirect is under way.
+      undo();
+      failed = true;
+    } finally {
+      changing.current -= 1;
+      if (failed) mustReadAgain.current = true;
+      // Reads from before or during the change do not count: make up for them. After
+      // a failure only the server knows how the rows stand.
+      if (changing.current === 0 && (mustReadAgain.current || lastAsked.current > lastAnswered.current)) {
+        mustReadAgain.current = false;
+        lastAnswered.current = lastAsked.current;
+        void fetchNotifications();
       }
-    },
-    []
-  );
+    }
+  };
 
   const markNotificationRead = async (id: string, read: boolean) => {
     const previous = notificationsRef.current;
     const shouldUpdate = previous.some((notification) => notification.id === id && notification.read !== read);
     if (!shouldUpdate) return;
 
-    setError(null);
     setNotifications((prev) =>
       prev.map((notification) =>
         notification.id === id ? { ...notification, read } : notification
       )
     );
 
-    try {
-      await persistNotificationRead({ ids: [id], read });
-    } catch (err) {
-      setNotifications(previous);
-      setError(err instanceof Error ? err.message : 'Unable to update notification status');
-    }
+    await change('PATCH', { ids: [id], read }, () => {
+      // Only this row: another change may have gone through meanwhile.
+      setNotifications((now) => now.map((row) => (row.id === id ? { ...row, read: !read } : row)));
+    });
   };
 
   const markAllRead = async () => {
     const previous = notificationsRef.current;
     if (previous.length === 0 || unreadCount === 0) return;
 
-    setError(null);
     setBeyond((prev) => prev && { ...prev, unread: 0 });
     setNotifications((prev) => prev.map((notification) => ({ ...notification, read: true })));
 
-    try {
-      await persistNotificationRead({ all: true, read: true });
-    } catch (err) {
+    await change('PATCH', { all: true, read: true }, () => {
       setNotifications(previous);
       setBeyond(beyond);
-      setError(err instanceof Error ? err.message : 'Unable to update notification status');
-    }
+    });
   };
 
   const markAllUnread = async () => {
     const previous = notificationsRef.current;
     if (previous.length === 0 || unreadCount === totalRows) return;
 
-    setError(null);
     setBeyond((prev) => prev && { ...prev, unread: prev.rows });
     setNotifications((prev) => prev.map((notification) => ({ ...notification, read: false })));
 
-    try {
-      await persistNotificationRead({ all: true, read: false });
-    } catch (err) {
+    await change('PATCH', { all: true, read: false }, () => {
       setNotifications(previous);
       setBeyond(beyond);
-      setError(err instanceof Error ? err.message : 'Unable to update notification status');
-    }
+    });
   };
 
   const clearAll = async () => {
     const previous = notificationsRef.current;
     if (previous.length === 0) return;
 
-    setError(null);
     setNotifications([]);
     setBeyond((prev) => prev && { unread: 0, rows: 0 });
 
-    try {
-      const response = await fetchWithAuth('/notifications', { method: 'DELETE' });
-      if (!response.ok) {
-        throw new Error('Unable to clear notifications');
-      }
-    } catch (err) {
+    await change('DELETE', undefined, () => {
       setNotifications(previous);
       setBeyond(beyond);
-      setError(err instanceof Error ? err.message : 'Unable to clear notifications');
-    }
+    });
   };
 
   const handleNavigate = async (notification: NotificationItem) => {
@@ -603,12 +621,18 @@ export default function NotificationCenter() {
         ref={triggerRef}
         onClick={() => setIsOpen(!isOpen)}
         className="relative rounded-md p-2 hover:bg-muted"
-        aria-label={unreadCount > 0 ? t('layout.notifications.ariaUnread', { count: unreadCount }) : t('layout.notifications.title')}
+        aria-label={unknown ? t('layout.notifications.unknown') : unreadCount > 0 ? t('layout.notifications.ariaUnread', { count: unreadCount }) : t('layout.notifications.title')}
+        title={unknown ? t('layout.notifications.unknown') : readError ? t('stateParts.error.refreshFailed') : undefined}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         data-ringing={isRinging ? 'true' : undefined}
       >
         <Bell className={cn('h-5 w-5', isRinging && 'bell-ring')} />
+        {unknown && (
+          <span className="absolute right-1 top-1 rounded-full bg-card text-muted-foreground" data-testid="notifications-unknown">
+            <CircleAlert className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        )}
         {unreadCount > 0 && (
           <span className="absolute right-1 top-1 flex u-min-h-px-18 min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground">
             {unreadDisplay}
@@ -627,9 +651,11 @@ export default function NotificationCenter() {
           <div className="flex items-start justify-between gap-4 border-b px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-foreground">{t('layout.notifications.title')}</p>
-              <p className="text-xs text-muted-foreground">
-                {t('layout.notifications.unread', { count: unreadCount })}
-              </p>
+              {loaded && (
+                <p className="text-xs text-muted-foreground">
+                  {t('layout.notifications.unread', { count: unreadCount })}
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
               <button
@@ -707,13 +733,29 @@ export default function NotificationCenter() {
           </div>
 
           <div className="max-h-96 overflow-y-auto">
-            {isLoading ? (
-              <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-                {t('layout.notifications.loading')}
+            <StateRegion label={t('layout.notifications.title')}>
+            {loaded && readError && (
+              <div className="border-b p-3">
+                {readError.retryable ? (
+                  <ReadFailed
+                    variant="warning"
+                    message={t('stateParts.error.refreshFailed')}
+                    onRetry={retry}
+                    retrying={retrying}
+                    testId="notifications-stale"
+                  />
+                ) : (
+                  <ErrorState size="sm" title={t('stateParts.error.refreshFailed')} testId="notifications-stale" />
+                )}
               </div>
-            ) : error ? (
-              <div className="px-4 py-6 text-center text-sm text-destructive">
-                {error}
+            )}
+            {!loaded && readError && !retrying ? (
+              <div className="p-3">
+                <LoadErrorState error={readError} onRetry={() => void retry()} title={t('layout.notifications.loadFailed')} size="sm" testId="notifications-error" />
+              </div>
+            ) : !loaded ? (
+              <div className="px-4 py-6">
+                <LoadingState layout="block" label={t('layout.notifications.loading')} testId="notifications-loading" />
               </div>
             ) : notifications.length === 0 ? (
               <div className="px-4 py-6 text-center text-sm text-muted-foreground">
@@ -792,6 +834,7 @@ export default function NotificationCenter() {
                 );
               })
             )}
+            </StateRegion>
           </div>
 
           <div className="border-t px-4 py-2">

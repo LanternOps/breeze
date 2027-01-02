@@ -189,7 +189,7 @@ describe('FlowRunPage', () => {
     render(<FlowRunPage runId="run-1" />);
     const link = await screen.findByTestId('flow-run-approvals-link');
     expect(link.getAttribute('href')).toBe('/approvals');
-    expect(link.textContent).toBe('Open approvals');
+    expect(link.textContent).toBe('Open Action approvals');
   });
 
   it('waiting shows the wake time; queued says Queued; unknown_outcome explains', async () => {

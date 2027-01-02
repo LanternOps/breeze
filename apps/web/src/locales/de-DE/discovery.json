@@ -509,6 +509,7 @@
       "selectDevice": "Gerät auswählen"
     },
     "openAlert": "Alarm öffnen",
+    "openDevice": "Gerät öffnen",
     "placeholders": {
       "ackNotes": "Optionale Bestätigungsnotizen"
     },
@@ -536,7 +537,6 @@
   },
   "networkChangesPanel": {
     "actions": {
-      "ack": "Bestätigen",
       "acknowledging": "Anerkennung...",
       "details": "Details",
       "goToProfiles": "Gehen Sie zu Profile",

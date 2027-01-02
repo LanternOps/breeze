@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 import PartnerSettingsPage from './PartnerSettingsPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -110,5 +110,47 @@ describe('PartnerSettingsPage — Known guests and Caller verification tabs (#97
     flag.loaded = true;
     render(<PartnerSettingsPage />);
     expect(await screen.findByTestId('partner-settings-tab-callerVerification')).toHaveAttribute('href', '#caller-verification');
+  });
+});
+
+describe('PartnerSettingsPage: approval security', () => {
+  const rule = {
+    policy: { floorOverrides: {}, requireEnrollment: false, enforceFrom: null },
+    effective: { source: 'explicit', mode: 'off', requireEnrollment: false, enforceFrom: null, enforcedTiers: [], defaultNotice: null },
+    platformDefault: { enforceFrom: '2026-11-05T00:00:00.000Z', enforcedTiers: ['high', 'critical'] },
+  };
+  beforeEach(() => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      json(url === '/orgs/partners/me' ? PARTNER : url === '/authenticator/policy' ? rule : { data: [] }));
+  });
+
+  it.each(['#approval-security', '#security'])('%s opens the Security tab with the rule to edit, outside the form of the header Save', async (hash) => {
+    window.location.hash = hash;
+    render(<PartnerSettingsPage />);
+    const level = await screen.findByTestId('level-low');
+    expect(panelHeading()).toBe('Security');
+    expect(screen.getByTestId('partner-settings-tab-security')).toHaveAttribute('aria-current', 'page');
+    expect(level).toBeEnabled();
+    expect(level.closest('form')).toBeNull();
+    expect(within(screen.getByTestId('partner-approval-security-card')).getByTestId('save-approval-security')).toBeEnabled();
+  });
+
+  it('says at the top that the rule is not saved, and marks its tab', async () => {
+    window.location.hash = '#approval-security';
+    render(<PartnerSettingsPage />);
+    const level = await screen.findByTestId('level-low');
+    expect(screen.queryByText(/^Unsaved changes/)).toBeNull();
+    fireEvent.change(level, { target: { value: '2' } });
+    expect(await screen.findByText(/^Unsaved changes/)).toBeInTheDocument();
+    expect(screen.getByTestId('partner-settings-tab-security')).toHaveAccessibleName(/unsaved changes/);
+  });
+
+  it('asks before another tab drops an unsaved rule', async () => {
+    window.location.hash = '#approval-security';
+    render(<PartnerSettingsPage />);
+    fireEvent.change(await screen.findByTestId('level-low'), { target: { value: '2' } });
+    await act(async () => { fireEvent.click(screen.getByTestId('partner-settings-tab-regional')); });
+    expect(screen.getByRole('dialog')).toHaveTextContent(/unsaved changes/i);
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
   });
 });

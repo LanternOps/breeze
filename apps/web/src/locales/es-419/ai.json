@@ -15,7 +15,7 @@
     "title": "Aprobación requerida",
     "pendingApproverTitle": "Esperando a un aprobador",
     "selfApproveTitle": "Se requiere tu aprobación",
-    "pendingApproverDescription": "Esta acción necesita aprobación en el área de Aprobaciones o en la aplicación móvil de Breeze.",
+    "pendingApproverDescription": "Esta acción necesita aprobación en Aprobaciones de acciones o en la aplicación móvil de Breeze.",
     "askReason": {
       "standing_instruction": "Se pregunta porque una instrucción permanente abarca un dispositivo de esta solicitud",
       "chat_paused": "Se pregunta porque este chat está en pausa",
@@ -81,9 +81,9 @@
     "expired": "Esta solicitud expiró antes de poder decidirse.",
     "notSoleApprover": "Ahora se requiere otro aprobador: ya no puedes aprobar tu propia solicitud.",
     "siteCeiling": "Esta aprobación otorga autoridad en toda la organización. Tu acceso está limitado a sitios específicos, así que otro aprobador debe decidir sobre esta solicitud.",
-    "mfaRequired": "Para aprobar esta acción se necesita un segundo factor. Cierra sesión y vuelve a iniciarla con tu segundo factor, o apruébala en la página Aprobaciones con un código de tu app de autenticación.",
-    "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar esta acción. Sigue pendiente: apruébala en la página Aprobaciones.",
-    "openInApprovals": "Abrir en Aprobaciones",
+    "mfaRequired": "Para aprobar esta acción se necesita un segundo factor. Cierra sesión y vuelve a iniciarla con tu segundo factor, o apruébala en la página Aprobaciones de acciones con un código de tu app de autenticación.",
+    "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar esta acción. Sigue pendiente: apruébala en la página Aprobaciones de acciones.",
+    "openInApprovals": "Abrir en Aprobaciones de acciones",
     "codeRejected": "No se aceptó ese código. Cada código sirve una sola vez, así que espera el siguiente código de tu app de autenticación e inténtalo de nuevo.",
     "partnerApproverRequired": "Esta acción es propia del partner, así que debe aprobarla alguien del partner, no la organización a la que se refiere.",
     "approverScopeRequired": "Esta aprobación afecta a todas las organizaciones del partner, así que requiere un aprobador a nivel de partner con acceso a todas las organizaciones.",
@@ -233,7 +233,7 @@
     "stepCount_other": "pasos {{count}}",
     "approveAll": "Aprobar todo",
     "reject": "Denegar",
-    "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar este plan. Sigue pendiente: apruébalo en la página Aprobaciones."
+    "policyRefused": "La política de aprobación de tu organización requiere una verificación más sólida para aprobar este plan. Sigue pendiente: apruébalo en la página Aprobaciones de acciones."
   },
   "aiToolCallCard": {
     "running": "En ejecución...",
@@ -387,11 +387,11 @@
     "keepForever": "Mantener para siempre",
     "retentionScope": "Se aplica a las conversaciones de IA de cliente (AI for Office). En blanco se conservan para siempre. Las conversaciones de IA de técnicos tienen su propio período.",
     "retentionTechnicianLink": "Configuración de retención de IA de técnicos",
-    "brandingDescription": "Se muestra en el pie de página del complemento: \"Regido por su proveedor IT\": el gancho de marca blanca (especificación §11).",
+    "brandingDescription": "Se muestra en el pie de página del complemento: \"Regido por su proveedor IT\": el gancho de marca blanca.",
     "displayName": "Nombre para mostrar",
     "mspNamePlaceholder": "Su nombre MSP",
     "logoUrl": "Logotipo URL",
-    "dlpDescription": "Se escanea cada carga útil que sale de Breeze para el modelo (especificación §6). Los valores redactados se almacenan redactados: el registro de auditoría nunca mantiene el formato confidencial.",
+    "dlpDescription": "Se escanea cada carga útil que sale de Breeze para el modelo. Los valores redactados se almacenan redactados: el registro de auditoría nunca mantiene el formato confidencial.",
     "builtins": {
       "creditCard": "Números de tarjetas de crédito (validados por Luhn)",
       "ssn": "SSN / identificaciones nacionales",
@@ -692,7 +692,7 @@
       "pending_one": "{{count}} paso espera tu aprobación",
       "pending_other": "{{count}} pasos esperan tu aprobación",
       "waiting": "Hay pasos esperando tu aprobación",
-      "review": "Revisar en Aprobaciones"
+      "review": "Revisar en Aprobaciones de acciones"
     },
     "stepApprovals": {
       "title": "Esperando tu aprobación",
@@ -734,7 +734,7 @@
     "waitingApproval": "Esperando tu aprobación",
     "waitingApprovalPhone": "Esperando tu aprobación (enviada a tu teléfono)",
     "waitingOthers": "Esperando a otro aprobador",
-    "openApprovals": "Abrir aprobaciones"
+    "openApprovals": "Abrir Aprobaciones de acciones"
   },
   "aiTurnModel": {
     "answeredBy": "Respondido por {{model}}",

@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupDashboard from './BackupDashboard';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
-import { parseListHash } from '../shared/list/useListHashState';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -100,29 +99,40 @@ describe('backup tabs with all organizations in view', () => {
     expect(orgSwitchKeptHash()).toBeNull();
   });
 
-  it('keeps nothing between two organizations: the hash can name a snapshot of the first', () => {
+  it.each([
+    ['verification', 'verification'],
+    ['profiles&profile=p1&template=t1', 'profiles'],
+    ['snapshots&snapshot=snap-1', 'snapshots'],
+    ['restore?snapshot=snap-1&paths=C%3A', 'restore'],
+    ['mssql&class=failed', 'mssql'],
+    ['hyperv', 'hyperv'],
+    ['vault&page=3', 'vault'],
+    ['sla&q=server&sort=-name', 'sla'],
+    ['encryption', 'encryption'],
+    ['recovery-bootstrap', 'recovery-bootstrap'],
+  ])('another organization opens on the same tab: #%s keeps %s and nothing else', (hash, tab) => {
     state.scope = ONE;
-    window.location.hash = '#restore?snapshot=snap-1';
+    window.location.hash = hash;
     render(<BackupDashboard />);
-    expect(orgSwitchKeptHash()).toBeNull();
+    expect(orgSwitchKeptHash()).toBe(tab);
   });
 
-  it('keeps the status filter of the job list between two organizations, and nothing that belongs to the first', () => {
-    const failed = { field: 'status', operator: 'equals' as const, value: 'failed' };
-    const filter = encodeListFilter({ operator: 'AND', conditions: [failed, { field: 'config', operator: 'equals', value: 'Nightly' }] });
-    state.scope = ONE;
-    window.location.hash = `#overview&job=job-1&q=server&filters=${filter}`;
-    render(<BackupDashboard />);
-    const kept = orgSwitchKeptHash()!;
-    expect(kept).toMatch(/^filters=[\w-]+$/);
-    expect(parseListHash(kept).filter?.conditions).toEqual([failed]);
-  });
-
-  it.each(['mssql&class=failed', 'overview&job=job-1', 'overview&config=Nightly'])('keeps nothing of #%s between two organizations', (hash) => {
+  it.each([
+    '', 'overview', 'overview&job=job-1', 'overview&config=Nightly', 'class=failed', 'overview&health.state=critical&health.page=2',
+    `overview&job=job-1&q=server&page=2&filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'failed' }] })}`,
+    'not-a-tab&job=job-1',
+  ])('another organization opens the plain overview after #%s', (hash) => {
     state.scope = ONE;
     window.location.hash = hash;
     render(<BackupDashboard />);
     expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('opens the overview for a kept tab that the other organization does not have', async () => {
+    state.scope = ONE;
+    window.location.hash = '#encryption';
+    render(<BackupDashboard />);
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Overview/ })).toHaveAttribute('aria-selected', 'true'));
   });
 
   it('does not offer a tab that is not available', () => {

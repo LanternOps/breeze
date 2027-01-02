@@ -38,6 +38,7 @@ import type { AiAgentImpactDto, ImpactWeights } from '@breeze/shared';
 // ImpactPage, which renders this component.
 import type { ImpactChartRow } from './ImpactPage';
 import { countedRunsHref } from './runFilterQuery';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useSiteLimit } from '@/lib/siteLimit';
 
 /** The day under a bar; the buckets are UTC days. */
@@ -136,11 +137,13 @@ export default function ImpactEstimateBand({
 }: ImpactEstimateBandProps) {
   const { t } = useTranslation('settings');
   // The list leaves out what a person limited to certain sites may not see; the figure does not.
-  const mayLink = useSiteLimit() === 'none' && dto.totals.ticketsTriaged > 0;
+  const mayLink = useSiteLimit() === 'none';
   const firstDay = dto.series[0]?.day;
-  const triagedHref = mayLink && firstDay
-    ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, orgId)
+  /** The runs behind a figure, of one organization or of all; no link for a 0. */
+  const triagedRuns = (count: number, ofOrg: string | null) => mayLink && firstDay && count > 0
+    ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, ofOrg)
     : undefined;
+  const triagedHref = triagedRuns(dto.totals.ticketsTriaged, orgId);
 
   return (
     <>
@@ -399,7 +402,9 @@ export default function ImpactEstimateBand({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {dto.byOrg.map((row) => (
+            {dto.byOrg.map((row) => {
+              const rowTriagedHref = triagedRuns(row.ticketsTriaged, row.orgId);
+              return (
               <tr
                 key={row.orgId}
                 data-testid={`ai-impact-by-org-row-${row.orgId}`}
@@ -408,7 +413,9 @@ export default function ImpactEstimateBand({
                 <td className="min-w-32 max-w-64 px-4 py-3 font-medium" title={row.orgName}><EntityLink kind="org" id={row.orgId} name={row.orgName} /></td>
                 <td className="px-4 py-3 tabular-nums">{formatNumber(row.alertsJudged)}</td>
                 <td className="px-4 py-3 tabular-nums">
-                  {formatNumber(row.ticketsTriaged)}
+                  {rowTriagedHref
+                    ? <a href={rowTriagedHref} onClick={(event) => claimSamePageHashClick(event)} className="text-primary hover:underline">{formatNumber(row.ticketsTriaged)}</a>
+                    : formatNumber(row.ticketsTriaged)}
                 </td>
                 <td className="px-4 py-3 tabular-nums">
                   {formatNumber(row.fixesExecuted)}
@@ -420,7 +427,8 @@ export default function ImpactEstimateBand({
                   {formatCurrency(row.llmCents / 100)}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

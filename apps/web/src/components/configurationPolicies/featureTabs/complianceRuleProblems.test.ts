@@ -68,6 +68,27 @@ describe('complianceRuleProblems follows the evaluator', () => {
   });
 });
 
+describe('a rule that should run a script', () => {
+  const rule = { type: 'registry_check', registryPath: 'HKLM', registryValueName: 'V' };
+  it.each([
+    [{ type: 'script', scriptId: '' }, { remediation: 'script' }],
+    [{ type: 'script', scriptId: ' ' }, { remediation: 'script' }],
+    [{ type: 'script' }, { remediation: 'script' }],
+    [{ type: 'script', scriptName: 'Fix it' }, { remediation: 'script' }],
+    [{ type: 'script', scriptId: 's-1' }, {}],
+    [{ type: 'none' }, {}],
+    [{ type: 'software_deploy', catalogId: 'c-1' }, {}],
+    [null, {}],
+    [undefined, {}],
+  ])('%j lacks %j', (remediation, problems) => {
+    expect(complianceRuleProblems({ ...rule, remediation })).toEqual(problems);
+  });
+
+  it('is asked for it whatever its type', () => {
+    expect(complianceRuleProblems({ type: 'config_file_check', remediation: { type: 'script', scriptId: '' } })).toEqual({ remediation: 'script' });
+  });
+});
+
 describe('what the form shows is what the evaluator reads', () => {
   it.each([
     [{ minGb: 0 }, 0],

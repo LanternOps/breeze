@@ -5,15 +5,17 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 interface Props {
   count: number;
-  /** False for findings of several organizations: a note about one would be stored on another's finding. */
-  canNote: boolean;
+  /** How many findings the question was asked for and is not about any more: they left the list or were closed meanwhile. */
+  gone: number;
+  /** The one reason is stored on the findings of each of them, and the dialog says so. */
+  severalOrganizations: boolean;
   running: boolean;
   onConfirm(note: string): void;
   onClose(): void;
 }
 
-/** The one question before several findings are dismissed, with a note for each of them. */
-export default function DismissFindingsDialog({ count, canNote, running, onConfirm, onClose }: Props) {
+/** The one question before several findings are dismissed, with the reason, as for a single one. */
+export default function DismissFindingsDialog({ count, gone, severalOrganizations, running, onConfirm, onClose }: Props) {
   const { t } = useTranslation('common');
   const [note, setNote] = useState('');
   const noteId = useId();
@@ -24,6 +26,7 @@ export default function DismissFindingsDialog({ count, canNote, running, onConfi
       onClose={() => { if (!running) onClose(); }}
       onConfirm={() => onConfirm(note.trim())}
       isLoading={running}
+      confirmDisabled={note.trim() === ''}
       variant="warning"
       title={t('fleetFindingFilters.dismiss.title', { count, formatted: formatNumber(count) })}
       message={t('fleetFindingFilters.dismiss.message')}
@@ -31,26 +34,26 @@ export default function DismissFindingsDialog({ count, canNote, running, onConfi
       confirmTestId="findings-dismiss-confirm"
       dialogTestId="findings-dismiss-dialog"
     >
-      {canNote ? (
-        <>
-          <label htmlFor={noteId} className="mb-1 block text-sm font-medium">{t('fleetFindingFilters.dismiss.note')}</label>
-          <textarea
-            id={noteId}
-            aria-describedby={`${noteId}-hint`}
-            data-testid="findings-dismiss-note"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            readOnly={running}
-            rows={3}
-            maxLength={2000}
-            placeholder={t('longTail.fleet.FindingDrawer.dismiss.notesPlaceholder')}
-            className="w-full rounded-md border bg-background p-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-          />
-          <p id={`${noteId}-hint`} className="mt-1 text-xs text-muted-foreground">{t('fleetFindingFilters.dismiss.noteOnEach')}</p>
-        </>
-      ) : (
-        <p className="text-sm text-muted-foreground" data-testid="findings-dismiss-no-note">{t('fleetFindingFilters.dismiss.noteOneOrganization')}</p>
-      )}
+      <p role="status" data-testid="findings-dismiss-gone" className={gone > 0 ? 'mb-3 text-sm text-foreground' : undefined}>
+        {gone > 0 && t('fleetFindingFilters.dismiss.someGone', { count: gone, formatted: formatNumber(gone) })}
+      </p>
+      <label htmlFor={noteId} className="mb-1 block text-sm font-medium">{t('longTail.fleet.FindingDrawer.dismiss.notesLabel')}</label>
+      <textarea
+        id={noteId}
+        aria-describedby={`${noteId}-hint`}
+        data-testid="findings-dismiss-note"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        readOnly={running}
+        required
+        rows={3}
+        maxLength={2000}
+        placeholder={t('longTail.fleet.FindingDrawer.dismiss.notesPlaceholder')}
+        className="w-full rounded-md border bg-background p-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+      />
+      <p id={`${noteId}-hint`} className="mt-1 text-xs text-muted-foreground">
+        {severalOrganizations ? t('fleetFindingFilters.dismiss.reasonSeveralOrganizations') : t('fleetFindingFilters.dismiss.reasonOnEach')}
+      </p>
     </ConfirmDialog>
   );
 }

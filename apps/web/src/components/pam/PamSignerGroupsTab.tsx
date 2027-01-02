@@ -36,7 +36,9 @@ import {
   theadClass,
   theadRowClass,
   rowClass,
+  useSeveralOrganizations,
 } from './ui';
+import { RowOrganization } from '../security/RowOrganization';
 
 /**
  * Manage reusable signer groups (trusted-publisher catalog). A group is a named
@@ -49,6 +51,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
   const permitted = can('pam', 'manage_policy');
   const siteLimited = useSiteLimit() === 'limited' && permitted;
   const canManage = permitted && !siteLimited;
+  const showOrg = useSeveralOrganizations();
   const [editing, setEditing] = useState<PamSignerGroup | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamSignerGroup | null>(null);
@@ -126,6 +129,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
             <thead className={theadClass}>
               <tr className={theadRowClass}>
                 <th className={thClass}>{t('pamPamSignerGroupsTab.table.name', { defaultValue: 'Name' })}</th>
+                {showOrg && <th className={thClass}>{t('common:labels.organization')}</th>}
                 <th className={thClass}>{t('pamPamSignerGroupsTab.table.signers', { defaultValue: 'Signers' })}</th>
                 <th className={thActionsClass} />
               </tr>
@@ -150,6 +154,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
                       </div>
                     )}
                   </td>
+                  {showOrg && <td className={tdClass}><RowOrganization orgId={group.orgId} /></td>}
                   <td
                     className={`${tdClass} max-w-[360px]`}
                     data-testid={`pam-signer-group-signers-${group.id}`}

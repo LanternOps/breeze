@@ -50,7 +50,7 @@
       "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
       "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
       "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
-      "disableTitle_one": "Diesen Monitor deaktivieren?",
+      "disableTitle_one": "Monitor {{name}} deaktivieren?",
       "disableTitle_other": "{{formatted}} Monitore deaktivieren?",
       "disableMessage": "Ein deaktivierter Monitor löst keine Alarme aus, bis er wieder aktiviert wird.",
       "attached_one": "{{formatted}} davon ist an Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
@@ -66,6 +66,7 @@
     },
     "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
     "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+    "attachedUnknown": "Es konnte nicht geprüft werden, an wie viele Konfigurationsrichtlinien er angehängt ist: Seine Alarme enden auf den Geräten jeder dieser Richtlinien.",
     "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
     "attachedOne": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
   },
@@ -284,8 +285,7 @@
     },
     "load": {
       "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
-      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor.",
-      "reloadFailed": "Der Monitor konnte nicht erneut geladen werden. Ihre Änderungen sind weiterhin im Formular."
+      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor."
     },
     "pickers": {
       "scriptsFailed": "Die Skripte konnten nicht geladen werden.",

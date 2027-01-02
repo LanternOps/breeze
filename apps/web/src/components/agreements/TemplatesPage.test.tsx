@@ -485,5 +485,18 @@ describe('TemplatesPage — agreement template library', () => {
       expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
       expect(screen.getByTestId('contract-template-name')).toHaveValue('Half a name');
     });
+
+    it('asks the same at "Cancel", and closes at once when nothing was typed', async () => {
+      render(<TemplatesPage />);
+      fireEvent.click(await screen.findByTestId('contract-templates-create-btn'));
+      fireEvent.change(screen.getByTestId('contract-template-name'), { target: { value: 'Half a name' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('contract-template-name')).toBeNull());
+      fireEvent.click(screen.getByTestId('contract-templates-create-btn'));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('contract-template-name')).toBeNull());
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    });
   });
 });

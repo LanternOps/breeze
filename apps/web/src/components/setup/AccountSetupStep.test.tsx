@@ -278,3 +278,33 @@ describe('AccountSetupStep: a password change needs the present password', () =>
     expect(screen.getByRole('button', { name: /save & continue/i })).toBeDisabled();
   });
 });
+
+describe('AccountSetupStep: the rule for a new password', () => {
+  const RULE = 'Use 8 to 128 characters, with a lowercase letter, an uppercase letter and a number.';
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authMocks.fetchWithAuth.mockResolvedValue(trustResponse('trusted'));
+  });
+
+  it('shows what the password still lacks while it is typed', async () => {
+    const user = userEvent.setup();
+    render(<AccountSetupStep onNext={vi.fn()} />);
+    expect(screen.queryByText('Contains an uppercase letter')).toBeNull();
+    await user.type(screen.getByLabelText(/^new password/i), 'password1!');
+    expect(screen.getByText('Contains an uppercase letter').closest('li')).not.toHaveTextContent('✓');
+    expect(screen.getByText('Contains a lowercase letter').closest('li')).toHaveTextContent('✓');
+  });
+
+  it.each(['password1!', `Aa1${'x'.repeat(126)}`])('refuses "%s" with the rule, before anything is sent', async (password) => {
+    const user = userEvent.setup();
+    render(<AccountSetupStep onNext={vi.fn()} />);
+    await user.type(screen.getByLabelText(/current password/i), 'CurrentPass1!');
+    await user.click(screen.getByLabelText(/^new password/i));
+    await user.paste(password);
+    await user.click(screen.getByLabelText(/confirm/i));
+    await user.paste(password);
+    await user.click(screen.getByRole('button', { name: /save & continue/i }));
+    expect(screen.getByText(RULE)).toBeInTheDocument();
+    expect(authMocks.fetchWithAuth.mock.calls.map((c) => c[0])).toEqual(['/partner/trust']);
+  });
+});

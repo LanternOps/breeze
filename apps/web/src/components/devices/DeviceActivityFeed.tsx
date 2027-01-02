@@ -152,7 +152,8 @@ export default function DeviceActivityFeed({
   const activityTitle = useActivityTitle();
   const correctionText = useAuditCorrectionText();
   const [events, setEvents] = useState<ActivityEvent[]>([]);
-  const [activeAlerts, setActiveAlerts] = useState(0);
+  // The number on the Alerts tab: active and acknowledged.
+  const [openAlerts, setOpenAlerts] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
@@ -185,6 +186,8 @@ export default function DeviceActivityFeed({
       if (isFirst) {
         setLoading(true);
         setError(false);
+        // A number that cannot be read must not stay from the device before.
+        setOpenAlerts(0);
       } else {
         setLoadingMore(true);
         setLoadMoreError(false);
@@ -193,12 +196,13 @@ export default function DeviceActivityFeed({
         const eventsUrl = `/devices/${deviceId}/events?limit=${PAGE_SIZE}&page=${page}&includeAutomated=true&actions=${encodeURIComponent(
           ACTION_PREFIXES,
         )}`;
-        // The active-alert count is only needed on the initial load.
-        const [eventsRes, alertsRes] = await Promise.all([
+        // The number of open alerts is only needed on the initial load.
+        const [eventsRes, countsRes] = await Promise.all([
           fetchWithAuth(eventsUrl, { signal }),
           isFirst
-            ? fetchWithAuth(`/devices/${deviceId}/alerts?status=active`, {
-                signal,
+            ? fetchWithAuth(`/devices/${deviceId}/tab-counts`, { signal }).catch((err) => {
+                if (!signal.aborted) console.error("[device-activity] open alerts could not be counted", err);
+                return null;
               })
             : Promise.resolve(null),
         ]);
@@ -213,15 +217,14 @@ export default function DeviceActivityFeed({
         setHasMore(pageEvents.length === PAGE_SIZE);
         setLoadedPage(page);
 
-        if (isFirst && alertsRes && alertsRes.ok) {
-          const alertsJson = await alertsRes.json();
-          const payload = alertsJson?.data ?? alertsJson;
-          setActiveAlerts(Array.isArray(payload) ? payload.length : 0);
+        if (isFirst && countsRes && countsRes.ok) {
+          const countsJson = await countsRes.json();
+          if (signal.aborted) return;
+          setOpenAlerts(Number(countsJson?.data?.alerts) || 0);
         }
-        // Deliberate: if the events fetch succeeded but the alerts fetch failed,
-        // we don't fail the whole pane — the feed is the primary content and the
-        // pinned alert banner is a secondary signal. activeAlerts stays at its
-        // prior value (0 on first load) and the banner simply doesn't render.
+        // Deliberate: if the events fetch succeeded but the count failed, we
+        // don't fail the whole pane — the feed is the primary content and the
+        // pinned alert banner is a secondary signal that simply doesn't render.
       } catch {
         if (signal.aborted) return;
         // Surface the failure: whole-pane error on the first page, inline
@@ -284,7 +287,7 @@ export default function DeviceActivityFeed({
   // Total noteworthy items for the collapsed-bar badge: recent actions plus any
   // active alerts (an alert with no events is still worth surfacing). A
   // correcting entry is a note on another entry, not an action of its own.
-  const itemCount = events.filter((e) => !e.corrects).length + activeAlerts;
+  const itemCount = events.filter((e) => !e.corrects).length + openAlerts;
   const countLabel = itemCount > 99 ? '99+' : `${itemCount}${hasMore ? '+' : ''}`;
 
   return (
@@ -297,10 +300,8 @@ export default function DeviceActivityFeed({
           onClick={onToggleCollapse}
           data-testid="activity-rail-collapsed"
           aria-label={`${t("deviceActivityFeed.activity")}${
-            activeAlerts > 0
-              ? `, ${activeAlerts} ${t("deviceActivityFeed.activeAlert")}${
-                  activeAlerts === 1 ? "" : t("deviceActivityFeed.s")
-                }`
+            openAlerts > 0
+              ? `, ${t("deviceOverviewState.openAlerts", { count: openAlerts })}`
               : loading
                 ? ""
                 : // A failed load is NOT "no activity". Without this branch the
@@ -321,15 +322,15 @@ export default function DeviceActivityFeed({
                   ? `, ${t("deviceActivityFeed.noRecentActionsOnThisDevice")}`
                   : // The count badge is aria-hidden (an aria-label on the
                     // button suppresses descendant text anyway), so without
-                    // this the everyday "events but no active alerts" state
+                    // this the everyday "events but no open alerts" state
                     // announced a bare "Activity" and dropped the count.
                     `, ${t("deviceActivityFeed.recentActions", { count: itemCount })}`
           }`}
           className={`hidden w-full flex-col items-center gap-3 rounded-lg border bg-card py-4 shadow-xs transition hover:bg-muted/50 lg:flex lg:h-full ${
-            activeAlerts > 0 ? 'border-warning/40' : ''
+            openAlerts > 0 ? 'border-warning/40' : ''
           }`}
         >
-          <Activity className={`h-4 w-4 ${activeAlerts > 0 ? 'text-warning' : 'text-muted-foreground'}`} />
+          <Activity className={`h-4 w-4 ${openAlerts > 0 ? 'text-warning' : 'text-muted-foreground'}`} />
           {loading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
           ) : error ? (
@@ -342,7 +343,7 @@ export default function DeviceActivityFeed({
               className={`rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
                 itemCount === 0
                   ? 'bg-muted text-muted-foreground'
-                  : activeAlerts > 0
+                  : openAlerts > 0
                     ? 'bg-warning/15 text-warning'
                     : 'bg-primary/10 text-primary'
               }`}
@@ -382,16 +383,15 @@ export default function DeviceActivityFeed({
         )}
       </div>
 
-      {/* Pinned alert summary — only when this device has active alerts. */}
-      {activeAlerts > 0 && (
+      {/* Pinned alert summary — only when this device has open alerts. */}
+      {openAlerts > 0 && (
         <HashLink
           hash="alerts"
           className="mt-4 flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm font-medium text-foreground transition hover:bg-warning/15"
         >
           <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
           <span className="flex-1">
-            {activeAlerts} {t("deviceActivityFeed.activeAlert")}
-            {activeAlerts === 1 ? "" : t("deviceActivityFeed.s")}
+            {t("deviceOverviewState.openAlerts", { count: openAlerts })}
           </span>
           <span className="text-muted-foreground">
             {t("deviceActivityFeed.view")}
@@ -508,7 +508,7 @@ export default function DeviceActivityFeed({
                       </span>
                       {failed && (
                         <span className="font-medium text-destructive">
-                          {t("deviceActivityFeed.failed")}
+                          · {t(/* i18n-dynamic */ `recordWords.result.${e.result}`)}
                         </span>
                       )}
                     </p>

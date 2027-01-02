@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, TrendingUp } from 'lucide-react';
 import type { MetricAnomalyEpisodeDto, MetricAnomalyEpisodeListResponse } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -58,27 +58,35 @@ export default function DeviceAnomaliesPanel({
   const anomaliesDisabled = mlFlags.isDisabled('ml.anomalies.enabled');
 
   const effectiveFilter: Filter = focusedAnomalyId ? 'all' : filter;
-  const limit = focusedAnomalyId ? 100 : compact ? 3 : 25;
+  const shown = focusedAnomalyId ? 99 : compact ? 3 : 25;
+  // One more than is shown is asked for: it tells whether there are older ones.
+  const limit = shown + 1;
+  const [more, setMore] = useState(false);
 
-  const loadLegacyRow = useCallback(async (anomalyId: string) => {
+  const readLegacyRow = useCallback(async (anomalyId: string): Promise<LegacyAnomalyRow | null> => {
     try {
       const response = await fetchWithAuth(`/devices/${deviceId}/anomalies?status=all&limit=100`);
       if (!response.ok) {
         console.warn('[DeviceAnomaliesPanel] legacy anomaly lookup failed', response.status);
-        setLegacyRow(null);
-        return;
+        return null;
       }
       const json = (await response.json()) as { data?: LegacyAnomalyRow[] };
-      setLegacyRow(Array.isArray(json?.data) ? json.data.find((row) => row.id === anomalyId) ?? null : null);
+      return Array.isArray(json?.data) ? json.data.find((row) => row.id === anomalyId) ?? null : null;
     } catch (err) {
       console.warn('[DeviceAnomaliesPanel] legacy anomaly lookup failed', err);
-      setLegacyRow(null); // best-effort; the episode list still renders
+      return null; // best-effort; the episode list still renders
     }
   }, [deviceId]);
 
   // `silent` (the A9 poll) keeps the current list on screen: no spinner, and a
   // failed refresh keeps the last good list instead of replacing it with an error.
+  // Only the newest read may draw: an older answer belongs to another filter.
+  const newestRead = useRef(0);
+  // The page shows a spinner for a read; whichever read answers in its place ends it, with its error too.
+  const awaited = useRef(false);
   const fetchEpisodes = useCallback(async (options: { silent?: boolean } = {}) => {
+    const read = ++newestRead.current;
+    if (!options.silent) awaited.current = true;
     if (!options.silent) {
       setLoading(true);
       setError(undefined);
@@ -90,22 +98,26 @@ export default function DeviceAnomaliesPanel({
       if (!response.ok) throw new Error(stableT('deviceAnomaliesPanel.failedToLoadMetricAnomalies'));
       const json = (await response.json()) as Partial<MetricAnomalyEpisodeListResponse>;
       const resolved = typeof json?.focusedEpisodeId === 'string' ? json.focusedEpisodeId : null;
-      setEpisodes(Array.isArray(json?.data) ? json.data : []);
+      const rows = Array.isArray(json?.data) ? json.data : [];
+      const legacy = focusedAnomalyId && resolved === null ? await readLegacyRow(focusedAnomalyId) : null;
+      if (read !== newestRead.current) return;
+      setEpisodes(rows.slice(0, shown));
+      setMore(rows.length > shown);
       setFocusedEpisodeId(resolved);
-      if (focusedAnomalyId && resolved === null) {
-        await loadLegacyRow(focusedAnomalyId);
-      } else {
-        setLegacyRow(null);
-      }
+      setLegacyRow(legacy);
     } catch (err) {
+      if (read !== newestRead.current) return;
       console.warn('[DeviceAnomaliesPanel] episode list fetch failed', { silent: !!options.silent }, err);
-      if (!options.silent) {
+      if (awaited.current) {
         setError(err instanceof Error ? err.message : stableT('deviceAnomaliesPanel.failedToLoadMetricAnomalies'));
       }
     } finally {
-      if (!options.silent) setLoading(false);
+      if (read === newestRead.current) {
+        awaited.current = false;
+        setLoading(false);
+      }
     }
-  }, [deviceId, effectiveFilter, limit, focusedAnomalyId, loadLegacyRow, stableT]);
+  }, [deviceId, effectiveFilter, limit, shown, focusedAnomalyId, readLegacyRow, stableT]);
 
   const checkHasClosed = useCallback(async () => {
     try {
@@ -128,7 +140,9 @@ export default function DeviceAnomaliesPanel({
   useEffect(() => {
     if (!mlFlags.loaded) return;
     if (anomaliesDisabled) {
+      newestRead.current++;
       setEpisodes([]);
+      setMore(false);
       setError(undefined);
       setLoading(false);
       return;
@@ -160,14 +174,14 @@ export default function DeviceAnomaliesPanel({
 
   function handleChanged(updated: MetricAnomalyEpisodeDto) {
     onChanged?.();
-    setEpisodes((current) => {
-      const next = current.map((e) => (e.id === updated.id ? updated : e));
-      // A resolve/dismiss/unsnooze can move the episode out of the current
-      // filter's membership (e.g. Open no longer includes a just-resolved
-      // row); drop it from the visible list in that case.
-      if (effectiveFilter === 'open' && !updated.ongoing) return next.filter((e) => e.id !== updated.id);
-      return next;
-    });
+    // A resolve/dismiss/unsnooze can move the episode out of the current
+    // filter's membership (e.g. Open no longer includes a just-resolved
+    // row); drop it from the visible list in that case.
+    const left = effectiveFilter === 'open' && !updated.ongoing;
+    setEpisodes((current) =>
+      left ? current.filter((e) => e.id !== updated.id) : current.map((e) => (e.id === updated.id ? updated : e)));
+    // The next older one takes its place.
+    if (left && more) void fetchEpisodes({ silent: episodes.length > 1 });
   }
 
   if (loading) {
@@ -271,10 +285,14 @@ export default function DeviceAnomaliesPanel({
         </div>
       )}
 
-      {visible.length === 0 ? (
+      {visible.length === 0 ? !legacyRow && (
         <div className="mt-5 rounded-md border border-dashed p-6 text-center">
-          <p className="text-sm font-medium">{t('deviceAnomaliesPanel.noOpenAnomalies')}</p>
-          {!compact && <p className="text-sm text-muted-foreground">{t('deviceAnomaliesPanel.recentMetricRollupsAreWithinBaseline')}</p>}
+          <p className="text-sm font-medium">
+            {effectiveFilter === 'open' ? t('deviceAnomaliesPanel.noOpenAnomalies')
+              : effectiveFilter === 'closed' ? t('deviceAnomaliesPanel.noRecentlyClosedAnomalies')
+                : t('deviceAnomaliesPanel.noAnomaliesRecorded')}
+          </p>
+          {!compact && effectiveFilter === 'open' && <p className="text-sm text-muted-foreground">{t('deviceAnomaliesPanel.recentMetricRollupsAreWithinBaseline')}</p>}
           {!compact && effectiveFilter === 'open' && hasClosed && (
             <button type="button" onClick={() => setFilter('closed')} className="mt-3 text-sm font-medium text-primary hover:underline">
               {t('deviceAnomaliesPanel.showRecentlyClosed')}
@@ -294,6 +312,9 @@ export default function DeviceAnomaliesPanel({
               onStale={() => void fetchEpisodes()}
             />
           ))}
+          {more && (
+            <p className="text-sm text-muted-foreground">{t('deviceAnomaliesPanel.newestShown', { count: visible.length })}</p>
+          )}
         </div>
       )}
     </div>

@@ -4,7 +4,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (original) => ({
+  ...(await original<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 // Replace the tiptap editor with a plain textarea — this test targets the
@@ -32,7 +35,14 @@ vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
 });
 
 import { navigateTo } from '@/lib/navigation';
+import { useAuthStore } from '../../stores/auth';
 import AgreementTemplateEditor from './AgreementTemplateEditor';
+
+/** Signs somebody in who holds these grants. */
+const signIn = (permissions: { resource: string; action: string }[], canManagePartnerWide = true) =>
+  useAuthStore.setState({ user: { id: 'u1', permissions, canManagePartnerWide } as never });
+const READ = { resource: 'agreements', action: 'read' };
+const WRITE = { resource: 'agreements', action: 'write' };
 
 const resp = (payload: unknown, status = 200) =>
   ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
@@ -77,6 +87,7 @@ describe('AgreementTemplateEditor', () => {
   beforeEach(() => {
     window.location.hash = '';
     vi.clearAllMocks();
+    signIn([READ, WRITE]);
     fetchWithAuth.mockResolvedValue(resp({ id: 'org-1', name: 'Acme Corp' }));
     api.updateContractTemplate.mockResolvedValue(resp({ data: {} }));
     api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate() }));
@@ -84,6 +95,78 @@ describe('AgreementTemplateEditor', () => {
     api.createTemplateVersion.mockResolvedValue(resp({ data: { ...draftVersion, id: 'ver-2', versionNumber: 2 } }));
     api.getTemplateUsage.mockResolvedValue(resp({ data: { quoteCount: 0, signedCount: 0 } }));
     api.archiveContractTemplate.mockResolvedValue(resp({ data: { ok: true } }));
+  });
+
+  describe('for somebody who may only read', () => {
+    const WRITE_CONTROLS = [
+      'agreement-template-edit-details', 'template-add-version-btn', 'agreement-template-archive', 'agreement-template-restore',
+      'template-upload-btn', 'template-upload-input', 'template-version-publish', 'template-save-draft-btn', 'template-variable-chip',
+      'template-body-editor', 'template-body-source',
+    ];
+    const readOnly = async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      const text = await screen.findByTestId('template-body-text');
+      for (const id of WRITE_CONTROLS) expect(screen.queryByTestId(id), id).toBeNull();
+      return text;
+    };
+
+    it('shows the text and its version to read, and offers no change', async () => {
+      signIn([READ]);
+      const text = await readOnly();
+      expect(text).toHaveTextContent('Hello {{client.name}}');
+      expect(text.querySelector('p')).not.toBeNull();
+      expect(screen.getByTestId('template-reading-source')).toHaveTextContent('This is the text of version 1. Status: Draft');
+      expect(screen.getByTestId('template-version-open-ver-draft')).toBeInTheDocument();
+    });
+
+    it('offers no restore of an archived template', async () => {
+      signIn([READ]);
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ status: 'archived' }) }));
+      await readOnly();
+      expect(screen.getByText('Archived')).toBeInTheDocument();
+      expect(screen.queryByTestId('template-archived-notice')).toBeNull();
+    });
+
+    it('offers no change of a template of all organizations to somebody who does not manage those', async () => {
+      signIn([READ, WRITE], false);
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ ownerScope: 'partner', orgId: null, partnerId: 'p1' }) }));
+      await readOnly();
+    });
+
+    it('goes to the preview and back to the text', async () => {
+      signIn([READ]);
+      await readOnly();
+      fireEvent.click(screen.getByTestId('template-preview-toggle'));
+      expect(screen.getByTestId('template-preview')).toHaveTextContent('Hello Acme Corporation');
+      expect(screen.getByTestId('template-preview-toggle')).toHaveTextContent('Show text');
+      fireEvent.click(screen.getByTestId('template-preview-toggle'));
+      expect(screen.getByTestId('template-body-text')).toBeInTheDocument();
+    });
+
+    it('says so when no version holds a written text', async () => {
+      signIn([READ]);
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ versions: [] }) }));
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      expect(await screen.findByTestId('template-reading-source')).toHaveTextContent('This template has no written text.');
+      expect(screen.queryByTestId('template-body-text')).toBeNull();
+    });
+
+    it('a link to the preview of a template without a written text says that there is none', async () => {
+      signIn([READ]);
+      window.location.hash = '#preview=1';
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ versions: [] }) }));
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      expect(await screen.findByTestId('template-reading-source')).toHaveTextContent('This template has no written text.');
+      expect(screen.queryByTestId('template-preview-examples')).toBeNull();
+    });
+
+    it('does not speak of an editor in an opened version', async () => {
+      signIn([READ]);
+      await readOnly();
+      fireEvent.click(screen.getByTestId('template-version-open-ver-draft'));
+      expect(await screen.findByTestId('template-version-close')).toBeInTheDocument();
+      expect(screen.queryByTestId('template-version-notice')).toBeNull();
+    });
   });
 
   it('publishes a draft version via the API', async () => {
@@ -664,6 +747,25 @@ describe('AgreementTemplateEditor', () => {
       expect(api.updateContractTemplate).toHaveBeenCalledWith('tpl-1', { name: 'Acme MSA', description: 'Main terms' });
       expect(screen.queryByTestId('agreement-template-details-dialog')).toBeNull();
       expect(screen.getByTestId('template-body-editor')).toHaveValue('<p>Typed</p>');
+    });
+
+    it.each([
+      ['Cancel', () => fireEvent.click(within(screen.getByTestId('agreement-template-details-dialog')).getByRole('button', { name: 'Cancel' }))],
+      ['Escape', () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
+      ['a click beside the window', () => fireEvent.click(document.querySelector('.dialog-backdrop')!)],
+    ])('asks before %s drops a changed name, and closes at once without a change', async (_way, close) => {
+      await edit();
+      close();
+      await waitFor(() => expect(screen.queryByTestId('agreement-template-details-dialog')).toBeNull());
+      expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+      fireEvent.click(screen.getByTestId('agreement-template-edit-details'));
+      fireEvent.change(await screen.findByTestId('agreement-template-details-name'), { target: { value: 'Other' } });
+      close();
+      const yes = await screen.findByTestId('settings-discard-confirm');
+      expect(screen.getByTestId('agreement-template-details-name')).toHaveValue('Other');
+      fireEvent.click(yes);
+      await waitFor(() => expect(screen.queryByTestId('agreement-template-details-dialog')).toBeNull());
+      expect(api.updateContractTemplate).not.toHaveBeenCalled();
     });
 
     it('says that the name is missing', async () => {

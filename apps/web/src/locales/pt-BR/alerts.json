@@ -82,7 +82,10 @@
     },
     "createPsaTicket": "Criar ticket PSA",
     "psaTicketRequested": "Ticket PSA solicitado",
+    "psaTicketExists": "Este alerta já tem um ticket PSA: {{number}}.",
+    "psaTicketNotRequested": "Nenhum novo ticket PSA foi solicitado. Estado da solicitação anterior deste alerta: {{state}}.",
     "failedToCreatePsaTicket": "Não foi possível solicitar o ticket PSA",
+    "psaTicketOnlyOpen": "Um ticket PSA só pode ser criado para um alerta ativo ou reconhecido.",
     "lifecycleLine": {
       "text": "{{rearm}} · resfriamento {{minutes}} min ({{source}})",
       "rearmNewEvidence": "Rearma com novas evidências",
@@ -470,7 +473,7 @@
     "feedbackFailed": "Não foi possível registrar o feedback",
     "feedbackBy": "Feedback de {{name}}",
     "hideNoise": "Ocultar ruído sinalizado pela IA",
-    "suggestionPending": "A IA sugeriu uma ação — revise em Aprovações",
+    "suggestionPending": "A IA sugeriu uma ação — revise em Aprovações de ações",
     "none": "Ainda não há veredito da IA"
   },
   "alertsPage": {
@@ -658,7 +661,9 @@
       "timesRange": "Insira um número inteiro de 1 a 10 repetições.",
       "targetRequired": "Selecione pelo menos um canal ou usuário por etapa.",
       "usersMissing": "A lista de usuários ainda não foi lida.",
-      "stepsInvalid": "Corrija as etapas com uma mensagem em vermelho: {{steps}}."
+      "stepsInvalid": "Corrija as etapas com uma mensagem em vermelho: {{steps}}.",
+      "deletedChannelSteps_one": "Canal excluído na etapa {{steps}}",
+      "deletedChannelSteps_other": "Canal excluído nas etapas {{steps}}"
     }
   },
   "correlatedAlertGroups": {
@@ -1083,7 +1088,11 @@
     "deleteEmptiesRoutingRules_other": "Deixa {{count}} regras de roteamento sem canais: {{names}}",
     "deleteReducesRoutingRules_one": "Também removido de {{count}} regra de roteamento: {{names}}",
     "deleteReducesRoutingRules_other": "Também removido de {{count}} regras de roteamento: {{names}}",
-    "deleteRoutingImpactFailed": "Não foi possível verificar quais regras de roteamento usam este canal. Excluí-lo pode deixar algumas regras sem canais.",
+    "deleteStopsPolicies_one": "{{count}} política de escalonamento deixa de notificar por ele: {{names}}",
+    "deleteStopsPolicies_other": "{{count}} políticas de escalonamento deixam de notificar por ele: {{names}}",
+    "deleteHiddenPolicies_one": "Também usado em {{count}} política de escalonamento que você não pode ver.",
+    "deleteHiddenPolicies_other": "Também usado em {{count}} políticas de escalonamento que você não pode ver.",
+    "deleteRoutingImpactFailed": "Não foi possível verificar quais regras de roteamento e políticas de escalonamento usam este canal. Excluí-lo pode deixar algumas delas sem canais.",
     "editRoutingRule": "Editar regra de roteamento",
     "newRoutingRule": "Nova regra de roteamento",
     "saveRule": "Salvar regra",

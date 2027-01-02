@@ -311,14 +311,19 @@ export default function UsageTab() {
                         data-testid={`ai-office-usage-org-${g.orgId}`}
                       >
                         <td className="px-4 py-2.5">
-                          <span className="inline-flex items-center gap-1.5">
+                          {/* No handler of its own: its click reaches the row's, which a mouse may hit anywhere. */}
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            className="inline-flex min-h-8 items-center gap-1.5 text-left hover:underline"
+                          >
                             {expanded ? (
-                              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                              <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
                             ) : (
-                              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                              <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
                             )}
-                            {g.orgName ?? g.orgId}
-                          </span>
+                            <span className="[overflow-wrap:anywhere]">{g.orgName ?? g.orgId}</span>
+                          </button>
                         </td>
                         <td className="px-4 py-2.5 text-xs text-muted-foreground">
                           {t("usageTab.rowCount", { count: g.rows.length })}

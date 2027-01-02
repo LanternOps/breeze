@@ -31,7 +31,7 @@ type AlertItem = AlertStaleFields & {
   createdAt?: string;
   timestamp?: string;
   suppressedUntil?: string | null;
-  // Only GET /alerts, which a severity is asked of, sends this and the stale fields.
+  // Only GET /alerts (see `canRead`) sends this and the stale fields.
   aiVerdict?: AlertAiVerdictSummaryDto | null;
 };
 
@@ -44,8 +44,7 @@ type DeviceAlertHistoryProps = {
   onChanged?: () => void;
 };
 
-/** The statuses the route can be asked for. */
-const STATUSES = ["active", "acknowledged", "resolved", "dismissed"] as const;
+const STATUSES = ["active", "acknowledged", "suppressed", "resolved", "dismissed"] as const;
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 /** The most rows GET /alerts gives at a time. */
 const LIST_PAGE = 100;
@@ -97,7 +96,7 @@ export default function DeviceAlertHistory({
   // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
   const canAck = can("alerts", "acknowledge");
   const canWrite = can("alerts", "write");
-  // Only GET /alerts takes a severity, and it asks for this permission.
+  // Only GET /alerts takes a severity or the status suppressed, and it asks for this permission.
   const canRead = can("alerts", "read");
   // What POST /ai/agents/verdicts/:id/feedback asks for.
   const canVote = can("ai_agents", "read");
@@ -113,12 +112,13 @@ export default function DeviceAlertHistory({
   const [filters, setFilters] = useTabFilters("alerts", {
     alertStatus: "", alertFrom: "", alertTo: "", alertSeverity: "", alertRows: "",
   });
-  const status = STATUSES.find((s) => s === filters.alertStatus) ?? "";
+  const statusWanted = STATUSES.find((s) => s === filters.alertStatus) ?? "";
+  const status = statusWanted === "suppressed" && !canRead ? "" : statusWanted;
   const severityWanted = SEVERITIES.find((s) => s === filters.alertSeverity) ?? "";
   const severity = canRead ? severityWanted : "";
-  // The link names a severity, and whether it may be asked for is not known yet.
+  // The link names a filter that needs the permission, and whether it is there is not known yet.
   const [permissionsFailed, setPermissionsFailed] = useState(false);
-  const undecided = severityWanted !== "" && permissions === undefined && !permissionsFailed;
+  const undecided = (severityWanted !== "" || statusWanted === "suppressed") && permissions === undefined && !permissionsFailed;
   // The shell reads them once for a session; a filter that waits for them asks itself.
   useEffect(() => {
     if (!undecided) return;
@@ -171,11 +171,12 @@ export default function DeviceAlertHistory({
         if (status) params.set("status", status);
         if (start) params.set("startDate", start);
         if (end) params.set("endDate", end);
-        if (severity) {
+        if (severity || status === "suppressed") {
           const found = new Map<string, AlertItem>();
           let total = 0;
           for (let page = 1; page === 1 || (found.size < size && (page - 1) * LIST_PAGE < total); page++) {
-            const query = new URLSearchParams({ deviceId, severity });
+            const query = new URLSearchParams({ deviceId });
+            if (severity) query.set("severity", severity);
             params.forEach((value, key) => query.set(key, value));
             query.set("page", String(page));
             query.set("limit", String(Math.min(size, LIST_PAGE)));
@@ -324,7 +325,7 @@ export default function DeviceAlertHistory({
               className="h-9 max-w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="">{t("deviceAlertHistory.anyStatus")}</option>
-              {STATUSES.map((value) => (
+              {STATUSES.filter((value) => canRead || value !== "suppressed").map((value) => (
                 <option key={value} value={value}>{ta(/* i18n-dynamic */ `alertDetails.status.${value}`)}</option>
               ))}
             </select>
@@ -384,6 +385,9 @@ export default function DeviceAlertHistory({
       </div>
       {showFilters && severityWanted && !canRead && !undecided && (
         <p className="mt-3 text-sm text-muted-foreground">{t("deviceAlertHistory.severityNotAllowed")}</p>
+      )}
+      {showFilters && statusWanted === "suppressed" && !canRead && !undecided && (
+        <p className="mt-3 text-sm text-muted-foreground">{t("deviceAlertHistory.suppressedNotAllowed")}</p>
       )}
       {/* #9030: one border — rows are a divided list inside the tab card, not
           bordered cards nested in it. */}

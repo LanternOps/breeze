@@ -280,15 +280,16 @@ function mockEndpoints(opts: {
   detailOk?: boolean;
   detailStatus?: number;
   budget?: unknown;
-  budgetOk?: boolean;
+  /** 404 is the server's answer for no active agent policy. */
+  budgetStatus?: number;
 } = {}) {
-  const { detail = RUN_DETAIL, detailOk = true, detailStatus = 200, budget = BUDGET, budgetOk = true } = opts;
+  const { detail = RUN_DETAIL, detailOk = true, detailStatus = 200, budget = BUDGET, budgetStatus = 200 } = opts;
   fetchMock.mockImplementation((url: string) => {
     if (url.startsWith('/ai/agents/runs/')) {
       return Promise.resolve(json({ data: detail }, detailOk, detailStatus));
     }
     if (url.startsWith('/ai/agents/exposure-budget')) {
-      return Promise.resolve(json({ data: budget }, budgetOk, budgetOk ? 200 : 404));
+      return Promise.resolve(json({ data: budget }, budgetStatus === 200, budgetStatus));
     }
     return Promise.resolve(json({ data: [] }));
   });
@@ -1791,6 +1792,35 @@ describe('RunDetailPage exposure budget gating', () => {
     render(<RunDetailPage runId="run-1" />);
 
     await waitFor(() => expect(screen.getByTestId('run-detail-budget-card')).toBeInTheDocument());
+  });
+
+  const NO_POLICY = "No active agent policy for this run's organization.";
+
+  it('says that there is no active policy only when the server says so', async () => {
+    mockEndpoints({ budgetStatus: 404 });
+    render(<RunDetailPage runId="run-1" />);
+    expect(await screen.findByText(NO_POLICY)).toBeInTheDocument();
+    expect(screen.queryByTestId('run-detail-budget-error')).toBeNull();
+  });
+
+  it('says that the budget could not be loaded when the read fails, and reads it again', async () => {
+    mockEndpoints({ budgetStatus: 500 });
+    render(<RunDetailPage runId="run-1" />);
+    expect(await screen.findByTestId('run-detail-budget-error')).toHaveTextContent('The budget could not be loaded.');
+    expect(screen.queryByText(NO_POLICY)).toBeNull();
+
+    mockEndpoints();
+    fireEvent.click(screen.getByTestId('run-detail-budget-error-retry'));
+    expect(await screen.findByText('3 of 10 devices')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-detail-budget-error')).toBeNull();
+  });
+
+  it('says that access is missing on a refusal, without a Retry', async () => {
+    mockEndpoints({ budgetStatus: 403 });
+    render(<RunDetailPage runId="run-1" />);
+    expect(await screen.findByTestId('run-detail-budget-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByText(NO_POLICY)).toBeNull();
+    expect(screen.queryByTestId('run-detail-budget-error-retry')).toBeNull();
   });
 
   it('hides the card when the readout itself is 0 of 0', async () => {

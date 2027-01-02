@@ -11,7 +11,7 @@
   },
   "requestedBy": "Angefordert von {{client}}",
   "proposedByAgent": "Vorgeschlagen von {{agent}} (KI-Agent)",
-  "targetDevice": "Zielgerät: {{hostname}}",
+  "targetDevice": "Zielgerät: <device/>",
   "removalDevices": {
     "heading_one": "{{count}} Gerät in {{org}}:",
     "heading_other": "{{count}} Geräte in {{org}}:",
@@ -114,7 +114,7 @@
     "codeUnavailable": "Codes können derzeit nicht geprüft werden. Versuchen Sie es gleich noch einmal.",
     "codeNotPermitted": "Ihre Organisation erlaubt hierfür keine Authenticator-Codes. Melden Sie sich ab, melden Sie sich erneut mit Ihrem zweiten Faktor an und genehmigen Sie dann.",
     "reauthRequired": "Dies ist eine kritische Anfrage. Bestätigen Sie, dass Sie es sind, mit Ihrem Passwort oder einem Code aus Ihrer Authenticator-App, und genehmigen Sie dann erneut.",
-    "reauthElsewhere": "Dies ist eine kritische Anfrage. Genehmigen Sie sie auf der Seite „Genehmigungen“, wo Sie Ihr Passwort oder einen Code aus Ihrer Authenticator-App bestätigen können.",
+    "reauthElsewhere": "Dies ist eine kritische Anfrage. Genehmigen Sie sie auf der Seite „Aktionsfreigaben“, wo Sie Ihr Passwort oder einen Code aus Ihrer Authenticator-App bestätigen können.",
     "passwordRejected": "Dieses Passwort wurde nicht akzeptiert. Prüfen Sie es und versuchen Sie es erneut.",
     "passwordThrottled": "Zu viele Passwortversuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
     "passwordUnavailable": "Ihr Passwort kann derzeit nicht geprüft werden. Versuchen Sie es gleich noch einmal.",

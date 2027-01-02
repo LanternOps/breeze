@@ -15,7 +15,7 @@ Bandwidth data is collected automatically -- no additional configuration is requ
 
 ### Aggregate Metrics
 
-Aggregate bandwidth metrics represent the total throughput across all tracked interfaces on the device:
+Aggregate bandwidth metrics are the total over all network interfaces the operating system reports, including those left out of the per-interface list (see [Interface Filtering](#interface-filtering)):
 
 | Metric | Type | Description |
 |--------|------|-------------|
@@ -39,7 +39,7 @@ Each tracked interface reports detailed statistics in the `interfaceStats` JSONB
 | `outPackets` | number | Cumulative packets sent |
 | `inErrors` | number | Cumulative inbound errors (CRC, framing, etc.) |
 | `outErrors` | number | Cumulative outbound errors |
-| `speed` | number | Link speed in bits per second (0 if unknown). Queried from the OS and cached for 5 minutes. |
+| `speed` | number | Link speed in bits per second. Left out if unknown. Queried from the OS and cached for 5 minutes. |
 
 <Aside>
   The `inBytes` and `outBytes` fields are cumulative OS counters, not deltas. The agent computes the `inBytesPerSec` and `outBytesPerSec` rates by taking the difference between consecutive collections and dividing by the elapsed time. If the counter wraps (reboot or overflow), the agent skips the rate calculation for that interval to avoid reporting a false spike.
@@ -53,7 +53,7 @@ Interface utilization can be derived from the per-interface data when the `speed
 utilization_percent = ((inBytesPerSec + outBytesPerSec) * 8 / speed) * 100
 ```
 
-The `speed` field reports the interface's negotiated link speed in bits per second (e.g., `1000000000` for a 1 Gbps link). A value of `0` means the OS could not determine the link speed, which is common for Wi-Fi adapters on some platforms.
+The `speed` field reports the interface's negotiated link speed in bits per second (e.g., `1000000000` for a 1 Gbps link). A missing `speed` means the OS could not determine the link speed, which is common for Wi-Fi adapters on some platforms.
 
 ---
 
@@ -113,8 +113,8 @@ Link speed is queried from the OS using platform-specific mechanisms:
 | Platform | Method |
 |----------|--------|
 | Linux | Reads `/sys/class/net/<iface>/speed` (returns Mbps, converted to bps) |
-| macOS | Uses `networksetup -getMedia` or IOKit to read negotiated speed |
-| Windows | Queries `Win32_NetworkAdapter` WMI class for `Speed` property |
+| macOS | Ethernet: the `media` line of `ifconfig`. Wi-Fi: the `airport` tool before macOS 14.4, `wdutil` from 14.4 |
+| Windows | Reads the interface table of the Windows IP Helper API (`GetIfTable2Ex`) |
 
 Link speed values are cached per interface for 5 minutes (`speedCacheTTL`) to avoid repeated system calls on every collection cycle.
 
@@ -124,11 +124,12 @@ Link speed values are cached per interface for 5 minutes (`speedCacheTTL`) to av
 
 ### Device Detail Page
 
-Bandwidth data is displayed on the device detail page in the network section. The UI shows:
+Open a device and select the **Performance** tab. The **Network Bandwidth** chart shows:
 
-- **Aggregate throughput chart** -- Inbound and outbound bytes per second over time, plotted on a time-series graph.
-- **Per-interface breakdown** -- A table listing each tracked interface with its current throughput, cumulative bytes, packet counts, error counts, and link speed.
-- **Historical trending** -- Select time ranges from 1 hour to 30 days to view bandwidth patterns and identify peak usage periods.
+- **Aggregate throughput** -- **Download** and **Upload** over time, for all interfaces together. Two cards below the chart show its latest point.
+- **Historical trending** -- Select **24h**, **7d** or **30d** to view bandwidth patterns and identify peak usage periods.
+
+The chart appears only when the device reported traffic in the selected range. A smaller copy is on the **Overview** tab. The device page does not show bandwidth per interface. See [Performance Metrics](/features/performance-metrics/).
 
 ### Metrics API
 
@@ -138,7 +139,7 @@ Bandwidth data is returned as part of the standard device metrics endpoint:
 GET /devices/:deviceId/metrics?range=24h
 ```
 
-The response includes bandwidth fields in each time-series data point:
+The response includes bandwidth fields in each time-series data point (shortened; points also carry RAM, disk space and disk activity fields):
 
 ```json
 {
@@ -147,6 +148,7 @@ The response includes bandwidth fields in each time-series data point:
       "timestamp": "2026-02-23T10:00:00.000Z",
       "cpu": 24.5,
       "ram": 67.2,
+      "disk": 58.1,
       "networkIn": 1048576,
       "networkOut": 524288,
       "bandwidthInBps": 17476,
@@ -179,14 +181,14 @@ You can override the interval using the `interval` query parameter (`1m`, `5m`, 
 - `networkIn` and `networkOut` are **summed** (total bytes transferred in the period).
 
 <Aside>
-  Per-interface `interfaceStats` data is stored in the `device_metrics` table but is not included in the aggregated metrics API response. To access per-interface data, query the raw metrics table directly or use the device detail page in the UI.
+  Per-interface `interfaceStats` data is stored in the `device_metrics` table but is not included in the aggregated metrics API response. To read per-interface data, query the raw metrics table directly.
 </Aside>
 
 ---
 
 ## Alerting
 
-To be alerted when throughput crosses a limit, create a [monitor](/features/monitors/#conditions) with the **Bandwidth** condition. You choose the direction (in, out or total), the threshold in megabits per second and how long it has to last.
+To be alerted when throughput crosses a limit, create a [monitor](/features/monitors/#conditions) of the kind **Bandwidth**. You choose the **Direction** (**In**, **Out** or **Total**), the **Comparison**, the **Value** in megabits per second and how long it has to last (**For at least (minutes)**). The monitor uses the aggregate throughput, not a single interface.
 
 ---
 
@@ -205,7 +207,7 @@ Bandwidth data is accessed through the standard device metrics endpoints. There 
 | `range` | string | No | Predefined range: `1h`, `6h`, `24h`, `7d`, `30d` |
 | `startDate` | ISO 8601 | No | Custom range start (overrides `range`) |
 | `endDate` | ISO 8601 | No | Custom range end (defaults to now) |
-| `interval` | string | No | Aggregation interval: `1m`, `5m`, `1h`, `1d` (auto-selected from range if omitted) |
+| `interval` | string | No | Aggregation interval: `1m`, `5m`, `1h`, `1d` (selected from `range` if omitted; `5m` without a range) |
 
 ### Response Bandwidth Fields
 
@@ -240,17 +242,17 @@ This is expected behavior. The agent needs two consecutive metric collections to
 **Interface not appearing in per-interface data.**
 The agent filters out loopback, container, and bridge interfaces by default. If the interface name starts with `lo`, `veth`, `docker`, `br-`, `vEther`, `isatap`, or `Teredo`, it is excluded. Physical adapters and non-filtered virtual interfaces should appear automatically. Verify the interface is active and has traffic by checking the OS network counters directly on the device.
 
-**Link speed shows 0 for an interface.**
-The `speed` field depends on the OS reporting a negotiated link speed. Wi-Fi adapters on some platforms do not expose speed through the standard system interfaces. On Linux, verify that `/sys/class/net/<iface>/speed` returns a valid value. A speed of `0` means utilization percentage cannot be calculated for that interface, but throughput data (bytes per second) is still collected accurately.
+**Link speed is missing for an interface.**
+The `speed` field depends on the OS reporting a negotiated link speed. Wi-Fi adapters on some platforms do not expose speed through the standard system interfaces. On Linux, verify that `/sys/class/net/<iface>/speed` returns a valid value. Without a speed, the utilization percentage cannot be calculated for that interface, but throughput data (bytes per second) is still collected accurately.
 
 **Large gap in bandwidth data.**
-If the agent was offline or unable to reach the API for more than 300 seconds (5 minutes), the rate calculation is skipped for that interval to avoid reporting misleading averages. The gap appears as missing data points in the chart. Once the agent reconnects and resumes heartbeats, data collection resumes normally.
+No data points are stored while the device is off, asleep or unable to reach the API. If the agent's last collection is more than 300 seconds (5 minutes) old, for example after sleep, the next rate is reported as `0` to avoid a misleading average. Once heartbeats resume, data collection continues normally.
 
 **Bandwidth spikes at unusual times.**
-Check whether the spike correlates with backup windows, software deployments, or patch installations. Use the per-interface breakdown on the device detail page to identify which interface carried the traffic. Cross-reference with the device's command history and automation run logs to identify automated activities.
+Check whether the spike correlates with backup windows, software deployments, or patch installations. Select the spike in the chart to see the **Top processes** at that time. Cross-reference with the device's **Activities** tab (under **More**, in **History & Network**) and the automation runs to identify automated activities.
 
 **Metrics API returns `bandwidthInBps: 0` but `networkIn` has a value.**
 The `bandwidthInBps` field is an average rate (bytes per second), while `networkIn` is a sum of bytes transferred. At larger aggregation intervals (1 hour, 1 day), the averaged rate can appear low even when total bytes transferred is significant. This is mathematically correct -- a device that transfers 1 GB over an hour averages approximately 291 KB/s. Use the raw `networkIn` / `networkOut` totals for volume analysis and `bandwidthInBps` / `bandwidthOutBps` for throughput analysis.
 
 **Per-interface data not available in metrics API response.**
-The aggregated metrics API endpoint (`GET /devices/:id/metrics`) returns aggregate bandwidth fields but does not include the per-interface `interfaceStats` breakdown in its response. Per-interface data is stored in the `device_metrics` table and is accessible through the device detail page in the UI or by querying the database directly.
+The aggregated metrics API endpoint (`GET /devices/:id/metrics`) returns aggregate bandwidth fields but does not include the per-interface `interfaceStats` breakdown in its response. Per-interface data is stored in the `device_metrics` table and is accessible by querying the database directly.

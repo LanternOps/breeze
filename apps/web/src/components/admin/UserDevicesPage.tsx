@@ -313,7 +313,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
       </StateRegion>
 
       <p className="text-xs text-muted-foreground">
-        <a className="underline" href="/audit">
+        <a className="underline" href={`/audit#user=${encodeURIComponent(userId)}`}>
           {t('admin.userDevicesPage.auditLink')}
         </a>{' '}
         {t('admin.userDevicesPage.auditSuffix')}

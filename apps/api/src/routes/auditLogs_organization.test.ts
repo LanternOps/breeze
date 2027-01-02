@@ -135,6 +135,35 @@ describe('an entry says whose it is', () => {
   });
 });
 
+describe('the list and the search name the person and the object alike', () => {
+  const USER = '33333333-3333-4333-8333-333333333333';
+  const DEVICE = '44444444-4444-4444-8444-444444444444';
+  const withIds = (id: string, over: Record<string, unknown>) => {
+    const entry = row(id, ORG, 'device.update');
+    return { ...entry, log: { ...entry.log, actorId: USER, resourceType: 'device', resourceId: DEVICE, resourceName: 'edge-01', ...over } };
+  };
+  const read = async (path: string, key: string) =>
+    (await (await app.request(path)).json() as Record<string, Array<Record<string, unknown>>>)[key]!
+      .map(({ id, user, resource }) => ({ id, user, resource }));
+
+  it('with the ids of both, in the same two fields', async () => {
+    state.rows = [
+      withIds('complete', {}),
+      withIds('of-an-agent', { actorType: 'agent', actorEmail: null }),
+      withIds('without-object', { resourceId: null, resourceName: null }),
+    ];
+    const listed = await read('/audit-logs', 'entries');
+    expect(listed).toEqual(await read('/audit-logs/search?q=edge', 'data'));
+    expect(listed[0]).toEqual({
+      id: 'complete',
+      user: { id: USER, name: 'Tech', email: 'tech@example.test', role: 'user' },
+      resource: { type: 'device', id: DEVICE, name: 'edge-01' },
+    });
+    expect(listed[1]!.user).toMatchObject({ id: USER, role: 'agent' });
+    expect(listed[2]!.resource).toEqual({ type: 'device', id: '', name: '' });
+  });
+});
+
 describe('the exported file names the organization', () => {
   const COLUMNS = [
     'id', 'timestamp', 'actorId', 'actorName', 'actorEmail', 'action', 'resourceType', 'resourceId', 'resourceName',

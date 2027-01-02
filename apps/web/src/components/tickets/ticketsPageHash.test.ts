@@ -201,3 +201,34 @@ describe('a switch of the organization', () => {
     expect(hashAcrossOrgSwitch(`#${either}`)).toBe(either);
   });
 });
+
+describe('the page and the page size', () => {
+  it('reads and writes page= and size=, and names neither the first page nor the usual size', () => {
+    expect(parseQueueHash('queue=mine&page=3&size=25')).toEqual({ ...DEFAULT_QUEUE_HASH, queue: 'mine', page: 3, pageSize: 25 });
+    expect(hashFor({ selection: null, queue: 'mine', page: 3, pageSize: 25 })).toBe('#queue=mine&page=3&size=25');
+    expect(hashFor({ selection: null, page: 1, pageSize: 100 })).toBe('');
+  });
+
+  it.each(['page=0', 'page=-2', 'page=x', 'page=1.5', 'page=', 'size=7', 'size=200', 'size='])('%s is the first page, of the usual size', (bad) => {
+    expect(parseQueueHash(bad)).toEqual(DEFAULT_QUEUE_HASH);
+  });
+
+  it('another organization starts at its first page, with the same size', () => {
+    expect(hashAcrossOrgSwitch('#queue=mine&page=3&size=25')).toBe('queue=mine&size=25');
+  });
+});
+
+describe('what a link asks for on the ticket', () => {
+  it.each(['reply', 'resolve'] as const)('reads and writes do=%s', (action) => {
+    expect(parseQueueHash(`T-1&do=${action}`)).toEqual({ ...DEFAULT_QUEUE_HASH, selection: 'T-1', action });
+    expect(hashFor({ selection: 'T-1', action })).toBe(`#T-1&do=${action}`);
+  });
+
+  it('asks for nothing with a word it does not know', () => {
+    expect(parseQueueHash('T-1&do=delete')).toEqual({ ...DEFAULT_QUEUE_HASH, selection: 'T-1' });
+  });
+
+  it('is left behind in another organization', () => {
+    expect(hashAcrossOrgSwitch('#T-1&do=reply&sort=due')).toBe('sort=due');
+  });
+});

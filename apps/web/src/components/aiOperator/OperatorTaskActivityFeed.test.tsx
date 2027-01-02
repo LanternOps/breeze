@@ -63,6 +63,17 @@ describe('OperatorTaskActivityFeed', () => {
     expect(row).toHaveTextContent('Free up disk space on WKS-01.');
   });
 
+  it('says that older tasks are left out only when there are more', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [TASK, { ...TASK, id: 'task-2' }], nextCursor: 'next' }));
+    const { unmount } = render(<OperatorTaskActivityFeed deviceId="device-1" />);
+    expect(await screen.findByText('The newest 2 AI tasks are shown. There are more.')).toBeInTheDocument();
+    unmount();
+    fetchMock.mockResolvedValueOnce(json({ data: [TASK], nextCursor: null }));
+    render(<OperatorTaskActivityFeed deviceId="device-1" />);
+    await screen.findByTestId('operator-task-feed-list');
+    expect(screen.queryByText(/There are more/)).toBeNull();
+  });
+
   it('shows an empty state when there are no tasks', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
     render(<OperatorTaskActivityFeed deviceId="device-1" />);

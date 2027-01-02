@@ -219,11 +219,11 @@ describe('Network baselines', () => {
 });
 
 describe('Network changes', () => {
-  const ACTIONS = ['Details', 'Ack', 'Link'];
+  const ACTIONS = ['Details', 'Acknowledge', 'Link'];
 
   it.each([
     ['who may only read', ['devices:read', 'alerts:read'], ['Details']],
-    ['who may acknowledge', ['devices:read', 'alerts:acknowledge'], ['Details', 'Ack']],
+    ['who may acknowledge', ['devices:read', 'alerts:acknowledge'], ['Details', 'Acknowledge']],
     ['who may change devices', ['devices:read', 'devices:write'], ['Details', 'Link']],
   ])('offers to a person %s', async (_who, permissions, names) => {
     granted = permissions;
@@ -235,8 +235,8 @@ describe('Network changes', () => {
     expect(within(await open('/discovery#changes', 'host-new')).queryByRole('checkbox')).toBeNull();
   });
 
-  it('Ack acknowledges the one event without a note', async () => {
-    fireEvent.click(actionIn(await open('/discovery#changes', 'host-new'), 'Ack')!);
+  it('Acknowledge in the row sends the one event without a note', async () => {
+    fireEvent.click(actionIn(await open('/discovery#changes', 'host-new'), 'Acknowledge')!);
     await waitFor(() => expect(sent()).toContain('POST /network/changes/new/acknowledge'));
     expect(bodyOf('/network/changes/new/acknowledge')).toEqual({});
   });

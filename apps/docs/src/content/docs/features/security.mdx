@@ -110,7 +110,7 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 **Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and working detected threats without leaving the browser. It has three tabs:
 
-- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open, and **Refresh** reads them at once. **Cancel scan** withdraws a scan that the device has not started yet, after a question; it needs `devices:execute`. A scan that is part of a sweep is cancelled with its sweep; **Part of a sweep** opens the group of that sweep. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
+- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with the file or folder to scan; it does not start without one), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. A failed scan shows the reason recorded for it, where there is one. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open, and **Refresh** reads them at once. **Cancel scan** withdraws a scan that the device has not started yet, after a question; it needs `devices:execute`. A scan that is part of a sweep is cancelled with its sweep; **Part of a sweep** opens the group of that sweep. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
 - **Threats** — a list of detected threats across the fleet. Filter it by severity, status, category, device and the day of detection, or search it; the filters and the page are in the address, so you can share it. The **Threats** page (`/security/vulnerabilities`) has the same filters. While a filter is on, the numbers at the top of that page count only the threats that match it, and say so. Each of its rows shows where the file is and has a menu for the threat and one for the device. The menu offers what the state of the threat allows: quarantine and remove while it is active, restore while it is quarantined. Quarantine, remove, restore and the tick boxes need `devices:execute`, and the question before an action shows the whole path of the file. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
 - **Sweeps** — run a detection rule set across many devices at once and follow the progress, cancel it, or open a group of sweeps by its link. See [IOC sweeps](#ioc-sweeps).
 
@@ -241,7 +241,7 @@ Sweeping again with the same rule sets, scope and scan type while one is active 
 
 ### Degraded coverage
 
-A scan counts as degraded when it completed or timed out on the legacy engine, or when some rules in the set could not be loaded on the device. The Sweeps tab shows the count, and the sweep's tone turns to a warning so a clean-looking result is not mistaken for full coverage. Failed, expired and cancelled scans are counted separately.
+A scan counts as degraded when it completed or timed out on the legacy engine, or when some rules in the set could not be loaded on the device. The Sweeps tab shows the count of degraded scans, and the sweep's tone turns to a warning so a clean-looking result is not mistaken for full coverage. Failed, expired and cancelled scans are counted separately. Select the number of failed scans to open exactly those in **Scan History**; scans of devices that were removed since then are not listed there. **Show all scans** leads back to the whole list.
 
 ### AI assistant and MCP
 
@@ -369,9 +369,9 @@ POST /security/scan/{deviceId}
 |-----------|-------------|
 | **`quick`** | Scans high-risk locations: temp directories, Downloads folder, startup/launch directories |
 | **`full`** | Comprehensive scan of all major system locations (entire drives on Windows, `/Applications`, `/Library`, `/Users` on macOS, `/` tree on Linux) |
-| **`custom`** | Scans only the paths specified in the `paths` array |
+| **`custom`** | Scans only the files and folders specified in the `paths` array |
 
-Custom scan paths, here and in IOC sweeps, must be absolute paths such as `/var/log` or `C:\Logs`, naming a folder or a file; UNC paths, device-namespace paths, relative paths, and devices or pipes are refused, by the API and by the agent. On Windows, a folder at which another volume is mounted (for example a disk mounted at `C:\Data\Archive`) is scanned as that volume, and the protected locations are judged from that volume's root, as they would be at its drive letter; junctions and links to other folders are refused. Quarantine, Remove and Restore do not work on a file on such a mounted volume, and automatic quarantine reports the threat as not quarantined, with this reason; handle the file on the computer itself. Every scan, including quick and full scans, leaves alone the agent's own folders (configuration, and on Linux the data folder `/var/lib/breeze`) and the system credential stores (for example `/etc/shadow`, `/etc/sudoers.d`, `/Library/Keychains` and each user's `Library/Keychains` on macOS, the registry credential hives on Windows), matched at the top of the system volume and at the top of any other mounted volume (for example a mounted backup disk or a container's root filesystem), and files whose names mark them as credential stores (`.env`, browser password and cookie databases, SSH private keys, cloud CLI credentials, keychain files). A custom path inside one of those locations is refused. Folders elsewhere on a volume that merely share such a name are scanned. A second name (hard link) of one of the fixed protected files, meaning the system credential stores and the agent's configuration and key files, on the system volume or at the root of a mounted volume, is not read; the file-name rules apply to the name a file is reached by. Protected files are never quarantined automatically; a match on one is reported as not quarantined. A file the system will not let the scan open (access denied, a lock, or another antivirus product blocking it) is counted as a failed file and the scan continues; files over the size limit are not opened.
+Custom scan paths, here and in IOC sweeps, must be absolute paths such as `/var/log` or `C:\Logs`, naming a file or folder; UNC paths, device-namespace paths, relative paths, and devices or pipes are refused, by the API and by the agent. On Windows, a folder at which another volume is mounted (for example a disk mounted at `C:\Data\Archive`) is scanned as that volume, and the protected locations are judged from that volume's root, as they would be at its drive letter; junctions and links to other folders are refused. Quarantine, Remove and Restore do not work on a file on such a mounted volume, and automatic quarantine reports the threat as not quarantined, with this reason; handle the file on the computer itself. Every scan, including quick and full scans, leaves alone the agent's own folders (configuration, and on Linux the data folder `/var/lib/breeze`) and the system credential stores (for example `/etc/shadow`, `/etc/sudoers.d`, `/Library/Keychains` and each user's `Library/Keychains` on macOS, the registry credential hives on Windows), matched at the top of the system volume and at the top of any other mounted volume (for example a mounted backup disk or a container's root filesystem), and files whose names mark them as credential stores (`.env`, browser password and cookie databases, SSH private keys, cloud CLI credentials, keychain files). A custom path inside one of those locations is refused. Folders elsewhere on a volume that merely share such a name are scanned. A second name (hard link) of one of the fixed protected files, meaning the system credential stores and the agent's configuration and key files, on the system volume or at the root of a mounted volume, is not read; the file-name rules apply to the name a file is reached by. Protected files are never quarantined automatically; a match on one is reported as not quarantined. A file the system will not let the scan open (access denied, a lock, or another antivirus product blocking it) is counted as a failed file and the scan continues; files over the size limit are not opened.
 
 The scan is queued as a `SECURITY_SCAN` command to the agent. The response returns a scan record with status `queued` and a `202 Accepted` status code.
 
@@ -433,6 +433,10 @@ The overall score is graded on a letter scale:
 | **D** | 60 - 69 |
 | **F** | 0 - 59 |
 
+The console says the same word for a score on the dashboard, the **Security** overview and the **Security Score** page, for the overall score and for each of its parts: **Good** from 80, **Needs work** from 60 to 79, and **At risk** below 60.
+
+A device that was removed leaves the score, its parts and the device counts on the same day. Stored points of an organization's trend stay as they are; for a person limited to sites, the trend is worked out from the readings of the devices, so a removed device leaves its earlier days too.
+
 ### Risk Levels
 
 Each device is assigned a risk level based on its posture:
@@ -479,9 +483,9 @@ The admin audit identifies three categories of risk in local administrator accou
 
 The page lists the devices with the number of their administrators, the device with the most first. It is the same list as **Devices**: sort it, filter it, and use the actions of a row or of the selected devices. **Administrators** in a row opens the names of that device's administrators, with their last login and their issues.
 
-To find accounts across devices, select **Total Admins**, **Default Accts**, **Passwords older than 180 days** or **Stale Accts** above the list. The panel lists the accounts with their devices. Search it by account or device name, or narrow it to an issue or an operating system; the address keeps what you chose. It reads the devices in steps and says how many it has read: select **Read more** for the next ones.
+To find accounts across devices, select **Total Admins**, **With Issues**, **Default Accts**, **Passwords older than 180 days** or **Stale Accts** above the list. The panel lists the accounts with their devices, and with the organization of each while all organizations are in view. **With Issues** counts devices, and opens every account of them that has an issue of any kind. Search it by account or device name, or narrow it to an issue or an operating system; the address keeps what you chose. It reads the devices in steps and says how many it has read: select **Read more** for the next ones.
 
-A device that never sent a security report is **Not reported**. A device that sent a report without its administrators is **Unknown**. Neither is counted as a device without administrators or without issues. The API filter `issue=not_reported` returns the devices that never sent their administrator list.
+A device that never sent a security report is **Not reported**. A device that sent a report without its administrators is **Unknown**. Neither is counted as a device without administrators or without issues. The API filter `issue=not_reported` returns the devices that never sent their administrator list, and `issue=any_issue` those that **With Issues** counts.
 
 ### Compliance Trend Tracking
 
@@ -601,7 +605,9 @@ GET /security/dashboard?orgId={orgId}
 | `recommendations` | Top open security recommendations with priority and category; completed and dismissed ones are left out |
 | `trend` | 30-day score trend as timestamp/score data points |
 
-`protectedDevices`, `atRiskDevices` and `unprotectedDevices` measure overall posture risk (falling back to per-device status when no posture snapshot exists), not antivirus coverage: a device with real-time protection on still counts as at risk when its posture score is below 85. For antivirus coverage, read the `antivirus` block. The **Antivirus** page tiles and the **Security** overview card both use it: the total is `protected + unprotected + unknown`, and coverage is `protected` divided by that total.
+`protectedDevices`, `atRiskDevices` and `unprotectedDevices` measure overall posture risk (falling back to per-device status when no posture snapshot exists), not antivirus coverage: a device with real-time protection on still counts as at risk when its posture score is below 85. For antivirus coverage, read the `antivirus` block. There, a device that never sent a security report counts as `unknown`.
+
+The **Antivirus**, **Firewall** and **Encryption** cards of the **Security** overview count the devices of the page that each opens, and every number opens exactly its devices. The percentages of the Antivirus and Firewall cards are of the devices that sent a report; the others stand beside them as **Not reported**. The percentage on the **Password Policy** card is of the devices whose policy was measured.
 
 ### Score Breakdown
 
@@ -611,7 +617,7 @@ For a detailed per-factor breakdown, use the score breakdown endpoint:
 GET /security/score-breakdown
 ```
 
-Returns each posture component with its score, weight, status (`good`/`warning`/`critical`), and the count of affected devices below the threshold (`affectedDevices`). A device that sent no data for a component is not affected: `noDataDevices` counts those. A component that no device sent data for has the score `null`, and so has `overallScore` when no device was measured.
+Returns each posture component with its score, weight, status (`good` from 80, `warning` from 60, `critical` below), and the count of affected devices below the threshold (`affectedDevices`). A device that sent no data for a component is not affected: `noDataDevices` counts those. A component that no device sent data for has the score `null`, and so has `overallScore` when no device was measured.
 
 ---
 
@@ -727,8 +733,8 @@ All security endpoints require authentication and are scoped to `organization`, 
 | `POST` | `/security/threats/:id/quarantine` | Quarantine a detected threat. Needs `devices:execute`, and MFA when your MFA policy requires it |
 | `POST` | `/security/threats/:id/remove` | Remove a detected threat. Needs `devices:execute`, and MFA when your MFA policy requires it |
 | `POST` | `/security/threats/:id/restore` | Restore the file of a quarantined threat; `409` when the threat is not in quarantine, the agent is older than v0.134.0, or the place of the file is not known. Needs `devices:execute`, and MFA when your MFA policy requires it |
-| `POST` | `/security/scan/:deviceId` | Trigger an on-demand security scan |
-| `GET` | `/security/scans` | List the scans of all devices, newest first (filterable by `state`, `deviceId` and `orgId`, paginated). Needs `devices:read` |
+| `POST` | `/security/scan/:deviceId` | Trigger an on-demand security scan. A `custom` scan needs a file or folder in `paths`; without one the answer is `400` |
+| `GET` | `/security/scans` | List the scans of all devices, newest first (filterable by `state`, `status`, `deviceId`, `sweepId` and `orgId`, paginated). A failed scan has the reason recorded for it in `failureReason`, or `null`. Needs `devices:read` |
 | `GET` | `/security/scans/:deviceId` | List scan history for a device |
 | `POST` | `/security/sweeps/preview` | Preview an IOC sweep: device count per organization, rule-set versions, skipped devices and a `previewDigest`. Writes nothing. Needs `devices:execute` |
 | `POST` | `/security/sweeps` | Start an IOC sweep; the body is the preview request plus the `previewDigest`. Needs `devices:execute`. Errors: `SWEEP_SCOPE_CHANGED`, `SWEEP_ALREADY_RUNNING`, `TOO_MANY_ACTIVE_SWEEPS`, `MFA_REQUIRED`, `RATE_LIMITED`, `SWEEP_TOO_LARGE`, `NO_ELIGIBLE_DEVICES`, `RULE_SET_NOT_FOUND`, `RULE_SET_NOT_PUBLISHED`, `ORG_OUT_OF_SCOPE`, `SITE_OUT_OF_SCOPE`, `DEVICE_OUT_OF_SCOPE` |
@@ -745,7 +751,7 @@ All security endpoints require authentication and are scoped to `organization`, 
 | `GET` | `/security/firewall` | List firewall status per device with profile details |
 | `GET` | `/security/encryption` | List encryption status per device with volume details |
 | `GET` | `/security/password-policy` | List password policy compliance per device |
-| `GET` | `/security/admin-audit` | Audit local admin accounts across the fleet |
+| `GET` | `/security/admin-audit` | Audit local admin accounts across the fleet; each device comes with its `orgId` and `orgName` |
 | `GET` | `/security/recommendations` | Get prioritized security recommendations |
 | `POST` | `/security/recommendations/:id/complete` | Mark a recommendation as completed |
 | `POST` | `/security/recommendations/:id/dismiss` | Dismiss a recommendation |

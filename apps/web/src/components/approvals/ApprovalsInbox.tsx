@@ -1,8 +1,8 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import '@/lib/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, Check, CheckCheck, Layers, Loader2, Search, ShieldCheck, X } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import {
   AI_AGENT_ACTING_KINDS,
   APPROVAL_BATCH_MAX,
@@ -36,13 +36,17 @@ import {
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
+import { markHistoryEntry } from '@/lib/replaceUrl';
+import { setHashParams, useHashParam } from '@/lib/useHashParam';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatDateTime, formatRelativeTime as formatAge } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatRelativeTime } from '@/lib/utils';
 import { fetchAndApplyPreferences, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useAiAgentsPolicyDecideGate } from '../../stores/featuresStore';
+import { useOrgStore } from '../../stores/orgStore';
 import ApprovalParameters from '../ai/ApprovalParameters';
 import ScriptProposalApprovalCard from '../ai/ScriptProposalApprovalCard';
 import RecentApprovals from './RecentApprovals';
@@ -79,6 +83,17 @@ import {
   type SortOrder,
 } from './approvalGrouping';
 import { approvalWispHandled } from './WispHandledLine';
+import { DeviceName, OrganizationName, TicketName } from './ApprovalNames';
+import {
+  dropRequestFromAddress,
+  loadedBefore,
+  loadedMark,
+  NO_ORGANIZATION,
+  orderFromParam,
+  orderInAddress,
+  orderToParam,
+  requestInAddress,
+} from './approvalsAddress';
 import CrossOrgBatchPanel from './CrossOrgBatchPanel';
 import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './DiagnosticAccessApprovalDetails';
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
@@ -338,36 +353,12 @@ function rowErrorKind(result: BatchRowResult): DecisionErrorKind {
   return 'decisionFailed';
 }
 
-/**
- * W03 (#5612): `/approvals#proposal-<uuid>` deep-links to one AI script
- * proposal — the target of the script provenance panel's link and of
- * proposal notifications. Hash, not a query param (CLAUDE.md URL-state rule).
- * Returns null for any other hash.
- */
-function proposalIdFromHash(hash: string): string | undefined {
-  const m = /^#?proposal-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(hash);
-  return m ? m[1]! : undefined;
-}
-
-/**
- * Sweep G2-4 (#4192 follow-up): the AI run trace (`RunDetailPage`) links to
- * `/approvals#intent-<uuid>` for its "View approval" affordance. Same
- * hash-not-query-param convention as `proposalIdFromHash` above.
- */
-function intentIdFromHash(hash: string): string | undefined {
-  const m = /^#?intent-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(hash);
-  return m ? m[1]! : undefined;
-}
-
-/**
- * `/approvals#approval-<uuid>`: one approval request by its own id, for a row
- * with no intent (a chat tool approval the policy sent here). Same
- * hash-not-query-param convention as the two above.
- */
-function approvalIdFromHash(hash: string): string | undefined {
-  const m = /^#?approval-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(hash);
-  return m ? m[1]! : undefined;
-}
+// One request named by the address (see approvalsAddress.ts): a script proposal
+// (W03, #5612), an action intent (Sweep G2-4, #4192 follow-up), or an approval
+// request by its own id, for a row with no intent.
+const proposalIdFromHash = requestInAddress('proposal');
+const intentIdFromHash = requestInAddress('intent');
+const approvalIdFromHash = requestInAddress('approval');
 
 /** `GET /action-intents/:id/status` body (requester/approver-visible). */
 type IntentStatusView = {
@@ -401,6 +392,7 @@ async function readLinkedRequest(link: LinkedRequest): Promise<PendingApproval |
 const INTENT_HIGHLIGHT_DURATION_MS = 3000;
 
 export default function ApprovalsInbox() {
+  usePageHistory();
   // SSR-safe (#2421): starts null, adopts the hash post-mount, follows
   // hashchange — never read in a useState initializer.
   const [hashProposalId, setHashProposalId] = useHashState<string | null>(null, proposalIdFromHash);
@@ -426,9 +418,6 @@ export default function ApprovalsInbox() {
   hashIntentLatestRef.current = hashIntentId;
   const hashApprovalLatestRef = useRef<string | null>(null);
   hashApprovalLatestRef.current = hashApprovalId;
-  // Dismissing a deep-link notice also drops the hash (without a history
-  // entry), so a reload does not bring it back and the same link can be
-  // followed again. Both deep-link kinds share it.
   // The one waiting request a link named that is not among the rows read by
   // page: read by itself, kept in the list, and re-read with every refresh.
   const linkedRef = useRef<LinkedRequest | null>(null);
@@ -444,11 +433,14 @@ export default function ApprovalsInbox() {
     setLinkError(false);
     setLinkAttempt((n) => n + 1);
   };
+  // Dismissing a deep-link notice also takes the request out of the address
+  // (without a history entry), so a reload does not bring it back and the same
+  // link can be followed again. Every deep-link kind shares it.
   const clearDeepLinkHash = () => {
     linkedRef.current = null;
     setLinkError(false);
     hashApprovalHandledRef.current = null;
-    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+    dropRequestFromAddress();
     setHashProposalId(null);
     setHashIntentId(null);
     setHashApprovalId(null);
@@ -603,14 +595,23 @@ export default function ApprovalsInbox() {
   // currently loaded (`approvals`) — the server has no query params for
   // either today, and adding a per-keystroke round
   // trip for a filter this cheap would be worse than the honesty cost of
-  // "of N loaded" below. `orgFilter` stores `orgId ?? ''` (see
-  // `buildOrgOptions`); '' means "All organizations".
-  const [orgFilter, setOrgFilter] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  // "of N loaded" below. Both, and the order, are held by the address, so a
+  // reload, a copied link and Back from a record show the same list. `orgFilter`
+  // is an organization's id or NO_ORGANIZATION; '' means "All organizations".
+  const [orgFilter, setOrgParam] = useHashParam('org');
+  const [searchQuery, setSearchParam] = useHashParam('q');
   // The order is the server's (`sort=` on `/approvals/pending`): the first
   // page of "Expiring soonest" holds what expires first of everything waiting.
-  const [sortOrder, setSortOrder] = useState<SortOrder>('expiringSoonest');
-  const sortOrderRef = useRef<SortOrder>(sortOrder);
+  const [sortParam, setSortParam] = useHashParam('sort');
+  const sortOrder = orderFromParam(sortParam);
+  // The order that the list was last read in. Set from the address when the
+  // page mounts: the first render after the server's does not know it yet.
+  const sortOrderRef = useRef<SortOrder>('expiringSoonest');
+  // The order of the rows on screen, null until the list is there. A named
+  // request is looked for only in a list of the order that the address names.
+  const shownOrderRef = useRef<SortOrder | null>(null);
+  const organizations = useOrgStore((state) => state.organizations);
+  const ownPathRef = useRef<string | null>(null);
   // True while the list is read again in another order: the filter bar, and
   // the focus in it, stays.
   const [reordering, setReordering] = useState(false);
@@ -653,6 +654,9 @@ export default function ApprovalsInbox() {
     // reload (a decision was just made; the total just changed) pass
     // `withCount: true` explicitly. The poll/WS-nudge/reconnect paths do not.
     const withCount = options?.withCount ?? !silent;
+    // Nothing on screen yet: bring back what "Load more" had loaded in this
+    // history entry, also when a refresh is the first read that works.
+    const wanted = approvalsRef.current.length === 0 ? loadedBefore() : 0;
     if (!silent) {
       setLoading(true);
       setLoadError(false);
@@ -666,7 +670,7 @@ export default function ApprovalsInbox() {
       // clamped there too.
       const inPages = () => approvalsRef.current.filter((row) => row.id !== linkedExtraIdRef.current);
       const refreshLimit = Math.min(
-        Math.max(PAGE_SIZE, inPages().length),
+        Math.max(PAGE_SIZE, inPages().length, wanted),
         SERVER_PAGE_LIMIT_MAX,
       );
       const response = await fetchWithAuth(`/approvals/pending?limit=${refreshLimit}&sort=${sortOrderRef.current}`);
@@ -681,6 +685,18 @@ export default function ApprovalsInbox() {
         nextCursor?: string | null;
       };
       let rows = Array.isArray(body.approvals) ? body.approvals : [];
+      let cursor = typeof body.nextCursor === 'string' ? body.nextCursor : null;
+      while (cursor !== null && rows.length < wanted) {
+        const next = await fetchWithAuth(
+          `/approvals/pending?limit=${Math.min(wanted - rows.length, SERVER_PAGE_LIMIT_MAX)}&sort=${sortOrderRef.current}&cursor=${encodeURIComponent(cursor)}`,
+        ).then(async (res) => (res.ok ? ((await res.json()) as typeof body) : null)).catch(() => null);
+        if (version !== listVersionRef.current) return;
+        // The first page is there; the rest is still a "Load more" away.
+        if (!next) break;
+        const known = new Set(rows.map((row) => row.id));
+        rows = [...rows, ...(Array.isArray(next.approvals) ? next.approvals : []).filter((row) => !known.has(row.id))];
+        cursor = typeof next.nextCursor === 'string' ? next.nextCursor : null;
+      }
       let extraId: string | null = null;
       const link = linkedRef.current;
       if (link && !rows.some((row) => isLinkedRequest(row, link))) {
@@ -711,8 +727,9 @@ export default function ApprovalsInbox() {
       } else {
         approvalsRef.current = rows;
         setApprovals(rows);
-        setNextCursor(typeof body.nextCursor === 'string' ? body.nextCursor : null);
+        setNextCursor(cursor);
       }
+      shownOrderRef.current = sortOrderRef.current;
       setLoadMoreError(false);
       setLoadError(false);
       setRefreshFailed(false);
@@ -738,17 +755,23 @@ export default function ApprovalsInbox() {
     await refreshCount();
   }, [refreshCount]);
 
-  const changeSortOrder = (next: SortOrder) => {
-    if (next === sortOrder) return;
+  const readInOrder = useCallback((next: SortOrder) => {
+    if (next === sortOrderRef.current) return;
     // The loaded pages belong to the old order: start again at the first
     // page of the new one.
     approvalsRef.current = [];
     setApprovals([]);
     setNextCursor(null);
+    shownOrderRef.current = null;
     sortOrderRef.current = next;
-    setSortOrder(next);
     setReordering(true);
     void loadApprovals();
+  }, [loadApprovals]);
+
+  const changeSortOrder = (next: SortOrder) => {
+    setSortParam(orderToParam(next));
+    markHistoryEntry(loadedMark(0));
+    readInOrder(next);
   };
 
   /** Fetches the next PAGE_SIZE rows after the last-loaded row and appends
@@ -780,6 +803,10 @@ export default function ApprovalsInbox() {
       approvalsRef.current = merged;
       setApprovals(merged);
       setNextCursor(typeof body.nextCursor === 'string' ? body.nextCursor : null);
+      // An answer that arrives after the person left must not mark the next page's entry.
+      if (window.location.pathname === ownPathRef.current) {
+        markHistoryEntry(loadedMark(merged.filter((row) => row.id !== linkedExtraIdRef.current).length));
+      }
     } catch {
       if (sortOrderRef.current === order) setLoadMoreError(true);
     } finally {
@@ -814,8 +841,47 @@ export default function ApprovalsInbox() {
   });
 
   useEffect(() => {
+    ownPathRef.current = window.location.pathname;
+    sortOrderRef.current = orderInAddress();
     void loadApprovals();
   }, [loadApprovals]);
+
+  // A followed link or Back: the request that the address names is shown again,
+  // also when it is the one from before. Ahead of everything that reads the
+  // address, hence `capture`. A link adds a history entry, which takes over how
+  // much is loaded.
+  useEffect(() => {
+    const onAddressChange = () => {
+      hashIntentHandledRef.current = null;
+      hashApprovalHandledRef.current = null;
+      const loaded = approvalsRef.current.filter((row) => row.id !== linkedExtraIdRef.current).length;
+      if (loaded > PAGE_SIZE && loadedBefore() === 0 && orderInAddress() === sortOrderRef.current) {
+        markHistoryEntry(loadedMark(loaded));
+      }
+    };
+    window.addEventListener('hashchange', onAddressChange, { capture: true });
+    return () => window.removeEventListener('hashchange', onAddressChange, { capture: true });
+  }, []);
+
+  // The address got another order by itself (a followed link, Back). On the way
+  // to another page it is no longer ours.
+  useEffect(() => {
+    if (window.location.pathname === ownPathRef.current) readInOrder(orderInAddress());
+  }, [sortOrder, readInOrder]);
+
+  /** Whether the filter and the search show this request. */
+  const isShown = (approval: PendingApproval, org = orgFilter, query = searchQuery): boolean =>
+    (org === '' || (approval.orgId ?? NO_ORGANIZATION) === org) && matchesSearch(approval, query.trim());
+
+  /** The person chose another filter or search. A request that the address names
+   *  and that it hides leaves the address: the list shown is what Back returns to. */
+  const chooseFilter = (next: { org?: string; query?: string }) => {
+    if (next.org !== undefined) setOrgParam(next.org);
+    if (next.query !== undefined) setSearchParam(next.query);
+    if ((!hashIntentId && !hashApprovalId) || intentGoneNotice || intentStatus) return;
+    const named = approvals.find((row) => (hashIntentId ? row.intentId === hashIntentId : row.id === hashApprovalId));
+    if (!named || !isShown(named, next.org, next.query)) clearDeepLinkHash();
+  };
 
   // Live expiry countdown (critique #3): ticks `now` so "Expires in N min"
   // and the expired/disabled card state stay honest between polls, instead
@@ -832,7 +898,7 @@ export default function ApprovalsInbox() {
   // confusing no-op deep link.
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry).
-    if (loading || loadError || !hashIntentId) return;
+    if (loading || loadError || !hashIntentId || shownOrderRef.current !== sortOrderRef.current) return;
     // A row that a refresh brings settles a link that could not be read.
     const arrived = linkError && approvals.some((approval) => approval.intentId === hashIntentId);
     if (hashIntentHandledRef.current === hashIntentId && !arrived) return;
@@ -869,12 +935,17 @@ export default function ApprovalsInbox() {
       return;
     }
     linkedRef.current = { intentId: hashIntentId };
+    if (!isShown(match)) {
+      // The request that a link names is shown, whatever else the address says.
+      hashIntentHandledRef.current = null;
+      setHashParams({ org: '', q: '' });
+      return;
+    }
     setHighlightedIntentId(hashIntentId);
     const intent = document.getElementById(`intent-${hashIntentId}`);
     if (intent) scrollWithinNearest(intent, { block: 'center', behavior: 'smooth' });
-    const timer = setTimeout(() => setHighlightedIntentId(null), INTENT_HIGHLIGHT_DURATION_MS);
-    return () => clearTimeout(timer);
-  }, [loading, loadError, hashIntentId, approvals, linkAttempt, linkError, showLinkedRequest]);
+    // isShown reads only orgFilter and searchQuery
+  }, [loading, loadError, hashIntentId, approvals, linkAttempt, linkError, showLinkedRequest, orgFilter, searchQuery]);
 
   // `#approval-<uuid>`: once the first load lands, scroll to and highlight
   // that request; a request no longer in the pending list gets the same
@@ -882,13 +953,14 @@ export default function ApprovalsInbox() {
   useEffect(() => {
     // A failed load lists nothing: wait for a load that succeeds (Retry)
     // rather than calling the request gone.
-    if (loading || loadError || !hashApprovalId) return;
+    if (loading || loadError || !hashApprovalId || shownOrderRef.current !== sortOrderRef.current) return;
     const arrived = linkError && approvals.some((approval) => approval.id === hashApprovalId);
     if (hashApprovalHandledRef.current === hashApprovalId && !arrived) return;
     hashApprovalHandledRef.current = hashApprovalId;
     setIntentGoneNotice(false);
     setLinkError(false);
-    if (!approvals.some((approval) => approval.id === hashApprovalId)) {
+    const match = approvals.find((approval) => approval.id === hashApprovalId);
+    if (!match) {
       const requestedId = hashApprovalId;
       const isLatest = () => hashApprovalLatestRef.current === requestedId;
       showLinkedRequest({ approvalId: requestedId }, isLatest).then(
@@ -903,13 +975,28 @@ export default function ApprovalsInbox() {
       return;
     }
     linkedRef.current = { approvalId: hashApprovalId };
+    if (!isShown(match)) {
+      hashApprovalHandledRef.current = null;
+      setHashParams({ org: '', q: '' });
+      return;
+    }
     setHighlightedApprovalId(hashApprovalId);
     // The id is a validated uuid, so it is safe inside the selector.
     const row = document.querySelector<HTMLElement>(`[data-testid="approval-row-${hashApprovalId}"]`);
     if (row) scrollWithinNearest(row, { block: 'center', behavior: 'smooth' });
-    const timer = setTimeout(() => setHighlightedApprovalId(null), INTENT_HIGHLIGHT_DURATION_MS);
+    // isShown reads only orgFilter and searchQuery
+  }, [loading, loadError, hashApprovalId, approvals, linkAttempt, linkError, showLinkedRequest, orgFilter, searchQuery]);
+
+  // The mark around a named request goes after a moment. On its own, so that a
+  // refresh or a keystroke meanwhile does not stop the clock.
+  useEffect(() => {
+    if (!highlightedIntentId && !highlightedApprovalId) return undefined;
+    const timer = setTimeout(() => {
+      setHighlightedIntentId(null);
+      setHighlightedApprovalId(null);
+    }, INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [loading, loadError, hashApprovalId, approvals, linkAttempt, linkError, showLinkedRequest]);
+  }, [highlightedIntentId, highlightedApprovalId]);
 
   // Drains `graduationQueueRef` ALWAYS_ALLOW_ORG_BATCH_SIZE orgs at a time.
   // Deliberately NOT scoped to any one effect's cleanup: a poll refresh, a WS
@@ -1670,16 +1757,19 @@ export default function ApprovalsInbox() {
               className="text-xs font-medium text-muted-foreground"
               data-testid={`approval-org-${approval.id}`}
             >
-              {approval.orgName ?? t('unknownOrganization')}
+              <OrganizationName
+                id={approval.orgName ? approval.orgId : null}
+                name={approval.orgName ?? t('unknownOrganization')}
+              />
             </p>
             {approval.ticket && (
-              <a
-                href={`/tickets/${encodeURIComponent(approval.ticket.id)}`}
-                className="text-xs font-medium text-primary underline"
-                data-testid="approval-ticket-link"
-              >
-                {t('ticketLink', { number: approval.ticket.number ?? approval.ticket.id.slice(0, 8) })}
-              </a>
+              <p className="text-xs font-medium">
+                <TicketName
+                  id={approval.ticket.id}
+                  name={t('ticketLink', { number: approval.ticket.number ?? approval.ticket.id.slice(0, 8) })}
+                  testId="approval-ticket-link"
+                />
+              </p>
             )}
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
               <h2 className="min-w-0 break-words text-base font-semibold text-foreground">
@@ -1741,7 +1831,11 @@ export default function ApprovalsInbox() {
                 className="mt-1 text-sm text-muted-foreground"
                 data-testid={`approval-target-device-${approval.id}`}
               >
-                {t('targetDevice', { hostname: approval.targetDevice.hostname })}
+                <Trans
+                  t={t}
+                  i18nKey="targetDevice"
+                  components={{ device: <DeviceName id={approval.targetDevice.id} name={approval.targetDevice.hostname} /> }}
+                />
               </p>
             )}
             {isDiagnosticAccessApproval(approval.actionToolName) ? (
@@ -1976,11 +2070,18 @@ export default function ApprovalsInbox() {
   // loaded right now — never a fresh fetch, hence the honest "of N loaded"
   // copy on `filterSummary` below rather than reusing the server-authoritative
   // `pagination.showing` copy.
-  const orgOptions = buildOrgOptions(approvals, t('unknownOrganization'));
+  const orgOptions = buildOrgOptions(approvals, t('unknownOrganization'))
+    .map((option) => ({ ...option, key: option.key || NO_ORGANIZATION }));
+  // A filter in force is always named, also when none of its requests is loaded.
+  if (orgFilter !== '' && !orgOptions.some((option) => option.key === orgFilter)) {
+    orgOptions.push({
+      key: orgFilter,
+      name: organizations.find((organization) => organization.id === orgFilter)?.name ?? t('unknownOrganization'),
+      count: 0,
+    });
+  }
   const hasActiveFilters = orgFilter !== '' || searchQuery.trim() !== '';
-  const filteredApprovals = approvals
-    .filter((approval) => orgFilter === '' || (approval.orgId ?? '') === orgFilter)
-    .filter((approval) => matchesSearch(approval, searchQuery.trim()));
+  const filteredApprovals = approvals.filter((approval) => isShown(approval));
   // W03b (owner ruling): once policy has won, Pending lists no Wisp row (the
   // read-only entry lives in Recent). If a row carrying `wispHandled` ever
   // arrives, it is dropped here rather than offered for approval.
@@ -1998,8 +2099,7 @@ export default function ApprovalsInbox() {
   const loadedCount = formatNumber(approvals.length);
   const headerOrg = orgScope.scope === 'org' ? orgScope.org : null;
   const clearFilters = () => {
-    setOrgFilter('');
-    setSearchQuery('');
+    setHashParams({ org: '', q: '' });
   };
 
   return (
@@ -2107,7 +2207,7 @@ export default function ApprovalsInbox() {
             <button
               type="button"
               onClick={() => {
-                setOrgFilter(headerOrg.id);
+                chooseFilter({ org: headerOrg.id });
                 // This line goes away; the filter that was set is the place to go on.
                 document.getElementById('approvals-filter-org')?.focus();
               }}
@@ -2131,7 +2231,7 @@ export default function ApprovalsInbox() {
             <select
               id="approvals-filter-org"
               value={orgFilter}
-              onChange={(event) => setOrgFilter(event.target.value)}
+              onChange={(event) => chooseFilter({ org: event.target.value })}
               className="h-9 max-w-full rounded-lg border bg-background px-2 text-sm"
               data-testid="approvals-filter-org"
             >
@@ -2159,7 +2259,7 @@ export default function ApprovalsInbox() {
                 id="approvals-filter-search"
                 type="search"
                 value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
+                onChange={(event) => chooseFilter({ query: event.target.value })}
                 placeholder={t('filters.searchPlaceholder')}
                 className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm"
                 data-testid="approvals-filter-search"
@@ -2318,7 +2418,10 @@ export default function ApprovalsInbox() {
                       className="text-xs font-medium text-muted-foreground"
                       data-testid={`approval-group-org-${section.group.testKey}`}
                     >
-                      {section.group.members[0]?.orgName ?? t('unknownOrganization')}
+                      <OrganizationName
+                        id={section.group.members[0]?.orgName ? section.group.members[0].orgId : null}
+                        name={section.group.members[0]?.orgName ?? t('unknownOrganization')}
+                      />
                     </p>
                     <p className="mt-0.5 flex min-w-0 items-center gap-2 text-sm font-semibold">
                       <Layers className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -2341,7 +2444,15 @@ export default function ApprovalsInbox() {
                           className="mt-1 line-clamp-2 text-xs text-muted-foreground"
                           data-testid={`approval-group-hostnames-${section.group.testKey}`}
                         >
-                          {hostnameSummary.shown.join(', ')}
+                          {section.group.members
+                            .flatMap((member) => (member.targetDevice?.hostname ? [{ row: member.id, device: member.targetDevice }] : []))
+                            .slice(0, hostnameSummary.shown.length)
+                            .map(({ row, device }, index) => (
+                              <Fragment key={row}>
+                                {index > 0 && ', '}
+                                <DeviceName id={device.id} name={device.hostname} tone="muted" />
+                              </Fragment>
+                            ))}
                           {hostnameSummary.more > 0 &&
                             ` ${t('batch.moreHostnames', { count: hostnameSummary.more })}`}
                         </p>

@@ -333,10 +333,9 @@
       "partnerScopeTooltip": "Diese Ausführung gilt für alle Organisationen unter Ihrem Partnerkonto. Bitten Sie einen vollständigen Partneradministrator, sie abzubrechen, oder stoppen Sie stattdessen einzelne Ausführungen auf Ihren eigenen Geräten.",
       "confirmCancelRunTitle": "Diese Ausführung abbrechen?",
       "confirmCancelRunMessage": "Breeze stoppt jede Skriptausführung, auf die diese Ausführung noch wartet. Bereits laufende Aktionen können abgeschlossen werden, bevor sie gestoppt werden können.",
+      "cancelRunDone": "Ausführung abgebrochen.",
       "uncancellableActions_one": "{{count}} Aktion konnte nicht gestoppt werden und läuft möglicherweise weiterhin eigenständig.",
       "uncancellableActions_other": "{{count}} Aktionen konnten nicht gestoppt werden und laufen möglicherweise weiterhin eigenständig.",
-      "cancelRunSuccess_one": "Abgebrochen — {{count}} Ausführung gestoppt.",
-      "cancelRunSuccess_other": "Abgebrochen — {{count}} Ausführungen gestoppt.",
       "loadMore": "Mehr laden"
     },
     "timestamps": {
@@ -453,6 +452,16 @@
     "deleteDialog": {
       "title": "Auftrag löschen",
       "message": "„{{name}}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden."
+    },
+    "runDialog": {
+      "title": "Auftrag ausführen",
+      "message": "„{{name}}“ jetzt ausführen? Der Auftrag startet sofort.",
+      "confirm": "Jetzt ausführen",
+      "groups": "Gerätegruppen: {{names}}",
+      "filter": "Geräte, auf die der Filter zutrifft",
+      "conditions_one": "Die Geräte, auf die die {{count}} Bedingung zutrifft",
+      "conditions_other": "Die Geräte, auf die die {{count}} Bedingungen zutreffen",
+      "unknownTarget": "Das im Auftrag gespeicherte Ziel"
     },
     "tabs": {
       "ariaLabel": "Auftragstypen",
@@ -669,8 +678,8 @@
       "title": "Genehmigung erforderlich",
       "approve": "Genehmigen",
       "reject": "Ablehnen",
-      "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Genehmigungen“.",
-      "openInApprovals": "In Genehmigungen öffnen"
+      "policyRefused": "Die Genehmigungsrichtlinie Ihrer Organisation verlangt für diese Aktion eine stärkere Verifizierung. Sie wartet weiterhin: Genehmigen Sie sie auf der Seite „Aktionsfreigaben“.",
+      "openInApprovals": "In Aktionsfreigaben öffnen"
     },
     "empty": {
       "title": "Breeze AI",
@@ -1209,8 +1218,6 @@
     },
     "bulk": {
       "changeCategory": "Kategorie ändern",
-      "deleteTitle": "Skripte löschen",
-      "deleteMessage": "Die ausgewählten Skripte ({{formatted}}) löschen? Skripte, die nicht gelöscht werden können, werden übersprungen und anschließend genannt.",
       "categoryTitle": "Kategorie ändern",
       "categoryMessage": "Kategorie der ausgewählten Skripte ({{formatted}}) festlegen.",
       "categoryPlaceholder": "Kategorie wählen oder eingeben",
@@ -1333,9 +1340,6 @@
       "linkForbidden": "Ihnen fehlt die Berechtigung, die dieser Link erfordert."
     },
     "toast": {
-      "deleting": "„{{name}}“ wird gelöscht...",
-      "deleteCancelled": "Skriptlöschung abgebrochen",
-      "deleteTooLate": "Zu spät zum Rückgängigmachen: „{{name}}“ wird bereits gelöscht",
       "deleted": "„{{name}}“ gelöscht"
     },
     "loading": "Skripte werden geladen...",
@@ -1351,10 +1355,20 @@
       "title": "Noch keine Skripte",
       "description": "Erstellen Sie Ihr erstes Skript, um Aufgaben in Ihrer gesamten Flotte zu automatisieren."
     },
-    "deleteDialog": {
-      "title": "Skript löschen",
-      "confirmPrefix": "Sind Sie sicher, dass Sie löschen möchten?",
-      "confirmSuffix": "Diese Aktion kann nicht rückgängig gemacht werden."
+    "deletion": {
+      "title_one": "Skript löschen",
+      "title_other": "{{formatted}} Skripte löschen",
+      "question_one": "„{{name}}“ löschen?",
+      "question_other": "Diese {{formatted}} Skripte löschen?",
+      "consequence_one": "Aufträge und Abläufe, die es verwenden, können es nicht mehr ausführen. Nach der Bestätigung können Sie dies 5 Sekunden lang rückgängig machen.",
+      "consequence_other": "Aufträge und Abläufe, die sie verwenden, können sie nicht mehr ausführen. Nach der Bestätigung können Sie dies 5 Sekunden lang rückgängig machen.",
+      "skipped": "Skripte, die nicht gelöscht werden können, werden übersprungen und anschließend genannt.",
+      "waiting_one": "„{{name}}“ wird gelöscht…",
+      "waiting_other": "{{formatted}} Skripte werden gelöscht…",
+      "undone_one": "„{{name}}“ wurde nicht gelöscht.",
+      "undone_other": "Die {{formatted}} Skripte wurden nicht gelöscht.",
+      "tooLate_one": "Zu spät zum Rückgängigmachen: „{{name}}“ wird bereits gelöscht.",
+      "tooLate_other": "Zu spät zum Rückgängigmachen: Die {{formatted}} Skripte werden bereits gelöscht."
     },
     "library": {
       "target": "Importieren in",
@@ -1499,7 +1513,7 @@
     "noDevices": "Kein für Sie sichtbares Zielgerät.",
     "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
     "deviceUnnamed": "Gerät ohne Namen",
-    "reviewInApprovals": "In Genehmigungen prüfen",
+    "reviewInApprovals": "In Aktionsfreigaben prüfen",
     "status": {
       "proposed": "Wartet auf Prüfung",
       "scan_rejected": "Vom Sicherheitsscan abgelehnt",

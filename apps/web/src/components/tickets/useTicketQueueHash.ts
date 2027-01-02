@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useHashState } from '@/lib/useHashState';
 import { claimSamePageHistory } from '@/lib/samePageHistory';
 import { markHistoryEntry, pushUrl, replaceUrl, URL_CHANGE_EVENT } from '@/lib/replaceUrl';
-import { linkableFilter, unreadableValue } from '../shared/list/listFilterCodec';
+import { encodeListFilter, linkableFilter, unreadableValue } from '../shared/list/listFilterCodec';
 import type { FilterBarState } from '../shared/filter/types';
 import { normalizeTicketFilter } from './ticketFilterQuery';
 import {
@@ -55,10 +55,16 @@ interface Rewind {
 export type TabAccess = Record<'review' | 'archived', boolean | null>;
 export type HashPatch = Partial<QueueHash> & { push?: boolean };
 
-type View = Pick<QueueHash, 'sort' | 'filter' | 'unreadableFilter' | 'search' | 'showMerged'>;
-const viewOf = ({ sort, filter, unreadableFilter, showMerged }: QueueHash, search: string): View => ({ sort, filter, unreadableFilter, search, showMerged });
-const namesView = ({ sort, filter, unreadableFilter, search, showMerged }: View): boolean =>
-  sort !== 'triage' || filter !== null || unreadableFilter !== undefined || search !== '' || showMerged;
+type View = Pick<QueueHash, 'sort' | 'filter' | 'unreadableFilter' | 'search' | 'showMerged' | 'page' | 'pageSize'>;
+/** With a search that is not in the address yet, the page is none of its list. */
+const viewOf = ({ search: searched, sort, filter, unreadableFilter, showMerged, page, pageSize }: QueueHash, search: string): View =>
+  ({ sort, filter, unreadableFilter, search, showMerged, page: search === searched ? page : 1, pageSize });
+const namesView = ({ sort, filter, unreadableFilter, search, showMerged, page, pageSize }: View): boolean =>
+  sort !== 'triage' || filter !== null || unreadableFilter !== undefined || search !== '' || showMerged
+  || page !== DEFAULT_QUEUE_HASH.page || pageSize !== DEFAULT_QUEUE_HASH.pageSize;
+/** Which tickets, in which order: a page number belongs to one of these. */
+const listOf = ({ queue = 'open', siteId, sort, filter, unreadableFilter, search, showMerged }: QueueHash): string =>
+  JSON.stringify([queue, siteId, sort, encodeListFilter(filter), unreadableFilter, search, showMerged]);
 
 export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: string; access: TabAccess }) {
   // One hook for the whole hash so an external change lands atomically (see QueueHash).
@@ -108,11 +114,13 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
   // Forward and a reload find the one that belongs to it.
   const leftBoard = useRef<View | null>(null);
   const written = useRef<QueueHash>(queueHash);
-  const before = useRef({ hash: queueHash, view: viewOf(queueHash, searchText) });
+  const before = useRef({ hash: queueHash, tab, view: viewOf(queueHash, searchText) });
   useIsomorphicLayoutEffect(() => {
     const from = before.current;
-    before.current = { hash: queueHash, view: viewOf(queueHash, searchText) };
+    before.current = { hash: queueHash, tab, view: viewOf(queueHash, searchText) };
     if (from.hash === queueHash || written.current === queueHash) return;
+    // Without its site, or under another tab, the list that going back returns to has other pages.
+    const view = from.hash.siteId === undefined && from.tab === tab ? from.view : { ...from.view, page: 1 };
     const known = entryState();
     if (queueHash.selection === null) leftBoard.current = null;
     // An entry this page has been on before, or whose own address was read again.
@@ -120,12 +128,12 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     else {
       const onlyTicket = !queueHash.queue && queueHash.siteId === undefined && !namesView(viewOf(queueHash, queueHash.search));
       if (!onlyTicket) leftBoard.current = null;
-      else if (namesView(from.view)) leftBoard.current = from.view;
+      else if (namesView(view)) leftBoard.current = view;
       // From one ticket to the next the view of the first stays; a board without one leaves none.
       else if (from.hash.selection === null) leftBoard.current = null;
       markHistoryEntry({ [LEFT_VIEW_MARK]: leftBoard.current });
     }
-  }, [queueHash, searchText]);
+  }, [queueHash, searchText, tab]);
 
   // Going back is not done when `history.go` returns. What is written to the
   // address meanwhile waits here for the entry it is meant for.
@@ -180,10 +188,17 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
       return;
     }
     const now = live.current;
-    const queue = changes.queue ?? (now.tab !== 'open' || now.hash.queue ? now.tab : undefined);
-    const here: QueueHash = { ...now.hash, selection: now.focusKey, search: now.searchText, queue };
+    const here: QueueHash = { ...now.hash, selection: now.focusKey, search: now.searchText, queue: now.tab, action: undefined };
     const next: QueueHash = { ...here, comment: null, ...changes };
-    if (queue) next.queue = queue;
+    // The page in the address is one of the list on screen, not of the one that a
+    // typed search or a change is about to bring.
+    const shown = listOf({ ...now.hash, queue: now.tab });
+    if (listOf(here) !== shown) here.page = 1;
+    if (listOf(next) !== shown && (changes.page === undefined || (changes.search === undefined && here.search !== now.hash.search))) next.page = 1;
+    // A page is never named without its tab: Back to such an entry would show that page of the tab last worked in.
+    const queue = changes.queue ?? (now.tab !== 'open' || now.hash.queue || here.page > 1 || next.page > 1 ? now.tab : undefined);
+    here.queue = queue;
+    next.queue = queue;
     // Another ticket starts at its conversation.
     const sameTicket = next.selection !== null && next.selection === now.focusKey;
     if (!sameTicket) delete next.ticketTab;
@@ -214,6 +229,15 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     whenSettled(() => (push || sameTicket ? toAddress() : onFirstEntry(toAddress)));
   }, [setQueueHash, routeTicketId, whenSettled, onFirstEntry]);
 
+  /** What the link asked for was read: out of the address, so that a reload or a copied link does not ask again. */
+  const actionTaken = useCallback(() => whenSettled(() => {
+    const { action: _taken, ...next } = live.current.hash;
+    live.current = { ...live.current, hash: next };
+    written.current = next;
+    setQueueHash(next);
+    replaceUrl(window.location.pathname + window.location.search + hashFor(next));
+  }), [setQueueHash, whenSettled]);
+
   /** A tab of the open ticket. Each change is a history entry, as on every record: Back undoes it. */
   const setTicketTab = useCallback((next: TicketTab) => {
     if (next === (live.current.hash.ticketTab ?? 'conversation')) return;
@@ -242,7 +266,7 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
   // Open enters it, so the address always names what is on screen.
   useIsomorphicLayoutEffect(() => {
     if (routeFocus !== null || !tabReady) return;
-    const next = canonicalQueueHash(window.location.hash, tab === 'open' ? undefined : tab);
+    const next = canonicalQueueHash(window.location.hash, tab === 'open' && queueHash.page === 1 ? undefined : tab);
     if (next !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + next);
   }, [queueHash, tab, tabReady, routeFocus]);
 
@@ -301,5 +325,5 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     () => ({ filter, setFilter, search: searchText, setSearch, clearFilters, unreadable: unreadableFilter !== undefined, unreadableFilter, listKey }),
     [filter, setFilter, searchText, setSearch, clearFilters, unreadableFilter, listKey],
   );
-  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, setTicketTab, closeTicket, backToBoard, bar };
+  return { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, actionTaken, setTicketTab, closeTicket, backToBoard, bar };
 }

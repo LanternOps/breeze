@@ -2,7 +2,10 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: true } }),
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
 import EscalationPoliciesSection from './EscalationPoliciesSection';
@@ -56,10 +59,11 @@ describe('EscalationPoliciesSection (W05b)', () => {
     fireEvent.click(within(screen.getByTestId('escalation-row-ep-user')).getByTestId('escalation-row-edit'));
     expect(await screen.findByLabelText('Alex')).toBeChecked();
     expect(screen.getByTestId('escalation-step-0-every')).toHaveValue(10);
+    fireEvent.change(screen.getByTestId('escalation-step-0-delay'), { target: { value: '6' } });
     fireEvent.click(screen.getByTestId('escalation-policy-drawer-save'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/alerts/policies/ep-user', expect.objectContaining({ method: 'PUT' })));
     const call = fetchMock.mock.calls.find(([, options]) => options?.method === 'PUT')!;
-    expect(JSON.parse(call[1]!.body as string).steps[0]).toEqual({ delayMinutes: 5, channelIds: [], userIds: ['user-1'], renotify: { everyMinutes: 10, maxTimes: 2 } });
+    expect(JSON.parse(call[1]!.body as string).steps[0]).toEqual({ delayMinutes: 6, channelIds: [], userIds: ['user-1'], renotify: { everyMinutes: 10, maxTimes: 2 } });
   });
   it('save is disabled while a step has no target', async () => {
     renderSection([]);
@@ -128,4 +132,100 @@ it.each([null, { length: 1 }, [null]])('opens malformed legacy steps from the li
   renderSection([{ id: 'legacy', orgId: 'org-1', partnerId: null, name: 'Legacy', steps } as unknown as EscalationPolicy]);
   fireEvent.click(screen.getByTestId('escalation-row-edit'));
   expect(await screen.findByTestId('escalation-legacy-repaired')).toBeInTheDocument();
+});
+
+const named = (id: string, missingChannelSteps?: number[]) => ({ id, orgId: 'org-1', partnerId: null, name: id, missingChannelSteps,
+  steps: [['ch-1'], ['ch-1', 'gone'], ['gone']].map(channelIds => ({ delayMinutes: 5, channelIds })) });
+const markOf = (id: string) => within(screen.getByTestId(`escalation-row-${id}`)).queryByTestId('escalation-deleted-channel');
+
+it('marks in the list the steps that the server names, also of a policy that is inherited', () => {
+  renderSection([named('whole', []), named('one', [2]), named('two', [2, 3]), { id: 'wide', name: 'Wide', stepCount: 4, inherited: true, missingChannelSteps: [4] }]);
+  expect(markOf('whole')).toBeNull();
+  expect(markOf('one')).toHaveTextContent('Deleted channel in step 2');
+  expect(markOf('two')).toHaveTextContent('Deleted channel in steps 2, 3');
+  expect(markOf('wide')).toHaveTextContent('Deleted channel in step 4');
+});
+
+it('marks nothing with a server that does not say it', async () => {
+  fetchMock.mockImplementation(async (url) => (String(url).startsWith('/alerts/channels/') ? json({ error: 'x' }, false, 404) : json({ data: [] })));
+  renderSection([named('older'), { id: 'wide', name: 'Wide', stepCount: 4, inherited: true }]);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/alerts/channels/gone'));
+  expect(markOf('older')).toBeNull();
+  expect(markOf('wide')).toBeNull();
+  fireEvent.click(screen.getByTestId('escalation-row-edit'));
+  expect((await screen.findAllByRole('checkbox', { name: 'Unknown' }))[0]).toBeChecked();
+  expect(screen.queryByText('Deleted channel')).toBeNull();
+});
+
+describe('a policy of the whole partner with a channel that the view of all organizations does not list', () => {
+  const open = async (channel: () => Response, missing: string[] = []) => {
+    const policy = { id: 'wide', orgId: null, partnerId: 'p-1', name: 'Wide', steps: [{ delayMinutes: 5, channelIds: ['ch-1', 'other'] }],
+      missingChannelSteps: missing.length ? [1] : [], missingChannelIds: missing } as EscalationPolicy;
+    fetchMock.mockImplementation(async (url) => (String(url) === '/alerts/channels/other' ? channel() : json({ data: [{ id: 'user-1', name: 'Alex' }] })));
+    render(<EscalationPoliciesSection policies={[policy]} channels={channels} currentOrgId={null} isPartnerScope defaultOwnerScope="partner" onChanged={async () => {}} onUnauthorized={() => {}} />);
+    fireEvent.click(screen.getByTestId('escalation-row-edit'));
+  };
+
+  it('names a channel of an organization', async () => {
+    await open(() => json({ id: 'other', name: 'Contoso NOC', type: 'slack', enabled: true }));
+    expect(await screen.findByRole('checkbox', { name: 'Contoso NOC' })).toBeChecked();
+    expect(markOf('wide')).toBeNull();
+  });
+
+  it.each([404, 500])('a channel that cannot be read (%s) is unknown, not deleted', async (status) => {
+    await open(() => json({ error: 'x' }, false, status));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/alerts/channels/other'));
+    expect(await screen.findByRole('checkbox', { name: 'Unknown' })).toBeChecked();
+    expect(screen.queryByText('Deleted channel')).toBeNull();
+    expect(markOf('wide')).toBeNull();
+  });
+
+  it('calls it deleted when the server names it, and does not ask for it', async () => {
+    await open(() => json({ error: 'x' }, false, 404), ['other']);
+    expect(await screen.findByRole('checkbox', { name: 'Deleted channel' })).toBeChecked();
+    expect(markOf('wide')).toHaveTextContent('Deleted channel in step 1');
+    expect(fetchMock).not.toHaveBeenCalledWith('/alerts/channels/other');
+  });
+});
+
+describe('what a save of a policy sends', () => {
+  const policy = { id: 'ep', orgId: 'org-1', partnerId: null, name: 'On-call', steps: [{ delayMinutes: 5, channelIds: ['ch-1'], userIds: [] }] };
+  const save = async () => {
+    const button = screen.getByTestId('escalation-policy-drawer-save');
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+  };
+  const puts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) => JSON.parse(init!.body as string));
+  const openIt = () => { const done = renderSection([policy]); fireEvent.click(screen.getByTestId('escalation-row-edit')); return done; };
+
+  it('a rename sends the name and leaves the steps alone', async () => {
+    openIt();
+    fireEvent.change(screen.getByTestId('escalation-name'), { target: { value: 'Night shift' } });
+    await save();
+    await waitFor(() => expect(puts()).toEqual([{ name: 'Night shift' }]));
+  });
+
+  it('a changed step sends the steps and leaves the name alone', async () => {
+    openIt();
+    fireEvent.change(screen.getByTestId('escalation-step-0-delay'), { target: { value: '9' } });
+    await save();
+    await waitFor(() => expect(puts()).toEqual([{ steps: [{ delayMinutes: 9, channelIds: ['ch-1'], userIds: [] }] }]));
+  });
+
+  it('a save without a change closes the form and sends nothing', async () => {
+    openIt();
+    await save();
+    await waitFor(() => expect(screen.queryByTestId('escalation-policy-drawer')).toBeNull());
+    expect(puts()).toEqual([]);
+  });
+
+  it('a name that another person changed meanwhile is not sent back with a step', async () => {
+    const props = { channels, currentOrgId: 'org-1', isPartnerScope: true, defaultOwnerScope: 'organization' as const, onChanged: async () => {}, onUnauthorized: () => {} };
+    const { rerender } = render(<EscalationPoliciesSection policies={[policy]} {...props} />);
+    fireEvent.click(screen.getByTestId('escalation-row-edit'));
+    fireEvent.change(screen.getByTestId('escalation-step-0-delay'), { target: { value: '9' } });
+    rerender(<EscalationPoliciesSection policies={[{ ...policy, name: 'Renamed by another' }]} {...props} />);
+    await save();
+    await waitFor(() => expect(puts()).toEqual([{ steps: [{ delayMinutes: 9, channelIds: ['ch-1'], userIds: [] }] }]));
+  });
 });

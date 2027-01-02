@@ -91,7 +91,7 @@ function mockTab({ status, jobs }: { status: Record<string, unknown>; jobs: unkn
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
     if (url === '/backup/status/device-1') return json({ data: { protected: true, ...status } });
-    if (url === '/backup/jobs?deviceId=device-1&limit=20') return json({ data: jobs });
+    if (url === '/backup/jobs?deviceId=device-1&limit=21') return json({ data: jobs });
     if (url === '/backup/snapshots?deviceId=device-1') return json({ data: [] });
     return json({}, false, 404);
   });
@@ -373,7 +373,7 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       fetchMock.mockImplementation(async (input) => {
         const url = String(input);
         if (url === '/backup/status/device-1') return json({ data: { protected: true, lastJob: failedJob } });
-        if (url === '/backup/jobs?deviceId=device-1&limit=20') return json({}, false, 500);
+        if (url === '/backup/jobs?deviceId=device-1&limit=21') return json({}, false, 500);
         if (url === '/backup/snapshots?deviceId=device-1') return json({ data: [] });
         return json({}, false, 404);
       });

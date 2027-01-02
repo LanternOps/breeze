@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MonitorEditor from './MonitorEditor';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
+import { rememberMonitorsList } from './monitorsListAddress';
 
-const user = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> }));
+const user = vi.hoisted(() => ({ id: 'u1', permissions: [] as Array<{ resource: string; action: string }> }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user }),
@@ -37,6 +38,7 @@ const back = () => !document.dispatchEvent(new Event('astro:before-preparation',
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.sessionStorage.clear();
   window.location.hash = '';
   user.permissions = [{ resource: 'alerts', action: 'write' }];
   confirm.mockReset().mockReturnValue(false);
@@ -83,6 +85,60 @@ describe('leaving the monitor editor', () => {
     fireEvent.click(screen.getByTestId('monitor-editor-delete-confirm'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/alerts/monitors'));
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('back to the monitors list as it was', () => {
+  const LIST = '/alerts/monitors#q=disk&page=2';
+  beforeEach(() => rememberMonitorsList('u1', 'org-1', '#q=disk&page=2'));
+  const breadcrumb = () => screen.getByRole('link', { name: 'Monitors' });
+
+  it('the breadcrumb and Cancel open it', async () => {
+    render(<MonitorEditor monitorId="m1" />);
+    expect(await screen.findByTestId('monitor-editor-cancel')).toHaveAttribute('href', LIST);
+    expect(breadcrumb()).toHaveAttribute('href', LIST);
+  });
+
+  it('a new monitor: Cancel and the breadcrumb open it too', () => {
+    render(<MonitorEditor />);
+    expect(screen.getByTestId('monitor-editor-cancel')).toHaveAttribute('href', LIST);
+    expect(breadcrumb()).toHaveAttribute('href', LIST);
+  });
+
+  it('a monitor that could not be read: the breadcrumb opens it', async () => {
+    request.mockImplementation(async () => json({}, 404));
+    render(<MonitorEditor monitorId="m1" />);
+    await screen.findByTestId('monitor-editor-not-found');
+    expect(breadcrumb()).toHaveAttribute('href', LIST);
+  });
+
+  it('Save opens it, without a question', async () => {
+    vi.mocked(navigateTo).mockImplementation(async () => { back(); return 'soft'; });
+    render(<MonitorEditor monitorId="m1" />);
+    await screen.findByTestId('monitor-editor-name');
+    rename('Renamed');
+    fireEvent.click(screen.getByTestId('monitor-editor-save'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(LIST));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('a refused Save stays, with what was typed', async () => {
+    const route = request.getMockImplementation()!;
+    request.mockImplementation((url, init) => (init?.method === 'PATCH' ? Promise.resolve(json({ error: 'no' }, 400)) : route(url, init)));
+    render(<MonitorEditor monitorId="m1" />);
+    await screen.findByTestId('monitor-editor-name');
+    rename('Renamed');
+    fireEvent.click(screen.getByTestId('monitor-editor-save'));
+    await screen.findByTestId('monitor-editor-error');
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Renamed');
+  });
+
+  it('Delete opens it', async () => {
+    render(<MonitorEditor monitorId="m1" />);
+    fireEvent.click(await screen.findByTestId('monitor-editor-delete'));
+    fireEvent.click(screen.getByTestId('monitor-editor-delete-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith(LIST));
   });
 });
 

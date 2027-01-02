@@ -163,7 +163,7 @@ export default function NetworkChangeList({
     },
     ...(mayAcknowledge ? [
       {
-        id: 'ack', label: t('discovery:networkChangesPanel.actions.ack'), surfaces: ['row'], blockedReason: acknowledgeOff,
+        id: 'ack', label: t('discovery:networkChangeDetailModal.actions.acknowledge'), surfaces: ['row'], blockedReason: acknowledgeOff,
         visibleFor: (change) => !change.acknowledged, appliesTo: open, run: withChange(onAcknowledge),
       },
       {

@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { DNS_TABS, providerLabel } from './dnsView';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import ReadFailed from '../shared/ReadFailed';
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
 
@@ -417,7 +418,10 @@ export default function DnsSecurityIntegrationsTab() {
                       </div>
                     )}
                   </td>
-                  <td className="px-4 py-2">{it.totalEventsProcessed ?? 0}</td>
+                  {/* Of all time: the events tab reaches back 90 days at most, so this is no link to it. */}
+                  <td className="px-4 py-2">
+                    {t('dnsSecurityDnsSecurityIntegrationsTab.table.eventsTotal', { total: formatNumber(it.totalEventsProcessed ?? 0) })}
+                  </td>
                   {mayWrite && (
                     <td className="sticky right-0 bg-card px-4 py-2 text-right">
                       <div className="inline-flex items-center gap-1">

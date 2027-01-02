@@ -63,10 +63,11 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 
 /**
- * `/audit-logs` returns flat entries (string `resource`, JSON-string `details`).
- * `/audit-logs/search` returns the full shape (object `resource`, object
- * `details`, no `resourceType`/`changes`). Normalize to the flat shape at the
- * fetch boundary so the viewer has exactly one entry type.
+ * `/audit-logs` and `/audit-logs/search` send the same `user` and `resource`, each
+ * with its id. The list has its `details` as JSON text, with `resourceType` and
+ * `changes` beside them; the search has `details` as an object and neither of the
+ * two. Normalize at the fetch boundary so the viewer has exactly one entry type.
+ * An older server sends the `resource` of the list as its name alone.
  */
 function normalizeAuditEntry(raw: unknown): AuditLogEntry {
   const e = (raw ?? {}) as Record<string, any>;

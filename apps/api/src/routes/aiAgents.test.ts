@@ -5129,6 +5129,9 @@ function distinctChain<T>(rows: T[], onWhere?: (predicate: unknown) => void) {
 }
 
 describe('GET /ai-agents', () => {
+  const LAST_RUN_ID = '5b1f6c1e-3333-4444-8555-666677778888';
+  const LAST_RUN_ORG_ID = '5b1f6c1e-4444-4444-8555-666677778888';
+
   beforeEach(() => {
     listAgentsMock.mockResolvedValue([agentRow({ disabledAt: null })]);
     selectDistinctOnMock.mockReturnValue(distinctChain([]));
@@ -5148,7 +5151,7 @@ describe('GET /ai-agents', () => {
   it('projects the latest run per agent from ONE batched query', async () => {
     selectDistinctOnMock.mockReturnValueOnce(distinctChain([
       {
-        agentId: AGENT_ID, status: 'failed', findingsToReview: 0,
+        id: LAST_RUN_ID, orgId: LAST_RUN_ORG_ID, agentId: AGENT_ID, status: 'failed', findingsToReview: 0,
         queuedAt: new Date('2026-08-30T12:00:00.000Z'),
       },
     ]));
@@ -5159,6 +5162,9 @@ describe('GET /ai-agents', () => {
     const body = await res.json();
     expect(body.data[0]).toMatchObject({
       id: AGENT_ID,
+      // So that a link opens this run, in the organization it belongs to.
+      lastRunId: LAST_RUN_ID,
+      lastRunOrgId: LAST_RUN_ORG_ID,
       lastRunAt: '2026-08-30T12:00:00.000Z',
       lastRunStatus: 'failed',
     });
@@ -5171,6 +5177,8 @@ describe('GET /ai-agents', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
+    expect(body.data[0].lastRunId).toBeNull();
+    expect(body.data[0].lastRunOrgId).toBeNull();
     expect(body.data[0].lastRunAt).toBeNull();
     expect(body.data[0].lastRunStatus).toBeNull();
     expect(body.data[0].lastRunFindingsToReview).toBeNull();

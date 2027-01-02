@@ -21,7 +21,7 @@ const serve = (devicesAudited = 10) => fetchWithAuth.mockResolvedValue({
     data: {
       overallScore: 82, grade: 'B', devicesAudited,
       components: [
-        part('av_health', 95, 'good'), part('firewall', 82, 'warning'), part('encryption', 65, 'critical'), part('password_policy', 95, 'good'),
+        part('av_health', 95, 'good'), part('firewall', 65, 'warning'), part('encryption', 40, 'critical'), part('password_policy', 95, 'good'),
         part('admin_exposure', 95, 'good'), part('open_ports', 95, 'good'), part('os_currency', 95, 'good'), part('patch_compliance', 95, 'good'),
       ],
     },
@@ -35,10 +35,10 @@ describe('ScoreDetailPage', () => {
   it('draws the bar in the colour of the badge beside it', async () => {
     serve();
     render(<ScoreDetailPage />);
-    for (const [name, badge, colour] of [['Antivirus', 'Good', 'emerald'], ['Firewall', 'Warning', 'amber'], ['Encryption', 'Critical', 'red']] as const) {
+    for (const [name, badge, colour] of [['Antivirus', 'Good', 'bg-success'], ['Firewall', 'Needs work', 'bg-warning-strong'], ['Encryption', 'At risk', 'bg-destructive']] as const) {
       const cells = await row(name);
       expect(within(cells).getByText(badge)).toBeInTheDocument();
-      expect(cells.querySelector('[class*="bg-emerald"],[class*="bg-amber"],[class*="bg-red"]')!.className).toContain(`bg-${colour}-`);
+      expect(cells.querySelector('.h-2.w-24 > div')!.classList).toContain(colour);
     }
   });
 

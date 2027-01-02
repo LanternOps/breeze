@@ -2441,6 +2441,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     type="file"
                     accept="image/png,image/jpeg"
                     onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
+                    aria-label={t('quotes.editor.addSection.imageFileLabel')}
                     data-testid="quote-block-image-file"
                     className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
                   />
@@ -2785,6 +2786,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                       accept="image/png,image/jpeg"
                       onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadCoverImage(f); }}
                       disabled={isPending('cover-image')}
+                      aria-label={t('quotes.editor.coverPage.imageLabel')}
                       data-testid="quote-cover-page-image-file"
                       className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-md file:border file:bg-muted file:px-3 file:py-1.5 file:text-xs file:font-medium"
                     />

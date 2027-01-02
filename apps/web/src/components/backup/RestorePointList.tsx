@@ -6,14 +6,18 @@ import { cn } from '@/lib/utils';
 import { ObjectList, type ListColumn } from '../shared/list';
 import { MissingValue } from '../shared/states/MissingValue';
 import { formatBytes } from './backupDashboardHelpers';
+import BackupPageLink from './BackupPageLink';
 import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import SnapshotIntegrityBadge, { snapshotIntegrityTone } from './SnapshotIntegrityBadge';
+import { buildRestoreHash } from './restoreHash';
+import { buildSnapshotHash } from './snapshotAddress';
 import { isIncomplete } from './snapshotCoverage';
 import '../../lib/i18n';
 
 export type RestorePoint = {
   id: string;
   label: string | null;
+  backupType?: string | null;
   createdAt: string;
   coverageKind?: string | null;
   integrityStatus?: string | null;
@@ -26,6 +30,12 @@ export type RestorePoint = {
 };
 
 const COLUMN_IDS = ['label', 'created', 'expires', 'size', 'integrity', 'protection'];
+
+/** What the person may open for a restore point, by the permissions its routes ask for. */
+type Opens = { mayBrowse: boolean; mayRestore: boolean };
+
+/** The Restore tab restores files: a database or an application has its own way back. */
+const restoresFiles = (point: RestorePoint): boolean => point.backupType !== 'database' && point.backupType !== 'application';
 
 function protectionWords(t: TFunction, point: RestorePoint): string[] {
   const words: string[] = [];
@@ -41,12 +51,15 @@ function columnsOf(
   chosenId: string | null,
   onChoose: (id: string) => void,
   timezone: string | null | undefined,
+  { mayBrowse, mayRestore }: Opens,
 ): ListColumn<RestorePoint>[] {
   const time = (iso: string) => formatDateTime(iso, {
     month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
     ...(timezone ? { timeZone: timezone, timeZoneName: 'short' as const } : {}),
   });
   const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) || null : null);
+  // Several restore points of a device can carry one label.
+  const named = (point: RestorePoint) => `${point.label ?? point.id}, ${time(point.createdAt)}`;
   const integrity = (point: RestorePoint) => {
     const tone = snapshotIntegrityTone(point.integrityStatus);
     return tone ? t(/* i18n-dynamic */ `snapshotIntegrityBadge.${tone}`) : null;
@@ -66,6 +79,19 @@ function columnsOf(
           </button>
           {isIncomplete(point) && (
             <div data-testid="restore-point-incomplete" className="text-xs text-warning-ink">{t('seedRestore.partial')}</div>
+          )}
+          {/* In the name cell, which no width and no column choice takes away. */}
+          {mayBrowse && (
+            <div data-testid={`restore-point-links-${point.id}`} className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+              <BackupPageLink hash={buildSnapshotHash(point.id)} label={t('deviceBackupTab.browseFilesOf', { point: named(point) })}>
+                {t('deviceBackupTab.browseFiles')}
+              </BackupPageLink>
+              {mayRestore && restoresFiles(point) && (
+                <BackupPageLink hash={buildRestoreHash(point.id, [])} label={t('deviceBackupTab.restoreOf', { point: named(point) })}>
+                  {t('deviceBackupTab.restore')}
+                </BackupPageLink>
+              )}
+            </div>
           )}
         </>
       ),
@@ -102,14 +128,14 @@ function columnsOf(
 }
 
 /** The restore points of one device; the page shows the chosen one above. */
-export default function RestorePointList({ snapshots, chosenId, onChoose, timezone }: {
+export default function RestorePointList({ snapshots, chosenId, onChoose, timezone, mayBrowse, mayRestore }: {
   snapshots: RestorePoint[];
   chosenId: string | null;
   onChoose: (id: string) => void;
   timezone?: string | null;
-}) {
+} & Opens) {
   const { t } = useTranslation('backup');
-  const columns = useMemo(() => columnsOf(t, chosenId, onChoose, timezone), [t, chosenId, onChoose, timezone]);
+  const columns = useMemo(() => columnsOf(t, chosenId, onChoose, timezone, { mayBrowse, mayRestore }), [t, chosenId, onChoose, timezone, mayBrowse, mayRestore]);
   return (
     <ObjectList<RestorePoint>
       listId="backup-device-restore-points"

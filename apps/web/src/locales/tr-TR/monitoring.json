@@ -50,7 +50,7 @@
       "deleteConfirm": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
       "deleteConfirm_one": "{{formatted}} izleyici silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
       "deleteConfirm_other": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
-      "disableTitle_one": "Bu monitör devre dışı bırakılsın mı?",
+      "disableTitle_one": "{{name}} monitörü devre dışı bırakılsın mı?",
       "disableTitle_other": "{{formatted}} monitör devre dışı bırakılsın mı?",
       "disableMessage": "Devre dışı bırakılan bir monitör yeniden etkinleştirilene kadar uyarı oluşturmaz.",
       "attached_one": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
@@ -66,6 +66,7 @@
     },
     "attachedOne_one": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikanın cihazlarında durur.",
     "attachedOne_other": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur.",
+    "attachedUnknown": "Kaç yapılandırma politikasına bağlı olduğu kontrol edilemedi: uyarıları bunların her birinin cihazlarında durur.",
     "readOnly": "Monitörleri değiştirme izniniz yok.",
     "attachedOne": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur."
   },
@@ -284,8 +285,7 @@
     },
     "load": {
       "notFound": "Bu monitör bulunamadı. Silinmiş olabilir.",
-      "noAccess": "Bu monitöre erişiminiz yok.",
-      "reloadFailed": "Monitör yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
+      "noAccess": "Bu monitöre erişiminiz yok."
     },
     "pickers": {
       "scriptsFailed": "Komut dosyaları yüklenemedi.",
