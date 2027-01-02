@@ -3353,5 +3353,9 @@
     "loadFailed": "Hatırlatma ayarları yüklenemedi",
     "retry": "Yeniden dene",
     "loading": "Ödeme ayarları yükleniyor…"
+  },
+  "draftRemovals": {
+    "stillShown": "Az önce kaldırdığınız öğe bu belgede hâlâ görünüyor.",
+    "showWithout": "Kaldırılan olmadan göster"
   }
 }

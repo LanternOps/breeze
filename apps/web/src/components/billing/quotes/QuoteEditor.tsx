@@ -62,6 +62,7 @@ import { QuoteIntroFields } from './QuoteIntroFields';
 import { UNAUTHORIZED, type LineUpdate, SrSaved, fieldRing, pendingKey, useSavedFlash, useShowInternalMargin } from './quoteEditorShared';
 import { useServerSyncedDraft } from '../shared/useServerSyncedDraft';
 import { useHeldEdits } from '../shared/useHeldEdits';
+import type { SendRemovals } from '../shared/pendingRemovals';
 import { hasText, useShownField, useUnsavedForm, type RefusedField } from '../shared/draftWork';
 import { BAR_CONTROLS, useBarScrollPadding } from '../shared/useBarScrollPadding';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
@@ -160,7 +161,9 @@ interface Props {
    *  (called with null on unmount). QuoteActions invokes it when Send is
    *  clicked during the undo grace window, so the held Send fires as soon as
    *  the DELETE lands instead of waiting out the rest of the window. */
-  onRegisterPendingDeleteFlush?: (flush: (() => void) | null) => void;
+  onRegisterPendingDeleteFlush?: (flush: SendRemovals | null) => void;
+  /** True while the stored quote still has something that was removed here. */
+  onRemovalsWaitingChange?: (waiting: boolean) => void;
   /** Controlled cost/margin visibility: when provided (the workspace renders
    *  the toggle in the pinned header, next to Send), the editor consumes the
    *  value and drops its own toolbar toggle. When absent the editor
@@ -170,7 +173,7 @@ interface Props {
 }
 
 
-export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showInternal: showInternalProp, onToggleInternal }: Props) {
+export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, onRemovalsWaitingChange, showInternal: showInternalProp, onToggleInternal }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -837,6 +840,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // still include the hidden line until the deferred DELETE lands), otherwise
   // the authoritative server values.
   const hasPendingDeletes = pendingDeletedLineIds.size > 0 || pendingDeletedBlockIds.size > 0;
+  useEffect(() => { onRemovalsWaitingChange?.(hasPendingDeletes); }, [hasPendingDeletes, onRemovalsWaitingChange]);
+  useEffect(() => () => onRemovalsWaitingChange?.(false), [onRemovalsWaitingChange]);
   const optimisticTotals = useMemo<QuoteTotals | null>(() => {
     if (Object.keys(lineDrafts).length === 0 && !hasPendingDeletes) return null;
     const merged: QuoteLineForMath[] = lines.map((l) => {
@@ -1912,6 +1917,14 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     });
   }, []);
 
+  // The DELETEs on their way: who waits for the removals waits for these too.
+  const sentDeletes = useRef<Set<Promise<boolean>>>(new Set());
+  const sendDelete = useCallback((request: Promise<boolean>) => {
+    sentDeletes.current.add(request);
+    void request.finally(() => sentDeletes.current.delete(request));
+    return request;
+  }, []);
+
   const flushLineDelete = useCallback(async (lineId: string) => {
     const key = pendingKey.line(lineId);
     const entry = pendingDeleteEntries.current.get(key);
@@ -1919,7 +1932,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     pendingDeleteEntries.current.delete(key);
     entry.clock.finish(); // takes the toast away; its own flush finds no entry
     // One DELETE for the parent row — the server FK-cascades bundle children.
-    const ok = await deleteLine(lineId);
+    const ok = await sendDelete(deleteLine(lineId));
     if (!ok) {
       // Honest failure: the DELETE didn't land (already toasted by the delete
       // path), so the line is actually still there — put it back on screen.
@@ -1931,7 +1944,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     }
     // On success the ids stay hidden until the refetch drops the rows (the
     // retire effect near the top).
-  }, [deleteLine]);
+  }, [deleteLine, sendDelete]);
 
   const startLineDelete = useCallback((line: QuoteLine) => {
     const key = pendingKey.line(line.id);
@@ -1973,11 +1986,11 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     if (!entry) return;
     pendingDeleteEntries.current.delete(key);
     entry.clock.finish();
-    const ok = await removeBlock(blockId);
+    const ok = await sendDelete(removeBlock(blockId));
     if (!ok) {
       setPendingDeletedBlockIds((s) => { const n = new Set(s); n.delete(blockId); return n; });
     }
-  }, [removeBlock]);
+  }, [removeBlock, sendDelete]);
 
   const startBlockDelete = useCallback((block: QuoteBlock) => {
     const key = pendingKey.block(block.id);
@@ -2007,11 +2020,12 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // DELETE) all route through here — the grace window is a UI
   // nicety, never a way for a confirmed deletion to be lost or to outlive the
   // editor.
-  const flushAllPendingDeletes = useCallback(() => {
+  const flushAllPendingDeletes = useCallback<SendRemovals>(async () => {
     for (const e of [...pendingDeleteEntries.current.values()]) {
       if (e.kind === 'line') void flushLineDelete(e.id);
       else void flushBlockDelete(e.id);
     }
+    return (await Promise.all(sentDeletes.current)).every(Boolean);
   }, [flushLineDelete, flushBlockDelete]);
   const flushAllRef = useRef(flushAllPendingDeletes);
   useEffect(() => { flushAllRef.current = flushAllPendingDeletes; }, [flushAllPendingDeletes]);
@@ -2019,13 +2033,13 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     // pagehide (not beforeunload): it also fires on bfcache navigations, and
     // the DELETEs go out with keepalive (see lib/api/quotes) so they survive
     // the page teardown. Unmount gets the same treatment via the cleanup.
-    const onPageHide = () => flushAllRef.current();
+    const onPageHide = () => { void flushAllRef.current(); };
     window.addEventListener('pagehide', onPageHide);
     const unregisterSignOut = registerSignOutPressedHook(onPageHide);
     return () => {
       unregisterSignOut();
       window.removeEventListener('pagehide', onPageHide);
-      flushAllRef.current();
+      void flushAllRef.current();
     };
   }, []);
   useEffect(() => {

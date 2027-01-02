@@ -12,6 +12,7 @@ import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePdfDownload } from './shared/usePdfDownload';
+import { useAfterRemovals, type SendRemovals } from './shared/pendingRemovals';
 import { useTimeChangesQuestion } from './useTimeChangesQuestion';
 import type { SourceChangesAnswer } from './sourceChanges';
 import { refusedLines, RefusedLinesDialog, type RefusedLines } from './RefusedLinesDialog';
@@ -60,10 +61,9 @@ interface Props {
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a
    *  queued Issue must cancel on this signal rather than fire. */
   saveFailureNonce?: number;
-  /** Called when Issue is clicked while savePending — lets the workspace flush
-   *  the editor's deferred deletions (undo grace window) immediately, so the
-   *  held Issue fires as soon as the DELETE lands (mirrors onSendWhilePending). */
-  onIssueWhilePending?: () => void;
+  /** Sends the editor's removals that wait for Undo now. Called when Issue is clicked while
+   *  savePending, so that it goes on as soon as they land, and before a PDF is fetched. */
+  sendRemovals?: SendRemovals;
   /** The page could not be read again. Issuing and sending are held until a read
    *  succeeds: the customer may be another one, and it may have been sent already. */
   stale?: boolean;
@@ -78,18 +78,19 @@ interface Props {
  * the detail view's busy state with the payment mutations and belongs with the
  * issued-lifecycle rail, not the header.
  */
-export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onIssueWhilePending, stale = false }: Props) {
+export default function InvoiceActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, sendRemovals, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const { invoice, lines } = detail;
   const currency = invoice.currencyCode;
 
-  const { download: downloadPdf, downloading } = usePdfDownload({
+  const pdf = usePdfDownload({
     path: `/invoices/${invoice.id}/pdf`,
     filename: `${invoice.invoiceNumber ?? `invoice-${invoice.id}`}.pdf`,
     errorMessage: t('invoiceActions.downloadPdfError'),
   });
+  const { run: downloadPdf, busy: downloading } = useAfterRemovals(pdf.download, sendRemovals);
 
   // Distinct in-flight flag so the Issue buttons can show an unambiguous
   // "Issuing…" label. Without it the disabled-but-still-"Issue" button + a
@@ -558,7 +559,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
             <button
               type="button"
               onClick={() => {
-                if (savePending) { onIssueWhilePending?.(); setQueued({ kind: 'issue', atFailureNonce: saveFailureNonce }); return; }
+                if (savePending) { void sendRemovals?.(); setQueued({ kind: 'issue', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
                 askIssue();
               }}
@@ -593,7 +594,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
             <button
               type="button"
               onClick={() => {
-                if (savePending) { onIssueWhilePending?.(); setQueued({ kind: 'issueSend', atFailureNonce: saveFailureNonce }); return; }
+                if (savePending) { void sendRemovals?.(); setQueued({ kind: 'issueSend', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
                 askIssueSend();
               }}

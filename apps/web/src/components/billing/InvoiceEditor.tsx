@@ -11,6 +11,7 @@ import { formatTime } from '../../lib/dateTimeFormat';
 import { showToast } from '../shared/Toast';
 import { UnsavedBadge, MarginPanel, useShowMargin } from './billingUi';
 import { useSavedFlash, SrSaved, fieldRing, unsavedHintId, UnsavedFieldHint } from './shared/saveCues';
+import type { SendRemovals } from './shared/pendingRemovals';
 import { useServerSyncedDraft } from './shared/useServerSyncedDraft';
 import { useBarScrollPadding } from './shared/useBarScrollPadding';
 import { useHeldEdits } from './shared/useHeldEdits';
@@ -52,7 +53,9 @@ interface Props {
   /** Registers a "flush deferred deletions NOW" hook with the workspace, so a
    *  held Issue fires as soon as the deferred DELETE lands instead of waiting
    *  out the undo grace window (mirrors the quote editor's Send bridge). */
-  onRegisterPendingDeleteFlush?: (flush: (() => void) | null) => void;
+  onRegisterPendingDeleteFlush?: (flush: SendRemovals | null) => void;
+  /** True while the stored invoice, as far as this page has read it, still has a line that was removed here. */
+  onRemovalsWaitingChange?: (waiting: boolean) => void;
   /** Controlled cost/margin visibility from the workspace's header toggle;
    *  standalone mounts (tests) fall back to the shared persisted hook. */
   showMargin?: boolean;
@@ -72,7 +75,7 @@ type AddMode = 'catalog' | 'manual';
  *  filed under a key that disagrees with it. */
 type PendingDelete = { memberIds: string[]; clock: UndoClock };
 
-export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, showMargin }: Props) {
+export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange, onSaveFailure, onRegisterPendingDeleteFlush, onRemovalsWaitingChange, showMargin }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -118,6 +121,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     setPendingDeletedLineIds(trim);
     setFlushedDeletedLineIds(trim);
   }, [serverLines]);
+  const removalsWaiting = pendingDeletedLineIds.size > 0 || flushedDeletedLineIds.size > 0;
+  useEffect(() => { onRemovalsWaitingChange?.(removalsWaiting); }, [removalsWaiting, onRemovalsWaitingChange]);
+  useEffect(() => () => onRemovalsWaitingChange?.(false), [onRemovalsWaitingChange]);
 
   const profit = useMemo(() => computeInvoiceProfit(lines), [lines]);
 
@@ -129,9 +135,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // optimisticTotals pattern). Same function as the coming total below, at the
   // invoice's committed rate, so the figures settle to exactly the next GET.
   const optimisticTotals = useMemo(() => {
-    if (pendingDeletedLineIds.size === 0 && flushedDeletedLineIds.size === 0) return null;
+    if (!removalsWaiting) return null;
     return invoiceTotalsAtRate(lines, invoice.taxRate, currency);
-  }, [pendingDeletedLineIds, flushedDeletedLineIds, lines, invoice.taxRate, currency]);
+  }, [removalsWaiting, lines, invoice.taxRate, currency]);
   const railSubtotal = optimisticTotals?.subtotal ?? invoice.subtotal;
   const railTax = optimisticTotals?.taxTotal ?? invoice.taxTotal;
   const railTotal = optimisticTotals?.total ?? invoice.total;
@@ -504,12 +510,17 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
 
   // flush → fire the real DELETE; on failure the line is honestly restored (it
   // IS still there) on top of the delete path's own error toast.
+  // The DELETEs on their way: who waits for the removals waits for these too.
+  const sentDeletes = useRef<Set<Promise<boolean>>>(new Set());
   const flushLineDelete = useCallback(async (lineId: string): Promise<boolean> => {
     const entry = pendingDeleteEntries.current.get(lineId);
     if (!entry) return true; // undone, or another flush already owns it — not a failure
     pendingDeleteEntries.current.delete(lineId);
     entry.clock.finish(); // takes the toast away; its own flush finds no entry
-    const ok = await deleteLine(lineId);
+    const request = deleteLine(lineId);
+    sentDeletes.current.add(request);
+    const ok = await request;
+    sentDeletes.current.delete(request);
     // Success or failure, the ids leave the PENDING set (they no longer hold
     // Issue): success promotes them to the flushed set so they stay hidden
     // until the refetch drops the rows; failure just unhides them.
@@ -553,25 +564,24 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // unmount and page-hide all route through here — the grace window is a UI
   // nicety, never a way for a confirmed deletion to be lost or to outlive the
   // editor.
-  const flushAllPendingDeletes = useCallback(() => {
+  const flushAllPendingDeletes = useCallback<SendRemovals>(async () => {
+    const underWay = [...sentDeletes.current];
     const ids = [...pendingDeleteEntries.current.keys()];
-    if (ids.length === 0) return;
-    void (async () => {
-      const results = await Promise.all(ids.map((id) => flushLineDelete(id)));
-      const failed = results.filter((ok) => !ok).length;
-      // A PARTIAL flush is the case that silently misleads: the deletions that
-      // landed are permanent (their undo toasts are spent, and deleteLine has no
-      // success toast of its own), the failed one's row is back, and the only
-      // other thing the user sees is a generic "Issue was canceled". Read
-      // together those say "nothing happened", which is wrong in both
-      // directions. An all-or-nothing outcome needs no extra narration.
-      if (failed > 0 && failed < results.length) {
-        showToast({
-          type: 'warning',
-          message: stableT('invoiceEditor.undo.partialFlush', { applied: results.length - failed, failed }),
-        });
-      }
-    })();
+    const results = await Promise.all(ids.map((id) => flushLineDelete(id)));
+    const failed = results.filter((ok) => !ok).length;
+    // A PARTIAL flush is the case that silently misleads: the deletions that
+    // landed are permanent (their undo toasts are spent, and deleteLine has no
+    // success toast of its own), the failed one's row is back, and the only
+    // other thing the user sees is a generic "Issue was canceled". Read
+    // together those say "nothing happened", which is wrong in both
+    // directions. An all-or-nothing outcome needs no extra narration.
+    if (failed > 0 && failed < results.length) {
+      showToast({
+        type: 'warning',
+        message: stableT('invoiceEditor.undo.partialFlush', { applied: results.length - failed, failed }),
+      });
+    }
+    return failed === 0 && (await Promise.all(underWay)).every(Boolean);
   }, [flushLineDelete, stableT]);
   const flushAllRef = useRef(flushAllPendingDeletes);
   useEffect(() => { flushAllRef.current = flushAllPendingDeletes; }, [flushAllPendingDeletes]);
@@ -584,8 +594,8 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
     // - pagehide (not beforeunload: pagehide also fires on bfcache
     //   navigations) is the last resort for hard teardowns; the DELETE goes
     //   out with keepalive so it survives the page being torn down.
-    const onVisibilityHidden = () => { if (document.visibilityState === 'hidden') flushAllRef.current(); };
-    const onPageHide = () => flushAllRef.current();
+    const onVisibilityHidden = () => { if (document.visibilityState === 'hidden') void flushAllRef.current(); };
+    const onPageHide = () => { void flushAllRef.current(); };
     document.addEventListener('visibilitychange', onVisibilityHidden);
     window.addEventListener('pagehide', onPageHide);
     // After the sign-out the server refuses it.
@@ -594,7 +604,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
       unregisterSignOut();
       document.removeEventListener('visibilitychange', onVisibilityHidden);
       window.removeEventListener('pagehide', onPageHide);
-      flushAllRef.current();
+      void flushAllRef.current();
     };
   }, []);
   useEffect(() => {

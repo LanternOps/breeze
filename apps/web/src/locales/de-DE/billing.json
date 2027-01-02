@@ -3353,5 +3353,9 @@
     "loadFailed": "Erinnerungseinstellungen konnten nicht geladen werden",
     "retry": "Erneut versuchen",
     "loading": "Zahlungseinstellungen werden geladen…"
+  },
+  "draftRemovals": {
+    "stillShown": "Was Sie gerade entfernt haben, steht noch in diesem Dokument.",
+    "showWithout": "Ohne das Entfernte anzeigen"
   }
 }

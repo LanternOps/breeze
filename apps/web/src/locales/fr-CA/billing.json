@@ -3353,5 +3353,9 @@
     "loadFailed": "Impossible de charger les paramètres de rappel",
     "retry": "Réessayer",
     "loading": "Chargement des paramètres de paiement…"
+  },
+  "draftRemovals": {
+    "stillShown": "Ce que vous venez de retirer figure encore dans ce document.",
+    "showWithout": "Afficher sans l’élément retiré"
   }
 }

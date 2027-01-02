@@ -3353,5 +3353,9 @@
     "loadFailed": "Impossibile caricare le impostazioni dei promemoria",
     "retry": "Riprova",
     "loading": "Caricamento delle impostazioni di pagamento…"
+  },
+  "draftRemovals": {
+    "stillShown": "Ciò che hai appena rimosso è ancora presente in questo documento.",
+    "showWithout": "Mostra senza l’elemento rimosso"
   }
 }

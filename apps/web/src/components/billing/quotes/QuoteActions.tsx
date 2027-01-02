@@ -23,6 +23,7 @@ import { useShowMargin } from '../billingUi';
 import { useReviseQuote, isRevisable } from './useReviseQuote';
 import { computeQuoteProfit, isUnorderableProductLine, type QuoteProfit } from '@breeze/shared';
 import { useQuotePdfDownload } from './useQuoteImage';
+import { useAfterRemovals, type SendRemovals } from '../shared/pendingRemovals';
 import { type Quote, type QuoteDetail as QuoteDetailData, formatMoney } from './quoteTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -240,10 +241,9 @@ interface Props {
    *  produce "quiescence" (restored rows / cleared in-flight keys), so a queued
    *  Send must cancel on this rather than open a composer for a stale total. */
   saveFailureNonce?: number;
-  /** Called when Send is clicked while savePending — lets the workspace flush
-   *  deferred work immediately (the editor's undo-grace deletions) so the held
-   *  Send opens as soon as those land instead of waiting out a grace window. */
-  onSendWhilePending?: () => void;
+  /** Sends the editor's removals that wait for Undo now. Called when Send is clicked while
+   *  savePending, so that it opens as soon as they land, and before a PDF is fetched. */
+  sendRemovals?: SendRemovals;
   /** The page could not be read again. Issuing and sending are held until a read
    *  succeeds: the customer may be another one, and it may have been sent already. */
   stale?: boolean;
@@ -255,7 +255,7 @@ interface Props {
  * Detail rail and the workspace header can't drift in behavior or copy; the
  * data-testids are stable across both variants.
  */
-export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, onSendWhilePending, stale = false }: Props) {
+export default function QuoteActions({ detail, onChanged, onDocumentDone, variant, savePending = false, unsavedFieldLabel = null, onShowUnsaved, saveFailureNonce = 0, sendRemovals, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -264,7 +264,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const recipients = useMemo(() => detail.recipients ?? [], [detail.recipients]);
   const currency = quote.currencyCode;
 
-  const { busy, downloadPdf } = useQuotePdfDownload(quote);
+  const pdf = useQuotePdfDownload(quote);
+  const { run: downloadPdf, busy } = useAfterRemovals(pdf.downloadPdf, sendRemovals);
   const [sending, setSending] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   // The same composer serves both the first send and a re-send. `resendMode`
@@ -1079,7 +1080,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               // the composer to open the moment the editor goes quiescent —
               // one click to the money moment, never a dead one. Deferred
               // deletions (undo grace window) flush now for the same reason.
-              if (savePending) { onSendWhilePending?.(); setQueued({ atFailureNonce: saveFailureNonce }); return; }
+              if (savePending) { void sendRemovals?.(); setQueued({ atFailureNonce: saveFailureNonce }); return; }
               // A field that already failed to save will never go quiet on its
               // own — say which one instead of parking the click forever.
               if (unsavedFieldLabel) { refuseForUnsaved(); return; }

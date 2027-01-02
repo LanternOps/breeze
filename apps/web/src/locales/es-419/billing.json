@@ -3353,5 +3353,9 @@
     "loadFailed": "No se pudo cargar la configuración de recordatorios",
     "retry": "Reintentar",
     "loading": "Cargando configuración de pagos…"
+  },
+  "draftRemovals": {
+    "stillShown": "Lo que acaba de quitar todavía aparece en este documento.",
+    "showWithout": "Mostrar sin lo quitado"
   }
 }

@@ -3353,5 +3353,9 @@
     "loadFailed": "Could not load reminder settings",
     "retry": "Retry",
     "loading": "Loading payment settings…"
+  },
+  "draftRemovals": {
+    "stillShown": "What you just removed is still shown in this document.",
+    "showWithout": "Show it without"
   }
 }

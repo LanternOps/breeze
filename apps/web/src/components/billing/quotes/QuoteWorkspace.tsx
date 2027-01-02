@@ -20,6 +20,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { UnsavedDraft, type DraftState } from '../shared/draftWork';
 import { useStaleRead } from '../shared/useStaleRead';
+import type { SendRemovals } from '../shared/pendingRemovals';
 import { useHashState } from '@/lib/useHashState';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 
@@ -79,13 +80,12 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
   // calls it when Send is clicked while edits are pending — so a held Send
   // fires as soon as the deferred DELETE lands instead of waiting out the
   // remainder of the undo window.
-  const pendingDeleteFlushRef = useRef<(() => void) | null>(null);
-  const registerPendingDeleteFlush = useCallback((flush: (() => void) | null) => {
+  const pendingDeleteFlushRef = useRef<SendRemovals | null>(null);
+  const registerPendingDeleteFlush = useCallback((flush: SendRemovals | null) => {
     pendingDeleteFlushRef.current = flush;
   }, []);
-  const flushEditorPendingDeletes = useCallback(() => {
-    pendingDeleteFlushRef.current?.();
-  }, []);
+  const flushEditorPendingDeletes = useCallback<SendRemovals>(async () => (await pendingDeleteFlushRef.current?.()) ?? true, []);
+  const [removalsWaiting, setRemovalsWaiting] = useState(false);
 
   // Monotonic request/apply sequence. Quiet reloads overlap routinely — a slow
   // multi-megabyte image upload finishes while an earlier edit's refetch is
@@ -152,6 +152,12 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
   }, [fetchDetail]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // A removal that goes through reads the page again by itself. Where that read had failed
+  // before, nothing is left to send, and this is the read.
+  const showWithoutRemoved = async () => {
+    if (await flushEditorPendingDeletes() && stale) await retryReload();
+  };
 
   const isDraft = detail?.quote.status === 'draft';
   // The header's title field and customer switcher; PATCH /quotes/:id asks for the same.
@@ -245,7 +251,7 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
                   <MarginToggle show={showInternal} onToggle={toggleShowInternal} testId="quote-editor-toggle-internal" size="md" />
                 )}
                 <WispTalkButton kind="quote" id={quote.id} orgId={quote.orgId} label={quote.quoteNumber ?? (quote.title?.trim() || t('quotes.workspace.draftTitle'))} />
-                <QuoteActions detail={d} onChanged={reload} onDocumentDone={draft.documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={draft.refused?.name ?? null} onShowUnsaved={showRefused} saveFailureNonce={saveFailureNonce} onSendWhilePending={flushEditorPendingDeletes} stale={stale !== null} />
+                <QuoteActions detail={d} onChanged={reload} onDocumentDone={draft.documentDone} variant="header" savePending={editorSavePending || titleSavePending || customerSavePending || readingSaved} unsavedFieldLabel={draft.refused?.name ?? null} onShowUnsaved={showRefused} saveFailureNonce={saveFailureNonce} sendRemovals={flushEditorPendingDeletes} stale={stale !== null} />
               </>
             ),
           };
@@ -267,9 +273,9 @@ function QuoteRecord({ id, draft }: Props & { draft: DraftState }) {
               {/* `reloadSaved` is passed unwrapped so the editor can await it and learn
                   whether the canvas actually caught up — see QuoteEditorProps.onChanged. */}
               {value === 'editor' && (
-                <QuoteEditor detail={d} onChanged={reloadSaved} onPendingEditsChange={setEditorSavePending} onSaveFailure={reportSaveFailure} onRegisterPendingDeleteFlush={registerPendingDeleteFlush} showInternal={showInternal} onToggleInternal={toggleShowInternal} />
+                <QuoteEditor detail={d} onChanged={reloadSaved} onPendingEditsChange={setEditorSavePending} onSaveFailure={reportSaveFailure} onRegisterPendingDeleteFlush={registerPendingDeleteFlush} onRemovalsWaitingChange={setRemovalsWaiting} showInternal={showInternal} onToggleInternal={toggleShowInternal} />
               )}
-              {value === 'preview' && <QuoteDocumentPreview detail={d} />}
+              {value === 'preview' && <QuoteDocumentPreview detail={d} removalsWaiting={removalsWaiting} sendRemovals={flushEditorPendingDeletes} onShowWithoutRemoved={showWithoutRemoved} />}
               {value === 'detail' && <QuoteDetail detail={d} onChanged={reloadAfterChange} actionsInHeader />}
             </>
           ),
