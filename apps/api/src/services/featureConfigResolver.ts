@@ -474,10 +474,10 @@ function auditRefusedAutomationGroups(
  * exactly as a scheduled run of that group assignment judges it
  * (`resolveDeviceIdsForAssignment`). A refused group's assignment is not a
  * candidate, so the next-ranked candidate wins; each refused group that held a
- * candidate is audited. The event fan-out, the schedule path's per-device
- * winner check and policy workflows all choose through here, so they agree on
- * the winner. `options.scan` shares the whole-group reads across the devices
- * of one pass.
+ * candidate is audited. The event fan-out and policy workflows choose through
+ * here; the schedule path chooses for its devices together, with the same
+ * winner ({@link resolveAutomationsForDevicesWithPolicy}). `options.scan` shares
+ * the whole-group reads across the devices of one pass.
  */
 export async function resolveAutomationAssignmentForDevice(
   deviceId: string, executor: DbExecutor = db, options: { scan?: ExecutionTargetScan } = {},
@@ -2472,14 +2472,40 @@ export async function resolveVulnerabilityEnabledForDevice(deviceId: string): Pr
     .orderBy(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt
+      configPolicyAssignments.createdAt,
+      configPolicyAssignments.id
     );
 
   if (rows.length === 0) return false;
 
   const winner = sortByHierarchy(rows)[0]!;
-  const settings = winner.inlineSettings as { enabled?: unknown } | null;
-  return settings?.enabled === true;
+  return vulnerabilityEnabled(winner.inlineSettings);
+}
+
+function vulnerabilityEnabled(inlineSettings: unknown): boolean {
+  return (inlineSettings as { enabled?: unknown } | null)?.enabled === true;
+}
+
+/**
+ * The given devices whose winning `vulnerability` link is enabled: the answer
+ * of {@link resolveVulnerabilityEnabledForDevice} for many devices, in two
+ * statements per 500. vulnerabilityPolicyWinners.integration.test.ts pins the
+ * two against each other on real Postgres.
+ */
+async function vulnerabilityEnabledDeviceIds(deviceIds: readonly string[]): Promise<string[]> {
+  const enabledIds: string[] = [];
+  for (const [deviceId, set] of await loadDevicePolicySets(deviceIds, ['vulnerability'])) {
+    const [winner] = sortByHierarchy(
+      candidatesWithLink(set, 'vulnerability', SECURITY_SCAN_APPLICABILITY).map(({ candidate, link }) => ({
+        assignmentLevel: candidate.level,
+        assignmentPriority: candidate.priority,
+        assignmentCreatedAt: candidate.assignmentCreatedAt,
+        inlineSettings: link.inlineSettings,
+      })),
+    );
+    if (winner && vulnerabilityEnabled(winner.inlineSettings)) enabledIds.push(deviceId);
+  }
+  return enabledIds;
 }
 
 /**
@@ -2566,23 +2592,8 @@ export async function resolveAllVulnerabilityEnabledDevices(): Promise<Map<strin
 
   if (candidateDeviceIds.size === 0) return new Map();
 
-  // 3. Verify each candidate (closest-wins) — batched to bound parallel queries.
-  const candidates = [...candidateDeviceIds];
-  const enabledIds: string[] = [];
-  const BATCH_SIZE = 50;
-  for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
-    const batch = candidates.slice(i, i + BATCH_SIZE);
-    const results = await Promise.all(
-      batch.map(async (deviceId) => ({
-        deviceId,
-        enabled: await resolveVulnerabilityEnabledForDevice(deviceId),
-      }))
-    );
-    for (const { deviceId, enabled } of results) {
-      if (enabled) enabledIds.push(deviceId);
-    }
-  }
-
+  // 3. Verify each candidate (closest-wins).
+  const enabledIds = await vulnerabilityEnabledDeviceIds([...candidateDeviceIds]);
   if (enabledIds.length === 0) return new Map();
 
   // 4. Group enabled devices by org.
@@ -3923,7 +3934,7 @@ export async function resolveSecurityScanPolicyForDevice(
   return { settings: parseSecurityScanSettings(winner.inlineSettings), featureLinkId: winner.featureLinkId };
 }
 
-/** security's own rules on a loaded set: `buildTargetConditions`, `policyOwnershipCondition` and the role / OS filter. */
+/** security's and vulnerability's own rules on a loaded set: `buildTargetConditions`, `policyOwnershipCondition` and the role / OS filter. */
 const SECURITY_SCAN_APPLICABILITY: ApplicabilityRule = {
   ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
 };

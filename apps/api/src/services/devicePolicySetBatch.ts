@@ -12,9 +12,9 @@
  *
  * For features whose settings are the link itself or are read elsewhere
  * (`monitors`: the attachments; `automation`: its rows; `pam`, `security`,
- * `system_protection`: the inline settings), and for `time_sync`, whose settings table is joined only
- * when it is asked for. A feature that needs another settings table is not in
- * the type.
+ * `system_protection`, `vulnerability`: the inline settings), and for
+ * `time_sync`, whose settings table is joined only when it is asked for. A
+ * feature that needs another settings table is not in the type.
  *
  * Runs in the caller's context (RLS applies). For ONE tick: nothing here is
  * kept, so a policy or membership change is seen by the next tick.
@@ -31,7 +31,7 @@ import {
   type PolicySetRow,
 } from './devicePolicySet';
 
-export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'automation' | 'monitors' | 'pam' | 'security' | 'system_protection' | 'time_sync'>;
+export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'automation' | 'monitors' | 'pam' | 'security' | 'system_protection' | 'time_sync' | 'vulnerability'>;
 
 export const POLICY_SET_BATCH_SIZE = 500;
 

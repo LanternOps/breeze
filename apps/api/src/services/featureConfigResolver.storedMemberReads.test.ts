@@ -18,7 +18,6 @@ vi.mock('../db', () => ({
 
 vi.mock('./executionGroupMembers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./executionGroupMembers')>()),
-  storedGroupIdsForDevice: vi.fn(async () => []),
   storedGroupIdsForDevices: vi.fn(async (ids: readonly string[]) => new Map(ids.map((id) => [id, []]))),
   storedDeviceIdsForGroups: vi.fn(async (ids: readonly string[]) => new Map(ids.map((id) => [id, []]))),
 }));
@@ -27,7 +26,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { configPolicyAssignments, configPolicyEffectiveFeatureLinks, devices } from '../db/schema';
-import { storedDeviceIdsForGroups, storedGroupIdsForDevice, storedGroupIdsForDevices } from './executionGroupMembers';
+import { storedDeviceIdsForGroups, storedGroupIdsForDevices } from './executionGroupMembers';
 import {
   resolveAllVulnerabilityEnabledDevices,
   resolveAssignmentDeviceIdsForProtection,
@@ -55,7 +54,7 @@ beforeEach(() => {
     const chain: any = {};
     const result = () => Promise.resolve(rowsFor(table, columns, params));
     chain.from = vi.fn((t: unknown) => { table = t; return chain; });
-    for (const method of ['innerJoin', 'leftJoin', 'orderBy', 'groupBy']) chain[method] = vi.fn(() => chain);
+    for (const method of ['innerJoin', 'leftJoin', 'orderBy', 'groupBy', '$dynamic']) chain[method] = vi.fn(() => chain);
     chain.where = vi.fn((condition: SQL) => {
       params = condition ? dialect.sqlToQuery(condition).params : [];
       return chain;
@@ -115,18 +114,23 @@ describe('resolveAssignmentDeviceIdsForProtection', () => {
 describe('resolveAllVulnerabilityEnabledDevices', () => {
   it('takes a device_group assignment\'s candidates from the shared reader', async () => {
     vi.mocked(storedDeviceIdsForGroups).mockResolvedValue(new Map([[GROUP_1, [DEVICE_1, DEVICE_2]]]));
-    vi.mocked(storedGroupIdsForDevice).mockResolvedValue([GROUP_1]);
     rowsFor = (table, columns, params) => {
       if (table === configPolicyEffectiveFeatureLinks) return [{ configPolicyId: POLICY }];
       if (table === configPolicyAssignments && 'inlineSettings' in columns) {
         return [{
-          inlineSettings: { enabled: true }, assignmentLevel: 'device_group', assignmentPriority: 0,
-          assignmentCreatedAt: new Date('2026-01-01T00:00:00Z'),
+          assignmentId: 'as-1', level: 'device_group', targetId: GROUP_1, priority: 0,
+          roleFilter: null, osFilter: null, assignmentCreatedAt: new Date('2026-01-01T00:00:00Z'),
+          policyId: POLICY, policyName: 'Vulnerability', policyOrgId: ORG_A, policyPartnerId: null, parentPolicyId: null,
+          linkId: 'link-1', featureType: 'vulnerability', featurePolicyId: null, inlineSettings: { enabled: true },
+          sourcePolicyId: null, linkUpdatedAt: new Date('2026-01-01T00:00:00Z'),
         }];
       }
       if (table === configPolicyAssignments) return [{ level: 'device_group', targetId: GROUP_1 }];
       if (table === devices && 'deviceRole' in columns) {
-        return [{ id: params[0], orgId: ORG_A, siteId: SITE_1, deviceRole: 'workstation', osType: 'windows' }];
+        return [DEVICE_1, DEVICE_2].map((deviceId) => ({
+          deviceId, orgId: ORG_A, siteId: SITE_1, deviceRole: 'workstation', osType: 'windows',
+          orgPartnerId: PARTNER, orgType: 'customer', groupIds: [GROUP_1], admittedGroupIds: [],
+        }));
       }
       if (table === devices) {
         return params.flat().filter((id) => id === DEVICE_1 || id === DEVICE_2).map((id) => ({ id, orgId: ORG_A }));
