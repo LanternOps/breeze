@@ -887,4 +887,10 @@ describe('OccurrenceDrawer: where the keyboard goes on', () => {
     await screen.findByTestId('occurrence-deliver-oc-2');
     expect(close).toHaveFocus();
   });
+
+  it('says "Due" of each occurrence, not "Next due"', async () => {
+    await open([{ ...second, status: 'delivered' }]);
+    expect(screen.getByTestId('occurrence-row-oc-2')).toHaveTextContent(/Due: /);
+    expect(screen.getByTestId('occurrence-row-oc-2')).not.toHaveTextContent('Next due');
+  });
 });

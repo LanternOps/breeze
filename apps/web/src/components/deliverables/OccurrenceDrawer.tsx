@@ -404,7 +404,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                         {formatDate(occ.periodStart)} – {formatDate(occ.periodEnd)}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {t('table.nextDue')}: {formatDate(occ.dueAt)}
+                        {t('drawer.due')}: {formatDate(occ.dueAt)}
                         {rescheduled && (
                           <span className="ml-1">({t('drawer.rescheduledFrom', { date: formatDate(occ.originalDueAt) })})</span>
                         )}
