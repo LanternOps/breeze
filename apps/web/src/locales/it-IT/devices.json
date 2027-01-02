@@ -3859,7 +3859,7 @@
       "readOnly": "Puoi visualizzare queste impostazioni. Per modificarle serve l’autorizzazione a modificare i dispositivi.",
       "navLabel": "Sezioni delle impostazioni della risorsa",
       "unsavedChanges": "Modifiche non salvate",
-      "discardMessage": "I dati inseriti in questa sezione non sono stati salvati. Se continua, andranno persi.",
+      "discardMessage": "I dati inseriti in questa sezione non sono stati salvati. Se continui, andranno persi.",
       "refreshFailed": "Salvato, ma non è stato possibile aggiornare la pagina. Ricaricala per vedere la modifica.",
       "sections": {
         "identity": "Identità",
