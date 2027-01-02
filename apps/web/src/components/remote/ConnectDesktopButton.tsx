@@ -450,12 +450,21 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     let vncPollCount = 0;
     const vncMaxPolls = 5;
 
+    // The button went to another device: this wait, its card and its failure belong to the earlier one.
+    const leftDevice = () => {
+      if (deviceIdRef.current === deviceId) return false;
+      setStatus((cur) => cur === 'launching' ? 'idle' : cur);
+      return true;
+    };
+
     const pollVnc = async () => {
+      if (leftDevice()) return;
       vncPollCount++;
       try {
         const res = await fetchWithAuth(`/tunnels/${tunnel.id}`);
         if (res.ok) {
           const data = await res.json();
+          if (leftDevice()) return;
           if (data.status === 'active') {
             setStatus((cur) => cur === 'launching' || cur === 'fallback' ? 'idle' : cur);
             onConnectedRef.current?.();
@@ -468,6 +477,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           }
         }
       } catch { /* network error — keep polling */ }
+      if (leftDevice()) return;
 
       if (vncPollCount >= vncMaxPolls) {
         // Viewer didn't pick it up in time — show the fallback card so the
