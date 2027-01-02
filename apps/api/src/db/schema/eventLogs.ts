@@ -11,7 +11,6 @@ import {
   boolean,
   integer
 } from 'drizzle-orm/pg-core';
-import { sql } from 'drizzle-orm';
 import { devices } from './devices';
 import { organizations } from './orgs';
 import { users } from './users';
@@ -44,9 +43,6 @@ export const deviceEventLogs = pgTable('device_event_logs', {
   // Log forwarding reads in the order the events were stored (2027-03-03-100700, built CONCURRENTLY).
   orgCreatedIdx: index('device_event_logs_org_created_idx').on(table.orgId, table.createdAt),
   categoryLevelIdx: index('device_event_logs_cat_level_idx').on(table.category, table.level),
-  searchVectorIdx: index('device_event_logs_search_vector_idx').using('gin', sql`search_vector`),
-  messageTrgmIdx: index('device_event_logs_message_trgm_idx').using('gin', sql`message gin_trgm_ops`),
-  sourceTrgmIdx: index('device_event_logs_source_trgm_idx').using('gin', sql`source gin_trgm_ops`),
   deviceSourceEventIdx: uniqueIndex('device_event_logs_dedup_idx').on(table.deviceId, table.source, table.eventId),
 }));
 
