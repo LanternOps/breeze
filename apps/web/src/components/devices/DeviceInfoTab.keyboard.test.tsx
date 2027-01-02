@@ -108,6 +108,32 @@ describe('the fields of the Details tab with the keyboard', () => {
       await waitFor(() => expect(button(pencil)).toHaveFocus());
     });
 
+  // The function of the device has an editor of its own (DeviceFunctionField).
+  const ESCAPED = EDITORS.filter(([pencil]) => pencil !== 'Change function');
+  it.each(ESCAPED)('Escape in the field of "%s" closes it and goes back to the pencil', async (pencil) => {
+    const user = await ready();
+    button(pencil).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('button', { name: pencil })).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(button(pencil)).toHaveFocus());
+    expect(patches()).toHaveLength(0);
+  });
+
+  it.each([['Edit: Asset owner', 'Save: Asset owner'], ['Change role', 'Save: Role']])(
+    'Escape does not close the field of "%s" while it is saved', async (pencil, save) => {
+      let answer!: (r: Response) => void;
+      patch = () => new Promise((resolve) => { answer = resolve; });
+      const user = await ready();
+      button(pencil).focus();
+      await user.keyboard('{Enter}');
+      button(save).focus();
+      await user.keyboard('{Enter}{Escape}');
+      expect(button(save)).toHaveFocus();
+      await act(async () => answer(json({ success: true })));
+      await waitFor(() => expect(button(pencil)).toHaveFocus());
+    });
+
   it('a refused save keeps the focus on Save, and only the toast is an alert', async () => {
     patch = async () => json({ error: 'Too long' }, 400);
     const user = await ready();

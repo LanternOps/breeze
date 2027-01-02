@@ -1144,7 +1144,13 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                 t("deviceInfoTab.role")
               )}
             </dt>
-            <dd data-focus-row="role" className="text-sm font-medium text-right flex items-center gap-2">
+            <dd
+              data-focus-row="role"
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && editingRole && !savingRole) setEditingRole(false);
+              }}
+              className="text-sm font-medium text-right flex items-center gap-2"
+            >
               {editingRole ? (
                 <>
                   <select
@@ -1746,7 +1752,13 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                       </span>
                     )}
                   </dt>
-                  <dd data-focus-row={def.fieldKey} className="ml-auto min-w-0 text-sm font-medium text-right flex items-center gap-2">
+                  <dd
+                    data-focus-row={def.fieldKey}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && isEditing && savingField !== def.fieldKey) setEditingField(null);
+                    }}
+                    className="ml-auto min-w-0 text-sm font-medium text-right flex items-center gap-2"
+                  >
                     {isEditing ? (
                       <>
                         <div className="w-48">{renderFieldEditor(def)}</div>
