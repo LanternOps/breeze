@@ -13207,6 +13207,8 @@
       "Creating an Invoice",
       "Where the currency comes from",
       "Assembling across currencies",
+      "Work that is left out",
+      "Work that is on a draft already",
       "Adding Line Items",
       "AI usage lines",
       "Time-entry line quantities",
@@ -13243,7 +13245,7 @@
       {
         "heading": "Creating an Invoice",
         "anchor": "creating-an-invoice",
-        "text": "1. Go to **Service & Billing → Invoices** and click **New invoice**.\n2. Choose **Assemble from work** to pull in tracked time and parts, or **Blank invoice** to start empty.\n3. Select the **Organization** the invoice is for, and a **Site** if it has more than one.\n4. When assembling from work, set the **From** and **To** dates (the last 30 days by default) and choose the draft's **Currency**. **Organization default** uses the currency the organization bills in today; pick an explicit currency only when you need to bill work that was priced in a currency the organization no longer uses.\n5. Click **Assemble**, or **Create draft** for a blank invoice. The invoice opens as a **draft** for editing."
+        "text": "1. Go to **Service & Billing → Invoices** and click **New invoice**.\n2. Choose **Assemble from work** to pull in tracked time and parts, or **Blank invoice** to start empty.\n3. Select the **Organization** the invoice is for, and the **Site on the invoice** if it has any. The site is stored with the invoice; it does not choose the work. An invoice assembled from work takes the work of all sites.\n4. When assembling from work, set the **From** and **To** dates (the last 30 days by default) and choose the draft's **Currency**. **Organization default** uses the currency the organization bills in today; pick an explicit currency only when you need to bill work that was priced in a currency the organization no longer uses.\n5. Click **Assemble**, or **Create draft** for a blank invoice. The invoice opens as a **draft** for editing."
       },
       {
         "heading": "Where the currency comes from",
@@ -13253,7 +13255,17 @@
       {
         "heading": "Assembling across currencies",
         "anchor": "assembling-across-currencies",
-        "text": "Tracked time and parts keep the currency they were priced in when they were logged. Assembling only pulls in work whose currency matches the draft's currency; nothing is ever converted. If some unbilled work in the range is priced in another currency, the draft is still created and a notice tells you how many items were left out and in which currency -- assemble a separate draft in that currency to bill them. If *all* the unbilled work is in another currency, nothing is assembled and the dialog offers an **Assemble in …** button for each currency found (with the item count and total); clicking it creates a draft in that currency containing exactly those items. The same **Assemble in** shortcut appears on a ticket's **Create invoice** action when its unbilled work is in a different currency than the organization now bills in.\n\nTime entries without an hourly rate are never billed at zero. They stay off the draft, and Breeze lists them with a link to set the rate. Afterwards, delete the draft and assemble again, or issue it and assemble the rest as a second invoice.\n\nOnce an invoice is issued, the time entries and parts it billed are locked: their hours, rates, quantities, and prices can no longer be edited (descriptions and notes still can). Void and reissue the invoice if an amount needs to change."
+        "text": "Tracked time and parts keep the currency they were priced in when they were logged. Assembling only pulls in work whose currency matches the draft's currency; nothing is ever converted. If some unbilled work in the range is priced in another currency, the draft is still created and a notice tells you how many items were left out and in which currency -- assemble a separate draft in that currency to bill them. If *all* the unbilled work is in another currency, nothing is assembled and the dialog offers an **Assemble in …** button for each currency found (with the item count and total); clicking it creates a draft in that currency containing exactly those items. The same **Assemble in** shortcut appears on a ticket's **Create invoice** action when its unbilled work is in a different currency than the organization now bills in.\n\nTime entries without an hourly rate are never billed at zero. They stay off the draft, and Breeze lists them with a link to set the rate. Afterwards, delete the draft and assemble again, or issue it and assemble the rest as a second invoice."
+      },
+      {
+        "heading": "Work that is left out",
+        "anchor": "work-that-is-left-out",
+        "text": "After assembling, Breeze counts the time entries that are not on the draft, and names those you may open:\n\n- **Older than the chosen period**: unbilled entries from before the **From** date that are not on a draft either. Assemble an invoice for their dates to bill them.\n- **Waiting for the customer's approval**: they can be billed once the customer has approved them.\n- **Timer still running**: they can be billed once the timer is stopped.\n\nNothing of this is billed or changed by the message. Entries that you may not open are only counted. **Create invoice** on a ticket shows the waiting and running entries of that ticket in the same way."
+      },
+      {
+        "heading": "Work that is on a draft already",
+        "anchor": "work-that-is-on-a-draft-already",
+        "text": "Work can be on more than one draft until one of them is issued. When you assemble work that is on a draft already, Breeze asks first: **Open the draft** takes you to it, and **Make another one** creates a second draft. Of the drafts with the same work only one can be issued. When only part of the work is on a draft, the question says how many items that are; the others are not billed by issuing that draft. If somebody else creates a draft while the question is open, Breeze asks again.\n\nA ticket names the drafts and invoices that hold its work, above **Create invoice**, for everybody who may read invoices and create one.\n\nOnce an invoice is issued, the time entries and parts it billed are locked: their hours, rates, quantities, and prices can no longer be edited (descriptions and notes still can). Void and reissue the invoice if an amount needs to change."
       },
       {
         "heading": "Adding Line Items",
@@ -13318,7 +13330,7 @@
       {
         "heading": "Bulk Actions",
         "anchor": "bulk-actions",
-        "text": "Select invoices using the checkboxes in the invoice list to reveal a bulk action bar. Invoices stay selected while you move between pages, up to 50 at a time, and the question before the action lists each of them.\n\n| Action | Permission required | Notes |\n|--------|---------------------|-------|\n| **Issue** | Invoice send; also Invoice write to use the timesheet hours | Issues the selected draft invoices, and asks first about [hours corrected after a draft was created](#hours-corrected-after-the-draft-was-created) |\n| **Void** | Invoice send | Prompts for a void reason; applies to all selected issued invoices |\n| **Push to QuickBooks** or **Push to Xero** | Invoice write and accounting manage | Queues the selected invoices for your connected accounting system; shown only with a connection that accepts invoices |\n| **Delete drafts** | Invoice write | Deletes all selected draft invoices |\n\nActions run per-item in isolation, so partial success is possible -- a message reports how many succeeded, were skipped, and failed."
+        "text": "Select invoices using the checkboxes in the invoice list to reveal a bulk action bar. Invoices stay selected while you move between pages, up to 50 at a time, and the question before the action lists each of them.\n\n| Action | Permission required | Notes |\n|--------|---------------------|-------|\n| **Issue** | Invoice send; also Invoice write to use the timesheet hours | Issues the selected draft invoices, and asks first about [hours corrected after a draft was created](#hours-corrected-after-the-draft-was-created) |\n| **Void** | Invoice send | Prompts for a void reason; applies to all selected issued invoices |\n| **Push to QuickBooks** or **Push to Xero** | Invoice write and accounting manage | Queues the selected invoices for your connected accounting system; shown only with a connection that accepts invoices |\n| **Delete drafts** | Invoice write | Deletes all selected draft invoices. If one of them bills a contract, the question says so: the contract's billing period stays billed and no new invoice is made for it, so correct such a draft instead of deleting it |\n\nActions run per-item in isolation, so partial success is possible -- a message reports how many succeeded, were skipped, and failed."
       },
       {
         "heading": "Permissions",
