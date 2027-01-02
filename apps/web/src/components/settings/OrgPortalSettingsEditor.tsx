@@ -487,7 +487,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
             type="button"
             data-testid="org-portal-enable-all-visibility"
             onClick={enableAllVisibility}
-            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted/50 disabled:opacity-50"
           >
             {t('orgPortalSettingsEditor.visibility.enableAll')}
           </button>
