@@ -918,6 +918,7 @@ export default function CommandPalette() {
       };
     };
 
+    const onlyOneOrganization = !more.includes('organizations') && results.filter((result) => result.type === 'organizations').length === 1;
     results.forEach((result, index) => {
       // The server no longer owns settings results; ignore any from an older API.
       if (result.type === 'settings' || result.type === 'pages') return;
@@ -926,8 +927,9 @@ export default function CommandPalette() {
       const item = toItem(result, index);
       const { key, href } = item;
       grouped[result.type].push(item);
-      // An organization offers its record's tabs, each found from its name.
-      if (result.type === 'organizations' && result.id) {
+      // The only organization found offers its record's tabs, each found from its name.
+      // Of several, the tabs would push the next organization out of sight.
+      if (result.type === 'organizations' && result.id && onlyOneOrganization) {
         orgRecordTabs.forEach((tab) => {
           grouped.organizations.push({
             key: `${key}#${tab}`,

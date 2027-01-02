@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
@@ -151,5 +151,30 @@ describe('CommandPalette: several organizations', () => {
       expect(el).toHaveClass('wrap-anywhere');
       expect(el).not.toHaveClass('truncate');
     }
+  });
+});
+
+describe('CommandPalette: the pages of an organization', () => {
+  const ORGS = [
+    { type: 'organizations', id: ORG_A, title: NORTH, href: `/organizations/${ORG_A}` },
+    { type: 'organizations', id: ORG_B, title: SOUTH, href: `/organizations/${ORG_B}` },
+  ];
+
+  it('shows the pages of an organization only when it is the only one found', async () => {
+    answer({ results: ORGS });
+    searchFor('association');
+    expect(titles(await section('organizations'))).toEqual([NORTH, SOUTH]);
+  });
+
+  it('shows them for the only one', async () => {
+    answer({ results: ORGS.slice(0, 1) });
+    searchFor('northern');
+    await waitFor(async () => expect(titles(await section('organizations'))).toContain(`${NORTH} · Contacts`));
+  });
+
+  it('does not show them for one organization when there are more than the answer holds', async () => {
+    answer({ results: ORGS.slice(0, 1), more: ['organizations'] });
+    searchFor('association');
+    expect(titles(await section('organizations'))).toEqual([NORTH, 'All organizations matching "association"']);
   });
 });
