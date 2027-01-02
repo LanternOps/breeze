@@ -380,6 +380,12 @@ describe('InvoicesPage bulk actions', () => {
       await waitFor(() => expect(deletes()).toHaveLength(1));
     });
 
+    it('names each draft with its organization and its amount: a draft has no number', async () => {
+      contractAnswer = () => Promise.resolve(json({ data: [I1, I2] }));
+      await ask();
+      await waitFor(() => expect(note()).toHaveTextContent('Draft invoice 11111111 (o1 · $10.00), Draft invoice 22222222 (o1 · $20.00).'));
+    });
+
     it('says nothing about contracts when none of the drafts bills one', async () => {
       contractAnswer = () => Promise.resolve(json({ data: [] }));
       const confirm = await ask();
@@ -427,7 +433,7 @@ describe('InvoicesPage bulk actions', () => {
     it('says that the lines of the quote cannot be billed again, with the drafts it is true for', async () => {
       const confirm = await ask({ [I2]: of(I2, { fromQuote: true }), [I3]: of(I3, { fromQuote: false }) });
       await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
-      expect(note()).toHaveTextContent(/replaced the invoice of an accepted quote: Draft invoice 22222222\. .*the lines of the quote cannot be billed again with "Reissue as a new draft"/);
+      expect(note()).toHaveTextContent(/replaced the invoice of an accepted quote: Draft invoice 22222222 \(o1 · \$20\.00\)\. .*the lines of the quote cannot be billed again with "Reissue as a new draft"/);
       expect(note()).not.toHaveTextContent(/33333333|could not be checked/);
       // Only a draft that replaced an invoice is asked about.
       expect(reads().sort()).toEqual([`/invoices/${I2}`, `/invoices/${I3}`]);
@@ -457,7 +463,7 @@ describe('InvoicesPage bulk actions', () => {
     ])('says that it could not be checked after %s, names the draft it knows, and still deletes', async (_name, unread) => {
       const confirm = await ask({ [I2]: of(I2, { fromQuote: true }), [I3]: unread });
       await waitFor(() => expect(note()).toHaveTextContent(/could not be checked whether one of these drafts replaced the invoice of an accepted quote/));
-      expect(note()).toHaveTextContent(/accepted quote: Draft invoice 22222222\./);
+      expect(note()).toHaveTextContent(/accepted quote: Draft invoice 22222222 \(o1 · \$20\.00\)\./);
       expect(note()).not.toHaveTextContent(/bills a contract/);
       fireEvent.click(confirm);
       await waitFor(() => expect(fetchWithAuth.mock.calls.some((c) => String(c[0]).includes('/bulk-delete'))).toBe(true));

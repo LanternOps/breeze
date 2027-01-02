@@ -738,6 +738,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       <BulkDeleteQuestion
         asked={asked?.kind === 'delete' ? asked : null}
         records={askedRecords}
+        orgName={orgName}
         onClose={close}
         onDelete={(ids) => void runBulkInvoices('/invoices/bulk-delete', t('invoicesPage.bulk.deletedVerb'), ids)}
       />
