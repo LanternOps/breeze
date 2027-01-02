@@ -483,6 +483,11 @@ describe('ToastContainer over overlays (#11821)', () => {
     expect(screen.getByTestId('toast-container')).toHaveClass('[body:has([role=menu])_&]:z-10');
   });
 
+  it('lies above an open menu while the keyboard is in it, so its buttons are seen', () => {
+    render(<ToastContainer />);
+    expect(screen.getByTestId('toast-container')).toHaveClass('focus-within:z-70!');
+  });
+
   it('closes by its Dismiss button', () => {
     render(<ToastContainer />);
     act(() => showToast({ type: 'warning', message: 'Share this link', duration: 0 }));

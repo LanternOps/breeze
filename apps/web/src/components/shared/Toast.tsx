@@ -388,9 +388,9 @@ export default function ToastContainer() {
     // the stack moves clear of the dock's composer.
     <div
       ref={stack}
-      // An open menu lies above the stack: a message that stays would cover its entries (#14905).
+      // An open menu lies above the stack: a message that stays would cover its entries (#14905). Not once F8 put the keyboard in it.
       // Many that wait for Undo: the oldest stay within reach. Not for a few, whose shadow it would cut.
-      className={`fixed z-70 [body:has([role=menu])_&]:z-10 flex flex-col gap-2 ${toasts.length > 4 ? 'max-h-[calc(100dvh-8rem)] overflow-y-auto' : ''}`}
+      className={`fixed z-70 [body:has([role=menu])_&]:z-10 focus-within:z-70! flex flex-col gap-2 ${toasts.length > 4 ? 'max-h-[calc(100dvh-8rem)] overflow-y-auto' : ''}`}
       style={{
         bottom: 'var(--breeze-toast-bottom, 1.5rem)',
         right: 'var(--breeze-toast-right, 1.5rem)',
