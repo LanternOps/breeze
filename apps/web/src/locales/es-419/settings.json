@@ -8670,7 +8670,8 @@
       "foundSent": "No llegó respuesta, pero {{email}} está en la lista y el correo de invitación se envió.",
       "foundPending": "No llegó respuesta, pero {{email}} está en la lista y el correo de invitación está en camino.",
       "foundNotSent": "No llegó respuesta. {{email}} está en la lista, pero el correo de invitación no se envió. Reenvíe la invitación desde la lista.",
-      "foundUnknown": "No llegó respuesta. {{email}} está en la lista, pero no se sabe si se envió un correo de invitación."
+      "foundUnknown": "No llegó respuesta. {{email}} está en la lista, pero no se sabe si se envió un correo de invitación.",
+      "wasListed": "No llegó respuesta. Esta persona ya estaba en la lista, y quien está en la lista no puede ser invitado otra vez. Cambie el rol o reenvíe la invitación desde la lista."
     }
   },
   "moveUserToOrg": {

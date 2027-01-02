@@ -8670,7 +8670,8 @@
       "foundSent": "Es kam keine Antwort, aber {{email}} steht in der Liste, und die Einladungs-E-Mail wurde gesendet.",
       "foundPending": "Es kam keine Antwort, aber {{email}} steht in der Liste, und die Einladungs-E-Mail ist unterwegs.",
       "foundNotSent": "Es kam keine Antwort. {{email}} steht in der Liste, aber die Einladungs-E-Mail wurde nicht gesendet. Senden Sie die Einladung aus der Liste erneut.",
-      "foundUnknown": "Es kam keine Antwort. {{email}} steht in der Liste, aber es ist nicht bekannt, ob eine Einladungs-E-Mail gesendet wurde."
+      "foundUnknown": "Es kam keine Antwort. {{email}} steht in der Liste, aber es ist nicht bekannt, ob eine Einladungs-E-Mail gesendet wurde.",
+      "wasListed": "Es kam keine Antwort. Diese Person war bereits in der Liste, und wer in der Liste ist, kann nicht noch einmal eingeladen werden. Ändern Sie die Rolle oder senden Sie die Einladung aus der Liste erneut."
     }
   },
   "moveUserToOrg": {

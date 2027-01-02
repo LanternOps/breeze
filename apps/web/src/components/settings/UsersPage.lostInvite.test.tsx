@@ -4,6 +4,7 @@ import UsersPage from './UsersPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -79,6 +80,15 @@ describe('UsersPage: an invitation without an answer', () => {
     invite = async () => json({ inviteEmailSent: true }, 201);
     fireEvent.click(screen.getByTestId('invite-submit'));
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'success', message: `Invitation sent to ${EMAIL}` }));
+  });
+
+  it('a person who was in the list before is no proof: nothing is said of this invitation being sent', async () => {
+    list = [person('sent')];
+    invite = async () => { throw new TypeError('Failed to fetch'); };
+    await sendInvite();
+    expect(await screen.findByText(/was in the list already/)).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.getByTestId('invite-email-input')).toHaveValue(EMAIL);
   });
 
   it('a gateway that gave up counts as no answer, and a list that fails holds the button until it is read', async () => {

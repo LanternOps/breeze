@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeliverableForm from './DeliverableForm';
 import { showToast } from '../shared/Toast';
 
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const toast = vi.mocked(showToast);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -22,10 +23,11 @@ const onSaved = vi.fn();
 const save = () => fireEvent.click(screen.getByTestId('deliverable-form-save'));
 
 async function send() {
-  render(<DeliverableForm fetcher={fetcher} orgId="org-1" contractId="ct-1" onSaved={onSaved} onCancel={vi.fn()} />);
+  const view = render(<DeliverableForm fetcher={fetcher} orgId="org-1" contractId="ct-1" onSaved={onSaved} onCancel={vi.fn()} />);
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Monthly report' } });
   save();
   await waitFor(() => expect(posts()).toBe(1));
+  return view;
 }
 
 describe('DeliverableForm: a save without an answer', () => {
@@ -72,6 +74,17 @@ describe('DeliverableForm: a save without an answer', () => {
     listFails = false;
     fireEvent.click(screen.getByTestId('deliverable-form-lost-retry'));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+  });
+
+  it('a form that was closed before the answer got lost: says so once, and calls nobody back', async () => {
+    let lose!: () => void;
+    create = () => new Promise((_, reject) => { lose = () => { list = [made()]; reject(new TypeError('Failed to fetch')); }; });
+    const { unmount } = await send();
+    unmount();
+    await act(async () => lose());
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'warning', message: expect.stringMatching(/not known whether "Monthly report" was saved/) }));
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('a refusal stays as it was', async () => {

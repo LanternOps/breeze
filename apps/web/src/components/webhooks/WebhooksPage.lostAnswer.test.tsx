@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makerServer } from '../settings/lostAnswer.testkit';
 
 const held = vi.hoisted(() => ({ fetch: (..._args: never[]): unknown => undefined }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),

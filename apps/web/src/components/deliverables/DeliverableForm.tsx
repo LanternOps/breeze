@@ -358,7 +358,7 @@ export default function DeliverableForm({
         return;
       }
       if (!initial && err instanceof ActionError && isLost(err.status, err.code, err.body)) {
-        lostAnswer.begin(async () => {
+        const looks = lostAnswer.begin(async () => {
           const made = await findMade<Deliverable>({
             pressedAt,
             // The whole list: this route has no pages.
@@ -370,6 +370,8 @@ export default function DeliverableForm({
             onSaved(made);
           });
         });
+        // The window was closed meanwhile.
+        if (!looks) showToast({ type: 'warning', message: tCommon('lostAnswer.closed', { name: sent.name }) });
         return;
       }
       if (err instanceof ActionError && err.status !== 401) setError(err.message);

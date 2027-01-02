@@ -8731,7 +8731,8 @@
       "foundSent": "No answer came back, but {{email}} is in the list, and the invitation email was sent.",
       "foundPending": "No answer came back, but {{email}} is in the list, and the invitation email is on its way.",
       "foundNotSent": "No answer came back. {{email}} is in the list, but the invitation email was not sent. Resend the invitation from the list.",
-      "foundUnknown": "No answer came back. {{email}} is in the list, but it is not known whether an invitation email was sent."
+      "foundUnknown": "No answer came back. {{email}} is in the list, but it is not known whether an invitation email was sent.",
+      "wasListed": "No answer came back. This person was in the list already, and a person who is in the list cannot be invited a second time. Change the role or resend the invitation from the list."
     }
   },
   "moveUserToOrg": {

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makerServer } from './lostAnswer.testkit';
 
 const held = vi.hoisted(() => ({ fetch: (..._args: never[]): unknown => undefined }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../stores/auth', async (importActual) => ({
   ...(await importActual<typeof import('../../stores/auth')>()),
@@ -25,10 +26,10 @@ const onSaved = vi.fn();
 const onClose = vi.fn();
 const save = () => fireEvent.click(screen.getByTestId('catalog-form-save'));
 
-async function send({ bundle = false } = {}) {
+async function send({ bundle = false, name = 'Support' } = {}) {
   render(<CatalogItemEditorDrawer open item={null} onSaved={onSaved} onClose={onClose} />);
   fireEvent.change(await screen.findByTestId('catalog-form-price-0'), { target: { value: '65' } });
-  fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Support' } });
+  fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: name } });
   if (bundle) fireEvent.click(screen.getByTestId('catalog-form-bundle'));
   await waitFor(() => expect(screen.getByTestId('catalog-form-save')).toBeEnabled());
   save();
@@ -52,6 +53,15 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(toast.mock.calls).toEqual([[{ type: 'success', message: expect.stringMatching(/"Support" is in the list: it was saved/) }]]);
     expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it('a name longer than what the catalog searches by is found, too', async () => {
+    const name = 'S'.repeat(230);
+    server.losesAfter({ ...made(), name });
+    await send({ name });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    const asked = server.fetch.mock.calls.map(([path]) => new URLSearchParams(path.split('?')[1]).get('search')).filter(Boolean);
+    expect(asked).toEqual(['S'.repeat(200)]);
   });
 
   it('a bundle that was saved stays open: its components were never sent, and the next press edits it', async () => {

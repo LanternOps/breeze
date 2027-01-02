@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makerServer } from './lostAnswer.testkit';
 
 const held = vi.hoisted(() => ({ fetch: (..._args: never[]): unknown => undefined, auth: { user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null } }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...args: never[]) => held.fetch(...args),
   handleSessionExpired: vi.fn(),

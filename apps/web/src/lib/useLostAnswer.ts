@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOnWindowReturn } from '../hooks/useOnWindowReturn';
+import { SECOND_LOOK_MS } from './lostAnswerPause';
 import { ActionError } from './runAction';
 import { isUnknownOutcome } from './unknownOutcome';
 
@@ -21,8 +22,8 @@ export interface LostAnswer {
   state: LostAnswerState | null;
   /** The button that makes it waits: a second press could make a second one. */
   waiting: boolean;
-  /** No answer came to a request that makes something. */
-  begin(look: LookForIt): void;
+  /** No answer came to a request that makes something. False when the form is gone: nothing is looked up or said then. */
+  begin(look: LookForIt): boolean;
   /** Retry. */
   lookAgain(): void;
   /** The form is closed, or sent once more. */
@@ -41,13 +42,20 @@ export function useLostAnswer(): LostAnswer {
   const reading = useRef(false);
   /** An answer for a form that was closed since says nothing. */
   const turn = useRef(0);
+  const mounted = useRef(true);
 
-  const lookAgain = useCallback(() => {
+  const read = useCallback((twice: boolean) => {
     if (!look.current || reading.current) return;
     const mine = ++turn.current;
     reading.current = true;
     setState('reading');
-    void look.current().then(
+    const ask = look.current;
+    const answer = ask().then(async (first) => {
+      if (first || !twice) return first;
+      await new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); });
+      return mine === turn.current ? ask() : null;
+    });
+    void answer.then(
       (found) => () => {
         if (!found) return setState('absent');
         look.current = null;
@@ -64,6 +72,7 @@ export function useLostAnswer(): LostAnswer {
       show();
     });
   }, []);
+  const lookAgain = useCallback(() => read(false), [read]);
 
   const clear = useCallback(() => {
     turn.current += 1;
@@ -73,12 +82,17 @@ export function useLostAnswer(): LostAnswer {
   }, []);
 
   const begin = useCallback((next: LookForIt) => {
+    if (!mounted.current) return false;
     clear();
     look.current = next;
-    lookAgain();
-  }, [clear, lookAgain]);
+    read(true);
+    return true;
+  }, [clear, read]);
 
-  useEffect(() => () => { turn.current += 1; }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; turn.current += 1; };
+  }, []);
 
   const unread = state === 'unread';
   useOnWindowReturn(() => { if (unread) lookAgain(); });

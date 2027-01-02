@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const held = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('@/lib/lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 vi.mock('../../stores/auth', async (importActual) => ({
   ...(await importActual<typeof import('../../stores/auth')>()),
   fetchWithAuth: held.fetch,

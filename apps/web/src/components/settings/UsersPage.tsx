@@ -276,12 +276,14 @@ export default function UsersPage() {
     onClose: handleCloseModal,
   });
 
+  const wasListed = useRef(false);
   /** After an invitation without an answer: the list shows whether the person was added. */
   const lookForInvited = async (email: string) => {
     const rows = await fetchUsers(true, true);
     if (!rows) throw new Error('the users could not be read');
     const person = rows.find(user => user.email.toLowerCase() === email.toLowerCase());
-    if (!person) return null;
+    // In the list before the press: that says nothing of this invitation.
+    if (!person || wasListed.current) return null;
     return () => {
       handleCloseModal();
       const [type, message] = person.inviteMail === 'sent' ? ['success', t('usersPage.lostInvite.foundSent', { email })] as const
@@ -295,6 +297,7 @@ export default function UsersPage() {
   const handleInviteSubmit = async (values: InviteFormValues) => {
     if (lostInvite.waiting) return;
     lostInvite.clear();
+    wasListed.current = users.some(user => user.email.toLowerCase() === values.email.toLowerCase());
     setSubmitting(true);
     try {
       const payload: Record<string, unknown> = {
@@ -564,7 +567,7 @@ export default function UsersPage() {
           loading={submitting}
           errorMessage={lostInvite.state === 'reading' ? t('usersPage.lostInvite.reading')
             : lostInvite.state === 'unread' ? t('usersPage.lostInvite.unread')
-            : lostInvite.state === 'absent' ? t('usersPage.lostInvite.absent')
+            : lostInvite.state === 'absent' ? (wasListed.current ? t('usersPage.lostInvite.wasListed') : t('usersPage.lostInvite.absent'))
             : undefined}
           errorAction={
             <button

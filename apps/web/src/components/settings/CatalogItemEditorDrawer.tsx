@@ -120,6 +120,9 @@ async function listComponentChoices(): Promise<ComponentChoices> {
   return { items, error: null, unauthorized: false };
 }
 
+/** The most characters the catalog searches by; a name can be longer. */
+const MAX_SEARCH = 200;
+
 export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }: Props) {
   const { t } = useTranslation('settings');
   const editId = item?.id ?? null;
@@ -648,7 +651,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
         beginLostItem(async () => {
           const made = await findMade<CatalogItem>({
             pressedAt,
-            read: (page, limit) => listCatalog({ search: body.name, limit, page }),
+            read: (page, limit) => listCatalog({ search: body.name.slice(0, MAX_SEARCH), limit, page }),
             fits: (row) => row.name === body.name,
           });
           return made && (() => {

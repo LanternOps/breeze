@@ -8736,7 +8736,8 @@
       "foundSent": "Nenhuma resposta chegou, mas {{email}} está na lista e o e-mail de convite foi enviado.",
       "foundPending": "Nenhuma resposta chegou, mas {{email}} está na lista e o e-mail de convite está a caminho.",
       "foundNotSent": "Nenhuma resposta chegou. {{email}} está na lista, mas o e-mail de convite não foi enviado. Reenvie o convite pela lista.",
-      "foundUnknown": "Nenhuma resposta chegou. {{email}} está na lista, mas não se sabe se um e-mail de convite foi enviado."
+      "foundUnknown": "Nenhuma resposta chegou. {{email}} está na lista, mas não se sabe se um e-mail de convite foi enviado.",
+      "wasListed": "Nenhuma resposta chegou. Esta pessoa já estava na lista, e quem está na lista não pode ser convidado outra vez. Altere a função ou reenvie o convite pela lista."
     }
   },
   "moveUserToOrg": {

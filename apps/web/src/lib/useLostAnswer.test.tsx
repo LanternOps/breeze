@@ -1,10 +1,12 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { HELD_BUTTON, LostAnswerNotice, heldBy } from '../components/shared/LostAnswerNotice';
 import { ActionError } from './runAction';
 import { isLostAnswer, useLostAnswer, type LookForIt } from './useLostAnswer';
+
+vi.mock('./lostAnswerPause', () => ({ SECOND_LOOK_MS: 0 }));
 
 const look = vi.fn<LookForIt>();
 const found = vi.fn();
@@ -36,7 +38,9 @@ describe('useLostAnswer', () => {
     expect(save()).toHaveAccessibleDescription(/not known whether this was saved/);
     await userEvent.click(save());
     expect(look).toHaveBeenCalledTimes(1);
+    look.mockResolvedValue(null);
     await act(async () => answer(null));
+    await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled'));
     expect(save()).not.toHaveAttribute('aria-disabled');
     expect(notice()).toHaveTextContent(/is not in the list/);
   });
@@ -70,9 +74,19 @@ describe('useLostAnswer', () => {
     look.mockResolvedValue(null);
     render(<Form />);
     await userEvent.click(save());
-    await settle();
+    await waitFor(() => expect(notice()).toHaveTextContent(/is not in the list/));
+    look.mockClear();
     await act(async () => { window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus')); });
-    expect(look).toHaveBeenCalledTimes(1);
+    expect(look).not.toHaveBeenCalled();
+  });
+
+  it('looks a second time before it says "not there": a slow server writes the row after the first look', async () => {
+    look.mockResolvedValueOnce(null).mockResolvedValue(found);
+    render(<Form />);
+    await userEvent.click(save());
+    await waitFor(() => expect(found).toHaveBeenCalledTimes(1));
+    expect(look).toHaveBeenCalledTimes(2);
+    expect(notice()).toBeNull();
   });
 
   it('an answer that arrives after the form was closed does nothing', async () => {
