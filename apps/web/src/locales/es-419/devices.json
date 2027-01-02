@@ -3549,6 +3549,7 @@
     "searchNamed": "Buscar {{label}}…",
     "searchSoftware": "Buscar software...",
     "sites": "Sitios",
+    "softwareLimit": "Se muestran hasta {{limit}} programas. Escribe más del nombre para encontrar otros.",
     "value": "Valor"
   },
   "macOSPermissionsBanner": {

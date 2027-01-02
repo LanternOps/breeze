@@ -134,6 +134,22 @@ describe('the device filter catalog and its pickers', () => {
     expect(lastCall.operator).toBe('hasAll');
   });
 
+  // The server answers with 50 names at most, and the list shows 50 at most.
+  it.each([[49, false], [50, true], [80, true]])('with %i program names, saying that a search finds others: %s', (count, says) => {
+    render(
+      <FilterValueEditor
+        field={getFieldDef('software.installed')!}
+        condition={{ field: 'software.installed', operator: 'hasAny', value: [] }}
+        onChange={vi.fn()}
+        softwareOptions={Array.from({ length: count }, (_, i) => `Program ${i}`)}
+        onSoftwareSearch={vi.fn()}
+      />
+    );
+    const search = screen.getByTestId('filter-software-search');
+    if (says) expect(search).toHaveAccessibleDescription('Up to 50 programs are listed. Type more of the name to find others.');
+    else expect(search).not.toHaveAccessibleDescription();
+  });
+
   // #1459 — typing in the software picker calls onSoftwareSearch so the parent
   // can debounce-fetch matching names from the server-side endpoint.
   it('software picker calls onSoftwareSearch as the user types', () => {

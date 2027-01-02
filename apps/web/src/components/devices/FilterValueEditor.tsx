@@ -14,7 +14,7 @@
 // Spec section 4.2 — when the field is `software.installed` /
 // `software.notInstalled` and softwareOptions are provided, render a
 // multi-select chip list with All/Any combinator.
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   FilterCondition,
@@ -287,6 +287,9 @@ interface SoftwareMultiSelectProps {
   optionCounts?: Record<string, number>;
   onSearch?: (q: string) => void;
 }
+/** `GET /software-inventory/names` answers with this many names at most. */
+const SOFTWARE_OPTIONS_LIMIT = 50;
+
 function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts, onSearch }: SoftwareMultiSelectProps) {
   const { t } = useTranslation('devices');
   const [q, setQ] = useState('');
@@ -311,9 +314,12 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
   const filtered = useMemo(() => {
     const lc = q.toLowerCase().trim();
     if (!options) return [] as string[];
-    return lc ? options.filter(o => o.toLowerCase().includes(lc)).slice(0, 50) : options.slice(0, 50);
+    return lc ? options.filter(o => o.toLowerCase().includes(lc)).slice(0, SOFTWARE_OPTIONS_LIMIT) : options.slice(0, SOFTWARE_OPTIONS_LIMIT);
   }, [q, options]);
   const noBackend = !options;
+  const limitId = useId();
+  // Full, as the server sends no more than this either: there may be others.
+  const isLimited = (options?.length ?? 0) >= SOFTWARE_OPTIONS_LIMIT;
   return (
     <div className="flex flex-col gap-2" data-testid="filter-software-picker">
       <div className="flex items-center gap-2">
@@ -381,6 +387,7 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
               onChange={e => { setQ(e.target.value); onSearch?.(e.target.value); }}
               placeholder={t('filterValueEditor.searchSoftware')}
               data-testid="filter-software-search"
+              aria-describedby={isLimited ? limitId : undefined}
               className="flex-1 bg-transparent text-xs outline-hidden"
             />
           </div>
@@ -408,6 +415,11 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
               );
             })}
           </ul>
+          {isLimited && (
+            <p id={limitId} className="text-xs text-muted-foreground">
+              {t('filterValueEditor.softwareLimit', { limit: SOFTWARE_OPTIONS_LIMIT })}
+            </p>
+          )}
         </>
       )}
     </div>
