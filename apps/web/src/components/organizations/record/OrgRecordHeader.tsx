@@ -168,7 +168,7 @@ function OrgLines({
       {mismatchedScopeOrgName && !workingHere && (
         // #9019: the mismatch used to live in a 12px chip whose meaning was
         // a `title` tooltip — out of reach for keyboard and touch users.
-        <p id={SCOPE_LINE_ID} data-testid="org-record-scope-chip" className="text-sm text-muted-foreground">
+        <p id={SCOPE_LINE_ID} data-testid="org-record-scope-chip" className="text-sm text-muted-foreground print:hidden">
           {t('orgRecord.header.scopeLine', { currentOrg: mismatchedScopeOrgName, orgName: org.name })}
         </p>
       )}

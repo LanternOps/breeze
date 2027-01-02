@@ -46,6 +46,7 @@ describe('DeviceDetails scope cue (#9027)', () => {
     const onSwitch = vi.fn();
     render(<DeviceDetails device={device} workingOrgId="org-99" onSwitchToDeviceOrg={onSwitch} />);
     const cue = screen.getByTestId('device-scope-cue');
+    expect(cue).toHaveClass('print:hidden');
     expect(cue).toHaveTextContent('Viewing a Default Organization device');
     expect(cue).not.toHaveAttribute('aria-live');
     const button = screen.getByTestId('device-scope-switch');
