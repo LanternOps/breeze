@@ -93,6 +93,7 @@ import { usePreviewFeatures } from '../../lib/featureMaturity';
 import { getJwtClaims } from '../../lib/authScope';
 import { pollWhileVisible } from '../../lib/pollWhileVisible';
 import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
@@ -174,6 +175,48 @@ function useSidebarScrollPersist(): React.RefObject<HTMLElement | null> {
   }, []);
 
   return navRef;
+}
+
+const TAKE_OVER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown', 'focusin'] as const;
+
+/**
+ * After loading, the open page's entry can lie half under the block at the
+ * menu's lower edge: it is scrolled whole into view, inside the menu only.
+ * The menu still grows after the first paint (areas open with a transition,
+ * permissions arrive), so it looks again until the user takes the menu over or
+ * the page changes, where the kept scroll position counts.
+ */
+function useOpenEntryInView(navRef: React.RefObject<HTMLElement | null>, ready: boolean): void {
+  const done = useRef(false);
+  const look = useCallback(() => {
+    const nav = navRef.current;
+    if (done.current || !nav) return;
+    const entry = nav.querySelector<HTMLElement>('a[aria-current="page"]');
+    // Inside a shut area it is not shown at all.
+    if (!entry || entry.closest('[inert]')) return;
+    const top = nav.getBoundingClientRect().top + nav.clientTop;
+    const rect = entry.getBoundingClientRect();
+    // A pixel of room: browser zoom gives fractions.
+    if (rect.top < top - 1 || rect.bottom > top + nav.clientHeight + 1) scrollWithinNearest(entry);
+  }, [navRef]);
+
+  useEffect(() => {
+    if (ready) look();
+  });
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const finish = () => { done.current = true; };
+    for (const name of TAKE_OVER_EVENTS) nav.addEventListener(name, finish, { passive: true });
+    nav.addEventListener('transitionend', look);
+    document.addEventListener('astro:before-swap', finish);
+    return () => {
+      for (const name of TAKE_OVER_EVENTS) nav.removeEventListener(name, finish);
+      nav.removeEventListener('transitionend', look);
+      document.removeEventListener('astro:before-swap', finish);
+    };
+  }, [navRef, look]);
 }
 
 // ---------------------------------------------------------------------------
@@ -789,6 +832,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // server had; real values apply on the next commit.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => { setHydrated(true); }, []);
+  useOpenEntryInView(navScrollRef, hydrated);
   const permissions = hydrated ? storedPermissions : undefined;
   const canManagePartnerWide = hydrated ? storedCanManagePartnerWide : undefined;
   // accessToken is the cache key for the decode (getJwtClaims reads the store, not React state).
