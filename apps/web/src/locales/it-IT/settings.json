@@ -625,8 +625,8 @@
         "partner": "Predefinito del partner",
         "none": "Nessun predefinito"
       },
-      "noCrossFunding": "Non passare tra crediti Breeze e la chiave propria del partner",
-      "crossFundingLocked": "Non consentito dal partner",
+      "noCrossFunding": "Usa solo modelli di riserva pagati nello stesso modo: con i crediti Breeze o con la chiave propria del partner",
+      "crossFundingLocked": "Sempre attivo: il partner non consente di passare dall'uno all'altra",
       "fallbackInherit_one": "Eredita — {{count}} modello di riserva (partner)",
       "fallbackInherit_other": "Eredita — {{count}} modelli di riserva (partner)",
       "fallbackOnlyThese": "Solo questi modelli di riserva",
@@ -2949,7 +2949,7 @@
     "disabled": "Disabilitato",
     "managedByPartner": "Gestito dal partner",
     "approvalMode": "Modalità approvazione",
-    "perStepDefault": "Per passaggio (predefinito)",
+    "perStepDefault": "Per passaggio",
     "actionPlan": "Piano d'azione",
     "autoApprove": "Approvazione automatica",
     "hybridPlanAbort": "Piano ibrido + interruzione",
@@ -3324,7 +3324,8 @@
       "scopeLegend": "Si applica a",
       "allOrgs": "Tutte le organizzazioni",
       "allOrgsHint": "(linea di base a livello di partner)",
-      "thisOrg": "Solo questa organizzazione"
+      "thisOrg": "Solo questa organizzazione",
+      "thisOrgNeedsOrg": "Scegli prima un'organizzazione nell'intestazione."
     },
     "sections": {
       "scope": "Quando viene eseguito",
@@ -7531,12 +7532,14 @@
       "settingsSaved": "Impostazioni salvate",
       "typeSaved": "Tipo organizzazione salvato"
     },
+    "extensionsEmpty": "Nessuna estensione aggiunge impostazioni a un'organizzazione.",
     "errors": {
       "fetchDetails": "Impossibile recuperare i dettagli dell'organizzazione",
       "generic": "Si è verificato un errore",
       "saveName": "Impossibile salvare il nome dell'organizzazione",
       "saveSettings": "Impossibile salvare le impostazioni",
-      "saveType": "Impossibile salvare il tipo di organizzazione"
+      "saveType": "Impossibile salvare il tipo di organizzazione",
+      "providerOnly": "Questa pagina è per il team del tuo fornitore di servizi, che può consultare o modificare queste impostazioni per te."
     }
   },
   "pax8": {

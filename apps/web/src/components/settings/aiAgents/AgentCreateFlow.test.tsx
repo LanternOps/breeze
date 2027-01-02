@@ -507,6 +507,7 @@ describe('AgentCreateFlow — kind cards and owner scope (moved from AiAgentsPag
   });
 
   it('shows the no-baseline hint for an org draft of a kind with no partner-wide baseline', async () => {
+    orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
     mockEndpoints();
     renderFlow({ defaultOwnerScope: 'organization', partnerBaselineKinds: new Set() });
     // With no baseline the flow starts partner-wide (#5048 QA); the hint

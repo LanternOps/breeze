@@ -625,8 +625,8 @@
         "partner": "Valeur par défaut du partenaire",
         "none": "Aucune valeur par défaut"
       },
-      "noCrossFunding": "Ne pas basculer entre les crédits Breeze et la clé propre du partenaire",
-      "crossFundingLocked": "Non autorisé par le partenaire",
+      "noCrossFunding": "Utiliser uniquement des modèles de secours payés de la même façon : avec les crédits Breeze ou avec la clé propre du partenaire",
+      "crossFundingLocked": "Toujours activé : le partenaire n’autorise pas le passage de l’un à l’autre",
       "fallbackInherit_one": "Hériter — {{count}} modèle de secours (partenaire)",
       "fallbackInherit_other": "Hériter — {{count}} modèles de secours (partenaire)",
       "fallbackOnlyThese": "Seulement ces modèles de secours",
@@ -2949,7 +2949,7 @@
     "disabled": "Désactivé",
     "managedByPartner": "Géré par un partenaire",
     "approvalMode": "Mode d’approbation",
-    "perStepDefault": "Par étape (par défaut)",
+    "perStepDefault": "Par étape",
     "actionPlan": "Plan d’action",
     "autoApprove": "Approbation automatique",
     "hybridPlanAbort": "Plan hybride + Abandon",
@@ -3324,7 +3324,8 @@
       "scopeLegend": "S’applique à",
       "allOrgs": "Toutes les organisations",
       "allOrgsHint": "(référence à l’échelle du partenaire)",
-      "thisOrg": "Cette organisation uniquement"
+      "thisOrg": "Cette organisation uniquement",
+      "thisOrgNeedsOrg": "Choisissez d’abord une organisation dans l’en-tête."
     },
     "sections": {
       "scope": "Quand il s’exécute",
@@ -7531,12 +7532,14 @@
       "settingsSaved": "Paramètres enregistrés",
       "typeSaved": "Type d’organisation enregistré"
     },
+    "extensionsEmpty": "Aucune extension n’ajoute de paramètres à une organisation.",
     "errors": {
       "fetchDetails": "Impossible de récupérer les détails de l’organisation",
       "generic": "Une erreur s’est produite",
       "saveName": "Impossible d’enregistrer le nom de l’organisation",
       "saveSettings": "Impossible d’enregistrer les paramètres",
-      "saveType": "Impossible d’enregistrer le type d’organisation"
+      "saveType": "Impossible d’enregistrer le type d’organisation",
+      "providerOnly": "Cette page est réservée à l’équipe de votre prestataire de services, qui peut consulter ou modifier ces paramètres pour vous."
     }
   },
   "pax8": {

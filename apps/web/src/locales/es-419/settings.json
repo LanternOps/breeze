@@ -625,8 +625,8 @@
         "partner": "Predeterminado del socio",
         "none": "Sin predeterminado"
       },
-      "noCrossFunding": "No conmutar entre créditos de Breeze y la clave propia del socio",
-      "crossFundingLocked": "No permitido por el socio",
+      "noCrossFunding": "Usar solo modelos de respaldo que se pagan de la misma forma: con créditos de Breeze o con la clave propia del socio",
+      "crossFundingLocked": "Siempre activado: el socio no permite cambiar entre ambos",
       "fallbackInherit_one": "Heredar — {{count}} modelo de respaldo (socio)",
       "fallbackInherit_other": "Heredar — {{count}} modelos de respaldo (socio)",
       "fallbackOnlyThese": "Solo estos modelos de respaldo",
@@ -2949,7 +2949,7 @@
     "disabled": "Desactivado",
     "managedByPartner": "Gestionado por socio",
     "approvalMode": "Modo de aprobación",
-    "perStepDefault": "Por paso (predeterminado)",
+    "perStepDefault": "Por paso",
     "actionPlan": "Plan de acción",
     "autoApprove": "Aprobación automática",
     "hybridPlanAbort": "Plan híbrido + cancelar",
@@ -3324,7 +3324,8 @@
       "scopeLegend": "Se aplica a",
       "allOrgs": "Todas las organizaciones",
       "allOrgsHint": "(línea base de todo el partner)",
-      "thisOrg": "Solo esta organización"
+      "thisOrg": "Solo esta organización",
+      "thisOrgNeedsOrg": "Primero elija una organización en el encabezado."
     },
     "sections": {
       "scope": "Cuándo se ejecuta",
@@ -7475,12 +7476,14 @@
       "settingsSaved": "Configuración guardada",
       "typeSaved": "Tipo de organización guardado"
     },
+    "extensionsEmpty": "Ninguna extensión agrega configuración a una organización.",
     "errors": {
       "fetchDetails": "No se pudieron recuperar los detalles de la organización",
       "generic": "Se produjo un error",
       "saveName": "No se pudo guardar el nombre de la organización",
       "saveSettings": "No se pudo guardar la configuración",
-      "saveType": "No se pudo guardar el tipo de organización"
+      "saveType": "No se pudo guardar el tipo de organización",
+      "providerOnly": "Esta página es para el equipo de su proveedor de servicios, que puede consultar o cambiar esta configuración por usted."
     }
   },
   "pax8": {

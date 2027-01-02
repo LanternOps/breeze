@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 import { i18n } from '@/lib/i18n';
@@ -149,6 +149,25 @@ describe('UserList — actions follow their handlers', () => {
   });
 });
 
+describe('UserList — last login', () => {
+  it('says "never" in the language on screen, also when the rows were read before its words were there', () => {
+    i18n.addResource('en', 'settings', 'usersPage.never', 'Not once');
+    render(<UserList users={[{ ...base, lastLogin: 'Never', lastLoginAt: null }]} />);
+    expect(screen.getByText('Not once')).toBeInTheDocument();
+    expect(screen.queryByText('Never')).toBeNull();
+    i18n.addResource('en', 'settings', 'usersPage.never', 'Never');
+  });
+});
+
+describe('UserList — mail address', () => {
+  it('breaks only where it cannot stand on one line, never to make the column narrow', () => {
+    render(<UserList users={[base]} />);
+    const mail = screen.getByText('pat@example.com');
+    expect(mail).toHaveClass('block', 'min-w-48', 'break-words');
+    expect(mail).not.toHaveClass('break-all');
+  });
+});
+
 describe('UserList — site access column', () => {
   beforeAll(async () => {
     await i18n.changeLanguage('en');
@@ -237,6 +256,30 @@ describe('UserList — invitation mail', () => {
   it.each([['sent'], [null], [undefined]] as const)('says nothing for %s', (state) => {
     invited(state);
     expect(screen.queryByTestId('user-invite-mail-user-1')).toBeNull();
+  });
+});
+
+describe('UserList — resend invite', () => {
+  it('sends one invitation for two quick presses, for each user, and can send again after the answer', async () => {
+    const answers: Array<() => void> = [];
+    const onResendInvite = vi.fn(() => new Promise<void>((resolve) => { answers.push(resolve); }));
+    render(<UserList users={[{ ...base, status: 'invited' }, { ...base, id: 'user-2', name: 'Kim Example', status: 'invited' }]} onResendInvite={onResendInvite} />);
+    const press = (id: string) => {
+      openMenu(`user-menu-${id}`);
+      fireEvent.click(screen.getByTestId(`user-resend-invite-${id}`));
+    };
+    press('user-1');
+    press('user-1');
+    expect(onResendInvite).toHaveBeenCalledTimes(1);
+    openMenu('user-menu-user-1');
+    expect(screen.getByTestId('user-resend-invite-user-1')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByTestId('user-menu-user-1'));
+    press('user-2');
+    expect(onResendInvite).toHaveBeenCalledTimes(2);
+
+    await act(async () => answers.forEach((answer) => answer()));
+    press('user-1');
+    expect(onResendInvite).toHaveBeenCalledTimes(3);
   });
 });
 

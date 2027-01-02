@@ -150,6 +150,20 @@ describe('EntraTenantPanel', () => {
     expect(screen.getByTestId('entra-tenant-remove')).toBeInTheDocument();
   });
 
+  it('shows a reader the proof without a button', async () => {
+    mockRoutes({ [`GET ${BASE}`]: () => json({ data: status({ state: 'proven', tenantId: TENANT }) }) });
+    render(<EntraTenantPanel orgId={ORG} canEdit={false} />);
+    expect(await screen.findByTestId('entra-tenant-status')).toHaveTextContent('proven');
+    expect(screen.queryByTestId('entra-tenant-remove')).toBeNull();
+  });
+
+  it('shows a reader that nothing is proven, without the fields of a proof', async () => {
+    mockRoutes({ [`GET ${BASE}`]: () => json({ data: status({ connectionTenantId: TENANT }) }) });
+    render(<EntraTenantPanel orgId={ORG} canEdit={false} />);
+    expect(await screen.findByTestId('entra-tenant-status')).toBeInTheDocument();
+    for (const id of ['entra-tenant-hint', 'entra-tenant-create-link', 'entra-tenant-prove-connection']) expect(screen.queryByTestId(id)).toBeNull();
+  });
+
   it('remove asks for confirmation naming AI for Office', async () => {
     mockRoutes({
       [`GET ${BASE}`]: () => json({ data: status({ tenantId: TENANT, state: 'proven', provenAt: '2026-11-09T10:00:00.000Z', provenVia: 'proof_run' }) }),

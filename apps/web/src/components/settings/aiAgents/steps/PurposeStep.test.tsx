@@ -123,6 +123,26 @@ describe('PurposeStep — "Applies to" keeps the chosen kind (#16060)', () => {
   });
 });
 
+describe('PurposeStep — "This organization only"', () => {
+  it('is locked without an organization, and says beside it what to do first', () => {
+    const { patch } = setup({ ownerScope: 'partner' }, { showOwnerScope: true, orgId: null });
+    const choice = screen.getByTestId('ai-agent-owner-org');
+    expect(choice).toBeDisabled();
+    expect(choice).toHaveAccessibleDescription('Choose an organization in the header first.');
+    // Said once: not in the name as well.
+    expect(choice).toHaveAccessibleName('This organization only');
+    choice.click();
+    expect(patch).not.toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization' }));
+  });
+
+  it('is open with an organization, without the line', () => {
+    const { patch } = setup({ ownerScope: 'partner' }, { showOwnerScope: true, orgId: 'org-1' });
+    fireEvent.click(screen.getByTestId('ai-agent-owner-org'));
+    expect(patch).toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'organization' }));
+    expect(screen.queryByTestId('ai-agent-owner-org-needs-org')).toBeNull();
+  });
+});
+
 describe('PurposeStep — model select (W05)', () => {
   it('renders the model select and a change marks offeringId touched', () => {
     const { patch } = setup();

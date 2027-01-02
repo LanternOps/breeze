@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { handleActionError } from '@/lib/runAction';
-import { useMayChange } from '@/components/settings/PermissionFieldset';
+import { ReadOnlyNote, useMayChange } from '@/components/settings/PermissionFieldset';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
 import { useReportDirty } from '../settings/useReportDirty';
 import { getPolicy, putPolicy, type Owner, type PolicyDraft, type PolicyResponse, type PolicyValues } from '@/lib/api/callerVerification';
@@ -155,7 +155,7 @@ function PolicyFields({ org, data, draft, update, readOnly, disabled }: FieldsPr
         {!org && <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs text-primary">{t('policy.allOrgs')}</span>}
       </div>
       <p className="text-muted-foreground">{org ? t('policy.orgHelp') : t('policy.partnerHelp')}</p>
-      {readOnly && <p className="text-muted-foreground">{t('policy.readOnly')}</p>}
+      {readOnly && <ReadOnlyNote allowed={false} text={t('policy.readOnly')} className="" />}
       {data.effective.ignored.length > 0 && (
         <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-2 text-warning">
           {t('policy.ignored', { fields: data.effective.ignored.map(fieldLabel).join(', ') })}

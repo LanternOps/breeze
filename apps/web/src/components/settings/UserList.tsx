@@ -84,7 +84,8 @@ type UserListProps = {
   onInvite?: () => void;
   onEdit?: (user: User) => void;
   onRemove?: (user: User) => void;
-  onResendInvite?: (user: User) => void;
+  /** Its promise holds a second press for the same user back until the first is answered. */
+  onResendInvite?: (user: User) => void | Promise<void>;
   onResetMfa?: (user: User) => void;
   /** #12683 — partner staff only: moves the person into one of the organizations. */
   onMoveToOrg?: (user: User) => void;
@@ -140,7 +141,9 @@ const CHIP = 'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-med
 const LINKED_ROW = '[data-linked-user]';
 /** The whole row, and the whole card, of the user a link names. */
 const LINKED_ROW_CLASS =
-  '[&_tr:has([data-linked-user])]:bg-primary/5 [&_tr:has([data-linked-user])]:outline [&_tr:has([data-linked-user])]:outline-2 [&_tr:has([data-linked-user])]:-outline-offset-2 [&_tr:has([data-linked-user])]:outline-primary/60 [&_li:has([data-linked-user])]:rounded-md [&_li:has([data-linked-user])]:outline [&_li:has([data-linked-user])]:outline-2 [&_li:has([data-linked-user])]:outline-primary/60';
+  '[&_tr:has([data-linked-user])]:bg-primary/5 [&_tr:has([data-linked-user])]:outline [&_tr:has([data-linked-user])]:outline-2 [&_tr:has([data-linked-user])]:-outline-offset-2 [&_tr:has([data-linked-user])]:outline-primary/60 [&_li:has([data-linked-user])]:rounded-md [&_li:has([data-linked-user])]:outline [&_li:has([data-linked-user])]:outline-2 [&_li:has([data-linked-user])]:outline-primary/60 '
+  // The fixed cell has a ground of its own, which covers the ring: it draws its piece itself.
+  + '[&_tr:has([data-linked-user])>td.sticky]:bg-linear-to-r [&_tr:has([data-linked-user])>td.sticky]:from-primary/5 [&_tr:has([data-linked-user])>td.sticky]:to-primary/5 [&_tr:has([data-linked-user])>td.sticky]:shadow-[inset_-2px_0_0_0_color-mix(in_srgb,var(--color-primary)_60%,transparent),inset_0_2px_0_0_color-mix(in_srgb,var(--color-primary)_60%,transparent),inset_0_-2px_0_0_color-mix(in_srgb,var(--color-primary)_60%,transparent)]';
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const userId = (user: User) => user.id;
@@ -240,7 +243,7 @@ export default function UserList({
         card: 'subtitle',
         sortKey: 'email',
         exportValue: (user) => user.email,
-        cell: (user) => <span className="break-all text-muted-foreground">{user.email}</span>,
+        cell: (user) => <span className="block min-w-48 break-words text-muted-foreground">{user.email}</span>,
       },
       { id: 'role', label: t('userList.columns.role'), sortKey: 'role', exportValue: (user) => user.role, cell: (user) => user.role },
       showSiteAccess && {
@@ -298,11 +301,27 @@ export default function UserList({
         label: t('userList.columns.lastLogin'),
         sortKey: 'lastLogin',
         exportValue: (user) => (user.lastLoginAt ? Date.parse(user.lastLoginAt) : null),
-        cell: (user) => <span className="text-muted-foreground">{user.lastLogin}</span>,
+        cell: (user) => <span className="text-muted-foreground">{user.lastLoginAt === null ? t('usersPage.never') : user.lastLogin}</span>,
       },
     ];
     return all.filter((column) => column !== false);
   }, [t, showSiteAccess, showOrgAccess, organizations, highlightedUserId, linkCount, showLinkedRow]);
+
+  // A newer invitation ends the link of the older one, so two quick presses send one. The ref holds the
+  // second press back before the state is drawn.
+  const resendingRef = useRef(new Set<string>());
+  const [resending, setResending] = useState<ReadonlySet<string>>(new Set());
+  const resendInvite = async (user: User) => {
+    if (!onResendInvite || resendingRef.current.has(user.id)) return;
+    resendingRef.current.add(user.id);
+    setResending(new Set(resendingRef.current));
+    try {
+      await onResendInvite(user);
+    } finally {
+      resendingRef.current.delete(user.id);
+      setResending(new Set(resendingRef.current));
+    }
+  };
 
   // Drawn here and not from the list's `actions`, which has no links: the mobile devices of a user are a page.
   const renderRowActions = (user: User): ReactNode => {
@@ -315,7 +334,7 @@ export default function UserList({
       ...more,
     });
     const items: ActionMenuItem[] = [];
-    if (onResendInvite && user.status === 'invited') items.push(item('resend-invite', t('userList.actions.resendInvite'), onResendInvite));
+    if (onResendInvite && user.status === 'invited') items.push(item('resend-invite', t('userList.actions.resendInvite'), (u) => void resendInvite(u), { disabled: resending.has(user.id) }));
     if (linkDevices && !isSelf) {
       items.push({
         id: 'mobile-devices',

@@ -33,6 +33,15 @@ describe('SettingsSectionNav (#9168)', () => {
     expect(screen.getByRole('option', { name: 'Company' }).textContent).toBe('Company');
   });
 
+  it('names no section in the phone select while one is open that is not listed, so that each can be picked', () => {
+    const onNavigate = vi.fn();
+    render(<SettingsSectionNav groups={[{ label: 'Comms', items: [groups[0]!.items[0]!] }]} activeKey="domains" onNavigate={onNavigate} selectId="nav-select" />);
+    const select = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(select.value).toBe('domains');
+    fireEvent.change(select, { target: { value: 'company' } });
+    expect(onNavigate).toHaveBeenCalledWith('company');
+  });
+
   it('marks the active rail item with a left accent border, not just heavier text', () => {
     renderNav('company');
     const active = screen.getByTestId('nav-tab-company');

@@ -191,17 +191,26 @@ export default function PurposeStep({
             {t('aiAgentsPage.editor.allOrgs')}{' '}
             <span className="text-muted-foreground">{t('aiAgentsPage.editor.allOrgsHint')}</span>
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="ai-agent-owner"
-              value="organization"
-              checked={draft.ownerScope === 'organization'}
-              onChange={() => chooseOwnerScope('organization')}
-              data-testid="ai-agent-owner-org"
-            />
-            {t('aiAgentsPage.editor.thisOrg')}
-          </label>
+          <div className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="ai-agent-owner"
+                value="organization"
+                checked={draft.ownerScope === 'organization'}
+                disabled={!orgId}
+                aria-describedby={orgId ? undefined : 'ai-agent-owner-org-needs-org'}
+                onChange={() => chooseOwnerScope('organization')}
+                data-testid="ai-agent-owner-org"
+              />
+              {t('aiAgentsPage.editor.thisOrg')}
+            </label>
+            {!orgId && (
+              <span id="ai-agent-owner-org-needs-org" className="text-muted-foreground" data-testid="ai-agent-owner-org-needs-org">
+                {t('aiAgentsPage.editor.thisOrgNeedsOrg')}
+              </span>
+            )}
+          </div>
           <p role="status" className="text-sm text-amber-700 dark:text-amber-300" data-testid="ai-agent-kind-replaced">
             {replacedKind && t('aiAgentsPage.flow.kindCard.replaced', {
               previous: t(/* i18n-dynamic */ `aiAgentsPage.kinds.${replacedKind}`),

@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PortalAccessPolicyForm } from './PortalAccessPolicyForm';
 import { makePolicyView } from './viewFixture';
+import { useAuthStore } from '../../../stores/auth';
 import type { PortalAccessPolicyView } from '@breeze/shared';
 import type { PortalAccessPolicyDraft } from './types';
 
@@ -12,6 +13,35 @@ function renderForm(view: PortalAccessPolicyView, draft: PortalAccessPolicyDraft
 }
 
 const radio = (id: string) => screen.getByTestId(id) as HTMLInputElement;
+
+describe('PortalAccessPolicyForm for a person who may only read', () => {
+  const signIn = (...grants: string[]) => useAuthStore.setState({
+    user: { id: 'u-1', permissions: grants.map((g) => ({ resource: g.split(':')[0], action: g.split(':')[1] })) } as never,
+  });
+  afterEach(() => useAuthStore.setState({ user: null }));
+  const capabilities = { entra: true, google: true, selfRegistration: true };
+  const fields = () => within(screen.getByTestId('portal-access-policy-form')).getAllByRole('radio')
+    .concat(screen.getByTestId('portal-access-policy-session-hours'));
+
+  it.each(['org', 'partner'] as const)('%s: locks every field without organizations:write, also when the view may be edited', (kind) => {
+    signIn('organizations:read');
+    renderForm(makePolicyView({ kind, capabilities, canEdit: true }));
+    for (const field of fields()) expect(field).toBeDisabled();
+    cleanup();
+    signIn('organizations:read', 'organizations:write');
+    renderForm(makePolicyView({ kind, capabilities, canEdit: true }));
+    for (const field of fields().filter((f) => f.getAttribute('data-testid') !== 'portal-access-policy-password-sso_only')) expect(field).toBeEnabled();
+  });
+
+  it('leaves the sentence to the page of an organization, and says it for the partner', () => {
+    signIn('organizations:read');
+    renderForm(makePolicyView({ kind: 'org' }));
+    expect(screen.queryByTestId('portal-access-policy-read-only')).toBeNull();
+    cleanup();
+    renderForm(makePolicyView({ kind: 'partner' }));
+    expect(screen.getByTestId('portal-access-policy-read-only')).toBeInTheDocument();
+  });
+});
 
 describe('PortalAccessPolicyForm', () => {
   it('shows the Password row with the inherited value and source, and the always-on invites row', () => {

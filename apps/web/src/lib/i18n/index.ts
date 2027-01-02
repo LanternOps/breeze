@@ -138,6 +138,8 @@ function scheduleAfterAstroHydration(task: () => void): void {
 export function scheduleStoredLocaleAfterHydration(
   schedule: (task: () => void) => unknown = scheduleAfterAstroHydration,
 ): void {
+  // English is what the server drew. A change from now on comes through `subscribeLocale`.
+  if (readResolvedLocalePreference() === i18next.language) return;
   schedule(() => {
     const resolved = readResolvedLocalePreference();
     if (resolved !== i18next.language) void applyLocale(resolved);

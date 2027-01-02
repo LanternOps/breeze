@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { UserCog } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -65,7 +65,6 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   /** The address an invite was refused for because it is on the partner team (#12683): move that person instead. */
   const [teamEmail, setTeamEmail] = useState<string | null>(null);
   const [moving, setMoving] = useState<User | null>(null);
-  const resendingRef = useRef(false);
 
   const membersUrl = `/orgs/${orgId}/users`;
   const members = useRead(membersUrl, async (url, signal) => {
@@ -206,9 +205,6 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
     );
 
   const resendInvite = async (user: User) => {
-    // A second press would revoke the link that the first one just sent.
-    if (resendingRef.current) return;
-    resendingRef.current = true;
     const fallback = t('settings:usersPage.errors.resendInvite');
     try {
       const delivery = await runAction<InviteDelivery>({
@@ -222,8 +218,6 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
     } catch (err) {
       handleActionError(err, fallback);
       if (!(err instanceof ActionError && err.status === 401)) members.reload();
-    } finally {
-      resendingRef.current = false;
     }
   };
 
@@ -270,7 +264,7 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
               onEdit={canWrite ? openDialog('role') : undefined}
               onRemove={canDelete ? openDialog('remove') : undefined}
               onResetMfa={canWrite ? openDialog('resetMfa') : undefined}
-              onResendInvite={canInvite ? (user) => void resendInvite(user) : undefined}
+              onResendInvite={canInvite ? resendInvite : undefined}
             />
           )
         }

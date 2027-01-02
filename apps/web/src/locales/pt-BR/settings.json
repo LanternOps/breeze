@@ -625,8 +625,8 @@
         "partner": "Padrão do parceiro",
         "none": "Sem padrão"
       },
-      "noCrossFunding": "Não fazer failover entre créditos do Breeze e a chave própria do parceiro",
-      "crossFundingLocked": "Não permitido pelo parceiro",
+      "noCrossFunding": "Usar apenas modelos de backup pagos da mesma forma: com créditos do Breeze ou com a chave própria do parceiro",
+      "crossFundingLocked": "Sempre ativado: o parceiro não permite a troca entre os dois",
       "fallbackInherit_one": "Herdar — {{count}} modelo de backup (parceiro)",
       "fallbackInherit_other": "Herdar — {{count}} modelos de backup (parceiro)",
       "fallbackOnlyThese": "Somente estes modelos de backup",
@@ -2949,7 +2949,7 @@
     "disabled": "Desabilitado",
     "managedByPartner": "Gerenciado pelo parceiro",
     "approvalMode": "Modo de aprovação",
-    "perStepDefault": "Por etapa (padrão)",
+    "perStepDefault": "Por etapa",
     "actionPlan": "Plano de ação",
     "autoApprove": "Aprovação automática",
     "hybridPlanAbort": "Plano híbrido + abortar",
@@ -3324,7 +3324,8 @@
       "scopeLegend": "Aplica-se a",
       "allOrgs": "Todas as organizações",
       "allOrgsHint": "(linha de base em todo o parceiro)",
-      "thisOrg": "Somente esta organização"
+      "thisOrg": "Somente esta organização",
+      "thisOrgNeedsOrg": "Primeiro escolha uma organização no cabeçalho."
     },
     "sections": {
       "scope": "Quando é executado",
@@ -7541,12 +7542,14 @@
       "settingsSaved": "Configurações salvas",
       "typeSaved": "Tipo de organização salvo"
     },
+    "extensionsEmpty": "Nenhuma extensão adiciona configurações a uma organização.",
     "errors": {
       "fetchDetails": "Falha ao buscar detalhes da organização",
       "generic": "Ocorreu um erro",
       "saveName": "Falha ao salvar o nome da organização",
       "saveSettings": "Falha ao salvar as configurações",
-      "saveType": "Falha ao salvar o tipo de organização"
+      "saveType": "Falha ao salvar o tipo de organização",
+      "providerOnly": "Esta página é para a equipe do seu provedor de serviços, que pode consultar ou alterar estas configurações para você."
     }
   },
   "pax8": {

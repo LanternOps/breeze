@@ -625,8 +625,8 @@
         "partner": "Partner-Standard",
         "none": "Kein Standard"
       },
-      "noCrossFunding": "Nicht zwischen Breeze-Guthaben und dem eigenen Schlüssel des Partners ausweichen",
-      "crossFundingLocked": "Vom Partner nicht erlaubt",
+      "noCrossFunding": "Nur Ausweichmodelle verwenden, die gleich bezahlt werden: mit Breeze-Guthaben oder mit dem eigenen Schlüssel des Partners",
+      "crossFundingLocked": "Immer an: Der Partner erlaubt keinen Wechsel zwischen beiden",
       "fallbackInherit_one": "Erben — {{count}} Ausweichmodell (Partner)",
       "fallbackInherit_other": "Erben — {{count}} Ausweichmodelle (Partner)",
       "fallbackOnlyThese": "Nur diese Ausweichmodelle",
@@ -2949,7 +2949,7 @@
     "disabled": "Deaktiviert",
     "managedByPartner": "Verwaltet durch Partner",
     "approvalMode": "Genehmigungsmodus",
-    "perStepDefault": "Pro Schritt (Standard)",
+    "perStepDefault": "Pro Schritt",
     "actionPlan": "Aktionsplan",
     "autoApprove": "Automatisch genehmigen",
     "hybridPlanAbort": "Hybridplan + Abbruch",
@@ -3324,7 +3324,8 @@
       "scopeLegend": "Gilt für",
       "allOrgs": "Alle Organisationen",
       "allOrgsHint": "(partnerweite Grundlinie)",
-      "thisOrg": "Nur diese Organisation"
+      "thisOrg": "Nur diese Organisation",
+      "thisOrgNeedsOrg": "Wählen Sie zuerst in der Kopfzeile eine Organisation aus."
     },
     "sections": {
       "scope": "Wann er ausgeführt wird",
@@ -7475,12 +7476,14 @@
       "settingsSaved": "Einstellungen gespeichert",
       "typeSaved": "Organisationstyp gespeichert"
     },
+    "extensionsEmpty": "Keine Erweiterung fügt Einstellungen für eine Organisation hinzu.",
     "errors": {
       "fetchDetails": "Organisationsdetails konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten",
       "saveName": "Der Name der Organisation konnte nicht gespeichert werden",
       "saveSettings": "Einstellungen konnten nicht gespeichert werden",
-      "saveType": "Der Organisationstyp konnte nicht gespeichert werden"
+      "saveType": "Der Organisationstyp konnte nicht gespeichert werden",
+      "providerOnly": "Diese Seite ist für das Team Ihres Dienstleisters. Es kann diese Einstellungen für Sie nachsehen oder ändern."
     }
   },
   "pax8": {

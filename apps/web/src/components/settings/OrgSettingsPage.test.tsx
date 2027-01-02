@@ -140,11 +140,26 @@ vi.mock('./ContactsCard', () => ({
   default: ({ orgId }: { orgId: string }) => <div data-testid="contacts-card">{orgId}</div>,
 }));
 vi.mock('../organizations/Pax8OrgTab', () => ({ default: ({ orgId }: { orgId: string }) => <div data-testid="pax8-org-tab">{orgId}</div> }));
-vi.mock('../extensions/ExtensionSlotHost', () => ({
+vi.mock('../extensions/ExtensionSlotHost', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../extensions/ExtensionSlotHost')>()),
   default: (props: Record<string, unknown>) => (
     <div data-testid="extension-slot-host-stub" data-props={JSON.stringify(props)} />
   ),
 }));
+
+const extensionRegistry = vi.hoisted(() => ({ slots: [] as unknown[], failed: false, asked: 0 }));
+vi.mock('@/lib/extensions/registry', () => ({
+  getExtensionRegistry: async () => {
+    extensionRegistry.asked += 1;
+    if (extensionRegistry.failed) throw new Error('registry not read');
+    return { extensions: [{ name: 'demo', slots: extensionRegistry.slots }] };
+  },
+}));
+beforeEach(() => {
+  extensionRegistry.slots = [{ slot: 'organization.settings.sections', contractVersion: 1, element: 'demo-section' }];
+  extensionRegistry.failed = false;
+  extensionRegistry.asked = 0;
+});
 
 // Organization › Domains (portal registration W5): shown to partner/system callers only.
 const jwtState = vi.hoisted(() => ({
@@ -281,6 +296,14 @@ describe('OrgSettingsPage general tab — name editing', () => {
 
     const input = await screen.findByTestId('org-name-input');
     expect((input as HTMLInputElement).value).toBe('Acme Systems');
+  });
+
+  it('keeps the tiles of General inside a phone: a long value does not widen their column', async () => {
+    fetchWithAuthMock.mockImplementation((url: string) =>
+      Promise.resolve(makeJsonResponse(url.endsWith('/effective-settings') ? { locked: [] } : orgDetails)));
+    render(<OrgSettingsPage orgId="org-1" />);
+    // Without a column of its own a grid is as wide as its widest word.
+    expect((await screen.findByTestId('org-name-input')).closest('dl')).toHaveClass('grid-cols-[minmax(0,1fr)]', 'sm:grid-cols-2');
   });
 
   it('shrinks the name input and type select so their Save buttons stay inside the tile (#7152)', async () => {
@@ -876,6 +899,26 @@ describe('OrgSettingsPage sidebar nav & save-state honesty', () => {
     // EXACT documented shape — no name/slug/status/settings/etc. leak through.
     expect(props.context).toEqual({ contractVersion: 1, organizationId: 'org-1' });
     expect(Object.keys(props.context).sort()).toEqual(['contractVersion', 'organizationId'].sort());
+  });
+
+  it('lists Extensions only when one of them adds a section, and says so to a link without one', async () => {
+    window.location.hash = '#extensions';
+    extensionRegistry.slots = [];
+    render(<OrgSettingsPage orgId="org-1" />);
+    expect(await screen.findByTestId('org-settings-no-extensions')).toHaveTextContent('No extension adds settings to an organization.');
+    expect(screen.queryByRole('link', { name: /^extensions$/i })).toBeNull();
+    expect(screen.queryByTestId('extension-slot-host-stub')).toBeNull();
+  });
+
+  it('claims nothing about extensions while they are not known', async () => {
+    window.location.hash = '#extensions';
+    extensionRegistry.failed = true;
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByTestId('org-settings-header');
+    await waitFor(() => expect(extensionRegistry.asked).toBeGreaterThan(0));
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: /^extensions/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('org-settings-no-extensions')).toBeNull();
   });
 
   it('deep-links #contacts to the organization record instead of rendering it here (#5075 W02)', async () => {

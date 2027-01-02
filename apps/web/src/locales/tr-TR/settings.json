@@ -625,8 +625,8 @@
         "partner": "İş ortağı varsayılanı",
         "none": "Varsayılan yok"
       },
-      "noCrossFunding": "Breeze kredileri ile iş ortağının kendi anahtarı arasında yedeğe geçme",
-      "crossFundingLocked": "İş ortağı tarafından izin verilmiyor",
+      "noCrossFunding": "Yalnızca aynı şekilde ödenen yedek modelleri kullan: Breeze kredileriyle veya iş ortağının kendi anahtarıyla",
+      "crossFundingLocked": "Her zaman açık: iş ortağı ikisi arasında geçişe izin vermiyor",
       "fallbackInherit_one": "Devral — {{count}} yedek model (iş ortağı)",
       "fallbackInherit_other": "Devral — {{count}} yedek model (iş ortağı)",
       "fallbackOnlyThese": "Yalnızca bu yedek modeller",
@@ -2949,7 +2949,7 @@
     "disabled": "Devre Dışı",
     "managedByPartner": "İş ortağı tarafından yönetiliyor",
     "approvalMode": "Onay Modu",
-    "perStepDefault": "Adım Başına (varsayılan)",
+    "perStepDefault": "Adım Başına",
     "actionPlan": "Eylem Planı",
     "autoApprove": "Otomatik Onayla",
     "hybridPlanAbort": "Hibrit Plan + İptal",
@@ -3324,7 +3324,8 @@
       "scopeLegend": "Şunun için geçerli",
       "allOrgs": "Tüm kuruluşlar",
       "allOrgsHint": "(iş ortağı genelinde temel çizgi)",
-      "thisOrg": "Yalnızca bu kuruluş"
+      "thisOrg": "Yalnızca bu kuruluş",
+      "thisOrgNeedsOrg": "Önce başlıktan bir kuruluş seçin."
     },
     "sections": {
       "scope": "Ne zaman çalışır",
@@ -7541,12 +7542,14 @@
       "settingsSaved": "Ayarlar kaydedildi",
       "typeSaved": "Kuruluş türü kaydedildi"
     },
+    "extensionsEmpty": "Hiçbir uzantı bir kuruluşa ayar eklemiyor.",
     "errors": {
       "fetchDetails": "Kuruluş ayrıntıları getirilemedi",
       "generic": "Bir hata oluştu",
       "saveName": "Kuruluş adı kaydedilemedi",
       "saveSettings": "Ayarlar kaydedilemedi",
-      "saveType": "Kuruluş türü kaydedilemedi"
+      "saveType": "Kuruluş türü kaydedilemedi",
+      "providerOnly": "Bu sayfa hizmet sağlayıcınızın ekibi içindir. Bu ayarlara sizin için bakabilir veya onları değiştirebilirler."
     }
   },
   "pax8": {

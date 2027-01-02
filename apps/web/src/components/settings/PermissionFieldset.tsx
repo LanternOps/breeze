@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
@@ -45,10 +45,14 @@ export function useMayChangeTicketSetup(): boolean {
   return granted && (everything || platformAdmin);
 }
 
+/** True below a page that says above all its cards that nothing in them can be changed. */
+export const ReadOnlySaidAbove = createContext(false);
+
 /** Says above a form why nothing in it can be changed. `text` takes the place of the sentence about settings. */
 export function ReadOnlyNote({ allowed, text, className = 'mb-4' }: { allowed: boolean; text?: string; className?: string }) {
   const { t } = useTranslation('settings');
-  if (allowed) return null;
+  const saidAbove = useContext(ReadOnlySaidAbove);
+  if (allowed || saidAbove) return null;
   return (
     <p role="note" className={`rounded-md border bg-muted/40 px-4 py-2 text-sm text-muted-foreground ${className}`} data-testid="settings-read-only">
       {text ?? t('permissionFieldset.readOnly')}
