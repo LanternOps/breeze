@@ -985,6 +985,10 @@
       "requiresFullPartnerAccess": "Nécessite un accès complet aux organisations du partenaire. Demandez à un administrateur partenaire ayant accès à toutes les organisations.",
       "partnerWideReadOnly": "Ce script s’applique à toutes vos organisations. Sa modification nécessite un accès complet aux organisations du partenaire."
     },
+    "readOnly": {
+      "noWrite": "Lecture seule. Pour apporter des modifications ici, vous devez avoir l’autorisation de modifier les scripts.",
+      "provider": "Lecture seule. Votre fournisseur de services partage ce script avec votre organisation ; lui seul peut le modifier."
+    },
     "fields": {
       "name": "Nom du script",
       "category": "Catégorie",

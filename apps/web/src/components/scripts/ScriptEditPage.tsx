@@ -5,6 +5,7 @@ import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './Sc
 import { mappingToRows } from './ScriptFormSchema';
 import ScriptProvenancePanel from './ScriptProvenancePanel';
 import { ScriptScope } from './ScriptScope';
+import { scriptLockText, useScriptLock, useScriptOwnerLock } from './useScriptLock';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
 import { useAskedLinks } from './useAskedLinks';
@@ -12,7 +13,7 @@ import { followRun } from './followRun';
 import { deleteScriptsAfterUndo, ScriptDeleteDialog } from './deleteScripts';
 import type { ScriptParameter } from './ScriptFormSchema';
 import type { Script } from './ScriptList';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { PageHeader } from '../shared/PageHeader';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
@@ -72,6 +73,8 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const [scriptScope, setScriptScope] = useState<ScriptScope | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | LoadError>(openedId ? 'loading' : 'ready');
   const [error, setError] = useState<string>();
+  // That an organization is missing is said at its picker, anything else beside Save.
+  const [ownerError, setOwnerError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
 
@@ -107,7 +110,10 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   // The name as it is stored: a save before a test run stays on this page.
   const [storedName, setStoredName] = useState<string>();
   const { can } = usePermissions(); // UX gates; the API enforces them
-  const mayWritePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
+
+  // While it is not known, the fields stay as they are and nothing is offered: see `useMayChange`.
+  const lock = useScriptLock(scriptScope);
+  const ownerLock = useScriptOwnerLock();
 
   const isNew = !scriptId;
   // Read-once hand-off from a research draft request; new scripts only. Only the
@@ -190,7 +196,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const handleSubmit = async (values: ScriptSubmitValues) => {
     setSubmitting(true);
     setError(undefined);
+    setOwnerError(undefined);
     let lacksOwner = false;
+    let ownerMissing = false;
 
     try {
       const url = isNew ? '/scripts' : `/scripts/${scriptId}`;
@@ -237,8 +245,10 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
         errorFallback: t('scriptEditPage.errors.save'),
         // The server says it with the name of a field, and without a code.
-        friendly: (reason) => (lacksOwner && reason.startsWith('orgId is required')
-          ? t('scriptEditPage.errors.noOwner', { picker: t('scriptForm.availability.title') }) : undefined),
+        friendly: (reason) => {
+          ownerMissing = lacksOwner && reason.startsWith('orgId is required');
+          return ownerMissing ? t('scriptEditPage.errors.noOwner', { picker: t('scriptForm.availability.title') }) : undefined;
+        },
         successMessage: isNew ? t('scriptEditPage.toast.created') : t('scriptEditPage.toast.saved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
@@ -254,9 +264,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       }
     } catch (err) {
       handleActionError(err, t('scriptEditPage.errors.save'));
-      // It stays beside Save, where the form is long and the toast is gone by then.
+      // It stays in the form, which is long, and the toast is gone by then.
       if (!(err instanceof ActionError && err.status === 401)) {
-        setError(err instanceof ActionError ? err.message : t('scriptEditPage.errors.save'));
+        (ownerMissing ? setOwnerError : setError)(err instanceof ActionError ? err.message : t('scriptEditPage.errors.save'));
       }
       throw err; // re-throw so ScriptForm knows the save failed
     } finally {
@@ -419,9 +429,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   }
 
   const mayRun = !isNew && can('scripts', 'execute');
-  // A built-in script is read-only, and one of all organizations takes the right to those.
-  const mayDelete = can('scripts', 'delete') && scriptScope !== null && !scriptScope.isSystem
-    && (scriptScope.orgId !== null || mayWritePartnerWide);
+  const mayDelete = can('scripts', 'delete') && scriptScope !== null && ownerLock(scriptScope) === null;
 
   return (
     <div className="space-y-6" data-testid="script-edit-page" ref={links.root}>
@@ -512,6 +520,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         } : undefined)}
         submitLabel={isNew ? t('scriptEditPage.actions.create') : t('scriptEditPage.actions.saveChanges')}
         saveError={error}
+        ownerError={ownerError}
         onDirtyChange={setDirty}
         discarded={leaving !== null}
         categories={categories.names}
@@ -521,6 +530,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         isNew={isNew}
         isSystemScript={scriptScope?.isSystem ?? false}
         scriptId={scriptId}
+        readOnly={lock ? scriptLockText(t, lock) : undefined}
+        mayWrite={lock === null}
+        mayRun={can('scripts', 'execute')}
       />
 
       {running && (

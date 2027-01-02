@@ -491,7 +491,15 @@ export default function ScriptExecutionModal({
     }
   }, []);
 
-  useEffect(() => cancelAutoClose, [cancelAutoClose]);
+  // The result goes with the dialog, maybe before it was read out. The region of a message stays, also when a
+  // run leads to another page. Who closes the dialog by hand was done with it.
+  const sayAdmitted = () => showToast({ type: 'success', message: t('scriptExecutionModal.admission.allAdmitted') });
+  const sayAdmittedNow = useRef(sayAdmitted);
+  sayAdmittedNow.current = sayAdmitted;
+  useEffect(() => () => {
+    if (autoCloseTimer.current !== null) sayAdmittedNow.current();
+    cancelAutoClose();
+  }, [cancelAutoClose]);
 
   const handleClearSelection = () => {
     if (groupMode) setSelectedGroupIds([]);
@@ -732,6 +740,7 @@ export default function ScriptExecutionModal({
         autoCloseTimer.current = setTimeout(() => {
           autoCloseTimer.current = null;
           onClose();
+          sayAdmittedNow.current();
           setExecutionState('idle');
           setAdmissionResult(null);
           setSelectedDeviceIds(new Set());

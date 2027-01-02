@@ -290,3 +290,77 @@ describe('ScriptForm: names and hints', () => {
     expect(screen.getByRole('button', { name: 'Remove mapping: exit code 7' })).toBeInTheDocument();
   });
 });
+
+describe('ScriptForm: the focus after a row is removed', () => {
+  const row = (name: string) => ({ name, type: 'string' as const, defaultValue: '', required: false, source: 'runtime' as const });
+  const KINDS = [
+    ['a parameter', { parameters: [row('one'), row('two'), row('three')] },
+      (name: string) => `Remove parameter: ${name}`, ['one', 'two', 'three'], 'Add parameter'],
+    ['an exit code', { exitCodeSeverityMapping: ['1', '2', '3'].map((exitCode) => ({ exitCode, severity: 'high' as const })) },
+      (code: string) => `Remove mapping: exit code ${code}`, ['1', '2', '3'], 'Add exit code'],
+  ] as const;
+
+  it.each(KINDS)('%s: the next row, the one before after the last, and then the button that adds one', async (_what, held, named, [first, second, third], add) => {
+    const user = userEvent.setup();
+    render(<ScriptForm defaultValues={{ ...values, ...held } as never} />);
+    await screen.findByTestId('mock-monaco');
+    const button = (name: string) => screen.getByRole('button', { name: named(name) });
+    const remove = async (name: string) => { button(name).focus(); await user.keyboard('{Enter}'); };
+    await remove(second);
+    await waitFor(() => expect(button(third)).toHaveFocus());
+    await remove(third);
+    await waitFor(() => expect(button(first)).toHaveFocus());
+    await remove(first);
+    await waitFor(() => expect(screen.getByRole('button', { name: add })).toHaveFocus());
+    // From there the keys go on: a new row, and its removal.
+    await user.keyboard('{Enter}');
+    expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(1);
+  });
+
+  it('saving from a field of a row does not move the focus to the button that removes the row', async () => {
+    const user = userEvent.setup();
+    render(<ScriptForm onSubmit={async () => {}} defaultValues={{ ...values, ...KINDS[0][1] } as never} />);
+    await screen.findByTestId('mock-monaco');
+    const name = () => screen.getByDisplayValue('two');
+    name().focus();
+    await user.keyboard('{Control>}s{/Control}');
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 200); }));
+    expect(name()).toHaveFocus();
+  });
+
+  it('a press with the mouse moves it too, and a field that was focused meanwhile keeps it', async () => {
+    const user = userEvent.setup();
+    render(<ScriptForm defaultValues={{ ...values, ...KINDS[0][1] } as never} />);
+    await screen.findByTestId('mock-monaco');
+    await user.click(screen.getByRole('button', { name: 'Remove parameter: one' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove parameter: two' })).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: 'Remove parameter: two' }));
+    screen.getByLabelText('Script name').focus();
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 150); }));
+    expect(screen.getByLabelText('Script name')).toHaveFocus();
+  });
+
+  it.each(KINDS)('%s: a key that is held down removes one row, not the next ones too', async (_what, held, named, [first], add) => {
+    render(<ScriptForm defaultValues={{ ...values, ...held } as never} />);
+    await screen.findByTestId('mock-monaco');
+    // Prevented: the key presses nothing.
+    const repeats = (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Enter', code: 'Enter', repeat: true });
+    expect(repeats(screen.getByRole('button', { name: named(first) }))).toBe(false);
+    for (const button of screen.getAllByRole('button', { name: /^Remove (parameter|mapping)/ })) fireEvent.click(button);
+    expect(repeats(screen.getByRole('button', { name: add }))).toBe(false);
+  });
+
+  it('a variable that is picked from its menu leaves the focus at the menu, not at the removal', async () => {
+    const user = userEvent.setup();
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: 'v1', key: 'region', value: 'x', description: null, isSecret: false }] }), { status: 200 }));
+    const bound = { name: 'where', type: 'string', required: false, source: 'tenantVariable', variableKey: '' };
+    render(<ScriptForm defaultValues={{ ...values, parameters: [bound] } as never} />);
+    await screen.findByTestId('mock-monaco');
+    const menu = screen.getByTitle('Choose a variable');
+    await user.click(menu);
+    await user.click(await screen.findByRole('menuitem', { name: /region/ }));
+    await act(() => new Promise((resolve) => { setTimeout(resolve, 150); }));
+    expect(screen.getByDisplayValue('region')).toBeInTheDocument();
+    expect(menu).toHaveFocus();
+  });
+});

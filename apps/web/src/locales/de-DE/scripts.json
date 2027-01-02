@@ -985,6 +985,10 @@
       "requiresFullPartnerAccess": "Erfordert vollen Partner-Organisationszugriff. Wenden Sie sich an einen Partner-Administrator mit Zugriff auf alle Organisationen.",
       "partnerWideReadOnly": "Dieses Skript gilt für alle Ihre Organisationen. Zum Bearbeiten ist voller Partner-Organisationszugriff erforderlich."
     },
+    "readOnly": {
+      "noWrite": "Nur Ansicht. Um hier etwas zu ändern, benötigen Sie die Berechtigung, Skripte zu bearbeiten.",
+      "provider": "Nur Ansicht. Ihr Dienstleister stellt dieses Skript Ihrer Organisation bereit, daher kann nur er es ändern."
+    },
     "fields": {
       "name": "Skriptname",
       "category": "Kategorie",

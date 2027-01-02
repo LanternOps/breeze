@@ -299,15 +299,6 @@ describe('ScriptForm availability picker — partner-wide capability gate (#3262
     await findByText('Available to');
     expect((getByLabelText('All my organizations') as HTMLInputElement).disabled).toBe(false);
   });
-
-  it('warns that an existing partner-wide script is read-only for a selected-access user', async () => {
-    useAuthStore.setState({ user: { ...baseUser, canManagePartnerWide: false } });
-    const { findByText } = render(
-      <ScriptForm defaultValues={{ availability: 'partner' }} />
-    );
-    await findByText('Available to');
-    expect(await findByText(/Editing it requires full partner org access/)).toBeTruthy();
-  });
 });
 
 // #3409 PR2: a `{{var.<key>}}` token the tenant has no variable for fails the
