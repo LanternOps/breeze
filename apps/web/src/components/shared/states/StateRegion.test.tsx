@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import '../../../lib/i18n';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { Dialog } from '../Dialog';
 import { Drawer } from '../Drawer';
 import { ErrorState } from './ErrorState';
@@ -110,6 +112,62 @@ describe('StateRegion', () => {
     const { rerender } = render(<Page view="loading" />);
     await act(async () => rerender(<Page view="content" />));
     expect(document.body).toHaveFocus();
+  });
+
+  describe('when Retry first asks about what is not saved', () => {
+    /** Retry opens the question; "Discard" starts the read and takes the button away. */
+    function Asking({ view, onDiscard }: { view: View; onDiscard(): void }) {
+      const [asking, setAsking] = useState(false);
+      return (
+        <>
+          <Page view={view} onRetry={() => setAsking(true)} />
+          <ConfirmDialog
+            open={asking}
+            onClose={() => setAsking(false)}
+            onConfirm={() => { setAsking(false); onDiscard(); }}
+            title="Discard changes?"
+            message="They are lost."
+            confirmLabel="Discard"
+            confirmTestId="discard"
+          />
+        </>
+      );
+    }
+
+    async function retryIntoQuestion() {
+      let show!: (view: View) => void;
+      function Reading() {
+        const [view, setView] = useState<View>('error');
+        show = setView;
+        return <Asking view={view} onDiscard={() => setView('loading')} />;
+      }
+      render(<Reading />);
+      const retry = screen.getByTestId('e-retry');
+      retry.focus();
+      fireEvent.click(retry);
+      // The question takes the focus with the next frame.
+      await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+      expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
+      return async (view: View) => { await act(async () => show(view)); };
+    }
+
+    it('the focus goes on in the region after "Discard"', async () => {
+      const show = await retryIntoQuestion();
+      fireEvent.pointerDown(screen.getByTestId('discard'));
+      await act(async () => { fireEvent.click(screen.getByTestId('discard')); });
+      expect(region()).toHaveFocus();
+      await show('content');
+      expect(screen.getByRole('heading', { name: 'Three alerts' })).toHaveFocus();
+    });
+
+    it('a person who goes on to something else after the question keeps the focus there', async () => {
+      const show = await retryIntoQuestion();
+      await act(async () => { fireEvent.click(screen.getByTestId('discard')); });
+      const outside = screen.getByRole('button', { name: 'outside' });
+      act(() => outside.focus());
+      await show('content');
+      expect(outside).toHaveFocus();
+    });
   });
 
   // The window takes back a focus that is lost, and is then outside the region.
