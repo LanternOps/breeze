@@ -531,6 +531,7 @@ function M365ConnectionCard({
               <input
                 id={`${fieldId}-secret`}
                 type={showSecret ? "text" : "password"}
+                autoComplete="new-password"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={

@@ -833,6 +833,7 @@ export default function Pax8Integration() {
               <input
                 id="pax8-client-secret"
                 type={showSecret ? "text" : "password"}
+                autoComplete="new-password"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={
@@ -881,6 +882,7 @@ export default function Pax8Integration() {
             <input
               id="pax8-webhook-secret"
               type="password"
+              autoComplete="new-password"
               value={webhookSecret}
               onChange={(e) => setWebhookSecret(e.target.value)}
               placeholder={

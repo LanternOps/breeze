@@ -28,6 +28,7 @@ import HuntressIntegration from "./HuntressIntegration";
 import M365Integration from "./M365Integration";
 import Pax8Integration from "./Pax8Integration";
 import SecurityIntegration from "./SecurityIntegration";
+import StripePaymentsIntegration from "./StripePaymentsIntegration";
 import { answerFrom, json, typedServer } from "./typedFixture";
 
 let server: ReturnType<typeof typedServer>;
@@ -144,5 +145,21 @@ describe("the eye: what is typed after the page emptied the field is hidden", ()
     await settle();
     press("backup-connection-rotate");
     expect(find("backup-connection-password")).toHaveAttribute("type", "password");
+  });
+});
+
+describe("the browser puts no saved password into a secret", () => {
+  it.each([
+    { card: "SentinelOne", Card: SecurityIntegration, secrets: 1 },
+    { card: "Huntress", Card: HuntressIntegration, secrets: 4 },
+    { card: "Pax8", Card: Pax8Integration, secrets: 2 },
+    { card: "Microsoft 365", Card: M365Integration, secrets: 1 },
+    { card: "Stripe", Card: StripePaymentsIntegration, secrets: 1 },
+  ])("$card", async ({ Card, secrets }) => {
+    render(<Card />);
+    await settle();
+    const fields = [...document.querySelectorAll('input[type="password"]')];
+    expect(fields).toHaveLength(secrets);
+    for (const field of fields) expect(field).toHaveAttribute("autocomplete", "new-password");
   });
 });

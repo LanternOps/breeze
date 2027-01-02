@@ -1545,6 +1545,7 @@ function SecretInput(props: {
         <input
           id={id}
           type={props.visible ? "text" : "password"}
+          autoComplete="new-password"
           value={props.value}
           onChange={(event) => props.onChange(event.target.value)}
           placeholder={props.placeholder}
