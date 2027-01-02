@@ -362,6 +362,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // margin visibility, same as MarginPanel: an org-scoped/read-only-cost user
   // must never see this notice imply a permission they don't have.
   const canSeeMargin = can('quotes', 'read');
+  const canConnectPayments = can('billing', 'manage');
   // ALSO gated on the "no margin on screen" preference: a tech who hit "Hide
   // cost & margin" for a screen-share must not have internal cost tracking
   // revealed by the send dialog — the moment a client is most likely watching.
@@ -995,6 +996,26 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // Nothing to show (e.g. a viewer on an issued quote) — render no empty container.
   if (!canSend && !can('quotes', 'read') && !canClone && !canDelete && !canResend && !canAcceptOnBehalf && !canDeclineOnBehalf) return null;
 
+  const unsavedHint = (field: string | null) => canSend
+    ? t('quotes.actions.unsavedHint', { field })
+    : t('quotes.actions.acceptOnBehalf.unsavedHint', { field });
+  const keepsHintRoom = header && isDraft && !isEmpty && (canSend || canAcceptOnBehalf);
+  const heldHint = (stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : (canSend || canAcceptOnBehalf) && !isEmpty && heldReason) && (
+    // Same placement rules as the empty-quote hint below: the user must be
+    // able to SEE why the money-button is held, not just hover for it.
+    // Two reasons, two messages — "Saving changes…" over a field that
+    // already gave up is advice the user can follow indefinitely.
+    <p
+      id={`quote-send-held-hint-${variant}`}
+      data-testid={heldReason === 'stale' ? 'quote-actions-stale-hint' : heldReason === 'saving' ? 'quote-send-saving-hint' : 'quote-send-unsaved-hint'}
+      className={header ? 'basis-full text-xs text-muted-foreground [grid-area:1/1]' : 'text-center text-xs text-muted-foreground'}
+    >
+      {heldReason === 'stale' ? t('quotes.actions.staleHint')
+        : heldReason === 'saving' ? (canSend ? t('quotes.actions.savingHint') : t('quotes.actions.acceptOnBehalf.savingHint'))
+        : unsavedHint(unsavedFieldLabel)}
+    </p>
+  );
+
   return (
     <>
       <div className={layout} data-testid={`quote-actions-${variant}`}>
@@ -1312,22 +1333,17 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
             {t('quotes.actions.emptyHint')}
           </p>
         )}
-        {(stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : (canSend || canAcceptOnBehalf) && !isEmpty && heldReason) && (
-          // Same placement rules as the empty-quote hint above: the user must be
-          // able to SEE why the money-button is held, not just hover for it.
-          // Two reasons, two messages — "Saving changes…" over a field that
-          // already gave up is advice the user can follow indefinitely.
-          <p
-            id={`quote-send-held-hint-${variant}`}
-            data-testid={heldReason === 'stale' ? 'quote-actions-stale-hint' : heldReason === 'saving' ? 'quote-send-saving-hint' : 'quote-send-unsaved-hint'}
-            className={header ? 'basis-full text-xs text-muted-foreground' : 'text-center text-xs text-muted-foreground'}
-          >
-            {heldReason === 'stale' ? t('quotes.actions.staleHint')
-              : heldReason === 'saving' ? (canSend ? t('quotes.actions.savingHint') : t('quotes.actions.acceptOnBehalf.savingHint'))
-              : canSend ? t('quotes.actions.unsavedHint', { field: unsavedFieldLabel })
-              : t('quotes.actions.acceptOnBehalf.unsavedHint', { field: unsavedFieldLabel })}
-          </p>
-        )}
+        {keepsHintRoom ? (
+          // The line comes and goes with every save, and the document under this
+          // head must not jump with it: a usual sentence holds the place, unseen. A very
+          // long line name or the stale message can still need a line more.
+          // `w-0 min-w-full -mr-2`: a row of its own that does not make the buttons' box
+          // wider, neither by its words nor by the gap (`gap-2`) before it.
+          <div className="-mr-2 grid w-0 min-w-full text-xs text-muted-foreground" data-testid="quote-send-hint-room">
+            <span className="invisible [grid-area:1/1]" aria-hidden="true">{unsavedHint(t('quotes.editor.terms.title'))}</span>
+            {heldHint}
+          </div>
+        ) : heldHint}
       </div>
 
       {/* Send composer — a lightweight email-client dialog. To is prefilled from
@@ -1539,12 +1555,14 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {/* "Connect Stripe" is a real link, not directions to retype — the
-                fix is one click away from the moment the gap is discovered. */}
+                fix is one click away from the moment the gap is discovered.
+                Who may not connect it reads the same words without the link.
+                A tab of its own: what is typed here is stored nowhere. */}
             <span>
               <Trans
                 i18nKey="quotes.actions.sendConfirm.paymentWarningDeposit"
                 t={t}
-                components={{ integrationsLink: <a href="/integrations#stripe" className="underline hover:opacity-80" /> }}
+                components={{ integrationsLink: canConnectPayments ? <a href="/integrations#stripe" target="_blank" rel="noopener noreferrer" className="underline hover:opacity-80" /> : <span /> }}
               />
             </span>
           </div>
@@ -1554,7 +1572,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
             <Trans
               i18nKey="quotes.actions.sendConfirm.paymentNoteNoStripe"
               t={t}
-              components={{ integrationsLink: <a href="/integrations#stripe" className="underline hover:text-foreground" /> }}
+              components={{ integrationsLink: canConnectPayments ? <a href="/integrations#stripe" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground" /> : <span /> }}
             />
           </p>
         )}

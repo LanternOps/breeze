@@ -52,14 +52,28 @@ const INVOICE_NOT_FOUND_BODY = { error: 'Invoice not found', code: ERROR_CODES.N
 
 /**
  * The customer-facing name of an invoice, which carries no title column: the
- * newest proposal converted into it, else its first customer-visible line.
+ * newest proposal converted into it, or into an invoice it was reissued from,
+ * else its first customer-visible line. The reissues are followed as in
+ * `reissuedFrom` (invoiceSource.ts): ten at most, and within the organization.
  * Correlated on a hand-written `invoices.id` — in a join-free select Drizzle
  * renders an interpolated column as bare `"id"`, which inside the subselect
  * binds to the subquery's own table and makes every title NULL. Exported so
  * portalInvoiceTitle.integration.test.ts can run it against real Postgres.
  */
 export const invoiceDerivedTitleSql = sql<string | null>`coalesce(
-  (select q.title from quotes q where q.converted_invoice_id = invoices.id order by q.created_at desc limit 1),
+  (select q.title from quotes q where q.converted_invoice_id = invoices.id
+    or (q.org_id = invoices.org_id and q.converted_invoice_id = any(array(
+      with recursive replaced as (
+        select p.id, p.replaces_invoice_id, 1 as hop from invoices p
+          where p.id = invoices.replaces_invoice_id and p.org_id = invoices.org_id
+        union all
+        select p.id, p.replaces_invoice_id, r.hop + 1 from replaced r
+          join invoices p on p.id = r.replaces_invoice_id and p.org_id = invoices.org_id
+          where r.hop < 10
+      )
+      select replaced.id from replaced
+    )))
+    order by q.converted_invoice_id = invoices.id desc, q.created_at desc limit 1),
   (select il.name from invoice_lines il where il.invoice_id = invoices.id and il.customer_visible order by il.sort_order limit 1)
 )`;
 

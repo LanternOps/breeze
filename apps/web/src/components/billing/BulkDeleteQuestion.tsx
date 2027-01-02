@@ -2,16 +2,47 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { readDraftsOfContracts } from '../../lib/api/invoices';
+import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { invoiceName } from './invoiceListFilter';
-import type { InvoiceSummary } from './invoiceTypes';
+import type { InvoiceDetail, InvoiceSummary } from './invoiceTypes';
 
 interface Asked { ids: string[]; rows: InvoiceSummary[] }
+/** `unknown`: of one draft or more it could not be read. */
+interface QuoteDrafts { ids: string[]; unknown: boolean }
+
+/** So many invoices are read at a time. */
+const READ_TOGETHER = 4;
+
+/** Whether a quote is behind this invoice; null when that is not known. */
+async function readFromQuote(id: string): Promise<boolean | null> {
+  try {
+    const res = await fetchWithAuth(`/invoices/${id}`);
+    const detail = res.ok ? ((await res.json()) as { data?: InvoiceDetail } | null)?.data : undefined;
+    return detail?.source?.fromQuote ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Which of these replaced the invoice of an accepted quote, as the question of a single draft tells it. */
+async function readDraftsOfQuotes(rows: readonly InvoiceSummary[]): Promise<QuoteDrafts> {
+  const replacing = rows.filter((r) => r.status === 'draft' && r.replacesInvoiceId).map((r) => r.id);
+  const found: QuoteDrafts = { ids: [], unknown: false };
+  for (let i = 0; i < replacing.length; i += READ_TOGETHER) {
+    const some = replacing.slice(i, i + READ_TOGETHER);
+    const answers = await Promise.all(some.map(readFromQuote));
+    found.ids.push(...some.filter((_, n) => answers[n]));
+    found.unknown ||= answers.includes(null);
+  }
+  return found;
+}
 
 /**
  * The question before the ticked drafts are deleted. Deleting the draft of a
- * contract does not release a billing period it billed, so the question says that,
- * with the drafts that involve a contract; where that cannot be read, it says that too.
+ * contract does not release a billing period it billed, and deleting one that
+ * replaced the invoice of a quote leaves the lines of the quote unbilled. The
+ * question says both, with the drafts concerned; where that cannot be read, it says that too.
  */
 export function BulkDeleteQuestion({ asked, records, onClose, onDelete }: {
   /** The question, or null while none is open. */
@@ -22,18 +53,22 @@ export function BulkDeleteQuestion({ asked, records, onClose, onDelete }: {
 }) {
   const { t } = useTranslation('billing');
   /** `ids: null` = could not be read. Kept with the question it was read for. */
-  const [read, setRead] = useState<{ of: Asked; ids: string[] | null } | null>(null);
+  const [read, setRead] = useState<{ of: Asked; ids: string[] | null; quotes: QuoteDrafts } | null>(null);
   useEffect(() => {
     if (!asked) return undefined;
     let current = true;
-    void readDraftsOfContracts(asked.ids).then((ids) => { if (current) setRead({ of: asked, ids }); });
+    void Promise.all([readDraftsOfContracts(asked.ids), readDraftsOfQuotes(asked.rows)])
+      .then(([ids, quotes]) => { if (current) setRead({ of: asked, ids, quotes }); });
     return () => { current = false; };
   }, [asked]);
   const known = asked && read?.of === asked ? read : null;
-  const names = (known?.ids ?? []).map((id) => {
+  const namesOf = (ids: readonly string[] | null | undefined) => (ids ?? []).map((id) => {
     const row = asked?.rows.find((r) => r.id === id);
     return row ? invoiceName(t, row) : id.slice(0, 8);
-  });
+  }).join(', ');
+  const names = namesOf(known?.ids);
+  const quoteNames = namesOf(known?.quotes.ids);
+  const reissue = t('invoiceDetail.void.reissue');
   return (
     <ConfirmDialog
       open={asked !== null}
@@ -50,8 +85,10 @@ export function BulkDeleteQuestion({ asked, records, onClose, onDelete }: {
       {records}
       {/* Always there: a screen reader says what arrives in it, not a region that appears. */}
       <div role="status" className="text-sm" data-testid="invoices-bulk-delete-contract">
-        {names.length > 0 && <p className="mt-3">{t('invoicesPage.bulkDelete.contractNote', { names: names.join(', ') })}</p>}
+        {names && <p className="mt-3">{t('invoicesPage.bulkDelete.contractNote', { names })}</p>}
         {known?.ids === null && <p className="mt-3">{t('invoicesPage.bulkDelete.contractUnknown')}</p>}
+        {quoteNames && <p className="mt-3">{t('invoicesPage.bulkDelete.quoteNote', { names: quoteNames, reissue })}</p>}
+        {known?.quotes.unknown && <p className="mt-3">{t('invoicesPage.bulkDelete.quoteUnknown', { reissue })}</p>}
       </div>
     </ConfirmDialog>
   );

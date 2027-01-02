@@ -2641,7 +2641,9 @@
       "message": "Excluir {{count}} fatura(s) selecionada(s)? Somente faturas em RASCUNHO serão excluídas; esta ação não pode ser desfeita.",
       "title": "Excluir faturas em rascunho",
       "contractNote": "Estes rascunhos estão relacionados a um contrato: {{names}}. Se algum deles faturou o período do contrato, excluí-lo não libera esse período: ele continua faturado e nenhuma fatura nova é criada para ele. Para faturar o período, corrija esse rascunho em vez de excluí-lo.",
-      "contractUnknown": "Não foi possível verificar se algum destes rascunhos cobra um contrato. Se for o caso, o período de faturamento do contrato continua faturado após a exclusão e nenhuma fatura nova é criada para ele."
+      "contractUnknown": "Não foi possível verificar se algum destes rascunhos cobra um contrato. Se for o caso, o período de faturamento do contrato continua faturado após a exclusão e nenhuma fatura nova é criada para ele.",
+      "quoteNote": "Estes rascunhos substituíram a fatura de um orçamento aceito: {{names}}. Essa fatura está anulada, portanto as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\". Para faturá-las, corrija esse rascunho em vez de excluí-lo.",
+      "quoteUnknown": "Não foi possível verificar se algum destes rascunhos substituiu a fatura de um orçamento aceito. Se for o caso, as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\" após a exclusão."
     },
     "bulkIssue": {
       "title": "Emitir as faturas selecionadas?",

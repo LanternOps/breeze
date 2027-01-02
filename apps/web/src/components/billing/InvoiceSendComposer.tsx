@@ -90,7 +90,8 @@ interface Props {
    *  partner's default. Null = it could not be read; the box says so. Issued
    *  composers never expose an override. */
   defaultDeviceAppendix?: boolean | null;
-  onRetryDeviceAppendix?: () => void;
+  /** Returns the read, so that Retry waits for it. */
+  onRetryDeviceAppendix?: () => Promise<void>;
   /** Money and date fields so the subject hint matches the email template. */
   dueDate?: string | null;
   currencyCode?: string;

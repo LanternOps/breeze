@@ -397,6 +397,73 @@ describe('InvoicesPage bulk actions', () => {
       });
   });
 
+  describe('deleting a draft that replaced the invoice of a quote', () => {
+    const I3 = '33333333-3333-3333-3333-333333333333';
+    const I4 = '44444444-4444-4444-4444-444444444444';
+    const note = () => screen.getByTestId('invoices-bulk-delete-contract');
+    const reads = () => fetchWithAuth.mock.calls.map((c) => String(c[0])).filter((url) => /^\/invoices\/\d{8}-/.test(url));
+    const of = (id: string, source?: unknown) => () => Promise.resolve(json({ data: { invoice: { id }, lines: [], source } }));
+    /** I1 replaced nothing; I4 is issued already, so it is not deleted. */
+    const ask = async (details: Record<string, () => Promise<Response>>, contracts: () => Promise<Response> = () => Promise.resolve(json({ data: [] }))) => {
+      const rows = [
+        INVOICES[0]!,
+        { ...INVOICES[1]!, replacesInvoiceId: 'void-2' },
+        { ...INVOICES[1]!, id: I3, replacesInvoiceId: 'void-3' },
+        { ...INVOICES[1]!, id: I4, status: 'sent', invoiceNumber: 'INV-4', replacesInvoiceId: 'void-4' },
+      ];
+      const before = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+        const detail = details[String(url).replace('/invoices/', '')];
+        if (detail) return detail();
+        if (String(url).startsWith('/invoices/drafts/of-contracts')) return contracts();
+        return /^\/invoices(\?|$)/.test(String(url)) ? Promise.resolve(json({ data: rows })) : before(url, init);
+      });
+      render(<InvoicesPage />);
+      for (const id of [I1, I2, I3, I4]) fireEvent.click(await screen.findByTestId(`invoices-table-select-${id}`));
+      fireEvent.click(screen.getByTestId('invoices-bulk-action-delete'));
+      return screen.findByTestId('invoices-bulk-delete-confirm');
+    };
+
+    it('says that the lines of the quote cannot be billed again, with the drafts it is true for', async () => {
+      const confirm = await ask({ [I2]: of(I2, { fromQuote: true }), [I3]: of(I3, { fromQuote: false }) });
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(note()).toHaveTextContent(/replaced the invoice of an accepted quote: Draft invoice 22222222\. .*the lines of the quote cannot be billed again with "Reissue as a new draft"/);
+      expect(note()).not.toHaveTextContent(/33333333|could not be checked/);
+      // Only a draft that replaced an invoice is asked about.
+      expect(reads().sort()).toEqual([`/invoices/${I2}`, `/invoices/${I3}`]);
+    });
+
+    it('waits for the answer before it deletes', async () => {
+      let answer!: () => void;
+      const confirm = await ask({ [I2]: () => new Promise((resolve) => { answer = () => void of(I2, { fromQuote: true })().then(resolve); }), [I3]: of(I3, { fromQuote: false }) });
+      await waitFor(() => expect(reads()).toHaveLength(2));
+      fireEvent.click(confirm);
+      expect(fetchWithAuth.mock.calls.filter((c) => String(c[0]).includes('/bulk-delete'))).toEqual([]);
+      await act(async () => { answer(); });
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
+    });
+
+    it('says nothing about quotes when none of the drafts came from one', async () => {
+      const confirm = await ask({ [I2]: of(I2, { fromQuote: false }), [I3]: of(I3, { fromQuote: false }) });
+      await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(reads()).toHaveLength(2);
+      expect(note()).toBeEmptyDOMElement();
+    });
+
+    it.each([
+      ['a refused read', () => Promise.resolve(json({ error: 'x' }, 500))],
+      ['no answer', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['an older API', of(I3)],
+    ])('says that it could not be checked after %s, names the draft it knows, and still deletes', async (_name, unread) => {
+      const confirm = await ask({ [I2]: of(I2, { fromQuote: true }), [I3]: unread });
+      await waitFor(() => expect(note()).toHaveTextContent(/could not be checked whether one of these drafts replaced the invoice of an accepted quote/));
+      expect(note()).toHaveTextContent(/accepted quote: Draft invoice 22222222\./);
+      expect(note()).not.toHaveTextContent(/bills a contract/);
+      fireEvent.click(confirm);
+      await waitFor(() => expect(fetchWithAuth.mock.calls.some((c) => String(c[0]).includes('/bulk-delete'))).toBe(true));
+    });
+  });
+
   it('selects rows and posts ids to /invoices/bulk-delete', async () => {
     render(<InvoicesPage />);
     await screen.findByTestId(`invoices-table-row-${I1}`);

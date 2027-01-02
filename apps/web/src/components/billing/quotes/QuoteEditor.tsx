@@ -2974,7 +2974,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 taxRate={quote.taxRate}
                 catalog={catalog}
                 catalogStatus={catalogStatus}
-                onRetryCatalog={() => void loadCatalog()}
+                onRetryCatalog={loadCatalog}
                 isPending={isPending}
                 canWrite={canWrite}
                 canCatalogWrite={canCatalogWrite}

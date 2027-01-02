@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, count, desc, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, ne, not, notExists, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { contractBillingPeriods, invoiceLines, invoices, tickets, timeEntries, users } from '../db/schema';
+import { contractBillingPeriods, contractHourPeriods, invoiceLines, invoices, tickets, timeEntries, users } from '../db/schema';
 import { billedLaborMinutes, laborHours } from '@breeze/shared';
 import { hourBlockHoldWindows } from './contractHourBlockHolds';
 import type { DraftLineSpec } from './invoiceAssembly';
@@ -193,7 +193,8 @@ export async function listTicketInvoices(ticketId: string, actor: InvoiceActor) 
  * Which of these invoices are drafts of a contract: where one billed a period,
  * deleting it leaves the period billed. Told by their contract lines, since the
  * draft that replaces a voided invoice and the one for hours over a block hold no
- * billing period; the period counts for a draft whose contract lines were removed.
+ * billing period; the period, or the closed hours of a block, counts for a draft
+ * whose contract lines were removed.
  * A contract's line that somebody added by hand counts too, and bills no period,
  * so the question says it with "if".
  */
@@ -203,6 +204,7 @@ export async function draftsOfContracts(ids: readonly string[], actor: InvoiceAc
     or(
       exists(db.select({ one: sql`1` }).from(invoiceLines).where(and(eq(invoiceLines.invoiceId, invoices.id), eq(invoiceLines.sourceType, 'contract')))),
       exists(db.select({ one: sql`1` }).from(contractBillingPeriods).where(eq(contractBillingPeriods.invoiceId, invoices.id))),
+      exists(db.select({ one: sql`1` }).from(contractHourPeriods).where(eq(contractHourPeriods.overageInvoiceId, invoices.id))),
     ),
   )).orderBy(asc(invoices.id));
   return rows.map((r) => r.id);

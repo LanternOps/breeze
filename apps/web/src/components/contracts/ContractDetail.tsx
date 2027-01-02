@@ -406,7 +406,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
             {contract.notes && (
               <div className="mt-4 border-t pt-3">
                 <dt className="text-xs uppercase text-muted-foreground">{t('contracts.contractDetail.fields.notes')}</dt>
-                <dd className="mt-1 whitespace-pre-wrap text-sm">{contract.notes}</dd>
+                <dd className="mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{contract.notes}</dd>
               </div>
             )}
             {contract.terms && (
@@ -416,7 +416,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
                     is internal-only (#9347). It is NOT the legal agreement — that
                     is a signed agreement, listed below. */}
                 <dt className="text-xs uppercase text-muted-foreground">{t('contracts.contractDetail.fields.invoiceNote')}</dt>
-                <dd className="mt-1 whitespace-pre-wrap text-sm">{contract.terms}</dd>
+                <dd className="mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{contract.terms}</dd>
               </div>
             )}
           </div>

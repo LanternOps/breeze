@@ -63,7 +63,8 @@ export function BlockCard({
   catalog: CatalogItem[];
   /** The items offered before a search. Only `ready` makes an empty list an answer. */
   catalogStatus: 'loading' | 'ready' | 'error';
-  onRetryCatalog: () => void;
+  /** Returns the read, so that Retry waits for it. */
+  onRetryCatalog: () => Promise<void>;
   isPending: (key: string) => boolean;
   canWrite: boolean;
   /** `catalog:write`: the AI lookup and "Save to catalog" ask for it, not for the quote's permission. */
@@ -945,7 +946,10 @@ export function BlockCard({
                           className={`h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.qty ? 'border-destructive' : ''}`}
                         />
                       </label>
-                      <FieldRefusal id={`quote-manual-qty-error-${block.id}`} text={manualErrors.qty} className="mt-0.5" />
+                    </div>}
+                    {/* Under the whole row: its own column is too narrow for a sentence. Without a message it takes no place in the grid. */}
+                    {!deviceSetOn && <div className="not-has-[p]:absolute sm:order-last sm:col-span-full">
+                      <FieldRefusal id={`quote-manual-qty-error-${block.id}`} text={manualErrors.qty} />
                     </div>}
                     <div>
                       <label className="block">

@@ -2641,7 +2641,9 @@
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
       "title": "Elimina fatture in bozza",
       "contractNote": "Queste bozze riguardano un contratto: {{names}}. Se una di esse ha fatturato il periodo del contratto, eliminarla non libera quel periodo: resta fatturato e non viene creata una nuova fattura. Per fatturare il periodo, correggi quella bozza invece di eliminarla.",
-      "contractUnknown": "Non è stato possibile verificare se una di queste bozze riguarda un contratto. In tal caso, dopo l'eliminazione il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura."
+      "contractUnknown": "Non è stato possibile verificare se una di queste bozze riguarda un contratto. In tal caso, dopo l'eliminazione il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura.",
+      "quoteNote": "Queste bozze hanno sostituito la fattura di un preventivo accettato: {{names}}. Quella fattura è stornata, quindi le righe del preventivo non possono più essere fatturate con \"{{reissue}}\". Per fatturarle, correggi quella bozza invece di eliminarla.",
+      "quoteUnknown": "Non è stato possibile verificare se una di queste bozze ha sostituito la fattura di un preventivo accettato. In tal caso, dopo l'eliminazione le righe del preventivo non possono più essere fatturate con \"{{reissue}}\"."
     },
     "bulkIssue": {
       "title": "Emettere le fatture selezionate?",
