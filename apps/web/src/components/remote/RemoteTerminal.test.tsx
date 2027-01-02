@@ -259,6 +259,14 @@ const renderTerminal = () =>
   render(<RemoteTerminal deviceId="device-1" deviceHostname="host-1" />);
 
 describe('RemoteTerminal auto-connect / disconnect (#2137)', () => {
+  it('the header wraps on a phone, and a long device name breaks', () => {
+    render(<RemoteTerminal deviceId="device-1" deviceHostname="host-1" />);
+    const name = screen.getByRole('heading', { name: 'host-1' });
+    expect(name).toHaveClass('[overflow-wrap:anywhere]');
+    expect(name.parentElement).toHaveClass('min-w-0');
+    expect(name.parentElement!.parentElement!.parentElement).toHaveClass('flex-wrap');
+  });
+
   it('auto-connects exactly once on mount', async () => {
     renderTerminal();
 
