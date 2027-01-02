@@ -116,7 +116,9 @@ describe('the devices behind "Never scanned" and "Stale scans" (F3)', () => {
   it('each count opens the list of its devices, over every organization it counts, and closes it', async () => {
     const server = serveCounts();
     render(<FleetPostureReport />);
-    fireEvent.click(await screen.findByTestId('posture-total-never-scanned'));
+    const tile = await screen.findByTestId('posture-total-never-scanned');
+    expect(tile.closest('button') ?? tile.querySelector('button')).toHaveAttribute('data-print', 'keep'); // A figure to read.
+    fireEvent.click(tile);
     await screen.findByTestId('posture-scan-list-table');
     const never = lastQuery(server)!;
     expect(never.filter).toMatchObject({ operator: 'AND', conditions: [NEVER] });

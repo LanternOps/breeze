@@ -619,6 +619,7 @@ function StatCard({
   return (
     <button
       type="button"
+      data-print="keep"
       onClick={onOpen}
       aria-expanded={open === true}
       className={`${className} text-left hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}

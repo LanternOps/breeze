@@ -92,7 +92,7 @@ const RowCard = memo(function RowCard<Row>({
           <div className="flex items-start gap-3">
             {onToggleRow && (
               // A finger needs 40 px: the area goes 10 px past the box on each side, over the padding of the card.
-              <label className="relative mt-0.5 h-5 w-5 shrink-0 before:absolute before:-inset-2.5 before:content-['']">
+              <label className="relative mt-0.5 print:hidden h-5 w-5 shrink-0 before:absolute before:-inset-2.5 before:content-['']">
                 <input
                   type="checkbox"
                   className="block h-5 w-5"

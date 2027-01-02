@@ -161,6 +161,7 @@ describe('DeviceVulnerabilitiesTab', () => {
     vi.mocked(api.remediateVuln).mockResolvedValue({ scheduled: 1, installs: 1, alreadyQueued: [], skipped: [] });
     render(<DeviceVulnerabilitiesTab deviceId="d1" />);
     const critical = await screen.findByTestId('vuln-show-critical');
+    expect(critical).toHaveAttribute('data-print', 'keep');
     await waitFor(() => expect(critical).toHaveTextContent('1'));
     fireEvent.click(critical);
     expect(critical).toHaveAttribute('aria-pressed', 'true');

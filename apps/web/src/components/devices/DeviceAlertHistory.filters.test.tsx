@@ -103,6 +103,7 @@ describe('the Alerts tab of a device', () => {
     // The rows are written in the site's time, so its days are the filter's days.
     render(<DeviceAlertHistory deviceId="d1" timezone="America/New_York" />);
     expect(await screen.findByText('No alert of this device matches the filter.')).toBeInTheDocument();
+    expect(screen.getByTestId('device-alert-status-filter').closest('.print\\:hidden')).not.toBeNull();
     expect(lastQuery().get('status')).toBe('acknowledged');
     expect(lastQuery().get('startDate')).toBe('2026-02-01T05:00:00.000Z');
     expect(lastQuery().get('endDate')).toBe('2026-02-04T04:59:59.999Z');

@@ -169,7 +169,7 @@ const TableRow = memo(function TableRow<Row>({
         className={cn('group/row hover:bg-muted/40', selected && 'bg-primary/5', current && [CURRENT_ROW.tint, CURRENT_ROW.ink], grouped && GROUP_EDGE_ROW)}
       >
         {onToggleRow && (
-          <td className="w-10 px-3 py-2 text-sm align-middle">
+          <td className="w-10 px-3 py-2 text-sm align-middle print:hidden">
             <input
               type="checkbox"
               checked={selected}
@@ -281,7 +281,7 @@ export function ListTable<Row>({
           className="bg-muted/40 text-left text-xs font-medium text-muted-foreground"
         >
           {selection && (
-            <th scope="col" className="w-10 px-3 py-3">
+            <th scope="col" className="w-10 px-3 py-3 print:hidden">
               <input
                 ref={pageBoxRef}
                 type="checkbox"

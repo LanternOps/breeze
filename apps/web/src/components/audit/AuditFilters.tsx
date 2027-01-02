@@ -130,7 +130,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   };
 
   return (
-    <div className="space-y-6 rounded-lg border bg-card p-6">
+    <div className="space-y-6 rounded-lg border bg-card p-6 print:hidden">
       <div>
         <h2 className="text-lg font-semibold">{t('audit.auditFilters.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('audit.auditFilters.description')}</p>

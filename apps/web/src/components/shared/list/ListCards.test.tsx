@@ -119,6 +119,8 @@ describe('ListCards selection', () => {
       // Above the first card, and as easy to hit as a card's own box.
       expect(box.compareDocumentPosition(screen.getByTestId('lc-card-a')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(box.closest('label')!.className).toContain('min-h-11');
+      expect(box.closest('label')).toHaveClass('print:hidden');
+      expect(within(screen.getByTestId('lc-card-a')).getAllByRole('checkbox')[0]!.closest('label')).toHaveClass('print:hidden');
       view.unmount();
       return shown;
     };

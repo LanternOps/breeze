@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { ListRowSelection } from './parts';
 
-const boxClass = 'h-5 w-5 shrink-0 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
+const boxClass = 'print:hidden h-5 w-5 shrink-0 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
 
 interface SelectPageBoxProps<Row> {
   selection: ListRowSelection<Row>;
@@ -26,7 +26,7 @@ export function SelectPageBox<Row>({ selection, testId, label, hideLabel = false
     if (ref.current) ref.current.indeterminate = selection.pageState === 'some';
   });
   return (
-    <label className={cn('inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground', className)}>
+    <label className={cn('print:hidden inline-flex cursor-pointer items-center gap-2 text-sm text-muted-foreground', className)}>
       <input
         ref={ref}
         type="checkbox"

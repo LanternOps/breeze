@@ -204,7 +204,7 @@ export function FilterBar({
 
   return (
     // Beside a page's own buttons it takes its own line before it gets too narrow, and shrinks instead of overflowing.
-    <div ref={rootRef} className={searchOnly ? 'min-w-0 grow basis-64 space-y-2 sm:max-w-md' : 'min-w-0 grow basis-3xl space-y-2'} data-testid={testId}>
+    <div ref={rootRef} className={searchOnly ? 'min-w-0 grow basis-64 space-y-2 sm:max-w-md print:hidden' : 'min-w-0 grow basis-3xl space-y-2 print:hidden'} data-testid={testId}>
       <div role="status" aria-live="polite" className="sr-only" data-testid={idOf('live')}>
         <span key={said.n}>{said.text}</span>
       </div>

@@ -492,7 +492,7 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType, of
       </div>
 
       {/* Filters */}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="mt-4 flex flex-wrap items-center gap-3 print:hidden">
         {/* Search */}
         <SearchBox
           value={filters.swSearch}

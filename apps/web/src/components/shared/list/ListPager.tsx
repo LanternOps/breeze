@@ -113,7 +113,7 @@ export function ListPager({
           </span>
         )}
       </span>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
         <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"

@@ -38,6 +38,7 @@ afterEach(() => {
 describe('FilterBar: the row', () => {
   it('draws search, quick chips, Add filter, Groups, Advanced in that order', () => {
     show({ groups: { menu: () => <button data-testid="groups">Groups</button> }, end: <span data-testid="end" /> });
+    expect(get('search').closest('.print\\:hidden')).not.toBeNull();
     const order = [get('search'), get('quick'), get('add'), screen.getByTestId('groups'), get('advanced'), screen.getByTestId('end')];
     for (let i = 1; i < order.length; i++) expect(follows(order[i - 1]!, order[i]!)).toBe(true);
     expect(screen.getByRole('group', { name: 'Quick filters' })).toBe(get('quick'));

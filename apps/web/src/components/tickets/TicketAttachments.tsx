@@ -132,6 +132,7 @@ function AttachmentFileChip({ ticketId, meta }: { ticketId: string; meta: Ticket
   return (
     <button
       type="button"
+      data-print="keep"
       onClick={open}
       disabled={busy}
       className="inline-flex items-center gap-2 rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-60"

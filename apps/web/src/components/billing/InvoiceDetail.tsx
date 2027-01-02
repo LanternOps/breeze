@@ -995,7 +995,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             )}
 
             {canRecordPayment && can('invoices', 'send') && (
-              <div className="mt-3 space-y-2 border-t pt-3" data-testid="invoice-payment-form">
+              <div className="mt-3 space-y-2 border-t pt-3 print:hidden" data-testid="invoice-payment-form">
                 {/* One-click amount fills (#8786). The deposit figure is computeChargeNow's,
                     so it matches what the customer's Pay button would charge. */}
                 {stale && (

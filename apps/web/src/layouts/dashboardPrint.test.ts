@@ -121,6 +121,34 @@ describe('the content of a page on paper', () => {
     expect(printed('<div data-frame="window"><main data-frame="page" data-target></main></div>', 'display')).toBe('block');
   });
 
+  it.each([
+    ['a button', '<button data-target>Edit</button>', 'none'],
+    ['a button with an icon in a table', row('<td><button data-target><svg></svg></button></td>'), 'none'],
+    ['the head of a table', '<table><thead><tr><th><button data-target>Name</button></th></tr></thead></table>', 'contents'],
+    ['a name in a table', row('<td><button data-target>harbour-03</button></td>'), undefined],
+    ['a tile', '<button data-target><p>Stale</p><p>10</p></button>', undefined],
+    ['a line of text', '<button class="w-full text-left" data-target>Disk is full</button>', undefined],
+    ['what says so itself', '<button data-print="keep" data-target>10</button>', undefined],
+    ['a switch', '<button role="switch" data-target></button>', undefined],
+    ['a document', '<div data-document-root><button data-target>Terms</button></div>', undefined],
+    ['the open tab', '<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', undefined],
+    ['another tab', '<nav role="tablist"><button role="tab" aria-selected="false" data-target>Preview</button></nav>', 'none'],
+    ['"More" with the name of the open tab', '<div><nav role="tablist"></nav><div><button id="tab" data-target>Alerts</button></div></div>', 'block'],
+    ['"More"', '<div><nav role="tablist"></nav><div><button data-target>More</button></div></div>', 'none'],
+    ['an empty field', '<textarea placeholder="Reply" data-target></textarea>', 'none'],
+    ['a field with a value', '<input placeholder="Name" value="Harbour" data-target>', undefined],
+  ])('%s', (_what, html, display) => {
+    expect(printed(html, 'display')).toBe(display);
+  });
+
+  it('the buttons of a window go too', () => {
+    expect(printed('<main></main><div class="dialog-backdrop"><button data-target>Done</button></div>', 'display')).toBe('none');
+  });
+
+  it('the open tab is a heading', () => {
+    expect(printed('<nav role="tablist"><button role="tab" aria-selected="true" data-target>Detail</button></nav>', 'font-weight')).toBe('600');
+  });
+
   it('a compact or dense page has the same distances, which its rules would force with !important', () => {
     const source = read('../styles/globals.css').replaceAll(/\/\*[\s\S]*?\*\//g, '');
     const start = source.indexOf('@media not print {\n\n');
