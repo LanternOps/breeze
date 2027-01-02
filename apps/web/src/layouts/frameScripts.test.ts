@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-// @ts-expect-error plain .mjs consumed by the astro config, no typings
 import { frameScripts, importCircle, islandsOf } from './frameScripts.mjs';
 
 // A small application, built with the builder that Astro uses.
