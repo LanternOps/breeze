@@ -42,6 +42,11 @@ const (
 var (
 	invalidSoftwareNamePattern = regexp.MustCompile(`[\\/\x00\r\n']`)
 	shellMetaPattern           = regexp.MustCompile("[;&|><`$'\"]")
+	// softwareNameMetaPattern is shellMetaPattern without "|": vendors use it in
+	// display names ("Dell Command | Update"). A name only ever reaches a package
+	// manager as its own exec argument, never through a shell, so the character
+	// has no special meaning there. Versions keep the stricter pattern.
+	softwareNameMetaPattern    = regexp.MustCompile("[;&><`$'\"]")
 	protectedLinuxPackageNames = map[string]struct{}{
 		// Core OS
 		"kernel":    {},
@@ -94,7 +99,7 @@ func validateSoftwareName(name string) error {
 	if strings.HasPrefix(trimmed, "-") {
 		return fmt.Errorf("software name must not start with '-'")
 	}
-	if invalidSoftwareNamePattern.MatchString(trimmed) || shellMetaPattern.MatchString(trimmed) {
+	if invalidSoftwareNamePattern.MatchString(trimmed) || softwareNameMetaPattern.MatchString(trimmed) {
 		return fmt.Errorf("software name contains unsafe characters")
 	}
 	return nil

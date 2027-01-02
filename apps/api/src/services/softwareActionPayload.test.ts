@@ -28,3 +28,19 @@ describe('softwareActionPayloadSchema byte budgets', () => {
     expect(softwareActionPayloadSchema.safeParse({ name: 'App', version: EMOJI.repeat(25) }).success).toBe(true);
   });
 });
+
+// Keep in step with TestValidateSoftwareName and
+// TestValidateSoftwareVersionRejectsUnsafeValues in the agent.
+describe('softwareActionPayloadSchema unsafe characters', () => {
+  it.each(['Dell Command | Update', 'Dell Command | Configure'])('accepts the vendor display name %j', (name) => {
+    expect(softwareActionPayloadSchema.safeParse({ name }).success).toBe(true);
+  });
+
+  it.each([';', '&', '>', '<', '`', '$', "'", '"', '/', '\\', '\n'])('rejects a name containing %j', (char) => {
+    expect(softwareActionPayloadSchema.safeParse({ name: `bad${char}name` }).success).toBe(false);
+  });
+
+  it('still rejects "|" in a version', () => {
+    expect(softwareActionPayloadSchema.safeParse({ name: 'App', version: '1.0|2' }).success).toBe(false);
+  });
+});
