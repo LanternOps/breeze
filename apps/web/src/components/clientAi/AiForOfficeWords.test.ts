@@ -31,3 +31,11 @@ describe.each(readdirSync(LOCALES, { withFileTypes: true }).filter((one) => one.
     expect(all.filter(([, text]) => INTERNAL_NOTE.test(text))).toEqual([]);
   });
 });
+
+// Measured: half of the page at 1024 px has room for about 40 letters, a phone for about 34; a closed list cuts off the rest.
+it('the German choices of the policy fit on one line', () => {
+  const { policyEditor } = JSON.parse(readFileSync(join(LOCALES, 'de-DE', 'ai.json'), 'utf8'));
+  const choices = ['workbookAccessOptions', 'writeOptions', 'userAccessOptions', 'actions'].flatMap((group) => texts(policyEditor[group], group));
+  expect(choices.length).toBeGreaterThan(9);
+  expect(choices.filter(([, text]) => text.length > 34)).toEqual([]);
+});

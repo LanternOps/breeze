@@ -384,19 +384,19 @@
     "assistant": "Assistent",
     "workbookAccess": "Zugriff auf Dokumente und E-Mails",
     "workbookAccessOptions": {
-      "readWrite": "Lesen und Schreiben (wie Änderungen genehmigt werden, wird unten festgelegt)",
-      "readOnly": "Nur Lesen (Schreib-Tools werden aus dem Modell entfernt)"
+      "readWrite": "Lesen und Schreiben",
+      "readOnly": "Nur Lesen (ohne Schreib-Tools)"
     },
     "workbookWrites": "Änderungen an Dokumenten und E-Mails",
     "writeOptions": {
-      "ask": "Jedes Mal nachfragen (Endbenutzer genehmigt jeden Schreibvorgang)",
-      "allowAuto": "Automatische Anwendung zulassen (Endbenutzer kann sie aktivieren)"
+      "ask": "Endbenutzer jedes Mal fragen",
+      "allowAuto": "Automatische Anwendung zulassen"
     },
     "autoApplyHint": "Die automatische Anwendung ist standardmäßig deaktiviert und nur möglich, wenn sie hier zugelassen wird.",
     "aiModel": "KI-Modell",
     "whoCanUse": "Zugriffsberechtigte Benutzer",
     "userAccessOptions": {
-      "all": "Alle Benutzer im zugeordneten Mandanten",
+      "all": "Alle Benutzer des Mandanten",
       "selected": "Nur ausgewählte Benutzer"
     },
     "noUsersHint": "Noch keine Benutzer haben sich bei einem Office-Add-In angemeldet – Benutzer werden hier nach ihrer ersten Anmeldung angezeigt. Bis dahin den Zugriff auf „Alle Benutzer“ belassen.",
