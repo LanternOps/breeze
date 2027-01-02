@@ -11,6 +11,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 import { navigateTo } from '@/lib/navigation';
 import OrgModelDefaultsCard from './OrgModelDefaultsCard';
+import { ReadOnlySaidAbove } from '../PermissionFieldset';
 
 const ORG = '99999999-9999-4999-8999-999999999999';
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -107,6 +108,13 @@ describe('OrgModelDefaultsCard', () => {
     render(<OrgModelDefaultsCard orgId={ORG} />);
     expect(await screen.findByTestId('org-model-defaults-readonly')).toBeTruthy();
     expect((screen.getByTestId('org-model-defaults-default-chat') as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it('does not repeat the notice below a page that says it above its tabs', async () => {
+    fetchWithAuth.mockResolvedValueOnce(jsonRes(orgDefaults({ canEdit: false })));
+    render(<ReadOnlySaidAbove.Provider value><OrgModelDefaultsCard orgId={ORG} /></ReadOnlySaidAbove.Provider>);
+    expect((await screen.findByTestId('org-model-defaults-default-chat') as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.queryByTestId('org-model-defaults-readonly')).toBeNull();
   });
 
   it('the lock is disabled when the partner already locks user choice', async () => {
