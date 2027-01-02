@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
+import '../__tests__/allEnglish';
 import { CONTACT_ROLES, CONTACT_ROLE_LABEL_KEYS } from './contactRoles';
 
 describe('contact roles', () => {

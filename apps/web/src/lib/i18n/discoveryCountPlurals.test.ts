@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { i18n, loadLocale } from './index';
+import '../../__tests__/allEnglish';
 
 // #9646: "1 profiles configured" / "1 baselines configured" — single strings
 // with a hard-coded plural noun. Both need `_one`/`_other` in every locale.

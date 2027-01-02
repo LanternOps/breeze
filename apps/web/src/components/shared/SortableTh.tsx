@@ -26,7 +26,7 @@ export interface SortableThProps<K extends string> {
   align?: 'left' | 'right';
   testId?: string;
   /** Catalog holding `shared.sortableTh.{sortBy,sortByWithDirection,ascending,descending}`.
-   *  Defaults to `billing`, the namespace this component was lifted from. */
+   *  Every page has `common`, the default. */
   namespace?: string;
   /** Classes of the cell, for a table with other padding or a column that is hidden on a narrow page. */
   className?: string;
@@ -42,13 +42,13 @@ export function SortableTh<K extends string>({
   onSort,
   align = 'left',
   testId,
-  namespace = 'billing',
+  namespace = 'common',
   className,
   after,
 }: SortableThProps<K>) {
-  // Bound to `billing` so the keyUsage contract resolves the literal keys; the
+  // Bound to `common` so the keyUsage contract resolves the literal keys; the
   // runtime `ns` option redirects the lookup to the caller's catalog.
-  const { t } = useTranslation('billing');
+  const { t } = useTranslation('common');
   const ns = namespace;
   const active = activeSort === sortKey;
   const ariaLabel = active

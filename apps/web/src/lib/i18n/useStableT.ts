@@ -15,7 +15,7 @@ import { useCallback, useInsertionEffect, useRef } from 'react';
  * language. Keep using the plain `t` for text rendered in JSX, so the UI
  * re-renders on a locale change.
  *
- *   const { t } = useTranslation('devices');
+ *   const { t } = useTranslation();
  *   const stableT = useStableT(t);
  *   useEffect(() => { ...stableT('errors.load')... }, [deviceId, stableT]);
  */

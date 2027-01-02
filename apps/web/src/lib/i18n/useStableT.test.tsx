@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useTranslation } from 'react-i18next';
 import { applyLocale, i18n } from './index';
+import '../../__tests__/allEnglish';
 import { useStableT } from './useStableT';
 
 // #3632: react-i18next returns a NEW `t` on `languageChanged`. `useStableT`

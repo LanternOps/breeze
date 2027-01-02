@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { i18n, loadLocale } from './index';
+import '../../__tests__/allEnglish';
 
 // #10080: "1 devices in 1 organizations", "Sweep 1 devices". Every locale must
 // resolve the sweep dialog counts through its own _one/_other forms.

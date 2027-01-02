@@ -24,10 +24,9 @@ export const STATUS_DOT_CLASS = { trial: 'bg-warning', suspended: 'bg-destructiv
 
 /** Row-level status marker: nothing for active, a small coloured dot otherwise. */
 export function OrgStatusDot({ status }: { status: string }) {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation('common');
   if (status === 'active') return null;
-  const labelKey = statusLabelKeys[status as Organization['status']];
-  const label = labelKey ? t(/* i18n-dynamic */ labelKey) : status;
+  const label = status in statusLabelKeys ? t(/* i18n-dynamic */ `settings:organizationsPage.status.${status}`) : status;
   const colour = STATUS_DOT_CLASS[status as keyof typeof STATUS_DOT_CLASS] ?? 'bg-muted-foreground';
   return (
     <span

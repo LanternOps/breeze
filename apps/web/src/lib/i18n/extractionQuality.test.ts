@@ -1,3 +1,4 @@
+import '../../__tests__/allEnglish';
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';

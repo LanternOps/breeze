@@ -1,3 +1,4 @@
+import '../../__tests__/allEnglish';
 import { describe, expect, it } from 'vitest';
 import { i18n, loadLocale } from './index';
 

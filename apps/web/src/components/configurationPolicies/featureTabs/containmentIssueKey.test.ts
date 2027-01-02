@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { containmentInlineSettingsSchema } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
+import '../../../__tests__/allEnglish';
 import { containmentIssueKey, type ContainmentField } from './containmentIssueKey';
 
 type Issue = z.core.$ZodIssue;

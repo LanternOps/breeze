@@ -39,14 +39,14 @@ export function validateParameters(
     if (param.required) {
       if (value === undefined || value === null || value === '' || (param.type === 'string' && String(value).trim() === '')) {
         return t
-          ? t('scriptParametersForm.validation.required', { name: param.name })
+          ? t('scripts:scriptParametersForm.validation.required', { name: param.name })
           : `Parameter "${param.name}" is required`;
       }
     }
     if (param.type === 'number' && value !== undefined && value !== null && value !== '') {
       if (typeof value !== 'number' || Number.isNaN(value)) {
         return t
-          ? t('scriptParametersForm.validation.number', { name: param.name })
+          ? t('scripts:scriptParametersForm.validation.number', { name: param.name })
           : `Parameter "${param.name}" must be a valid number`;
       }
     }
@@ -60,7 +60,7 @@ export function validateParameters(
  * marked, until another is chosen.
  */
 function ParameterSelect({ id, options, value, onChange }: { id: string; options: string; value: unknown; onChange: (value: string) => void }) {
-  const { t } = useTranslation('scripts');
+  const { t } = useTranslation();
   const offered = options.split(',').map((option) => option.trim());
   const text = String(value ?? '');
   return (
@@ -70,8 +70,8 @@ function ParameterSelect({ id, options, value, onChange }: { id: string; options
       onChange={e => onChange(e.target.value)}
       className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
     >
-      <option value="">{t('scriptParametersForm.selectPlaceholder')}</option>
-      {text !== '' && !offered.includes(text) && <option value={text}>{t('automationForm.notInList', { name: text })}</option>}
+      <option value="">{t('scripts:scriptParametersForm.selectPlaceholder')}</option>
+      {text !== '' && !offered.includes(text) && <option value={text}>{t('scripts:automationForm.notInList', { name: text })}</option>}
       {offered.map(option => <option key={option} value={option}>{option}</option>)}
     </select>
   );
@@ -82,7 +82,7 @@ export default function ScriptParametersForm({
   values,
   onChange
 }: ScriptParametersFormProps) {
-  const { t } = useTranslation('scripts');
+  const { t } = useTranslation();
   const formId = useId();
   const runtimeParams = runtimeParameters(parameters);
   const boundParams = parameters.filter(isBoundParameter);
@@ -95,10 +95,10 @@ export default function ScriptParametersForm({
 
   return (
     <div className="space-y-4" data-testid="script-parameters">
-      <h3 className="text-sm font-semibold">{t('scriptParametersForm.title')}</h3>
+      <h3 className="text-sm font-semibold">{t('scripts:scriptParametersForm.title')}</h3>
       {runtimeParams.length === 0 && (
         <p className="text-xs text-muted-foreground" data-testid="script-parameters-all-supplied">
-          {t('scriptParametersForm.allSupplied')}
+          {t('scripts:scriptParametersForm.allSupplied')}
         </p>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
@@ -164,7 +164,7 @@ export default function ScriptParametersForm({
             <div className="flex h-10 items-center gap-2 rounded-md border border-dashed bg-muted/30 px-3">
               <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate text-xs text-muted-foreground">
-                {t(/* i18n-dynamic */ `scriptParametersForm.suppliedBy.${parameterSource(param)}`, {
+                {t(/* i18n-dynamic */ `scripts:scriptParametersForm.suppliedBy.${parameterSource(param)}`, {
                   key: parameterBindingKey(param) ?? param.name,
                 })}
               </span>

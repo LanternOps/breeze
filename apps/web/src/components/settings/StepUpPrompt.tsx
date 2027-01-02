@@ -84,7 +84,7 @@ type Props = {
  * tracked as a PR #2710 follow-up, not yet wired up.
  */
 export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, sso, onSubmit }: Props) {
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation('common');
 
   if (tier === 'sso') {
     if (sso?.verified) {
@@ -92,13 +92,13 @@ export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, ss
         // role="status": this appears on the return from the IdP while focus
         // lands on Register, so announce that verification succeeded.
         <p role="status" className="text-xs text-muted-foreground" data-testid="approver-stepup-sso-verified">
-          {t('stepUpPrompt.ssoVerified')}
+          {t('settings:stepUpPrompt.ssoVerified')}
         </p>
       );
     }
     return (
       <div className="space-y-2">
-        <p className="text-xs text-muted-foreground">{t('stepUpPrompt.ssoVerifyFirst')}</p>
+        <p className="text-xs text-muted-foreground">{t('settings:stepUpPrompt.ssoVerifyFirst')}</p>
         <button
           type="button"
           onClick={() => sso?.onStart?.()}
@@ -106,7 +106,7 @@ export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, ss
           data-testid="approver-stepup-sso-start"
           className="inline-flex h-10 items-center justify-center rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {t('stepUpPrompt.ssoVerifyButton')}
+          {t('settings:stepUpPrompt.ssoVerifyButton')}
         </button>
       </div>
     );
@@ -115,7 +115,7 @@ export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, ss
   if (tier === 'passkey') {
     return (
       <p className="text-xs text-muted-foreground" data-testid="approver-stepup-passkey-note">
-        {t('stepUpPrompt.youWillConfirmWithYourPasskey')}
+        {t('settings:stepUpPrompt.youWillConfirmWithYourPasskey')}
       </p>
     );
   }
@@ -124,7 +124,7 @@ export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, ss
     return (
       <div className="space-y-2">
         <label className="text-sm font-medium" htmlFor="approver-stepup-code">
-          {t('stepUpPrompt.authenticatorCode')}
+          {t('settings:stepUpPrompt.authenticatorCode')}
         </label>
         <input
           id="approver-stepup-code"
@@ -146,7 +146,7 @@ export default function StepUpPrompt({ tier, reauthValue, onChange, disabled, ss
   return (
     <div className="space-y-2">
       <label className="text-sm font-medium" htmlFor="approver-stepup-password">
-        {t('stepUpPrompt.confirmYourPassword')}
+        {t('settings:stepUpPrompt.confirmYourPassword')}
       </label>
       <input
         id="approver-stepup-password"

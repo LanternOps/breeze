@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { i18n, loadLocale } from '../../lib/i18n';
+import '../../__tests__/allEnglish';
 import { SUPPORTED_LOCALES } from '@breeze/shared';
 
 type Tree = { [key: string]: string | Tree };

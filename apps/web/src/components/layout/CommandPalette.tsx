@@ -408,7 +408,7 @@ const NO_ANSWER: SearchAnswer = {
 const answerKey = (text: string, orgId: string | null, narrowed: boolean) => JSON.stringify([text, orgId, narrowed]);
 
 export default function CommandPalette() {
-  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets', 'billing', 'flows']);
+  const { t } = useTranslation(['common', 'pages']);
   // Open state lives in the ui store so the "/" shortcut (useGlobalShortcuts)
   // and any other island can open the same palette.
   const open = useUiStore((s) => s.isCommandPaletteOpen);
@@ -843,9 +843,9 @@ export default function CommandPalette() {
       // say it as the ticket list does. A flow always carries its status code.
       const coreStatus = result.type === 'tickets' ? ticketStatusSchema.safeParse(result.description).data : undefined;
       let description = result.description;
-      if (coreStatus) description = t(/* i18n-dynamic */ `ticketQueueList.status.${coreStatus}`, { ns: 'tickets' });
+      if (coreStatus) description = t(/* i18n-dynamic */ `tickets:ticketQueueList.status.${coreStatus}`);
       if (result.type === 'flows' && description) {
-        description = t(/* i18n-dynamic */ `status.${description}`, { ns: 'flows', defaultValue: description });
+        description = t(/* i18n-dynamic */ `flows:status.${description}`, { defaultValue: description });
       }
       // First in the line, so that a long line does not cut it off.
       if (result.match) {
@@ -880,7 +880,7 @@ export default function CommandPalette() {
         orgRecordTabs.forEach((tab) => {
           grouped.organizations.push({
             key: `${key}#${tab}`,
-            title: `${result.title} · ${t(/* i18n-dynamic */ `orgRecord.tabs.${tab}`, { ns: 'organizations' })}`,
+            title: `${result.title} · ${t(/* i18n-dynamic */ `organizations:orgRecord.tabs.${tab}`)}`,
             href: `${href}#${tab}`,
             icon: CATEGORY_CONFIG.organizations.icon,
             kind: 'result',

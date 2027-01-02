@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InheritanceFieldDto } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
+import '../../../__tests__/allEnglish';
 import { inheritanceLineCopy, LINE_KEYS, lineText } from './inheritanceLineCopy';
 
 const t = i18n.getFixedT('en', 'settings');
