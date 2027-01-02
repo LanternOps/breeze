@@ -4546,7 +4546,7 @@
   "queuedActions": {
     "title": "Aktionen in der Warteschlange",
     "system": "System",
-    "aUser": "ein Benutzer",
+    "aUser": "einem Benutzer",
     "requestedBy": "Angefordert von {{who}}",
     "expires": "Läuft ab am {{date}}",
     "cancel": "Abbrechen",

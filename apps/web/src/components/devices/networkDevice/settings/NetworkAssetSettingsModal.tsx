@@ -20,6 +20,7 @@ import { IdentitySection } from './IdentitySection';
 import { MonitoringSection } from './MonitoringSection';
 import { LinkSection } from './LinkSection';
 import { DangerSection } from './DangerSection';
+import { useEdgeStrip } from '../../../shared/scrollEdges';
 
 const SECTION_META: Record<SettingsSection, { labelKey: string; Icon: typeof Info }> = {
   identity: { labelKey: 'networkDeviceDetailPage.settings.sections.identity', Icon: Info },
@@ -27,6 +28,38 @@ const SECTION_META: Record<SettingsSection, { labelKey: string; Icon: typeof Inf
   link: { labelKey: 'networkDeviceDetailPage.settings.sections.link', Icon: Link2 },
   danger: { labelKey: 'networkDeviceDetailPage.settings.sections.danger', Icon: ShieldAlert },
 };
+
+function SectionNav({ section, onChange }: { section: SettingsSection; onChange: (section: SettingsSection) => void }) {
+  const { t, i18n } = useTranslation('devices');
+  const strip = useEdgeStrip(i18n.language, section);
+  return (
+    <nav
+      ref={strip.ref}
+      aria-label={t('networkDeviceDetailPage.settings.navLabel')}
+      className={`flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-48 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-r ${strip.shade}`}
+    >
+      {SETTINGS_SECTIONS.map((id) => {
+        const { labelKey, Icon } = SECTION_META[id];
+        const active = id === section;
+        return (
+          <button
+            key={id}
+            type="button"
+            data-testid={`network-settings-nav-${id}`}
+            aria-current={active ? 'true' : undefined}
+            onClick={() => { if (!active) onChange(id); }}
+            className={`flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-left text-sm font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
+              active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+            }`}
+          >
+            <Icon aria-hidden="true" className="h-4 w-4" />
+            {t(/* i18n-dynamic */ labelKey)}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
 
 export type NetworkAssetSettingsModalProps = {
   open: boolean;
@@ -116,30 +149,7 @@ export function NetworkAssetSettingsModal({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav
-            aria-label={t('networkDeviceDetailPage.settings.navLabel')}
-            className="flex shrink-0 gap-1 overflow-x-auto border-b p-2 sm:w-48 sm:flex-col sm:overflow-x-visible sm:border-b-0 sm:border-r"
-          >
-            {SETTINGS_SECTIONS.map((id) => {
-              const { labelKey, Icon } = SECTION_META[id];
-              const active = id === section;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`network-settings-nav-${id}`}
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => { if (!active) leave(() => onSectionChange(id)); }}
-                  className={`flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-left text-sm font-medium transition focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${
-                    active ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                  }`}
-                >
-                  <Icon aria-hidden="true" className="h-4 w-4" />
-                  {t(/* i18n-dynamic */ labelKey)}
-                </button>
-              );
-            })}
-          </nav>
+          <SectionNav section={section} onChange={(id) => leave(() => onSectionChange(id))} />
 
           <UnsavedFormsContext.Provider value={register}>
           <SettingsRequestContext.Provider value={countRequest}>

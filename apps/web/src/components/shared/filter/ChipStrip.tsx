@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { formatNumber } from '../../../lib/i18n/format';
-import { useScrollEdges } from '../OverflowTabs';
+import { useScrollEdges } from '../scrollEdges';
 import { quickFilterOn, type HoldsOne } from './filterGroup';
 import type { PartId } from './partId';
 import type { QuickFilter } from './types';

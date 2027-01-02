@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import MaturityBadge from '../shared/MaturityBadge';
-import { edgeShade, showInStrip, useScrollEdges } from '../shared/OverflowTabs';
+import { edgeShade, showInStrip, useScrollEdges } from '../shared/scrollEdges';
 import { PageHeader } from '../shared/PageHeader';
 
 const TABS = [

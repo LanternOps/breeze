@@ -258,7 +258,7 @@ Breeze's web console is the room an MSP technician works in all day: a well-run 
 
 Materially, the console is cool slate paper. Every neutral sits on a 220–224° blue-grey hue at low saturation, from the 98% page ground to the 14% ink. Depth comes from hairline borders and a near-invisible 1px shadow, not from elevation; real shadows appear only on layers that float, and they grow with float distance. Dark mode is the same room at night: deep navy-charcoal surfaces (7–10% lightness, never pure black), a lightened primary, and status fills that carry dark labels. The technician sets the room's density (comfortable, compact, dense) and its typeface (Plus Jakarta Sans or the OS system font), so both are runtime preferences, not fixed constants.
 
-The confirmed visual anti-reference is PRODUCT.md's "AI vibe-coded" list: gradient text, glassmorphism, neon-on-dark, identical card grids. The build honours it. There are no `bg-clip-text` uses, `backdrop-blur` appears only on four overlay veils, and gradients appear only as functional texture: scroll-fade masks at the edges of scrolling rows and the 1px dot grid behind the topology canvases. One faint card wash (`components/alerts/AlertsSummary.tsx`, card to `secondary/30`) is the lone decorative gradient.
+The confirmed visual anti-reference is PRODUCT.md's "AI vibe-coded" list: gradient text, glassmorphism, neon-on-dark, identical card grids. The build honours it. There are no `bg-clip-text` uses, `backdrop-blur` appears only on four overlay veils, and gradients appear only as functional texture: scroll-fade masks at the edges of scrolling rows, the shade at an edge of a tab strip that has more behind it, and the 1px dot grid behind the topology canvases. One faint card wash (`components/alerts/AlertsSummary.tsx`, card to `secondary/30`) is the lone decorative gradient.
 
 **Key Characteristics:**
 - Cool slate neutrals; one slate-blue working accent; four status hues that mean state only
@@ -285,7 +285,7 @@ One cool slate family for every neutral, one slate-blue ink for action, four sta
 - **Alarm Red** (`destructive`; dark `hsl(4 80% 64%)`): breach, destructive actions, errors. Darkened under #7511 so red text on a plain card and the label on a red fill both clear AA; `globals.destructiveContrast.test.ts` holds that line.
 - **Healthy Green** (`success`; dark `hsl(152 52% 44%)`): healthy or done: online, passed, paid, resolved. In dark mode its fill carries a dark label (`hsl(152 50% 8%)`).
 - **Caution Amber** (`warning`; dark `hsl(40 90% 52%)`): waiting or at risk, as a fill or tint only. The fill carries a dark brown label (`warning-foreground`). As text on a light card it is 2.3:1.
-- **Burnt Amber** (`warning-strong`; dark equals `warning`): the non-text warning indicator in light mode: thin rings, outlines, dots, icons, and count text (about 4.4–4.6:1). It marks the unsaved-edit ring and tab count badges.
+- **Burnt Amber** (`warning-strong`; dark equals `warning`): the non-text warning indicator in light mode: thin rings, outlines, dots, icons, and count text (about 4.4–4.6:1). It marks the unsaved-edit ring.
 - **Info Sky** (`info`; dark `hsl(205 80% 62%)`): informational and "updating / awaiting" states, deliberately a different hue from the primary.
 - **Idle Grey** (`chart-neutral`; dark `hsl(224 14% 34%)`): the "inactive / not yet" segment in status charts. Its lightness sits far from `success` so the green and grey pair separates under colour-vision deficiency. It is below 3:1 against a card by design, like a meter track, so a segment in it always carries a visible label and count.
 
@@ -446,7 +446,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Neutral chips:** `bg-muted` with foreground text at 70% in light and `muted-foreground` in dark (`NEUTRAL_CHIP_TEXT`).
 - **Priority and type:** neutral, ranked by weight and fill instead of hue. On the ticket board Urgent is a solid foreground tag, High an outline, Normal is not shown, and Low is faint.
 - **Scope badge** (`shared/ScopeBadge.tsx`): a 12px icon plus a label; organization is neutral, partner-wide is a primary tint, system is neutral with a package icon.
-- **Count badge:** fully round, `warning/15` fill, `warning-strong` tabular text (`shared/OverflowTabs.tsx`).
+- **Count badge:** fully round, `warning/15` fill, `warning-ink` tabular text (`shared/OverflowTabs.tsx`).
 - **Beta** (`shared/MaturityBadge.tsx`): the only maturity label. `feature` key from `@breeze/shared` `FEATURE_MATURITY`; never hand-write a Beta/Alpha/Preview chip.
 - **Filter chips** (`shared/filter/FilterBar.tsx`, `ActiveChips.tsx`; device lists use its preset `devices/DeviceFilterToolbar.tsx`): bordered `muted` pills under the row of search, one-click filters, Add filter, Groups and Advanced; a condition with no value or one the list cannot take is dashed `warning`.
 

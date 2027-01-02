@@ -2799,7 +2799,7 @@
     },
     "hideOffenders": "Masquer les services et composants incriminés",
     "issueLabels": {
-      "crashes": "Accidents",
+      "crashes": "Plantages",
       "hangs": "L’application bloque",
       "hardware": "Erreurs matérielles",
       "services": "Défaillances de service",
