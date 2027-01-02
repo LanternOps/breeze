@@ -2430,6 +2430,11 @@ jobs:
           guard || { echo "::error::English is red, German was not opened"; exit 1; }
           NARROW_WINDOWS_LANGUAGE=de-DE guard --grep-invert '(768|1024) px'
 
+      # One read fails at each page load, and the page has to say so. On the same build, 14 pages.
+      # `-c` and the path of the spec: `--config=` is for the configs that ci-policy.mjs lists.
+      - name: Refused-read guard (real-browser)
+        run: pnpm --dir e2e-tests exec playwright test -c narrow-windows/refused-reads.config.ts narrow-windows/refused-reads.spec.ts
+
       - name: Upload narrow-window report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
