@@ -2,7 +2,7 @@ import { applyLocale } from './i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HttpError } from './httpError';
-import { formatNumber, formatRelativeTime, formatToolName, friendlyFetchError, plural } from './utils';
+import { formatNumber, formatRelativeTime, formatSafeDate, formatToolName, friendlyFetchError, plural } from './utils';
 
 describe('plural', () => {
   it('uses the singular form for exactly 1', () => {
@@ -128,5 +128,11 @@ describe('numbers and dates in the language of the person', () => {
 
   it('formatNumber groups as the person reads it, not as the browser does', () => {
     expect(formatNumber(1234567)).toBe('1.234.567');
+  });
+
+  it('formatSafeDate writes the date of that language, and the fallback for no date', () => {
+    expect(formatSafeDate('2026-03-09T12:00:00Z')).toBe('9.3.2026');
+    expect(formatSafeDate('not a date')).toBe('-');
+    expect(formatSafeDate(null, 'none')).toBe('none');
   });
 });

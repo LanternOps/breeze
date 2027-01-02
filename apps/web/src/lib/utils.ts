@@ -37,10 +37,7 @@ export function formatBytes(bytes: number, decimals = 2): string {
 }
 
 export function formatSafeDate(value: string | null | undefined, fallback = '-'): string {
-  if (!value) return fallback;
-  const d = new Date(value);
-  if (isNaN(d.getTime())) return fallback;
-  return d.toLocaleDateString();
+  return formatDate(value, { fallback });
 }
 
 /**
