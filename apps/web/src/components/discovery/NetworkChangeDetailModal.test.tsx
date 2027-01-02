@@ -1,3 +1,4 @@
+import { hashAsks } from '@/lib/__tests__/windowAsks';
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -178,4 +179,13 @@ describe('the note that was typed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it('Back to another tab or site asks before the note is lost; another filter leaves the window open', async () => {
+  show({}, {});
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'New card' } });
+  expect(await hashAsks('changes', 'assets')).toBe(true);
+  expect(await hashAsks('changes/site/site-1', 'changes')).toBe(true);
+  expect(screen.getByRole('textbox')).toHaveValue('New card');
+  expect(await hashAsks('changes&changes.state=all', 'changes')).toBe(false);
 });

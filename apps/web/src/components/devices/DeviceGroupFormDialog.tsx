@@ -519,8 +519,12 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   };
 
   // The members are compared with what the server answered; until then nobody can tick one.
-  const membersChanged = baselineDeviceIds !== undefined
-    && (form.deviceIds.length !== baselineDeviceIds.length || form.deviceIds.some((id) => !baselineDeviceIds.includes(id)));
+  const membersChanged = useMemo(() => {
+    if (baselineDeviceIds === undefined) return false;
+    if (form.deviceIds.length !== baselineDeviceIds.length) return true;
+    const before = new Set(baselineDeviceIds);
+    return form.deviceIds.some((id) => !before.has(id));
+  }, [form.deviceIds, baselineDeviceIds]);
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: open && !settled && (
       form.name.trim() !== opened.name.trim()

@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getApprovalAssertion } from '../../stores/authenticator';
 import { announcingDecision } from '../../lib/approvalsChanged';
@@ -59,6 +60,9 @@ function isFactorRejection(body: unknown): boolean {
   return token !== undefined && FACTOR_REJECTION_TOKENS.has(token);
 }
 
+/** Minutes an approval is good for, until somebody changes the field. */
+const DEFAULT_DURATION = '15';
+
 type ReauthMode = 'password' | 'totp';
 
 /**
@@ -114,7 +118,7 @@ export default function PamRespondModal({
   const { t } = useTranslation('security');
   const [decision, setDecision] = useState<'approve' | 'deny'>('approve');
   const [reason, setReason] = useState('');
-  const [duration, setDuration] = useState('15');
+  const [duration, setDuration] = useState(DEFAULT_DURATION);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Set when the server refused the approve for want of an approver device,
@@ -126,6 +130,11 @@ export default function PamRespondModal({
   // dismissing refreshes the list so the row shows its real status.
   const [settledOtherwise, setSettledOtherwise] = useState(false);
   const dismiss = settledOtherwise ? onActioned : onClose;
+  // The password and the code are not counted: they are sent once and never kept.
+  const dirty = !settledOtherwise && (reason.trim() !== '' || duration !== DEFAULT_DURATION);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose: dismiss });
+  // The rule form takes the place of this window. The guard above holds the page for both.
+  const toRule = useDiscardGuard({ dirty, busy: submitting, holdsPage: false, onClose: () => onCreateRule?.() });
   const reasonId = useId();
   const reasonHintId = `${reasonId}-hint`;
   // The end user is told the deny reason only for a uac_intercept request (the
@@ -348,7 +357,8 @@ export default function PamRespondModal({
   const FlowIcon = FLOW_ICONS[request.flowType];
 
   return (
-    <Dialog open onClose={dismiss} title={modalTitle} labelledBy={titleId} maxWidth="lg">
+    <>
+    <Dialog open onClose={requestClose} title={modalTitle} labelledBy={titleId} maxWidth="lg">
       <DialogHeader id={titleId} title={modalTitle} />
       <form onSubmit={handleSubmit} className="space-y-4 p-6">
         <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-4">
@@ -582,7 +592,7 @@ export default function PamRespondModal({
           {onCreateRule ? (
             <button
               type="button"
-              onClick={onCreateRule}
+              onClick={toRule.requestClose}
               disabled={submitting}
               data-testid="pam-respond-create-rule"
               className="text-xs text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground disabled:opacity-50"
@@ -597,7 +607,8 @@ export default function PamRespondModal({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={dismiss}
+              onClick={requestClose}
+              disabled={submitting}
               data-testid="pam-respond-cancel"
               className={btnGhostClass}
             >
@@ -625,5 +636,8 @@ export default function PamRespondModal({
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    {toRule.discardDialog}
+    </>
   );
 }

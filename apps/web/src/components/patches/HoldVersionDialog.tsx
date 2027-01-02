@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { providerPackageIdSchema, providerVersionSchema } from '@breeze/shared';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 export interface HoldVersionInput {
   packageId: string;
@@ -26,7 +27,7 @@ export default function HoldVersionDialog({
   onSubmit,
 }: {
   open: boolean;
-  /** A request is in flight: submit is disabled. */
+  /** A request is in flight: submit is disabled and the window stays. */
   busy: boolean;
   onClose: () => void;
   onSubmit: (input: HoldVersionInput) => void;
@@ -36,6 +37,12 @@ export default function HoldVersionDialog({
   const [version, setVersion] = useState('');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<{ packageId?: true; version?: true }>({});
+
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && [packageId, version, note].some((text) => text.trim() !== ''),
+    busy,
+    onClose,
+  });
 
   const submit = () => {
     const pkg = providerPackageIdSchema.safeParse(packageId.trim());
@@ -47,7 +54,8 @@ export default function HoldVersionDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('heldVersions.dialog.title')} labelledBy="hold-version-title" maxWidth="md" className="p-6">
+    <>
+    <Dialog open={open} onClose={requestClose} title={t('heldVersions.dialog.title')} labelledBy="hold-version-title" maxWidth="md" className="p-6">
       <h2 id="hold-version-title" className="text-lg font-semibold">{t('heldVersions.dialog.title')}</h2>
       <p className="mt-1 text-sm text-muted-foreground" data-testid="hold-version-explain">
         {t('heldVersions.dialog.explain')}
@@ -105,7 +113,7 @@ export default function HoldVersionDialog({
           />
         </div>
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+          <button type="button" onClick={requestClose} disabled={busy} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">
             {t('common:actions.cancel')}
           </button>
           <button
@@ -119,5 +127,7 @@ export default function HoldVersionDialog({
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

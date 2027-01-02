@@ -2,6 +2,7 @@ import '@/lib/i18n';
 import { useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
@@ -29,6 +30,7 @@ export default function PamRevokeModal({
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: reason.trim() !== '', busy: submitting, onClose });
   const reasonId = useId();
   const titleId = useId();
 
@@ -77,7 +79,8 @@ export default function PamRevokeModal({
   const modalTitle = t('pamPamRevokeModal.title', { defaultValue: 'Revoke active elevation' });
 
   return (
-    <Dialog open onClose={onClose} title={modalTitle} labelledBy={titleId} maxWidth="md">
+    <>
+    <Dialog open onClose={requestClose} title={modalTitle} labelledBy={titleId} maxWidth="md">
       <DialogHeader id={titleId} title={modalTitle} />
       <form onSubmit={handleSubmit} className="space-y-4 p-6">
         <p className="wrap-anywhere text-sm text-muted-foreground">
@@ -118,7 +121,7 @@ export default function PamRevokeModal({
         {error && <ErrorAlert>{error}</ErrorAlert>}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className={btnGhostClass}>
+          <button type="button" onClick={requestClose} disabled={submitting} className={btnGhostClass}>
             {t('common:actions.cancel', { defaultValue: 'Cancel' })}
           </button>
           <button
@@ -136,5 +139,7 @@ export default function PamRevokeModal({
         </div>
       </form>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

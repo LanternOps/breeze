@@ -3,7 +3,9 @@ import { CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { Patch } from './PatchList';
+import { parsePatchesHash } from './patchesHash';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth } from '../../stores/auth';
@@ -80,7 +82,8 @@ export default function PatchApprovalModal({
   const { t } = useTranslation('patches');
   const [action, setAction] = useState<PatchApprovalAction>('approve');
   const [notes, setNotes] = useState('');
-  const [deferUntil, setDeferUntil] = useState(getDefaultDeferUntil());
+  const [deferUntil, setDeferUntil] = useState(getDefaultDeferUntil);
+  const [suggestedDeferUntil, setSuggestedDeferUntil] = useState(deferUntil);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string>();
   const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
@@ -98,7 +101,9 @@ export default function PatchApprovalModal({
     if (open) {
       setAction(initialAction ?? 'approve');
       setNotes('');
-      setDeferUntil(getDefaultDeferUntil());
+      const suggested = getDefaultDeferUntil();
+      setDeferUntil(suggested);
+      setSuggestedDeferUntil(suggested);
       setSubmitting(false);
       setSubmitError(undefined);
       setAllRings(false);
@@ -147,6 +152,15 @@ export default function PatchApprovalModal({
     if (action !== 'defer') return true;
     return deferUntil.trim().length > 0;
   }, [action, deferUntil, isSubmitting, approvalAccess]);
+
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: open && Boolean(patch) && (notes.trim() !== '' || deferUntil !== suggestedDeferUntil),
+    busy: isSubmitting,
+    onClose,
+    // The Patches page closes it for another ring only; on a device another tab takes it along.
+    closesOnHash: (next, current) => window.location.pathname !== '/patches'
+      || parsePatchesHash(next).ringId !== parsePatchesHash(current).ringId,
+  });
 
   if (!patch) return null;
 
@@ -266,7 +280,7 @@ export default function PatchApprovalModal({
 
   return (
     <>
-    <Dialog open={open} onClose={isSubmitting ? () => {} : onClose} title={dialogTitle} className="p-6">
+    <Dialog open={open} onClose={requestClose} title={dialogTitle} className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold">{dialogTitle}</h2>
@@ -274,7 +288,7 @@ export default function PatchApprovalModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
             disabled={isSubmitting}
           >
@@ -394,7 +408,7 @@ export default function PatchApprovalModal({
         <div className="mt-6 flex items-center justify-end gap-3">
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             disabled={isSubmitting}
           >
@@ -421,6 +435,7 @@ export default function PatchApprovalModal({
           </button>
         </div>
     </Dialog>
+    {discardDialog}
 
     <ConfirmDialog
       open={open && approveConfirmOpen}

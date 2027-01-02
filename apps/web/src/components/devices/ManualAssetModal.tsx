@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { runAction, ActionError, mayHaveHappened } from '../../lib/runAction';
@@ -10,6 +11,7 @@ import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleIcon, type DeviceRole } 
 import type { Device } from './deviceTypes';
 import { ManualAssetCreated, type DuplicateSerial } from './ManualAssetCreated';
 import { ManualAssetLinkPicker } from './ManualAssetLinkPicker';
+import { dialogInHash } from './devicesDialogHash';
 import { manualAssetTags } from './manualAssetTags';
 import { useFocusBackToRow } from './useFocusBackToRow';
 
@@ -72,6 +74,10 @@ type FormState = {
   notes: string;
 };
 
+/** What was typed or chosen. The name beside the chosen contact comes with it. */
+const differs = (form: FormState, seed: FormState) =>
+  (Object.keys(seed) as (keyof FormState)[]).some((key) => key !== 'assignedContactLabel' && form[key] !== seed[key]);
+
 const emptyForm = (orgId: string): FormState => ({
   orgId,
   siteId: '',
@@ -121,6 +127,8 @@ export default function ManualAssetModal({
   const isEdit = existing != null;
 
   const [form, setForm] = useState<FormState>(() => emptyForm(organizationId ?? ''));
+  /** What the window filled in by itself. */
+  const [seed, setSeed] = useState(form);
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<{ asset: Device; duplicate: DuplicateSerial } | null>(null);
   /** No answer to "Create" came: the asset may exist or not. */
@@ -136,6 +144,8 @@ export default function ManualAssetModal({
   const [contactPickerOpen, setContactPickerOpen] = useState(false);
 
   const [linkBusy, setLinkBusy] = useState(false);
+  /** The link made in this window; the asset was handed over before it. */
+  const [ownLink, setOwnLink] = useState<string | null>(null);
   const formId = useId();
   const contactRef = useRef<HTMLInputElement>(null);
 
@@ -145,13 +155,15 @@ export default function ManualAssetModal({
     setCreated(null);
     setOutcomeUnknown(null);
     setSubmitting(false);
+    setOwnLink(null);
   }, [isOpen, given, organizationId]);
 
   // Seed the form whenever the modal opens (create) or the edited row changes.
   useEffect(() => {
     if (!isOpen) return;
+    const fill = (next: FormState) => { setForm(next); setSeed(next); };
     if (existing) {
-      setForm({
+      fill({
         orgId: existing.orgId,
         siteId: existing.siteId,
         name: existing.displayName || existing.hostname,
@@ -168,7 +180,7 @@ export default function ManualAssetModal({
         notes: existing.notes ?? '',
       });
     } else {
-      setForm(emptyForm(organizationId ?? ''));
+      fill(emptyForm(organizationId ?? ''));
     }
   }, [isOpen, existing, organizationId]);
 
@@ -183,7 +195,9 @@ export default function ManualAssetModal({
     if (isEdit) return;
     if (form.siteId) return;
     if (sitesForOrg.length === 1) {
-      setForm((f) => ({ ...f, siteId: sitesForOrg[0]!.id }));
+      const siteId = sitesForOrg[0]!.id;
+      setForm((f) => ({ ...f, siteId }));
+      setSeed((s) => ({ ...s, siteId }));
     }
   }, [isEdit, form.siteId, sitesForOrg]);
 
@@ -302,7 +316,10 @@ export default function ManualAssetModal({
     }
     try {
       onSaved();
-      if (!duplicate && current()) onClose();
+      if (!duplicate && current()) {
+        release();
+        onClose();
+      }
     } catch (err) {
       // The save genuinely succeeded — a bug in the caller's refresh/close
       // handler must not read back as a failed save. Logged, not silent.
@@ -334,10 +351,11 @@ export default function ManualAssetModal({
     // The link genuinely succeeded — a throw here must not read back as a
     // failed link (runAction's own catch above already handled that case).
     try {
+      setOwnLink(targetId);
       onSaved();
-      onClose();
+      setLinked(true);
     } catch (err) {
-      console.error('[ManualAssetModal] onSaved/onClose threw after a successful link', err);
+      console.error('[ManualAssetModal] onSaved threw after a successful link', err);
     }
   };
 
@@ -358,6 +376,7 @@ export default function ManualAssetModal({
     } finally {
       setLinkBusy(false);
     }
+    setOwnLink(null);
     try {
       onSaved();
     } catch (err) {
@@ -372,25 +391,34 @@ export default function ManualAssetModal({
   };
   /** Not while it saves: the late answer would close the window of the asset opened next. */
   const busy = submitting || linkBusy;
-  const close = () => {
-    if (!busy) onClose();
-  };
+  const { requestClose: close, discardDialog, release } = useDiscardGuard({
+    dirty: isOpen && !readOnly && !created && differs(form, seed),
+    busy,
+    onClose,
+    // An asset of the list is opened without an address; a new one has its own.
+    closesOnHash: (next) => given === null && dialogInHash(next) !== 'add-manual-asset',
+  });
+  // A link closes the window, and asks first when the fields below hold changes that it did not save.
+  const [linked, setLinked] = useState(false);
+  useEffect(() => {
+    if (!linked || busy) return;
+    setLinked(false);
+    close();
+  }, [linked, busy, close]);
   const contactOptionsShown = contactPickerOpen && filteredContacts.length > 0;
 
   if (!isOpen) return null;
 
-  const linkedTarget = existing?.linkedDeviceId
-    ? linkableDevices.find((d) => d.id === existing.linkedDeviceId)
-    : existing?.linkedDiscoveredAssetId
-      ? linkableDevices.find((d) => d.id === existing.linkedDiscoveredAssetId)
-      : null;
-  const isLinked = !!(existing?.linkedDeviceId || existing?.linkedDiscoveredAssetId);
+  const linkedId = ownLink || existing?.linkedDeviceId || existing?.linkedDiscoveredAssetId;
+  const linkedTarget = linkedId ? linkableDevices.find((d) => d.id === linkedId) : null;
+  const isLinked = Boolean(linkedId);
   const title = readOnly
     ? t('manualAssetModal.viewTitle')
     : isEdit ? t('manualAssetModal.editTitle') : t('manualAssetModal.addTitle');
   const assignedContact = readOnly ? contacts.find((c) => c.id === form.assignedContactId) : undefined;
 
   return (
+    <>
     <Dialog
       open={isOpen}
       onClose={close}
@@ -711,5 +739,7 @@ export default function ManualAssetModal({
         </button>}
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }

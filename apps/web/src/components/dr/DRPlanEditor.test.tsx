@@ -1,3 +1,4 @@
+import { hashAsks } from '@/lib/__tests__/windowAsks';
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -900,6 +901,13 @@ describe('what was entered', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('stays open when Back shows another tab behind it, without a question', async () => {
+    const { user } = await open('plan-1');
+    await user.type(screen.getByLabelText('Plan name'), ' 2');
+    expect(await hashAsks('plans', 'overview')).toBe(false);
+    expect(screen.getByLabelText('Plan name')).toHaveValue('Plan A 2');
+  });
+
   it('a change of a group asks too, and the same text typed again does not', async () => {
     const { user, onClose } = await open('plan-1');
     const group = screen.getByPlaceholderText('Core services');
@@ -923,6 +931,27 @@ describe('what was entered', () => {
     await user.keyboard('{Escape}');
     expect(question()).toBeInTheDocument();
     expect(screen.getByLabelText('Plan name')).toHaveValue('Plan A 2');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks when the old name is typed again after the save went through in part', async () => {
+    const { user, onClose } = await open('plan-1');
+    fetchMock.mockImplementation(async (url, init) => {
+      if ((init as RequestInit | undefined)?.method) return makeJsonResponse({ error: 'No' }, !String(url).includes('/groups/'), String(url).includes('/groups/') ? 400 : 200);
+      return makeJsonResponse(deviceOptionsPayload);
+    });
+    const name = screen.getByLabelText('Plan name');
+    const group = screen.getByPlaceholderText('Core services');
+    await user.type(name, '!');
+    await user.type(group, '!');
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    expect(await screen.findByText(/Part of this plan was saved/i)).toBeInTheDocument();
+    await user.type(name, '{Backspace}');
+    await user.type(group, '{Backspace}');
+    await user.keyboard('{Escape}');
+    expect(question()).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
 });

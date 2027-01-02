@@ -117,6 +117,7 @@ describe('the window of a manual asset with the keyboard', () => {
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => answer(json({ error: 'no' }, 400)));
     await user.click(cancel);
+    await user.click(screen.getByTestId('settings-discard-confirm'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
