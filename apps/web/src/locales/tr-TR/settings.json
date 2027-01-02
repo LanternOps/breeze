@@ -8934,7 +8934,7 @@
       "retry": "Yeniden dene"
     },
     "filters": {
-      "search": "Ada, e-postaya veya telefona göre ara",
+      "search": "Ad, e-posta, telefon ara",
       "site": "Siteye göre süz",
       "role": "Role göre süz",
       "allSites": "Tüm siteler",

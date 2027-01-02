@@ -8934,7 +8934,7 @@
       "retry": "Tentar novamente"
     },
     "filters": {
-      "search": "Pesquisar por nome, e-mail ou telefone",
+      "search": "Buscar nome, e-mail, tel.",
       "site": "Filtrar por local",
       "role": "Filtrar por função",
       "allSites": "Todos os locais",

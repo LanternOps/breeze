@@ -46,3 +46,8 @@ it.each(['fr-CA', 'fr-FR'])('%s counts "1 sur 5"', (locale) => {
 it.each(LOCALES)('%s names the right to approve patches in words', (locale) => {
   expect(read(locale, 'patches', 'patchesPage.approvalsPermissionRequired')).not.toMatch(/devices[:.]execute/);
 });
+
+// The field has room for about 30 letters beside the two lists, at a window of 1280 px.
+it.each(LOCALES)('%s: the hint of the search of the contacts is short', (locale) => {
+  expect(read(locale, 'settings', 'contactsCard.filters.search').length).toBeLessThanOrEqual(28);
+});
