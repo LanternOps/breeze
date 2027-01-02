@@ -3,7 +3,7 @@
 // see quoteEditorShared.tsx for the shared save-language plumbing.
 import type { TFunction } from 'i18next';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronRight, GripVertical, Loader2, MoreHorizontal, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
@@ -446,6 +446,22 @@ function DeviceSetEditorSummary({ line, quoteId, editable, onEdit }: {
   );
 }
 
+/**
+ * Whether a money field has the focus. It shows "$100.00" at rest and "100.00"
+ * while it is edited, and that new value drops the selection that Tab made: a
+ * typed 150 read "100.00150". So a field that was entered with all of it selected
+ * is selected again with the new value, before the next key. A click is not.
+ */
+function useMoneyFocus(field: RefObject<HTMLInputElement | null>) {
+  const [focus, setFocus] = useState<'none' | 'cursor' | 'all'>('none');
+  useLayoutEffect(() => { if (focus === 'all') field.current?.select(); }, [focus, field]);
+  const enter = (e: FocusEvent<HTMLInputElement>) => {
+    const { value, selectionStart, selectionEnd } = e.currentTarget;
+    setFocus(value !== '' && selectionStart === 0 && selectionEnd === value.length ? 'all' : 'cursor');
+  };
+  return [focus !== 'none', enter, () => setFocus('none')] as const;
+}
+
 // The ghost row: an always-ready entry row at the foot of every pricing table.
 // Type a name, Tab through qty/price/cadence, press Enter — the line commits
 // and focus returns to the name for the next one. This is the fast lane for the
@@ -463,12 +479,12 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
   const [name, setName] = useState('');
   const [qty, setQty] = useState('1');
   const [price, setPrice] = useState('');
-  const [priceFocused, setPriceFocused] = useState(false);
   const [rec, setRec] = useState<QuoteLineRecurrence>('one_time');
   const [refused, setRefused] = useState<{ field: 'qty' | 'price'; text: string } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const qtyRef = useRef<HTMLInputElement>(null);
   const priceRef = useRef<HTMLInputElement>(null);
+  const [priceFocused, enterPrice, leavePrice] = useMoneyFocus(priceRef);
   const errorId = `quote-ghost-error-${blockId}`;
   useUnsavedForm(!busy && (hasText(name) || isTyped(qty, 1) || isTyped(price, 0)));
 
@@ -565,9 +581,9 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
             ref={priceRef}
             type="text" inputMode="decimal"
             value={ghostPriceDisplay}
-            onFocus={() => setPriceFocused(true)}
+            onFocus={enterPrice}
             onChange={(e) => { setPrice(filterMoneyChars(e.target.value)); setRefused(null); }}
-            onBlur={() => setPriceFocused(false)}
+            onBlur={() => leavePrice()}
             onKeyDown={onKeyDown}
             readOnly={busy}
             aria-invalid={refused?.field === 'price' ? true : undefined}
@@ -801,8 +817,10 @@ export function EditableLineRow({
   // growWidth helpers above. An in-flight field error keeps the RAW string
   // visible even unfocused, so a rejected entry stays legible to correct rather
   // than collapsing into a misleading "$0.00".
-  const [priceFocused, setPriceFocused] = useState(false);
-  const [costFocused, setCostFocused] = useState(false);
+  const priceInputRef = useRef<HTMLInputElement>(null);
+  const [priceFocused, enterPrice, leavePrice] = useMoneyFocus(priceInputRef);
+  const costInputRef = useRef<HTMLInputElement>(null);
+  const [costFocused, enterCost, leaveCost] = useMoneyFocus(costInputRef);
   // recurrence/taxable are committed on change (not blur); keep them in local
   // state so the control updates instantly rather than lagging until the
   // refresh() round-trip lands, and revert if the save fails.
@@ -1099,7 +1117,6 @@ export function EditableLineRow({
   // open, and focus the cost input. `rowRef` anchors the scroll; `costInputRef`
   // is the focus target.
   const rowRef = useRef<HTMLTableRowElement>(null);
-  const costInputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!revealRequest || revealRequest.lineId !== line.id) return;
     setInternalOpen(true);
@@ -1318,13 +1335,14 @@ export function EditableLineRow({
       </td>
       <td className="px-1.5 py-2 text-right">
         <input
+          ref={priceInputRef}
           id={`quote-line-price-${line.id}`}
           type="text" inputMode="decimal"
           value={priceDisplay}
           aria-label={t('quotes.editor.line.unitPriceForAria', { item: rowLabelItem })}
-          onFocus={() => setPriceFocused(true)}
+          onFocus={enterPrice}
           onChange={(e) => { setPrice(filterMoneyChars(e.target.value)); priceEdited.current = true; hold('price'); setFieldError('price', null); }}
-          onBlur={() => { setPriceFocused(false); commitPrice(); }}
+          onBlur={() => { leavePrice(); commitPrice(); }}
           disabled={fieldBusy('price')}
           aria-invalid={fieldErrors.price ? true : undefined}
           aria-describedby={describedByIds(fieldErrors.price && `quote-line-price-error-${line.id}`, priceDirty && unsavedHintId(line.id, 'price'))}
@@ -1767,9 +1785,9 @@ export function EditableLineRow({
               id={`quote-line-cost-${line.id}`}
               type="text" inputMode="decimal"
               value={costDisplay}
-              onFocus={() => setCostFocused(true)}
+              onFocus={enterCost}
               onChange={(e) => { setCost(filterMoneyChars(e.target.value)); costEdited.current = true; hold('cost'); setFieldError('cost', null); }}
-              onBlur={() => { setCostFocused(false); commitCost(); }}
+              onBlur={() => { leaveCost(); commitCost(); }}
               disabled={fieldBusy('cost')}
               aria-invalid={fieldErrors.cost ? true : undefined}
               aria-describedby={describedByIds(

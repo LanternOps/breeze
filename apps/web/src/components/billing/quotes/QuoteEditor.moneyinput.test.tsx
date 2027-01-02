@@ -3,7 +3,7 @@
 // the adjacent read-only Total/summary cells — raw editable decimal while
 // focused, commit + reformat on blur, sanitized keystrokes (no NaN commits),
 // and ch-based width so long values are never clipped.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteEditor from './QuoteEditor';
@@ -415,5 +415,60 @@ describe('the decimal sign of a typed or pasted amount', () => {
   it('leaves a group of thousands alone to the check', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
     expect(moneyError(filterMoneyChars('1.234'), 'below', 'decimals')).toBe('decimals');
+  });
+});
+
+// Focus swaps "$1,234.00" for "1234.00", and the browser drops the selection that Tab made.
+describe('QuoteLineRows — a number typed after Tab replaces the old one', () => {
+  /** Tab selects what the field holds. user-event keeps a selection of its own that no new value drops, so it cannot show this. */
+  const tabInto = (field: HTMLInputElement) => act(() => { field.select(); field.focus(); });
+  /** Puts the keys where the browser would: over the selection, or at the cursor. */
+  const type = (field: HTMLInputElement, keys: string) => {
+    const { value, selectionStart, selectionEnd } = field;
+    fireEvent.change(field, { target: { value: value.slice(0, selectionStart!) + keys + value.slice(selectionEnd!) } });
+  };
+  const open = async () => {
+    localStorage.clear();
+    render(<QuoteEditor detail={detailWith([{ ...baseLine, unitCost: '100.00' }])} onChanged={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('quote-editor')).toBeInTheDocument());
+  };
+
+  it('in the price of a line', async () => {
+    await open();
+    const price = screen.getByTestId('quote-line-price-line-1') as HTMLInputElement;
+    tabInto(price);
+    type(price, '150');
+    expect(price.value).toBe('150');
+  });
+
+  it('but a click, which selects nothing, keeps its cursor', async () => {
+    await open();
+    const price = screen.getByTestId('quote-line-price-line-1') as HTMLInputElement;
+    act(() => { price.setSelectionRange(2, 2); price.focus(); });
+    expect(price.value).toBe('1234.00');
+    expect(price.selectionStart).toBe(price.selectionEnd);
+  });
+
+  it('in the cost of a line', async () => {
+    await open();
+    fireEvent.click(screen.getByTestId('quote-editor-toggle-internal'));
+    fireEvent.click(screen.getByTestId('quote-line-internal-toggle-line-1'));
+    const cost = screen.getByTestId('quote-line-cost-line-1') as HTMLInputElement;
+    tabInto(cost);
+    type(cost, '90');
+    expect(cost.value).toBe('90');
+  });
+
+  it('in the price of the empty last row', async () => {
+    await open();
+    fireEvent.change(screen.getByTestId('quote-ghost-name-blk-1'), { target: { value: 'Switch' } });
+    const price = screen.getByTestId('quote-ghost-price-blk-1') as HTMLInputElement;
+    tabInto(price);
+    type(price, '25');
+    act(() => price.blur());
+    expect(price.value).toBe('$25.00');
+    tabInto(price);
+    type(price, '30');
+    expect(price.value).toBe('30');
   });
 });
