@@ -329,23 +329,23 @@ export default function NotificationChannelList({
                 key={channel.id}
                 data-channel={channel.id}
                 className={cn(
-                  'rounded-lg border p-4 transition',
+                  'min-w-0 rounded-lg border p-4 transition',
                   channel.enabled ? 'bg-card' : 'bg-muted/40 opacity-75'
                 )}
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-start gap-3">
                     <div
                       className={cn(
-                        'flex h-10 w-10 items-center justify-center rounded-lg border',
+                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border',
                         typeConfig.color
                       )}
                     >
                       <Icon className="h-5 w-5" />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-semibold">{channel.name}</h3>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{channel.name}</h3>
                         {channel.orgId === null && (
                           <span title={t('notificationChannelList.partnerWideChannelReceivesAlertsFromEvery')}>
                             <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="notification-channel-partner-wide-badge" />
@@ -357,7 +357,7 @@ export default function NotificationChannelList({
                   </div>
                   <span
                     className={cn(
-                      'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium',
+                      'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-xs font-medium',
                       channel.enabled
                         ? 'bg-success/15 text-success border-success/30'
                         : 'bg-muted text-muted-foreground border-border'

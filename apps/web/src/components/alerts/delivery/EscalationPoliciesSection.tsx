@@ -80,10 +80,10 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
 
   return (
     <section className="space-y-3" data-testid="delivery-escalation">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">{t('deliveryPage.sections.escalation')}</h2>
-        {mayChange && <button type="button" onClick={() => setCreating(true)} data-testid="escalation-new" className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted">
-          <Plus className="h-3.5 w-3.5" /> {t('deliveryPage.escalation.new')}
+        {mayChange && <button type="button" onClick={() => setCreating(true)} data-testid="escalation-new" className="inline-flex min-h-9 items-center gap-1.5 rounded-md border px-3 py-1 text-sm font-medium hover:bg-muted">
+          <Plus className="h-3.5 w-3.5 shrink-0" /> {t('deliveryPage.escalation.new')}
         </button>}
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
@@ -111,7 +111,7 @@ export default function EscalationPoliciesSection({ policies, channels, siteLimi
             <li key={p.id} data-testid={`escalation-row-${p.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-sm font-medium">{p.name}</span>
+                  <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{p.name}</span>
                   {isPartnerRail(p) && <ScopeBadge orgId={null} partnerId="" isSystem={false} testId="escalation-partner-wide-badge" />}
                   {faulty.length > 0 && <span data-testid="escalation-deleted-channel" className="inline-flex items-center rounded-full border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning-ink">
                     {t('deliveryPage.escalation.deletedChannelSteps', { count: faulty.length, steps: faulty.join(', ') })}

@@ -24,7 +24,6 @@ const at = (width: number, pages: Record<string, number | Omit<Known, 'path' | '
 
 const PAGES_IN_ENGLISH: readonly Known[] = [
   ...at(360, {
-    '/alerts/delivery': 222,
     '/backup': 119,
     '/integrations': 98,
     '/software-inventory': 146,
@@ -36,7 +35,6 @@ const PAGES_IN_ENGLISH: readonly Known[] = [
 
 const PAGES_IN_GERMAN: readonly Known[] = [
   ...at(360, {
-    '/alerts/delivery': 214,
     '/backup': 119,
     [`/billing/quotes/${ID.quote}`]: 16,
     [`/devices/${ID.device}#security`]: 70,
@@ -44,11 +42,9 @@ const PAGES_IN_GERMAN: readonly Known[] = [
     '/software-inventory': 155,
   }),
   ...at(768, {
-    '/alerts/delivery': 172,
     '/integrations': 2,
   }),
   ...at(1024, {
-    '/alerts/delivery': 26,
     '/backup': 194,
     [`/devices/${ID.device}#details`]: 98,
     [`/tickets/${ID.ticket}`]: 198,
@@ -63,8 +59,6 @@ export const KNOWN_TOO_WIDE: readonly Known[] = IN_GERMAN ? PAGES_IN_GERMAN : PA
 
 /** German words that do not fit their button, tab, heading or badge today. This list only ever gets shorter as well. */
 export const KNOWN_WORDS_IN_GERMAN: readonly { path: string; widths: readonly number[]; kind: WordFault['kind']; text: string }[] = [
-  { path: '/alerts/delivery', widths: [360, 768, 1024, 1280], kind: 'two lines', text: 'Weiterleitungsregel hinzufügen' },
-  { path: '/alerts/delivery', widths: [360], kind: 'two lines', text: 'Neue Eskalationsrichtlinie' },
   { path: '/devices/groups', widths: [360], kind: 'two lines', text: 'Aus dem Dashboard entfernen' },
   { path: '/jobs', widths: [360], kind: 'two lines', text: 'Schattenlauf für alle umwandelbaren star' },
   { path: '/jobs', widths: [768, 1024, 1280], kind: 'cut', text: 'Prüfung nötig' },
