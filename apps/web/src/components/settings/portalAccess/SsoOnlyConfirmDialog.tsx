@@ -71,7 +71,7 @@ export function SsoOnlyConfirmDialog({
     >
       <div className="mt-3 space-y-3 text-sm">
         {changed && (
-          <p role="status" data-testid="sso-only-confirm-changed" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          <p role="status" data-testid="sso-only-confirm-changed" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink">
             {t('portalAccessPolicy.ssoOnlyConfirm.changed')}
           </p>
         )}

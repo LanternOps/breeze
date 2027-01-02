@@ -330,7 +330,7 @@ export default function WarrantyTab({
           {consentSuperseded && (
             <p
               data-testid="warranty-tab-hp-cmsl-superseded"
-              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs"
+              className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs"
             >
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.warrantyTab.hpCmslTermsChangedSaveAgain",
@@ -343,7 +343,7 @@ export default function WarrantyTab({
         {showsInheritanceWarning && (
           <p
             data-testid="warranty-tab-inheritance-warning"
-            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs"
+            className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-xs"
           >
             {i18n.t(
               "policies:configurationPolicies.featureTabs.warrantyTab.hpCmslInheritanceReplacesTheWholeLink",

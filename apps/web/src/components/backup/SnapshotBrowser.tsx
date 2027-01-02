@@ -831,7 +831,7 @@ export default function SnapshotBrowser() {
   if (pageError && snapshots.length === 0) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p role="alert" className="text-sm text-destructive">{pageError}</p>
+        <p role="alert" className="text-sm text-destructive-ink">{pageError}</p>
         <button
           type="button"
           ref={readButton}
@@ -953,7 +953,7 @@ export default function SnapshotBrowser() {
                   </span>
                 )}
                 {selectedSnapshot.backupType && selectedSnapshot.backupType !== 'file' && (
-                  <span className="rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-800 dark:text-violet-300">
+                  <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground">
                     {typeLabel(selectedSnapshot.backupType)}
                   </span>
                 )}
@@ -1053,7 +1053,7 @@ export default function SnapshotBrowser() {
 
             <div className="space-y-3 rounded-md border bg-background p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <AlertTriangle className="h-4 w-4 text-amber-600" />
+                <AlertTriangle className="h-4 w-4 text-warning-strong" />
                 {t('snapshotBrowser.protectionControls')} </div>
               <p className="text-xs text-muted-foreground">
                 {t('snapshotBrowser.theseActionsApplyToTheSelectedSnapshotOnly')} </p>
@@ -1167,7 +1167,7 @@ export default function SnapshotBrowser() {
                     type="button"
                     data-testid="snapshot-browse-timeout-retry"
                     onClick={retryBrowse}
-                    className="mt-1 font-medium text-primary hover:underline"
+                    className="mt-1 font-medium text-primary-ink hover:underline"
                   >
                     {t('snapshotBrowser.tryAgain')}
                   </button>
@@ -1214,7 +1214,7 @@ export default function SnapshotBrowser() {
                       type="button"
                       data-testid="snapshot-search-timeout-retry"
                       onClick={() => void runSearch()}
-                      className="mt-1 text-xs font-medium text-primary hover:underline"
+                      className="mt-1 text-xs font-medium text-primary-ink hover:underline"
                     >
                       {t('snapshotBrowser.tryAgain')}
                     </button>

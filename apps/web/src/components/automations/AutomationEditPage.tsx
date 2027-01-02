@@ -381,7 +381,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   if (error && !defaultValues && !isNew) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
+        <p className="text-sm text-destructive-ink">{error}</p>
         <button
           type="button"
           onClick={fetchAutomation}
@@ -421,7 +421,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       </div>
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -450,21 +450,21 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       ) : managedByMonitorId ? (
         <div
-          className="rounded-lg border border-blue-500/40 bg-blue-500/10 p-6"
+          className="rounded-lg border border-primary/40 bg-primary/10 p-6"
           data-testid="automation-managed-notice"
         >
-          <div className="flex items-center gap-2 text-blue-700 dark:text-blue-200">
+          <div className="flex items-center gap-2 text-primary-ink">
             <Link2 className="h-5 w-5" />
             <h2 className="text-sm font-semibold">{t('monitoring:managed.readOnly')}</h2>
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 text-sm text-foreground/80">
             {t('monitoring:managed.description')}
           </p>
           {/* Monitor detail page lands in a later wave — the route is reserved
               now so this link lights up without another edit here (#5287). */}
           <a
             href={`/alerts/monitors/${managedByMonitorId}`}
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary-ink hover:underline"
             data-testid="automation-managed-monitor-link"
           >
             {t('monitoring:managed.open')}
@@ -472,10 +472,10 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         </div>
       ) : managedByAgentId ? (
         <div
-          className="rounded-lg border border-purple-500/40 bg-purple-500/10 p-6"
+          className="rounded-lg border border-border bg-muted p-6"
           data-testid="automation-managed-notice"
         >
-          <div className="flex items-center gap-2 text-purple-700 dark:text-purple-200">
+          <div className="flex items-center gap-2 text-foreground/70 dark:text-muted-foreground">
             <Bot className="h-5 w-5" />
             <h2 className="text-sm font-semibold">{t('automationEditPage.managed.title')}</h2>
           </div>

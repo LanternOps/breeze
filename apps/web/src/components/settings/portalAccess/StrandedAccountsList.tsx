@@ -72,7 +72,7 @@ export function StrandedAccountsList({
   if (total === 0) return null;
 
   return (
-    <section data-testid="portal-access-stranded" className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+    <section data-testid="portal-access-stranded" className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{t('portalAccessPolicy.stranded.title', { count: total })}</h3>
         <button
@@ -85,7 +85,7 @@ export function StrandedAccountsList({
           {t('portalAccessPolicy.stranded.inviteAll')}
         </button>
       </div>
-      <p className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ SSO_COPY_KEYS.strandedDescription[providers])}</p>
+      <p className="text-xs text-foreground/80">{t(/* i18n-dynamic */ SSO_COPY_KEYS.strandedDescription[providers])}</p>
       <ul className="divide-y rounded-md border bg-card">
         {items.map((a) => (
           <li key={a.portalUserId} data-testid={`portal-access-stranded-row-${a.portalUserId}`} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
@@ -103,7 +103,7 @@ export function StrandedAccountsList({
         ))}
       </ul>
       {total > items.length && (
-        <p className="text-xs text-muted-foreground">{t('portalAccessPolicy.stranded.more', { shown: items.length, count: total })}</p>
+        <p className="text-xs text-foreground/80">{t('portalAccessPolicy.stranded.more', { shown: items.length, count: total })}</p>
       )}
     </section>
   );

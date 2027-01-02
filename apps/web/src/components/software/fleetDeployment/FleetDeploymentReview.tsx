@@ -58,7 +58,7 @@ export default function FleetDeploymentReview({ state, onRetry, children }: { st
             ))}
           </ul>
           {state.preview.warnings.map((warning) => (
-            <p key={warning} className="text-xs text-amber-700 dark:text-amber-400" data-testid="deployment-fleet-preview-warning">
+            <p key={warning} className="text-xs text-warning-ink" data-testid="deployment-fleet-preview-warning">
               {warning}
             </p>
           ))}

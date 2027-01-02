@@ -175,7 +175,7 @@ export default function OrgPortalPreviewPanel({ orgId, refreshKey = 0 }: { orgId
                 {preview.readiness.map((check) => (
                   <li
                     key={check.code}
-                    className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm"
+                    className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
                     data-testid={`org-portal-preview-readiness-${check.code}`}
                   >
                     {t(/* i18n-dynamic */ `orgPortalSettingsEditor.preview.readiness.${check.code}`, { defaultValue: check.message })}
@@ -216,7 +216,7 @@ export default function OrgPortalPreviewPanel({ orgId, refreshKey = 0 }: { orgId
                       </span>
                     </div>
                     {s.error && (
-                      <p className="mt-1 text-xs text-destructive" data-testid={`org-portal-preview-section-error-${s.key}`}>
+                      <p className="mt-1 text-xs text-destructive-ink" data-testid={`org-portal-preview-section-error-${s.key}`}>
                         {t('orgPortalSettingsEditor.preview.loadFailed')}
                       </p>
                     )}

@@ -248,10 +248,10 @@ export default function PsaCompanyImport({ connection, onClose, onImported, onUn
           <div
             data-testid="psa-company-import-truncated"
             role="alert"
-            className="mt-4 flex items-start gap-3 rounded-md border-2 border-amber-500 bg-amber-50 p-4 dark:border-amber-600 dark:bg-amber-950"
+            className="mt-4 flex items-start gap-3 rounded-md border-2 border-warning bg-warning/10 p-4"
           >
             <svg
-              className="h-6 w-6 shrink-0 text-amber-600 dark:text-amber-400"
+              className="h-6 w-6 shrink-0 text-warning-strong"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -264,10 +264,10 @@ export default function PsaCompanyImport({ connection, onClose, onImported, onUn
               />
             </svg>
             <div>
-              <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+              <h3 className="text-sm font-semibold text-warning-ink">
                 {t('longTail.psa.PsaCompanyImport.truncated.title')}
               </h3>
-              <p className="mt-1 text-sm text-amber-800 dark:text-amber-300">
+              <p className="mt-1 text-sm text-warning-ink">
                 {meta.truncationReason === 'cap'
                   ? t('longTail.psa.PsaCompanyImport.truncated.cap', {
                       cap: meta.cap,
@@ -307,7 +307,7 @@ export default function PsaCompanyImport({ connection, onClose, onImported, onUn
         {meta && meta.malformed > 0 && (
           <p
             data-testid="psa-company-import-malformed"
-            className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300"
+            className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
           >
             {t('longTail.psa.PsaCompanyImport.malformed', { count: meta.malformed })}
           </p>
@@ -376,10 +376,10 @@ export default function PsaCompanyImport({ connection, onClose, onImported, onUn
             className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3"
             data-testid="psa-company-import-failures"
           >
-            <p className="text-sm font-medium text-destructive">
+            <p className="text-sm font-medium text-destructive-ink">
               {t('settings:bulkOrgImport.failures.title', { count: failures.length })}
             </p>
-            <ul className="mt-2 space-y-1 text-xs text-destructive">
+            <ul className="mt-2 space-y-1 text-xs text-destructive-ink">
               {failures.map((f) => (
                 <li key={f.index} data-testid={`psa-company-import-failure-${f.index}`}>
                   <span className="font-medium">{f.organization ?? `#${f.index + 1}`}</span>: {f.error}

@@ -48,7 +48,7 @@ export default function PromptVariantsCard() {
         {data && ` ${t('admin.aiModels.variants.range', { from: data.from, to: data.to })}`}
       </p>
       {failed ? (
-        <p className="text-sm text-red-600 dark:text-red-400" data-testid="prompt-variants-error">{t('admin.aiModels.variants.error')}</p>
+        <p className="text-sm text-destructive-ink" data-testid="prompt-variants-error">{t('admin.aiModels.variants.error')}</p>
       ) : !data ? (
         <p className="text-sm text-muted-foreground">{t('admin.aiModels.variants.loading')}</p>
       ) : data.rows.length === 0 ? (
@@ -84,7 +84,7 @@ export default function PromptVariantsCard() {
                   <td className="px-3 py-2 text-right tabular-nums">
                     {formatNumber(r.metrics.conversations)}
                     {r.lowSample && (
-                      <span className="block text-xs text-amber-700 dark:text-amber-400" data-testid={`prompt-variants-low-${r.key}`}>
+                      <span className="block text-xs text-warning-ink" data-testid={`prompt-variants-low-${r.key}`}>
                         {t('admin.aiModels.variants.lowSample', { min: data.minConversations })}
                       </span>
                     )}

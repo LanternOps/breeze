@@ -91,14 +91,14 @@ function OrgAutopayCardContent({ orgId }: { orgId: string }) {
   return <section data-testid="autopay-org-card" className="space-y-3 rounded-lg border bg-card p-6">
     <h2 className="text-lg font-semibold">{t('autopay.enrollmentTitle')}</h2>
     <p data-testid="autopay-status" className="text-sm font-medium">{t(/* i18n-dynamic */ `autopay.status.${row.status}`)}</p>
-    {(row.requestNoticeStatus==='failed'||row.requestNoticeStatus==='handler_failed')&&<p role="alert" data-testid="autopay-request-delivery" className="text-sm text-amber-800 dark:text-amber-200">{t('autopay.requestDeliveryFailed')}</p>}
+    {(row.requestNoticeStatus==='failed'||row.requestNoticeStatus==='handler_failed')&&<p role="alert" data-testid="autopay-request-delivery" className="text-sm text-warning-ink">{t('autopay.requestDeliveryFailed')}</p>}
     {row.method && <p className="text-sm">{methodLabel(row.method)}</p>}
     {row.method?.status === 'pending_verification' && <p className="text-sm">{t('autopay.pending')}</p>}
     {effectiveFrom && <p data-testid="autopay-effective" className="text-sm text-muted-foreground">
       {t('autopay.effective', { date: formatDateTime(effectiveFrom, { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
-    {row.enrollment?.needsAttentionReason && <p role="alert" data-testid="autopay-attention-reason" className="text-sm text-amber-800 dark:text-amber-200">
+    {row.enrollment?.needsAttentionReason && <p role="alert" data-testid="autopay-attention-reason" className="text-sm text-warning-ink">
       {needsAttentionReason(row.enrollment.needsAttentionReason)}</p>}
-    {!stripeReady && <p id="autopay-stripe-not-ready" role="alert" data-testid="autopay-stripe-not-ready" className="text-sm text-amber-800 dark:text-amber-200">{t('autopay.stripeNotReady', {permissions:row.stripeReadiness?.missing.map(stripePermission).join(', ') || t('autopay.stripeDisconnected')})}</p>}
+    {!stripeReady && <p id="autopay-stripe-not-ready" role="alert" data-testid="autopay-stripe-not-ready" className="text-sm text-warning-ink">{t('autopay.stripeNotReady', {permissions:row.stripeReadiness?.missing.map(stripePermission).join(', ') || t('autopay.stripeDisconnected')})}</p>}
     {canRequest && <label className="block text-sm font-medium">{t('autopay.recipient')}<input data-testid="autopay-recipient" type="email" value={recipient}
       className="mt-1 block w-full rounded-md border bg-background px-3 py-1.5 text-sm font-normal"
       placeholder={row.billingContact?.email ?? ''} onChange={e => setRecipient(e.target.value)} /></label>}
@@ -116,6 +116,6 @@ function OrgAutopayCardContent({ orgId }: { orgId: string }) {
         <button type="button" data-testid="autopay-off-cancel" className={secondaryButton} onClick={() => setOff(false)}>{t('autopay.cancel')}</button>
       </div></div>}
     {stepUp.prompt}
-    {result && <p role={warning?'alert':'status'} className={warning?'text-sm text-amber-800 dark:text-amber-200':'text-sm'} data-testid="autopay-org-result">{result}</p>}
+    {result && <p role={warning?'alert':'status'} className={warning?'text-sm text-warning-ink':'text-sm'} data-testid="autopay-org-result">{result}</p>}
   </section>;
 }

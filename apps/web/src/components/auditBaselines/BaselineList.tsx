@@ -183,14 +183,14 @@ export default function BaselineList() {
           className={cn(
             'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition',
             bl.isActive
-              ? 'bg-success/15 text-success-ink border-success/30'
-              : 'bg-muted text-foreground/70 dark:text-muted-foreground border-border'
+              ? CHIP_TONE.success
+              : CHIP_TONE.neutral
           )}
         >
           <span
             className={cn(
               'h-1.5 w-1.5 rounded-full',
-              bl.isActive ? 'bg-green-500' : 'bg-gray-400'
+              bl.isActive ? 'bg-success' : 'bg-muted-foreground'
             )}
           />
           {bl.isActive

@@ -283,12 +283,12 @@ export default function FlowLimitsSettings() {
                   </p>
                 )}
                 {aboveCeiling && (
-                  <p id={`${inputId}-above`} className="text-xs text-amber-700 dark:text-amber-400" data-testid={`flow-limit-above-${key}`}>
+                  <p id={`${inputId}-above`} className="text-xs text-warning-ink" data-testid={`flow-limit-above-${key}`}>
                     {t('limits.aboveCeiling', { value: fmt(stored) })}
                   </p>
                 )}
                 {errors[key] && (
-                  <p id={`${inputId}-error`} role="alert" className="text-xs text-destructive" data-testid={`flow-limit-error-${key}`}>{errors[key]}</p>
+                  <p id={`${inputId}-error`} role="alert" className="text-xs text-destructive-ink" data-testid={`flow-limit-error-${key}`}>{errors[key]}</p>
                 )}
               </div>
             );

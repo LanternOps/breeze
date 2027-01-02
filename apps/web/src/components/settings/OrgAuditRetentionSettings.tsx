@@ -126,7 +126,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSaving, on
 
         {!policy.configured && (
           <div
-            className="mt-4 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+            className="mt-4 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
             data-testid="org-audit-retention-unconfigured"
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -136,7 +136,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSaving, on
 
         {policy.pendingRetentionDays != null && policy.pendingEffectiveAt && (
           <div
-            className="mt-4 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+            className="mt-4 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
             data-testid="org-audit-retention-pending"
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -167,7 +167,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSaving, on
             data-testid="org-audit-retention-days"
           />
           {issue && (
-            <p className="mt-1 text-xs text-destructive" data-testid="org-audit-retention-issue">{issue}</p>
+            <p className="mt-1 text-xs text-destructive-ink" data-testid="org-audit-retention-issue">{issue}</p>
           )}
           {!canManage && (
             <p className="mt-1 text-xs text-muted-foreground">{t('orgAuditRetentionSettings.readOnly')}</p>

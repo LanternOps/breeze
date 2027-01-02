@@ -9,12 +9,13 @@ import { DeviceCell } from '../shared/list';
 import { MissingValue } from '../shared/states/MissingValue';
 import { CisBaselineLink } from './CisBaselineLink';
 import type { ComplianceEntry } from './types';
+import { CHIP_TONE, SEVERITY_CHIP } from '../shared/chipTones';
 
 const severityBadge: Record<string, string> = {
-  low: 'bg-blue-500/20 text-blue-700 border-blue-500/30',
-  medium: 'bg-yellow-500/20 text-yellow-800 border-yellow-500/40',
-  high: 'bg-orange-500/20 text-orange-700 border-orange-500/40',
-  critical: 'bg-red-500/20 text-red-700 border-red-500/40',
+  low: SEVERITY_CHIP.low,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 
 type CheckStatus = 'fail' | 'error' | 'notApplicable' | 'pass';
@@ -29,10 +30,10 @@ const checkStatus = (status: string | undefined): CheckStatus =>
 const statusOrder: Record<CheckStatus, number> = { fail: 0, error: 1, notApplicable: 2, pass: 3 };
 
 const statusBadge: Record<CheckStatus, string> = {
-  fail: 'bg-red-500/20 text-red-700 dark:text-red-400 border-red-500/40',
-  error: 'bg-amber-500/20 text-amber-800 dark:text-amber-400 border-amber-500/40',
-  notApplicable: 'bg-muted text-muted-foreground border-border',
-  pass: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-500/40',
+  fail: CHIP_TONE.danger,
+  error: CHIP_TONE.warning,
+  notApplicable: CHIP_TONE.neutral,
+  pass: CHIP_TONE.success,
 };
 
 interface CisComplianceRowProps {
@@ -48,7 +49,7 @@ export default function CisComplianceRow({ entry }: CisComplianceRowProps) {
   const { result, baseline, device } = entry;
   const name = deviceDisplayLabel(device.displayName, device.hostname, device.id);
   const { score, scanFailure } = result;
-  const scoreColor = score === null ? '' : score >= 80 ? 'bg-emerald-500' : score >= 60 ? 'bg-amber-500' : 'bg-red-500';
+  const scoreColor = score === null ? '' : score >= 80 ? 'bg-success' : score >= 60 ? 'bg-warning-strong' : 'bg-destructive';
 
   // The one "check" of a scan that failed is the failure itself, which the row already names.
   const findings = score === null ? [] : [...(result.findings ?? [])].sort(

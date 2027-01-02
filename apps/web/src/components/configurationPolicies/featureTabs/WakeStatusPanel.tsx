@@ -164,7 +164,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
       </div>
 
       {result?.capped && (
-        <p data-testid="wake-capped-note" className="text-xs text-amber-700">
+        <p data-testid="wake-capped-note" className="text-xs text-warning-ink">
           {t('configurationPolicies.featureTabs.wakeOnLanTab.panel.cappedNote', { scanned: result.scanned })}
         </p>
       )}
@@ -255,7 +255,7 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
                       {flagged && (
                         <span
                           data-testid={`wake-flagged-${row.deviceId}`}
-                          className="mt-1 flex items-center gap-1 text-amber-700"
+                          className="mt-1 flex items-center gap-1 text-warning-ink"
                         >
                           <AlertTriangle className="h-3 w-3" />
                           {t('configurationPolicies.featureTabs.wakeOnLanTab.panel.flagged', { count: row.consecutiveTimeouts })}

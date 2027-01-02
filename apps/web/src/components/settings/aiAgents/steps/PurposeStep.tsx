@@ -211,7 +211,7 @@ export default function PurposeStep({
               </span>
             )}
           </div>
-          <p role="status" className="text-sm text-amber-700 dark:text-amber-300" data-testid="ai-agent-kind-replaced">
+          <p role="status" className="text-sm text-warning-ink" data-testid="ai-agent-kind-replaced">
             {replacedKind && t('aiAgentsPage.flow.kindCard.replaced', {
               previous: t(/* i18n-dynamic */ `aiAgentsPage.kinds.${replacedKind}`),
               current: t(/* i18n-dynamic */ `aiAgentsPage.kinds.${draft.kind}`),
@@ -224,7 +224,7 @@ export default function PurposeStep({
           same kind — it is never a standalone policy. */}
       {draft.ownerScope === 'organization' && !partnerBaselineKinds.has(draft.kind) && (
         <p
-          className="rounded-md border border-amber-300 bg-amber-100 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200 md:col-span-2"
+          className="rounded-md border border-warning/40 bg-warning/15 px-3 py-2 text-sm text-warning-ink md:col-span-2"
           data-testid="ai-agent-no-baseline-hint"
         >
           {t('aiAgentsPage.inertBadge.hint')}
@@ -233,7 +233,7 @@ export default function PurposeStep({
 
       <div className="space-y-1 text-sm md:col-span-2">
         <label className="block font-medium" htmlFor={nameInputId}>
-          {t('aiAgentsPage.fields.name')}<span className="text-destructive">*</span>
+          {t('aiAgentsPage.fields.name')}<span className="text-destructive-ink">*</span>
         </label>
         <input
           id={nameInputId}
@@ -248,7 +248,7 @@ export default function PurposeStep({
           data-testid="ai-agent-name"
         />
         {nameInvalid && (
-          <p id={nameErrorId} className="text-xs text-destructive" data-testid="ai-agent-name-error">
+          <p id={nameErrorId} className="text-xs text-destructive-ink" data-testid="ai-agent-name-error">
             {t('aiAgentsPage.issues.name')}
           </p>
         )}

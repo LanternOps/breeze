@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
 import { fetchAllScripts } from '@/lib/scriptsFetch';
+import { CHIP_TONE } from "../../shared/chipTones";
 export type ScriptLanguage = "powershell" | "bash" | "python" | "cmd";
 export type OSType = "windows" | "macos" | "linux";
 export type SelectedScript = {
@@ -32,19 +33,19 @@ const languageConfig: Record<
   }
 > = {
   powershell: {
-    color: "bg-blue-500/20 text-blue-700",
+    color: CHIP_TONE.neutral,
     icon: "PS",
   },
   bash: {
-    color: "bg-green-500/20 text-green-700",
+    color: CHIP_TONE.neutral,
     icon: "$",
   },
   python: {
-    color: "bg-yellow-500/20 text-yellow-700",
+    color: CHIP_TONE.neutral,
     icon: "Py",
   },
   cmd: {
-    color: "bg-gray-500/20 text-gray-700",
+    color: CHIP_TONE.neutral,
     icon: ">",
   },
 };
@@ -212,7 +213,7 @@ export default function RemediationScriptPicker({
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
           ) : error ? (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
               {error}
             </div>
           ) : filteredScripts.length === 0 ? (

@@ -101,7 +101,7 @@ function PieChart({ data, colorMap, title, labelFor, hashFor, order }: { hashFor
           style={{
             background: total > 0
               ? `conic-gradient(${gradientStops})`
-              : '#e5e7eb',
+              : 'hsl(var(--muted))',
           }}
         />
         <div className="space-y-2">
@@ -146,9 +146,9 @@ export default function DashboardTab() {
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label={t('sensitiveDataDashboardTab.stats.totalFindings', { defaultValue: 'Total Findings' })} value={data.totals.findings} hash={findingsHash()} icon={<ShieldAlert className="h-5 w-5" />} />
-        <StatCard label={t('sensitiveDataDashboardTab.stats.criticalOpen', { defaultValue: 'Critical Open' })} value={data.totals.criticalOpen} hash={findingsHash({ risk: 'critical', status: 'open' })} icon={<AlertTriangle className="h-5 w-5" />} accent="text-red-500" />
-        <StatCard label={t('sensitiveDataDashboardTab.stats.remediated24h', { defaultValue: 'Remediated (24h)' })} value={data.totals.remediated24h} icon={<CheckCircle className="h-5 w-5" />} accent="text-green-500" />
-        <StatCard label={t('sensitiveDataDashboardTab.stats.openFindings', { defaultValue: 'Open Findings' })} value={data.totals.open} hash={findingsHash({ status: 'open' })} icon={<Activity className="h-5 w-5" />} accent="text-yellow-500" />
+        <StatCard label={t('sensitiveDataDashboardTab.stats.criticalOpen', { defaultValue: 'Critical Open' })} value={data.totals.criticalOpen} hash={findingsHash({ risk: 'critical', status: 'open' })} icon={<AlertTriangle className="h-5 w-5" />} accent="text-destructive-ink" />
+        <StatCard label={t('sensitiveDataDashboardTab.stats.remediated24h', { defaultValue: 'Remediated (24h)' })} value={data.totals.remediated24h} icon={<CheckCircle className="h-5 w-5" />} accent="text-success-ink" />
+        <StatCard label={t('sensitiveDataDashboardTab.stats.openFindings', { defaultValue: 'Open Findings' })} value={data.totals.open} hash={findingsHash({ status: 'open' })} icon={<Activity className="h-5 w-5" />} accent="text-warning-ink" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

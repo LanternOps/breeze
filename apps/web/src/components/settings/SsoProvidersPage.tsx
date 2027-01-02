@@ -731,8 +731,8 @@ export default function SsoProvidersPage() {
           data-testid="sso-callback-test-result"
           role="status"
           className={callbackTestResult === 'passed'
-            ? 'flex items-start justify-between gap-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200'
-            : 'flex items-start justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive'}
+            ? 'flex items-start justify-between gap-3 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink'
+            : 'flex items-start justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink'}
         >
           <span>
             {callbackTestResult === 'passed'

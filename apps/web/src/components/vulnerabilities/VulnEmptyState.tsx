@@ -88,7 +88,7 @@ export function VulnEmptyState({
 
       {variant === 'clean' && (
         <div data-testid="vuln-empty-clean" className="mx-auto max-w-md">
-          <ShieldCheck aria-hidden="true" className="mx-auto h-8 w-8 text-emerald-600 dark:text-emerald-400" />
+          <ShieldCheck aria-hidden="true" className="mx-auto h-8 w-8 text-success" />
           <p className="mt-3 text-base font-semibold text-foreground">{t('vulnEmptyState.clean.title')}</p>
           <p className="mt-1">
             {t('vulnEmptyState.clean.description')}

@@ -198,8 +198,8 @@ export default function AiKillSwitch() {
               clearError();
               setAsked({ killed: row.killed });
             }}
-            className={`px-4 py-2 text-sm rounded font-medium text-white flex items-center gap-2 ${
-              row.killed ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'
+            className={`px-4 py-2 text-sm rounded font-medium flex items-center gap-2 ${
+              row.killed ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
             }`}
           >
             {row.killed ? <Power className="w-4 h-4" /> : <PowerOff className="w-4 h-4" />}

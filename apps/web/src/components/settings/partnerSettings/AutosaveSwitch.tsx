@@ -34,7 +34,7 @@ export default function AutosaveSwitch({
       onClick={() => onChange(!checked)}
       data-testid={testId}
       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${
-        checked ? 'bg-emerald-500/80' : 'bg-muted'
+        checked ? 'bg-primary' : 'bg-muted'
       } ${className}`}
     >
       <span

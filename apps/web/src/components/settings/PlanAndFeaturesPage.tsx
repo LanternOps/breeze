@@ -174,7 +174,7 @@ export default function PlanAndFeaturesPage() {
 
       {capacity?.pausedForDeviceLimit && (
         <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm"
+          className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
           role="status"
           data-testid="plan-enrollment-paused"
         >
@@ -215,7 +215,7 @@ export default function PlanAndFeaturesPage() {
           <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">{t('planAndFeatures.currentPlan')}</span>
             <span
-              className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary"
+              className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary-ink"
               data-testid="plan-badge"
             >
               {planLabels[snapshot.plan] ?? snapshot.plan}
@@ -256,8 +256,8 @@ export default function PlanAndFeaturesPage() {
                         <span
                           className={
                             state === 'enabled'
-                              ? 'inline-flex rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success'
-                              : 'inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground'
+                              ? 'inline-flex rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success-ink'
+                              : 'inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground'
                           }
                           data-testid={`entitlement-state-${key}`}
                           data-state={state}
@@ -277,7 +277,7 @@ export default function PlanAndFeaturesPage() {
                         <div>{entry?.expiresAt ? formatDate(entry.expiresAt) : t('planAndFeatures.noExpiry')}</div>
                         {inGrace && entry?.expiresAt && entry.graceUntil && (
                           <p
-                            className="mt-1 text-amber-600 dark:text-amber-400"
+                            className="mt-1 text-warning-ink"
                             data-testid={`entitlement-grace-${key}`}
                           >
                             {t('planAndFeatures.graceWarning', {
@@ -314,7 +314,7 @@ export default function PlanAndFeaturesPage() {
               {t('planAndFeatures.previews.heading')}
             </h2>
             <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t('planAndFeatures.previews.description')}</p>
-            <p className="mt-1 max-w-prose text-sm text-amber-700 dark:text-amber-400">{t('planAndFeatures.previews.unsupported')}</p>
+            <p className="mt-1 max-w-prose text-sm text-warning-ink">{t('planAndFeatures.previews.unsupported')}</p>
           </div>
           <ul className="divide-y rounded-md border">
             {partnerPreviews.map((preview) => (

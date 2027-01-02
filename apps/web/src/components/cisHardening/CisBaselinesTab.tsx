@@ -21,11 +21,12 @@ import { CIS_ACTIONS_TD, CIS_ACTIONS_TH, CisListSearch, CisListView } from './Ci
 import { storedSchedule } from './cisSchedule';
 import type { Baseline } from './types';
 import { CIS_FILTERS, useCisList } from './useCisList';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const levelBadge: Record<string, string> = {
-  l1: 'bg-blue-500/20 text-blue-700 border-blue-500/30',
-  l2: 'bg-purple-500/20 text-purple-700 border-purple-500/30',
-  custom: 'bg-gray-500/20 text-gray-700 border-gray-500/30',
+  l1: CHIP_TONE.neutral,
+  l2: CHIP_TONE.neutral,
+  custom: CHIP_TONE.neutral,
 };
 
 interface CisBaselinesTabProps {
@@ -161,7 +162,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="cis-baselines-tab">
       {error && (
-        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -244,7 +245,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
                     changes every organization. */}
                 {bl.partnerId !== null && (
                   <span
-                    className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary-ink"
                     title={t('cisHardeningCisBaselinesTab.badges.partnerWideTitle')}
                     data-testid="cis-baseline-partner-wide-badge"
                   >
@@ -284,7 +285,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
                           ?? t('cisHardeningCisBaselinesTab.schedule.unknownApprover'),
                       })
                     : t('cisHardeningCisBaselinesTab.schedule.reapprovalTitle')}
-                  className="ml-2 inline-flex rounded-full border border-amber-500/30 bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-700"
+                  className="ml-2 inline-flex rounded-full border border-warning/30 bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-ink"
                 >
                   {t('cisHardeningCisBaselinesTab.schedule.reapprovalRequired')}
                 </span>
@@ -295,8 +296,8 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
                 className={cn(
                   'inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold',
                   bl.isActive
-                    ? 'bg-emerald-500/20 text-emerald-700 border-emerald-500/30'
-                    : 'bg-gray-500/20 text-gray-700 border-gray-500/30'
+                    ? CHIP_TONE.success
+                    : CHIP_TONE.neutral
                 )}
               >
                 {bl.isActive

@@ -214,7 +214,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
                 aria-pressed={themePreference === value}
                 disabled={isSavingAppearance}
                 className={`flex h-10 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 ${
-                  themePreference === value ? 'border-primary bg-primary/10 text-primary' : 'bg-background'
+                  themePreference === value ? 'border-primary bg-primary/10 text-primary-ink' : 'bg-background'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -236,7 +236,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
                 aria-pressed={densityPreference === value}
                 disabled={isSavingAppearance}
                 className={`flex h-10 items-center justify-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 ${
-                  densityPreference === value ? 'border-primary bg-primary/10 text-primary' : 'bg-background'
+                  densityPreference === value ? 'border-primary bg-primary/10 text-primary-ink' : 'bg-background'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -258,7 +258,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
                 aria-pressed={fontPreference === value}
                 disabled={isSavingAppearance}
                 className={`flex min-h-14 items-center gap-3 rounded-md border px-3 py-2 text-left text-sm transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 ${
-                  fontPreference === value ? 'border-primary bg-primary/10 text-primary' : 'bg-background'
+                  fontPreference === value ? 'border-primary bg-primary/10 text-primary-ink' : 'bg-background'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
@@ -283,7 +283,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
                 aria-pressed={timeFormatPreference === value}
                 disabled={isSavingAppearance}
                 className={`flex min-h-14 items-center gap-3 rounded-md border px-3 py-2 text-left text-sm transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 ${
-                  timeFormatPreference === value ? 'border-primary bg-primary/10 text-primary' : 'bg-background'
+                  timeFormatPreference === value ? 'border-primary bg-primary/10 text-primary-ink' : 'bg-background'
                 }`}
               >
                 <Clock className="h-4 w-4 shrink-0" />
@@ -314,7 +314,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
                 aria-pressed={localePreference === value}
                 disabled={isSavingAppearance}
                 className={`flex min-h-14 items-center gap-3 rounded-md border px-3 py-2 text-left text-sm transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 ${
-                  localePreference === value ? 'border-primary bg-primary/10 text-primary' : 'bg-background'
+                  localePreference === value ? 'border-primary bg-primary/10 text-primary-ink' : 'bg-background'
                 }`}
               >
                 <span className="min-w-0 flex-1">
@@ -332,7 +332,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
 
       {appearanceSuccess && (
         <div
-          className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600"
+          className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink"
           data-testid="theming-appearance-success"
         >
           {appearanceSuccess}
@@ -340,7 +340,7 @@ export default function ThemingSettings({ preferences, onSaved }: ThemingSetting
       )}
       {appearanceError && (
         <div
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
           data-testid="theming-appearance-error"
         >
           {appearanceError}

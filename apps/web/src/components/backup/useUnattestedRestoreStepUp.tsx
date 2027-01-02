@@ -238,7 +238,7 @@ export function useUnattestedRestoreStepUp(): {
   };
 
   if (!pending) {
-    return { run, prompt: error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null };
+    return { run, prompt: error ? <p role="alert" className="text-sm text-destructive-ink">{error}</p> : null };
   }
 
   const { details, mode, smsOnly } = pending;
@@ -247,17 +247,17 @@ export function useUnattestedRestoreStepUp(): {
       data-testid="unattested-restore-stepup"
       role="group"
       aria-labelledby="unattested-restore-stepup-heading"
-      className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3"
+      className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3"
     >
       <p id="unattested-restore-stepup-heading" className="text-sm font-medium">{t('unattestedRestoreStepUp.heading')}</p>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-foreground/80">
         {details.reason === 'producer_only_other_target'
           ? t('unattestedRestoreStepUp.introProducerOnly')
           : t('unattestedRestoreStepUp.introUnattested')}
       </p>
       {mode === 'enroll' ? (
         <>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-foreground/80">
             {smsOnly ? t('unattestedRestoreStepUp.enrollIntroSmsOnly') : t('unattestedRestoreStepUp.enrollIntro')}
           </p>
           <a
@@ -271,7 +271,7 @@ export function useUnattestedRestoreStepUp(): {
           </a>
         </>
       ) : (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-foreground/80">
           {mode === 'confirm'
             ? t('unattestedRestoreStepUp.confirmOnly')
             : t('unattestedRestoreStepUp.twoFactor')}
@@ -292,8 +292,8 @@ export function useUnattestedRestoreStepUp(): {
           />
         </label>
       )}
-      {mode === 'passkey' && <p className="text-xs text-muted-foreground">{t('unattestedRestoreStepUp.passkey')}</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {mode === 'passkey' && <p className="text-xs text-foreground/80">{t('unattestedRestoreStepUp.passkey')}</p>}
+      {error && <p role="alert" className="text-sm text-destructive-ink">{error}</p>}
       <div className="flex gap-2">
         {mode === 'enroll' ? (
           <button

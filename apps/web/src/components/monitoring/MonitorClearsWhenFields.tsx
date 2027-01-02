@@ -60,7 +60,7 @@ export default function MonitorClearsWhenFields() {
           <p className="text-xs text-muted-foreground">{t('editor.clearsWhen.hint')}</p>
           <MonitorConditionFields kind="event_log" name="clearsWhen" testIdFor={clearsWhenTestId} />
           {errors.clearsWhen && (
-            <p role="alert" data-testid="clears-when-error" className="text-xs text-destructive">
+            <p role="alert" data-testid="clears-when-error" className="text-xs text-destructive-ink">
               {t('editor.clearsWhen.invalid')}
             </p>
           )}
@@ -73,7 +73,7 @@ export default function MonitorClearsWhenFields() {
           <p className="text-xs font-medium">{t('editor.clearsWhen.customTitle')}</p>
           <p className="text-xs text-muted-foreground">{t('editor.clearsWhen.customHint')}</p>
           {!isLegacyRecoveryCondition(raw) && (
-            <p data-testid="clears-when-raw-unusable" className="text-xs text-amber-700 dark:text-amber-400">
+            <p data-testid="clears-when-raw-unusable" className="text-xs text-warning-ink">
               {t('editor.clearsWhen.customUnusable')}
             </p>
           )}

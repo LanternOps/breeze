@@ -3,6 +3,7 @@
 // Breeze default (`resolveEffectiveTrustSettings`); `state.effective.sources` says which level supplied each.
 import { useTranslation } from 'react-i18next';
 import type { TrustSettingKey, TrustSettingSource } from '@breeze/shared';
+import { CHIP_TONE } from '../shared/chipTones';
 
 const SOURCE_KEY: Record<TrustSettingSource, string> = {
   page: 'orgRecord.trust.inheritance.sources.page',
@@ -11,9 +12,9 @@ const SOURCE_KEY: Record<TrustSettingSource, string> = {
 };
 
 const SOURCE_CLASS: Record<TrustSettingSource, string> = {
-  page: 'border-primary/40 bg-primary/10 text-primary',
-  template: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  default: 'border-border bg-muted text-muted-foreground',
+  page: CHIP_TONE.info,
+  template: 'border-info/30 bg-info/15 text-foreground',
+  default: CHIP_TONE.neutral,
 };
 
 /** The PUT /trust-page patch that drops the page's own value, so the setting inherits again. */

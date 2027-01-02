@@ -213,7 +213,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
   if (state.status === 'error') {
     return (
       <section data-testid="portal-scim" className="rounded-lg border p-4 text-sm">
-        <p data-testid="portal-scim-error" className="text-destructive">{t('portalScim.errors.load')}</p>
+        <p data-testid="portal-scim-error" className="text-destructive-ink">{t('portalScim.errors.load')}</p>
         <button
           type="button"
           data-testid="portal-scim-retry"
@@ -235,7 +235,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
         <h3 ref={headingRef} tabIndex={-1} className="text-sm font-semibold">{t('portalScim.title')}</h3>
         <p className="text-xs text-muted-foreground">{t('portalScim.description')}</p>
         {refreshFailed && (
-          <p data-testid="portal-scim-refresh-failed" className="mt-1 text-xs text-destructive">{t('portalScim.refreshFailed')}</p>
+          <p data-testid="portal-scim-refresh-failed" className="mt-1 text-xs text-destructive-ink">{t('portalScim.refreshFailed')}</p>
         )}
       </div>
 
@@ -253,7 +253,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
       )}
 
       {secret && (
-        <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3">
+        <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
           <p className="text-xs font-medium">{t('portalScim.secretOnce')}</p>
           <CopyField testId="portal-scim-secret" label={t('portalScim.secretToken')} value={secret} />
           <button
@@ -278,7 +278,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
                     ? t('portalScim.lastUsed', { date: formatDateTime(tk.lastUsedAt) })
                     : t('portalScim.neverUsed')}
                   {!tk.usable && (
-                    <span data-testid="portal-scim-token-unusable" className="ml-2 text-destructive">{t('portalScim.notWorking')}</span>
+                    <span data-testid="portal-scim-token-unusable" className="ml-2 text-destructive-ink">{t('portalScim.notWorking')}</span>
                   )}
                 </p>
               </div>
@@ -287,7 +287,7 @@ function OrgScimProvisioning({ orgId, canEdit }: ScimProvisioningPanelProps) {
                   type="button"
                   data-testid="portal-scim-revoke"
                   onClick={() => setRevoking(tk)}
-                  className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10"
+                  className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-destructive-ink hover:bg-destructive/10"
                 >
                   {t('portalScim.revoke')}
                 </button>

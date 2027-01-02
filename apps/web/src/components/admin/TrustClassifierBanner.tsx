@@ -99,7 +99,7 @@ export function TrustClassifierBanner({ classifier }: { classifier: TrustQueueCl
         </div>
       </div>
       {!current && (
-        <p className="flex items-start gap-2 text-amber-700 dark:text-amber-400" data-testid="trust-queue-classifier-degraded">
+        <p className="flex items-start gap-2 text-warning-ink" data-testid="trust-queue-classifier-degraded">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           {!offline
             ? t('admin.trustQueue.classifier.degraded.noStatus')

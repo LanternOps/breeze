@@ -176,7 +176,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
     return (
       <div
         role="alert"
-        className="mx-auto max-w-2xl rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
+        className="mx-auto max-w-2xl rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive-ink"
       >
         <p>{state.message}</p>
         <button
@@ -213,7 +213,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
       </header>
 
       {isSelf && (
-        <div className="flex gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+        <div className="flex gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
           <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
           <p>
             {t('admin.userDevicesPage.selfWarning.prefix')} <strong>{t('admin.userDevicesPage.selfWarning.own')}</strong>{' '}
@@ -256,11 +256,11 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
                         <Smartphone className="h-4 w-4 text-muted-foreground" aria-hidden />
                         <span className="font-medium">{title}</span>
                         {isActive ? (
-                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                             {t('admin.userDevicesPage.status.active')}
                           </span>
                         ) : (
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground">
                             {t('admin.userDevicesPage.status.blocked')}
                           </span>
                         )}
@@ -302,7 +302,7 @@ export default function UserDevicesPage({ userId }: UserDevicesPageProps) {
                           setBlocking(device);
                         }}
                         aria-label={t('admin.userDevicesPage.blockNamedDevice', { name: sameTitle ? `${title} (${device.deviceId})` : title })}
-                        className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive transition hover:bg-destructive/10"
+                        className="inline-flex h-9 items-center justify-center rounded-md border border-destructive/40 px-3 text-sm font-medium text-destructive-ink transition hover:bg-destructive/10"
                       >
                         {t('admin.userDevicesPage.blockThisDevice')}
                       </button>

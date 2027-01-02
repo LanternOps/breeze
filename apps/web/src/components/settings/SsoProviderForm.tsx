@@ -182,7 +182,7 @@ function samePresetFields(a: PresetFields, b: PresetFields): boolean {
  */
 function FieldError({ id, message, again }: { id: string; message?: string; again: number }) {
   return (
-    <p id={id} role="alert" className={message && 'mt-2 text-sm text-destructive'}>
+    <p id={id} role="alert" className={message && 'mt-2 text-sm text-destructive-ink'}>
       {message && <span key={again}>{message}</span>}
     </p>
   );
@@ -414,7 +414,7 @@ export default function SsoProviderForm({
               {t('ssoProviderForm.partnerProviderRequiresFullPartnerAccess')}</p>
           )}
           {noOwnerAvailable && (
-            <p role="alert" className="text-sm text-destructive" data-testid="sso-provider-owner-blocked">
+            <p role="alert" className="text-sm text-destructive-ink" data-testid="sso-provider-owner-blocked">
               {t('ssoProviderForm.selectAnOrganizationBeforeCreatingAProvider')}</p>
           )}
         </fieldset>
@@ -499,7 +499,7 @@ export default function SsoProviderForm({
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               {...register('clientId')}
             />
-            {errors.clientId && <p className="text-sm text-destructive">{errors.clientId.message}</p>}
+            {errors.clientId && <p className="text-sm text-destructive-ink">{errors.clientId.message}</p>}
           </div>
 
           <div className="space-y-2">
@@ -538,7 +538,7 @@ export default function SsoProviderForm({
                 )}
               </button>
             </div>
-            {errors.clientSecret && <p className="text-sm text-destructive">{errors.clientSecret.message}</p>}
+            {errors.clientSecret && <p className="text-sm text-destructive-ink">{errors.clientSecret.message}</p>}
           </div>
 
           <div className="space-y-2 md:col-span-2">
@@ -771,14 +771,14 @@ export default function SsoProviderForm({
               {...register('stepUpAcr')}
             />
             <p className="text-xs text-muted-foreground">{t('ssoProviderForm.stepUpAcrHelp')}</p>
-            {errors.stepUpAcr && <p className="text-xs text-destructive">{errors.stepUpAcr.message}</p>}
+            {errors.stepUpAcr && <p className="text-xs text-destructive-ink">{errors.stepUpAcr.message}</p>}
           </div>
 
           {enforceSSO && (
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950">
+            <div className="rounded-md border border-warning/40 bg-warning/10 p-4">
               <div className="flex gap-3">
                 <svg
-                  className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400"
+                  className="h-5 w-5 shrink-0 text-warning-strong"
                   fill="currentColor"
                   viewBox="0 0 20 20"
                 >
@@ -789,9 +789,9 @@ export default function SsoProviderForm({
                   />
                 </svg>
                 <div>
-                  <h4 className="text-sm font-medium text-amber-800 dark:text-amber-200">
+                  <h4 className="text-sm font-medium text-warning-ink">
                     {t('ssoProviderForm.warningSSOEnforcementEnabled')}</h4>
-                  <p className="mt-1 text-sm text-amber-700 dark:text-amber-300">
+                  <p className="mt-1 text-sm text-warning-ink">
                     {t('ssoProviderForm.usersWillNotBeAbleToSignInWithPasswordsMakeSureYourSSOCo')}</p>
                 </div>
               </div>

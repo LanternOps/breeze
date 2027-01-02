@@ -205,7 +205,7 @@ export default function TrustStatusCard({ orgId, orgFetch, state, canWrite, onPa
           </ul>
           <button
             type="button"
-            className="mt-2 text-primary underline"
+            className="mt-2 text-primary-ink underline"
             onClick={() => void navigateTo(`/settings/organizations/${orgId}`)}
             data-testid="trust-slug-settings-link"
           >
@@ -235,7 +235,7 @@ export default function TrustStatusCard({ orgId, orgFetch, state, canWrite, onPa
             disabled={!canWrite || busy}
             onClick={() => void togglePartnerHome()}
             data-testid="trust-partner-home-switch"
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${page.isPartnerHome ? 'bg-emerald-500/80' : 'bg-muted'}`}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-50 ${page.isPartnerHome ? 'bg-primary' : 'bg-muted'}`}
           >
             <span
               aria-hidden="true"

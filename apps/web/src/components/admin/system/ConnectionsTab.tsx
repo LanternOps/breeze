@@ -21,6 +21,7 @@ import {
 } from './connectionsTypes';
 import { useStableT } from '@/lib/i18n/useStableT';
 import ConnectionHealthJobsCard from './ConnectionHealthJobsCard';
+import { CHIP_TONE } from '../../shared/chipTones';
 
 /**
  * System → Connections (spec 2026-09-23-system-connections-page-design.md §4).
@@ -34,10 +35,10 @@ import ConnectionHealthJobsCard from './ConnectionHealthJobsCard';
  */
 
 const STATUS_CLASSES: Record<ConnectionStatus, string> = {
-  enabled: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200',
-  disabled: 'bg-muted text-muted-foreground',
-  misconfigured: 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
-  required_missing: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
+  enabled: CHIP_TONE.success,
+  disabled: CHIP_TONE.neutral,
+  misconfigured: CHIP_TONE.warning,
+  required_missing: CHIP_TONE.danger,
 };
 
 function ProbeResult({ probe }: { probe: ExecutorProbeView }) {
@@ -134,7 +135,7 @@ function ConnectionCard({
         </span>
       </header>
       {entry.reason && (
-        <p data-testid="connection-reason" className="text-sm text-amber-900 dark:text-amber-200">
+        <p data-testid="connection-reason" className="text-sm text-warning-ink">
           {entry.reason}
         </p>
       )}
@@ -159,8 +160,8 @@ function ConnectionCard({
                       data-testid="connection-var-pill"
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs ${
                         v.set
-                          ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200'
-                          : 'bg-muted text-muted-foreground'
+                          ? CHIP_TONE.success
+                          : CHIP_TONE.neutral
                       }`}
                     >
                       {v.secret !== false && (
@@ -337,7 +338,7 @@ export default function ConnectionsTab() {
         <div
           data-testid="connections-version-mismatch"
           role="alert"
-          className="bg-amber-50 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100 px-4 py-3 rounded-md text-sm flex items-start gap-2"
+          className="bg-warning/10 text-warning-ink px-4 py-3 rounded-md text-sm flex items-start gap-2"
         >
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
           <span>
@@ -357,7 +358,7 @@ export default function ConnectionsTab() {
         <div
           data-testid="connections-error"
           role="alert"
-          className="bg-red-50 text-red-800 dark:bg-red-900/30 dark:text-red-200 px-4 py-3 rounded-md"
+          className="bg-destructive/10 text-destructive-ink px-4 py-3 rounded-md"
         >
           {error}
         </div>

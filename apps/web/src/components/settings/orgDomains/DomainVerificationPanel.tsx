@@ -300,7 +300,7 @@ export function DomainVerificationPanel({ orgId, domain, availability, onChanged
         {result && (
           <div
             data-testid="domain-verify-result"
-            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
           >
             {result.kind === 'refused'
               ? verifyErrorLabel(t, result.code)

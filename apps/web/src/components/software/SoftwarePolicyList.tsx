@@ -12,8 +12,9 @@ import SoftwarePolicyCoverageBadge from "./SoftwarePolicyCoverageBadge";
 import { matchesPolicy, policyFilterFields, policyFilterSupports, policyModeLabel, withOwners } from "./softwarePolicyFilter";
 import type { SoftwarePolicy } from "./softwarePolicies";
 import { softwarePolicyDisplayName } from "./softwarePolicyName";
+import { CHIP_TONE } from "../shared/chipTones";
 
-const PILL = "inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary";
+const PILL = "inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink";
 const policyId = (policy: SoftwarePolicy) => policy.id;
 const nameOf = (policy: SoftwarePolicy) => softwarePolicyDisplayName(policy.name);
 
@@ -95,7 +96,7 @@ export default function SoftwarePolicyList({
       {policy.isActive && policy.enforceMode && policy.remediationOptions?.autoInstall && (
         <span
           data-testid="policy-autoinstall-badge"
-          className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300"
+          className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
         >
           {t("policies:software.complianceDashboard.autoInstallArmed")}
         </span>
@@ -142,7 +143,7 @@ export default function SoftwarePolicyList({
     {
       id: "status", label: t("common:labels.status"), sortKey: "status", exportValue: statusOf,
       cell: (policy) => (
-        <span className={`rounded-full px-2 py-1 text-xs font-medium ${policy.isActive ? "bg-emerald-100 text-emerald-700" : "bg-muted text-muted-foreground"}`}>
+        <span className={`rounded-full px-2 py-1 text-xs font-medium ${policy.isActive ? CHIP_TONE.success : CHIP_TONE.neutral}`}>
           {statusOf(policy)}
         </span>
       ),

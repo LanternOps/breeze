@@ -49,7 +49,7 @@ export default function AiUsagePricingFields({ value, currencyCode, choices, onC
           aria-invalid={validation.markupInvalid} onChange={event => onChange({ ...value, aiMarkupPercent: event.target.value === '' ? null : event.target.value })} />
       </label>
       <p className="text-xs text-muted-foreground">{t('rates.ai.markupHelp')}</p>
-      {validation.markupInvalid && <p role="alert" className="text-xs text-destructive" data-testid="billing-ai-markup-error">{t('rates.ai.markupInvalid')}</p>}
+      {validation.markupInvalid && <p role="alert" className="text-xs text-destructive-ink" data-testid="billing-ai-markup-error">{t('rates.ai.markupInvalid')}</p>}
       <div className="space-y-3" data-testid="billing-ai-pricelist">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-medium">{t('rates.ai.priceListTitle')}</h3>
@@ -73,13 +73,13 @@ export default function AiUsagePricingFields({ value, currencyCode, choices, onC
             </label>)}
           </div>
           {validation.rows[index]?.duplicate
-            ? <p role="alert" className="text-xs text-destructive" data-testid={`billing-ai-rate-error-${index}`}>{t('rates.ai.rowDuplicate')}</p>
-            : validation.rows[index]?.invalid && <p role="alert" className="text-xs text-destructive" data-testid={`billing-ai-rate-error-${index}`}>{t('rates.ai.rowInvalid')}</p>}
+            ? <p role="alert" className="text-xs text-destructive-ink" data-testid={`billing-ai-rate-error-${index}`}>{t('rates.ai.rowDuplicate')}</p>
+            : validation.rows[index]?.invalid && <p role="alert" className="text-xs text-destructive-ink" data-testid={`billing-ai-rate-error-${index}`}>{t('rates.ai.rowInvalid')}</p>}
           <div className="flex justify-end"><button type="button" className={buttonClass} data-testid={`billing-ai-rate-remove-${index}`} disabled={disabled}
             onClick={() => onChange({ ...value, aiRates: value.aiRates.filter((_, i) => i !== index) })}>{t('rates.ai.removeRate')}</button></div>
         </div>)}
       </div>
-      {showUsdOnlyWarning(value, currencyCode) && <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm" data-testid="billing-ai-currency-warning">{t('rates.ai.usdOnlyWarning', { currency: currencyCode })}</p>}
+      {showUsdOnlyWarning(value, currencyCode) && <p role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm" data-testid="billing-ai-currency-warning">{t('rates.ai.usdOnlyWarning', { currency: currencyCode })}</p>}
     </>}
   </fieldset>;
 }

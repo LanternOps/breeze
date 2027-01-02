@@ -73,7 +73,7 @@ export function PasswordFallbackNotice({ orgId, notice, rerun, onDismissed, test
     <div
       role="status"
       data-testid={id}
-      className="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+      className="space-y-1 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
     >
       <p className="font-semibold">{t('portalAccessPolicy.passwordFallbackNotice.title')}</p>
       <p data-testid={`${id}-cause`}>
@@ -96,7 +96,7 @@ export function PasswordFallbackNotice({ orgId, notice, rerun, onDismissed, test
           data-testid={`${id}-dismiss`}
           disabled={dismissing}
           onClick={() => void dismiss()}
-          className="text-amber-900/80 hover:text-amber-950 disabled:opacity-50 dark:text-amber-100/80 dark:hover:text-amber-50"
+          className="text-warning-ink hover:text-foreground disabled:opacity-50"
         >
           {t('portalAccessPolicy.passwordFallbackNotice.dismiss')}
         </button>

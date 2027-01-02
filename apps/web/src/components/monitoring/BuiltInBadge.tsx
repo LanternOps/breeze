@@ -7,7 +7,7 @@ export function BuiltInBadge({ label, hint }: { label: string; hint?: string }) 
     <span
       data-testid="monitor-built-in-badge"
       title={hint}
-      className="inline-flex items-center rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-200"
+      className="inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground/70 dark:text-muted-foreground"
     >
       {label}
     </span>

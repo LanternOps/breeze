@@ -2,6 +2,7 @@ import { CheckCircle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { EntityLink } from '../../shared/EntityLink';
 import type { FleetOrgOutcome } from '../../../lib/api/softwareDeploymentRequests';
+import { CHIP_TONE } from '../../shared/chipTones';
 
 export interface FleetDeploymentOutcomeProps {
   organizations: FleetOrgOutcome[];
@@ -15,10 +16,10 @@ export interface FleetDeploymentOutcomeProps {
 }
 
 const OUTCOME_TONE: Record<FleetOrgOutcome['outcome'], string> = {
-  created: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700',
-  existing: 'border-slate-500/40 bg-slate-500/10 text-slate-700',
-  failed: 'border-red-500/40 bg-red-500/10 text-red-700',
-  not_created: 'border-amber-500/40 bg-amber-500/10 text-amber-700',
+  created: CHIP_TONE.success,
+  existing: CHIP_TONE.neutral,
+  failed: CHIP_TONE.danger,
+  not_created: CHIP_TONE.warning,
 };
 
 /** The per-organization results of a fleet request, with a retry for the organizations that got no deployment. */
@@ -70,7 +71,7 @@ export default function FleetDeploymentOutcome({
         ))}
       </ul>
       {warnings.map((warning) => (
-        <p key={warning} className="text-xs text-amber-700 dark:text-amber-400">{warning}</p>
+        <p key={warning} className="text-xs text-warning-ink">{warning}</p>
       ))}
       <p className="text-xs text-muted-foreground">
         {t('software.fleetDeployment.policyHint.text')}{' '}

@@ -404,24 +404,24 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
         </div>
 
         {currencyPanelOpen && (
-          <div className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/5 p-4" data-testid="org-billing-currency-panel">
+          <div className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-4" data-testid="org-billing-currency-panel">
             <h3 className="text-sm font-semibold">
               {t('orgBillingSettings.currency.panelTitle', { currency: selectedCurrency })}
             </h3>
 
             {currencyStale && (
-              <p className="mt-2 text-sm font-medium text-amber-700 dark:text-amber-400" data-testid="org-billing-currency-stale">
+              <p className="mt-2 text-sm font-medium text-warning-ink" data-testid="org-billing-currency-stale">
                 {t('orgBillingSettings.currency.stale', { currency: currencyCode })}
               </p>
             )}
 
             {impactLoading && (
-              <p className="mt-2 text-sm text-muted-foreground" data-testid="org-billing-currency-loading">
+              <p className="mt-2 text-sm text-foreground/80" data-testid="org-billing-currency-loading">
                 {t('orgBillingSettings.currency.loading', { currency: selectedCurrency })}
               </p>
             )}
             {impactError && (
-              <p className="mt-2 text-sm text-destructive" data-testid="org-billing-currency-error">
+              <p className="mt-2 text-sm text-destructive-ink" data-testid="org-billing-currency-error">
                 {t('orgBillingSettings.currency.error')}{' '}
                 <button type="button" onClick={() => void previewCurrency(selectedCurrency)} disabled={changingCurrency} data-testid="org-billing-currency-retry" className="underline hover:no-underline disabled:opacity-50">
                   {t('common:actions.retry')}
@@ -432,7 +432,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
             {impact && (
               <div className="mt-3 space-y-4">
                 {impact.impactsByCurrency.length === 0 && (
-                  <p className="text-sm text-muted-foreground" data-testid="org-billing-currency-none">
+                  <p className="text-sm text-foreground/80" data-testid="org-billing-currency-none">
                     {t('orgBillingSettings.currency.none')}
                   </p>
                 )}
@@ -478,14 +478,14 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
                 ))}
 
                 {impact.configurationWarnings.rateLessTimeEntries > 0 && (
-                  <p className="text-sm text-muted-foreground" data-testid="org-billing-currency-rate-less">
+                  <p className="text-sm text-foreground/80" data-testid="org-billing-currency-rate-less">
                     {t('orgBillingSettings.currency.rateLess', { count: impact.configurationWarnings.rateLessTimeEntries })}
                   </p>
                 )}
 
                 <div>
                   <h4 className="text-sm font-semibold">{t('orgBillingSettings.currency.warningsTitle')}</h4>
-                  <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                  <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-foreground/80">
                     {impact.configurationWarnings.assignedBillingProfile.currencyMismatch && (
                       <li data-testid="org-billing-currency-warning-rate">
                         {t('orgBillingProfile.currencyWarning', {
@@ -506,7 +506,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
             <p className="mt-3 text-sm" data-testid="org-billing-currency-retention">
               {t('orgBillingSettings.currency.retention')}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground" data-testid="org-billing-currency-advisory">
+            <p className="mt-1 text-xs text-foreground/80" data-testid="org-billing-currency-advisory">
               {t('orgBillingSettings.currency.advisory')}
             </p>
 
@@ -581,7 +581,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
               data-testid="org-billing-terms-days"
             />
             {termsDaysInvalid && (
-              <p className="mt-1 text-xs text-destructive" data-testid="org-billing-terms-days-error">
+              <p className="mt-1 text-xs text-destructive-ink" data-testid="org-billing-terms-days-error">
                 {t('orgBillingSettings.terms.invalid')}
               </p>
             )}
@@ -607,7 +607,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
           ) : billingContact?.name || billingContact?.phone ? (
             // A billing contact exists but invoices cannot be emailed to it —
             // a different fix (add an address) from "nobody has the role".
-            <p className="text-destructive" data-testid="org-billing-contact-no-email">
+            <p className="text-destructive-ink" data-testid="org-billing-contact-no-email">
               {t('orgBillingSettings.contact.noEmail', { name: billingContact.name ?? billingContact.phone })}
             </p>
           ) : (

@@ -310,7 +310,7 @@ function OrgEntraTenant({ orgId, canEdit = true, onChanged, focusHome }: EntraTe
               data-testid={`${ID}-remove`}
               disabled={busy !== null}
               onClick={() => setConfirmRemove(true)}
-              className="rounded-md border px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
+              className="rounded-md border px-2 py-1 text-xs font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
             >
               {t('portalAccessPolicy.entraTenant.remove')}
             </button>

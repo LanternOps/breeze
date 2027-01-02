@@ -36,7 +36,7 @@ export function ReasonBadge({ reason }: { reason: string | null | undefined }) {
   const inWords = useQuarantineReason();
   if (!reason) return <span className="text-muted-foreground">-</span>;
   return (
-    <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700">
+    <span className="inline-flex items-center rounded-full bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning-ink">
       {inWords(reason)}
     </span>
   );

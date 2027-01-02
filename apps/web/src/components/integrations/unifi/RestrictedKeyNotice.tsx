@@ -21,7 +21,7 @@ export default function RestrictedKeyNotice({
     <div
       role="note"
       data-testid="unifi-restricted-key-notice"
-      className={`flex gap-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 ${className}`}
+      className={`flex gap-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink ${className}`}
     >
       <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <div>

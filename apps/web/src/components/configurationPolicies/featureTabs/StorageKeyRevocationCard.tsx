@@ -148,17 +148,17 @@ export default function StorageKeyRevocationCard({ orgId }: {
 
   return (
     <div
-      className="space-y-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-4 text-sm"
+      className="space-y-3 rounded-md border border-warning/40 bg-warning/10 p-4 text-sm"
       data-testid="storage-credential-revocation"
       data-feature-dirty-ignore
       role="region"
       aria-label={t("configurationPolicies.featureTabs.backupTab.storageKeys.title", { date: formatDate(earliest) })}
     >
       <div className="flex items-start gap-2">
-        <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+        <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-warning-strong" aria-hidden />
         <div>
           <p className="font-medium">{t("configurationPolicies.featureTabs.backupTab.storageKeys.title", { date: formatDate(earliest) })}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{t("configurationPolicies.featureTabs.backupTab.storageKeys.body", { date: formatDate(earliest) })}</p>
+          <p className="mt-1 text-xs text-foreground/80">{t("configurationPolicies.featureTabs.backupTab.storageKeys.body", { date: formatDate(earliest) })}</p>
         </div>
       </div>
       <ul className="space-y-2">
@@ -186,7 +186,7 @@ export default function StorageKeyRevocationCard({ orgId }: {
                     {t("configurationPolicies.featureTabs.backupTab.storageKeys.replacedOn", { date: formatDateTime(row.replacedAt) })}
                   </p>
                   {outcome && outcome.outcome !== "revoked" ? (
-                    <p className="mt-1 text-xs text-amber-700">{outcomeMessage(outcome)}</p>
+                    <p className="mt-1 text-xs text-warning-ink">{outcomeMessage(outcome)}</p>
                   ) : null}
                   {!row.canCheck ? <p className="mt-1 text-xs text-muted-foreground">{t("configurationPolicies.featureTabs.backupTab.storageKeys.cannotCheck")}</p> : null}
                   {readOnly ? null : confirmingId === row.id ? (
@@ -198,7 +198,7 @@ export default function StorageKeyRevocationCard({ orgId }: {
                           disabled={busy}
                           onClick={() => void confirmDisabled(row)}
                           data-testid="storage-credential-confirm"
-                          className="rounded-md border border-primary px-2 py-1 font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+                          className="rounded-md border border-primary px-2 py-1 font-medium text-primary-ink hover:bg-primary/10 disabled:opacity-50"
                         >
                           {t("common:actions.confirm")}
                         </button>

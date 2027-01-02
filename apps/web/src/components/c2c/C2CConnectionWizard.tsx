@@ -10,6 +10,7 @@ import FeatureGate from '../shared/FeatureGate';
 import ReadFailed from '../shared/ReadFailed';
 import { runC2cAction } from './c2cAction';
 import { useProviderLabel } from './c2cCells';
+import { CHIP_TONE } from '../shared/chipTones';
 
 interface C2CConnectionWizardProps {
   /** The organization the page showed when it opened the wizard. */
@@ -299,8 +300,8 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                     step === stepNum
                       ? 'bg-primary text-primary-foreground'
                       : step > stepNum
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-muted text-muted-foreground'
+                        ? 'bg-success text-success-foreground'
+                        : CHIP_TONE.neutral
                   )}
                 >
                   {step > stepNum ? (
@@ -360,11 +361,11 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
           {/* Step 2: Platform mode — Grant Access with scopes */}
           {step === 2 && isPlatformMode && (
             <div className="space-y-4">
-              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-950/30">
-                <p className="text-sm font-medium text-blue-900 dark:text-blue-200">
+              <div className="rounded-lg border border-primary/40 bg-primary/10 p-4">
+                <p className="text-sm font-medium text-primary-ink">
                   {t('longTail.c2c.C2CConnectionWizard.oneClickTitle')}
                 </p>
-                <p className="mt-1 text-xs text-blue-700 dark:text-blue-300">
+                <p className="mt-1 text-xs text-primary-ink">
                   {t('longTail.c2c.C2CConnectionWizard.oneClickDescription')}
                 </p>
               </div>
@@ -395,7 +396,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                       type="checkbox"
                       checked={selectedScopes.includes(scope)}
                       onChange={() => toggleScope(scope)}
-                      className="h-4 w-4 rounded border-gray-300"
+                      className="h-4 w-4 rounded border-border"
                     />
                     <span className="text-sm font-medium">{t(/* i18n-dynamic */ `longTail.c2c.C2CConnectionWizard.scopes.${scope}`)}</span>
                   </label>
@@ -403,7 +404,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
               </div>
 
               {saveError && (
-                <p role="alert" className="text-sm text-destructive">{saveError}</p>
+                <p role="alert" className="text-sm text-destructive-ink">{saveError}</p>
               )}
 
               {/* Manual fallback */}
@@ -440,7 +441,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                 <button
                   type="button"
                   onClick={() => setAuthMode('platform')}
-                  className="w-full rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-left text-xs text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300 dark:hover:bg-blue-950/50"
+                  className="w-full rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-left text-xs text-primary-ink hover:bg-primary/15"
                 >
                   {t('longTail.c2c.C2CConnectionWizard.switchToGrantAccess')}
                 </button>
@@ -464,7 +465,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                   aria-describedby={nameOk ? undefined : 'c2c-wizard-name-problem'}
                 />
                 {!nameOk && (
-                  <p id="c2c-wizard-name-problem" className="mt-1 text-xs text-destructive">{t('longTail.c2c.configForm.problems.name')}</p>
+                  <p id="c2c-wizard-name-problem" className="mt-1 text-xs text-destructive-ink">{t('longTail.c2c.configForm.problems.name')}</p>
                 )}
               </div>
               {provider === 'microsoft_365' && (
@@ -522,7 +523,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                       type="checkbox"
                       checked={selectedScopes.includes(scope)}
                       onChange={() => toggleScope(scope)}
-                      className="h-4 w-4 rounded border-gray-300"
+                      className="h-4 w-4 rounded border-border"
                     />
                     <span className="text-sm font-medium">{t(/* i18n-dynamic */ `longTail.c2c.C2CConnectionWizard.scopes.${scope}`)}</span>
                   </label>
@@ -557,7 +558,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                 {redirecting ? t('longTail.c2c.C2CConnectionWizard.redirectingToMicrosoft') : t('longTail.c2c.C2CConnectionWizard.grantAccessWithMicrosoft')}
               </button>
               {saveError && (
-                <p role="alert" className="text-sm text-destructive">{saveError}</p>
+                <p role="alert" className="text-sm text-destructive-ink">{saveError}</p>
               )}
             </div>
           )}
@@ -575,7 +576,7 @@ function C2CConnectionWizardBody({ orgId, onClose, onComplete, onReload }: C2CCo
                 <p><span className="font-medium">{t('longTail.c2c.C2CConnectionWizard.summary.scopes')}</span> {scopeNames}</p>
               </div>
               {saveError && (
-                <p role="alert" className="text-sm text-destructive">{saveError}</p>
+                <p role="alert" className="text-sm text-destructive-ink">{saveError}</p>
               )}
             </div>
           )}

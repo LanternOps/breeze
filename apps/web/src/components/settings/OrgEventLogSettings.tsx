@@ -286,7 +286,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
         </div>
 
         {error ? (
-          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
             {error}
           </div>
         ) : null}
@@ -308,7 +308,7 @@ export default function OrgEventLogSettings({ orgId, onDirty, onSaving, onSaved,
               {t('orgEventLogSettings.enable.description')}
             </p>
             {partnerManaged && (
-              <span className="text-xs text-amber-600 dark:text-amber-400 italic">{t('orgEventLogSettings.managedByPartner')}</span>
+              <span className="text-xs text-warning-ink italic">{t('orgEventLogSettings.managedByPartner')}</span>
             )}
           </div>
           <input

@@ -367,7 +367,7 @@ export default function GroupTargetPicker({
             {group.type === 'dynamic' && (
               <span
                 data-testid={`group-dynamic-${group.id}`}
-                className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary"
+                className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary-ink"
               >
                 {t('scriptExecutionModal.groups.dynamic')}
               </span>
@@ -412,7 +412,7 @@ export default function GroupTargetPicker({
         <div
           role="alert"
           data-testid="group-list-error"
-          className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
         >
           <span>{t('scriptExecutionModal.groups.loadFailed')}</span>
           <button type="button" data-testid="group-list-retry" onClick={() => setReloadKey((k) => k + 1)} className="text-xs font-medium underline">
@@ -457,7 +457,7 @@ export default function GroupTargetPicker({
         <div
           role="alert"
           data-testid="group-summary-error"
-          className="flex items-center justify-between gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-400"
+          className="flex items-center justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
         >
           <span>
             {summary.status === 'error'

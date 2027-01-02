@@ -94,7 +94,7 @@ export function DisabledIdentityBadge({
       <span
         data-testid={`identity-directory-disabled-${identity.id}`}
         title={blockers}
-        className="inline-flex rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-700"
+        className="inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive-ink"
       >
         {t(/* i18n-dynamic */ PROVIDER_DISABLED_KEYS[identity.provider], { blockers })}
       </span>
@@ -113,7 +113,7 @@ export function DisabledIdentityBadge({
           data-testid={`portal-user-identity-remove-${identity.id}`}
           disabled={busy}
           onClick={onRemove}
-          className="rounded-md border px-2 py-0.5 text-xs font-medium text-red-600 hover:bg-red-500/10 disabled:opacity-50"
+          className="rounded-md border px-2 py-0.5 text-xs font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
         >
           {t('portalDirectory.users.remove')}
         </button>
@@ -124,7 +124,7 @@ export function DisabledIdentityBadge({
 
 /** Why a question that is still open was not carried out. */
 export function QuestionError({ message }: { message: string }) {
-  return <p role="alert" className="text-sm text-destructive [&:not(:first-child)]:mt-3">{message}</p>;
+  return <p role="alert" className="text-sm text-destructive-ink [&:not(:first-child)]:mt-3">{message}</p>;
 }
 
 /**
@@ -197,7 +197,7 @@ export function RestoreIdentityDialog({
         </label>
       )}
       {needsMspConfirm && (
-        <label className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-sm">
+        <label className="mt-2 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-sm">
           <input
             type="checkbox"
             data-testid="portal-user-restore-confirm-msp"

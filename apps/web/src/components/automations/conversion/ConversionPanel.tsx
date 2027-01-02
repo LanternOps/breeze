@@ -49,7 +49,7 @@ export interface ConversionPanelJob {
 const SEVERITY_ORDER: FlowConversionFindingSeverity[] = ['blocker', 'review', 'info'];
 const SEVERITY_TONE: Record<FlowConversionFindingSeverity, string> = {
   blocker: 'border-destructive/40',
-  review: 'border-amber-500/40',
+  review: 'border-warning/40',
   info: 'border-border',
 };
 
@@ -280,7 +280,7 @@ export function ConversionPanel({
             </div>
 
             {flowUnavailable && (
-              <p role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="conversion-flow-unavailable">
+              <p role="status" className="rounded border border-warning/40 bg-warning/10 p-2 text-sm" data-testid="conversion-flow-unavailable">
                 {t('conversion.panel.flowUnavailable')}
               </p>
             )}

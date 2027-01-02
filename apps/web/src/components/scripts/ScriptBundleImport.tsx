@@ -22,6 +22,7 @@ import {
   type ScriptBundle
 } from '@/lib/scriptBundle';
 import { cn } from '@/lib/utils';
+import { CHIP_TONE } from '../shared/chipTones';
 // Initializes the shared i18next singleton (see ScriptsPage.tsx).
 import '../../lib/i18n';
 
@@ -419,7 +420,7 @@ export function ScriptBundleImportModal({
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
           {/* Scripts run as SYSTEM — say so plainly (intake step only). */}
           {!result && (
-            <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+            <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span data-testid="bundle-import-system-warning">{t('bundle.systemWarning')}</span>
             </div>
@@ -476,7 +477,7 @@ export function ScriptBundleImportModal({
                 </button>
               </div>
               {fileErrors.length > 0 && (
-                <p className="mt-2 text-sm text-destructive">
+                <p className="mt-2 text-sm text-destructive-ink">
                   {t('bundle.parseErrors')}: {fileErrors.join(', ')}
                 </p>
               )}
@@ -508,10 +509,10 @@ export function ScriptBundleImportModal({
                             className={cn(
                               'inline-flex items-center rounded-full px-2 py-0.5 text-xs',
                               entry.status === 'new'
-                                ? 'bg-green-500/15 text-green-700 dark:text-green-400'
+                                ? CHIP_TONE.success
                                 : entry.status === 'name-conflict'
-                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
-                                  : 'bg-destructive/15 text-destructive'
+                                  ? CHIP_TONE.warning
+                                  : CHIP_TONE.danger
                             )}
                           >
                             {entry.status === 'new'
@@ -523,7 +524,7 @@ export function ScriptBundleImportModal({
                                 : t('bundle.statusInvalid')}
                           </span>
                           {entry.status === 'invalid' && entry.error && (
-                            <p className="mt-1 text-xs text-destructive">{entry.error}</p>
+                            <p className="mt-1 text-xs text-destructive-ink">{entry.error}</p>
                           )}
                           {entry.status === 'name-conflict' &&
                             entry.conflictKind === 'partner-wide' && (
@@ -603,7 +604,7 @@ export function ScriptBundleImportModal({
                         ? t('bundle.importDonePartly')
                         : result.errors.length > 0 ? t('bundle.importDoneFailed') : t('bundle.importDoneSkipped')}
                   </p>
-                  <p className="text-sm text-muted-foreground">{summary(result)}</p>
+                  <p className="text-sm text-foreground/80">{summary(result)}</p>
                 </div>
               </div>
               {writtenEntries(result).length > 0 && (
@@ -638,7 +639,7 @@ export function ScriptBundleImportModal({
                 </ul>
               )}
               {result.errors.length > 0 && (
-                <ul className="space-y-1 text-sm text-destructive">
+                <ul className="space-y-1 text-sm text-destructive-ink">
                   {result.errors.map(err => (
                     <li key={`${err.index}-${err.name}`}>
                       {err.name}: {err.error}

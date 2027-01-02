@@ -3,9 +3,9 @@ import type { EndpointMessageSeverity } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 
 const SEVERITY_STYLE: Record<EndpointMessageSeverity, string> = {
-  info: 'border-sky-500/50',
-  warning: 'border-amber-500/60',
-  critical: 'border-red-500/60',
+  info: 'border-primary/40',
+  warning: 'border-warning/40',
+  critical: 'border-destructive/40',
 };
 
 export interface MessagePreviewCardProps {

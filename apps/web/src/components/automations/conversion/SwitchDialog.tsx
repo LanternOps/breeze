@@ -182,7 +182,7 @@ export function SwitchDialog({
           <p className="text-sm text-muted-foreground">{t('conversion.switch.body')}</p>
 
           {tooNew ? (
-            <p role="status" className="rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm" data-testid="conversion-switch-too-new">
+            <p role="status" className="rounded border border-warning/40 bg-warning/10 p-2 text-sm" data-testid="conversion-switch-too-new">
               {t('conversion.switch.blocked.shadow_too_new')}
             </p>
           ) : blockedBy && !needsAck ? (
@@ -192,7 +192,7 @@ export function SwitchDialog({
           ) : null}
 
           {!tooNew && needsAck && blockedBy && (
-            <label className="flex items-start gap-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm">
+            <label className="flex items-start gap-2 rounded border border-warning/40 bg-warning/10 p-2 text-sm">
               <input
                 type="checkbox"
                 data-testid="conversion-switch-acknowledge"
