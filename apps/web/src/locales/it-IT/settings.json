@@ -43,7 +43,9 @@
       "hideCost": "Nascondi costo",
       "notStarted": "Non avviata",
       "refreshFailed": "Impossibile aggiornare l’elenco. Mostra le esecuzioni com’erano il {{time}}.",
-      "agentsFailed": "Impossibile leggere gli agenti, quindi questo filtro non è completo."
+      "agentsFailed": "Impossibile leggere gli agenti, quindi questo filtro non è completo.",
+      "openRun": "Apri l'esecuzione: {{agent}}, {{time}}",
+      "queuedAt": "in coda dal {{time}}"
     },
     "detail": {
       "object": "esecuzione dell'agente",
@@ -138,7 +140,7 @@
     },
     "stop": {
       "action": "Interrompi",
-      "ariaLabel": "Interrompi l'esecuzione di {{agent}}",
+      "ariaLabel": "Interrompi l'esecuzione: {{agent}}, {{time}}",
       "confirmTitle": "Interrompere questa esecuzione?",
       "confirmBody": "L'esecuzione si interrompe al passaggio successivo e non viene eseguito altro. Ciò che ha già fatto non viene annullato.",
       "confirmBodyAwaitingApproval": "I suoi passaggi di approvazione in sospeso restano a un approvatore, che può decidere o lasciarli scadere.",

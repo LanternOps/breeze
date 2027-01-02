@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
@@ -40,6 +41,7 @@ import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { fetchWithAuth } from '../../stores/auth';
 import germanSettings from '../../locales/de-DE/settings.json';
 import { showToast } from '../shared/Toast';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { addFilter, chip, editFilter, inAddress } from './runFilterTestKit';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -1577,5 +1579,86 @@ describe('RunsListPage organization filter', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('RunsListPage by keyboard and screen reader', () => {
+  const runs = [
+    { ...RUN_1, status: 'running', finishedAt: null },
+    { ...RUN_2, status: 'queued', startedAt: null },
+  ];
+
+  it('names the agent and the time on what opens and what stops a run, in the row and in the card', async () => {
+    mockEndpoints({ runs });
+    render(<RunsListPage />);
+    await screen.findByTestId('runs-list-row-run-1');
+    const started = `Triage, ${formatDateTime(RUN_1.startedAt!)}`;
+    const queued = `Triage, queued ${formatDateTime(RUN_2.queuedAt)}`;
+    for (const surface of ['row', 'card']) {
+      expect(screen.getByTestId(`runs-list-${surface}-link-run-1`)).toHaveAccessibleName(`Open run: ${started}`);
+      expect(screen.getByTestId(`runs-list-${surface}-link-run-2`)).toHaveAccessibleName(`Open run: ${queued}`);
+      expect(screen.getByTestId(`runs-list-${surface}-stop-run-1`)).toHaveAccessibleName(`Stop the run: ${started}`);
+      expect(screen.getByTestId(`runs-list-${surface}-stop-run-2`)).toHaveAccessibleName(`Stop the run: ${queued}`);
+    }
+  });
+
+  it('puts the focus on the run once it is stopped and its Stop button is gone', async () => {
+    let stopped = false;
+    fetchMock.mockImplementation((url: string) => {
+      if (url.endsWith('/cancel')) {
+        stopped = true;
+        return Promise.resolve(json({ data: { runId: 'run-2', status: 'cancelled' } }));
+      }
+      if (url.startsWith('/ai/agents/runs')) {
+        return Promise.resolve(json({ data: [runs[0], stopped ? { ...runs[1], status: 'cancelled' } : runs[1]], nextCursor: null }));
+      }
+      return Promise.resolve(json({ data: [] }));
+    });
+    const user = userEvent.setup();
+    render(<RunsListPage />);
+    (await screen.findByTestId('runs-list-row-stop-run-2')).focus();
+    await user.keyboard('{Enter}');
+    (await screen.findByTestId('run-stop-confirm')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('runs-list-row-stop-run-2')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-link-run-2')).toHaveFocus());
+  });
+
+  it('keeps the focus on Load more while it reads, asks once, and goes on at the first new run', async () => {
+    let answer!: (response: Response) => void;
+    const more = new Promise<Response>((resolve) => { answer = resolve; });
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('cursor=')) return more;
+      if (url.startsWith('/ai/agents/runs')) return Promise.resolve(json({ data: [RUN_1], nextCursor: 'next' }));
+      return Promise.resolve(json({ data: [] }));
+    });
+    const user = userEvent.setup();
+    render(<RunsListPage />);
+    const button = await screen.findByTestId('runs-list-load-more');
+    button.focus();
+    await user.keyboard('{Enter}{Enter}');
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes('cursor='))).toHaveLength(1);
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveFocus();
+    await act(async () => answer(json({ data: [RUN_2], nextCursor: null })));
+    await waitFor(() => expect(screen.getByTestId('runs-list-row-link-run-2')).toHaveFocus());
+  });
+
+  it('reads out that more runs could not be loaded, in a region that was there before', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('cursor=')) return Promise.resolve(json({ error: 'x' }, false, 500));
+      if (url.startsWith('/ai/agents/runs')) return Promise.resolve(json({ data: [RUN_1], nextCursor: 'next' }));
+      return Promise.resolve(json({ data: [] }));
+    });
+    const user = userEvent.setup();
+    render(<RunsListPage />);
+    const button = await screen.findByTestId('runs-list-load-more');
+    const region = within(button.parentElement!).getByRole('alert');
+    expect(region).toBeEmptyDOMElement();
+    button.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(region).not.toBeEmptyDOMElement());
+    expect(button).toHaveFocus();
   });
 });

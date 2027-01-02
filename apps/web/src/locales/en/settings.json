@@ -43,7 +43,9 @@
       "hideCost": "Hide cost",
       "notStarted": "Not started",
       "refreshFailed": "The list could not be updated. It shows the runs as of {{time}}.",
-      "agentsFailed": "The agents could not be read, so this filter is not complete."
+      "agentsFailed": "The agents could not be read, so this filter is not complete.",
+      "openRun": "Open run: {{agent}}, {{time}}",
+      "queuedAt": "queued {{time}}"
     },
     "detail": {
       "object": "agent run",
@@ -138,7 +140,7 @@
     },
     "stop": {
       "action": "Stop",
-      "ariaLabel": "Stop the {{agent}} run",
+      "ariaLabel": "Stop the run: {{agent}}, {{time}}",
       "confirmTitle": "Stop this run?",
       "confirmBody": "The run stops at its next step and nothing further runs. Anything it has already done is not undone.",
       "confirmBodyAwaitingApproval": "Its pending approval steps are left for an approver to decide or let expire.",
