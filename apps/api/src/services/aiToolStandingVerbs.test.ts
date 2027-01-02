@@ -25,6 +25,13 @@ describe('standingVerbsFor', () => {
     });
   });
 
+  it('a vulnerability remediation installs patches, as manage_patches install does (#14577)', () => {
+    expect(standingVerbsFor('remediate_vulnerability', { deviceVulnerabilityIds: [DEVICE] })).toEqual({
+      exact: ['patch_install', 'any_change'],
+      possible: ['reboot'],
+    });
+  });
+
   it('execute_command changes are any_change, reboot/shutdown only possible; its reads are none', () => {
     expect(standingVerbsFor('execute_command', { commandType: 'stop_service', deviceId: DEVICE })).toEqual({
       exact: ['any_change'],

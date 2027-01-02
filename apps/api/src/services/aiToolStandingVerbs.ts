@@ -63,7 +63,7 @@ export const STANDING_INSTRUCTION_VERB_MAP: Readonly<Record<string, VerbRule>> =
       bulk_approve: { verbs: [], possible: ['patch_install', 'reboot'] },
     },
   },
-  remediate_vulnerability: { verbs: [], possible: ['patch_install', 'reboot'] },
+  remediate_vulnerability: { verbs: ['patch_install'], possible: ['reboot'] },
   manage_device_software: CHANGE_MAY_REBOOT,
   manage_software_deployments: {
     ...CHANGE_MAY_REBOOT,

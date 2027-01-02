@@ -16,6 +16,8 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('../../lib/api/vulnerabilities', () => ({
   fetchCveDevices: vi.fn(),
   remediateVuln: vi.fn(),
+  previewRemediateVuln: vi.fn(),
+  summarizeSkipReasons: () => '',
   bulkAcceptVulnRisk: vi.fn(),
   bulkMitigateVulns: vi.fn(),
   reopenVuln: vi.fn(),
@@ -98,6 +100,7 @@ describe('CveDrawer and a late answer', () => {
 describe('CveDrawer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.previewRemediateVuln).mockResolvedValue({ scheduled: 1, installs: 1, deviceIds: ['d1'], skipped: [] });
     authState.permissions = [{ resource: '*', action: '*' }];
     vi.mocked(api.fetchCveDevices).mockResolvedValue(PAYLOAD);
   });
@@ -182,6 +185,7 @@ describe('CveDrawer', () => {
     fireEvent.click(await screen.findByTestId('vuln-action-remediate'));
     expect(api.remediateVuln).not.toHaveBeenCalled();
     expect(screen.getByTestId('vuln-bulk-consequence')).toHaveTextContent('on 1 device (1 finding)');
+    await waitFor(() => expect(screen.getByTestId('vuln-bulk-submit')).toBeEnabled());
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
     await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-1'], undefined, ['dev-1']));
   });
@@ -190,6 +194,7 @@ describe('CveDrawer', () => {
     vi.mocked(api.remediateVuln).mockRejectedValue(new Error('No available patch mapped to these findings'));
     render(<CveDrawer cveId="CVE-2026-0001" onClose={() => {}} onActionComplete={() => {}} />);
     fireEvent.click(await screen.findByTestId('vuln-action-remediate'));
+    await waitFor(() => expect(screen.getByTestId('vuln-bulk-submit')).toBeEnabled());
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
     expect(await screen.findByTestId('vuln-bulk-error')).toHaveTextContent('No available patch mapped to these findings');
     expect(screen.getByTestId('vuln-bulk-modal')).toBeInTheDocument();

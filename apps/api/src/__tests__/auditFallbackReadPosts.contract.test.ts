@@ -35,6 +35,7 @@ const READS: Record<string, string> = {
   'softwareInventoryRemoval.ts /remove/preview': '/software-inventory/remove/preview',
   'softwareInventoryRemoval.ts /removals/summary': '/software-inventory/removals/summary',
   'updateRings.ts /:id/held-indefinitely/preview': '/update-rings/x/held-indefinitely/preview',
+  'vulnerabilities.ts /remediate/preview': '/vulnerabilities/remediate/preview',
 };
 
 /** Recorded (as before), and why. */

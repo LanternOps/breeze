@@ -257,6 +257,12 @@ describe('effect-digest coverage: every four_eyes surface is pinned or explicitl
     expect(requiresPinnedEffectDigest('execute_dr_plan', { planId: 'plan-1', executionType: 'failover' })).toBe(true);
   });
 
+  // #14577: an approval from before the tool installed anything has no pin.
+  it('pins remediate_vulnerability and requires the pin', () => {
+    expect(effectDigestResolverKey('remediate_vulnerability')).toBe('remediate_vulnerability');
+    expect(requiresPinnedEffectDigest('remediate_vulnerability', { deviceVulnerabilityIds: [] })).toBe(true);
+  });
+
   // Tool Catalog W06 (#5221, Decision 5): the fleet built-in is a flow
   // built-in, not a registered tool, so neither four_eyes enumeration nor the
   // supervised tool table visits it. Its parked approval's whole authority is

@@ -17,6 +17,8 @@ vi.mock('../../lib/api/vulnerabilities', () => ({
   fetchSoftwareGroupDetail: vi.fn(),
   fetchSoftwareGroupDeviceFindings: vi.fn(),
   remediateVuln: vi.fn(),
+  previewRemediateVuln: vi.fn(),
+  summarizeSkipReasons: () => '',
   bulkAcceptVulnRisk: vi.fn(),
   bulkMitigateVulns: vi.fn(),
   reopenVuln: vi.fn(),
@@ -160,6 +162,7 @@ function renderDrawer(props: Partial<Parameters<typeof SoftwareGroupDrawer>[0]> 
 describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.previewRemediateVuln).mockResolvedValue({ scheduled: 1, installs: 1, deviceIds: ['d1'], skipped: [] });
     authState.permissions = [{ resource: '*', action: '*' }];
     vi.mocked(api.fetchSoftwareGroupDetail).mockResolvedValue(DETAIL);
     vi.mocked(api.fetchSoftwareGroupDeviceFindings).mockResolvedValue(DEV2_FINDINGS);
@@ -207,6 +210,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     expect(api.remediateVuln).not.toHaveBeenCalled();
     expect(screen.getByTestId('vuln-bulk-consequence')).toHaveTextContent('on 2 devices (3 findings)');
     expect(screen.getByTestId('vuln-bulk-selection')).toHaveTextContent('WS-01, WS-03');
+    await waitFor(() => expect(screen.getByTestId('vuln-bulk-submit')).toBeEnabled());
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
     await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-1', 'dv-3', 'dv-4'], undefined, ['dev-1', 'dev-3']));
   });
@@ -216,6 +220,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     renderDrawer();
     fireEvent.click(await screen.findByTestId('vuln-device-check-dev-1'));
     fireEvent.click(screen.getByTestId('vuln-action-remediate'));
+    await waitFor(() => expect(screen.getByTestId('vuln-bulk-submit')).toBeEnabled());
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
     await waitFor(() => expect(api.remediateVuln).toHaveBeenCalledWith(['dv-4'], undefined, ['dev-3']));
   });
@@ -232,6 +237,7 @@ describe('SoftwareGroupDrawer (device rollup, #2262)', () => {
     vi.mocked(api.remediateVuln).mockRejectedValue(new Error('No available patch mapped to these findings'));
     renderDrawer();
     fireEvent.click(await screen.findByTestId('vuln-action-remediate'));
+    await waitFor(() => expect(screen.getByTestId('vuln-bulk-submit')).toBeEnabled());
     fireEvent.click(screen.getByTestId('vuln-bulk-submit'));
     expect(await screen.findByTestId('vuln-bulk-error')).toHaveTextContent('No available patch mapped to these findings');
     fireEvent.click(screen.getByTestId('vuln-bulk-cancel'));

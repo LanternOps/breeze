@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Dialog } from '../shared/Dialog';
+import { RemediationPreviewText, remediationBlocked, useRemediationPreview } from './RemediationPreview';
 import '@/lib/i18n';
 
 const BTN =
@@ -50,6 +51,7 @@ export function VulnBulkActionModal({
   count,
   deviceCount,
   selection,
+  findingIds,
   busy,
   errorMessage,
   onCancel,
@@ -63,6 +65,8 @@ export function VulnBulkActionModal({
    *  summary so the user doesn't have to remember what's checked behind the
    *  overlay. Optional to stay additive for existing callers/tests. */
   selection?: SelectionPreviewItem[];
+  /** The findings a remediation would act on, to say what would be installed (#14577). */
+  findingIds?: string[];
   busy: boolean;
   /** Failure from the last submit, surfaced inline (the toast alone is easy to
    *  miss while the modal stays open). */
@@ -76,7 +80,8 @@ export function VulnBulkActionModal({
   const titleId = useId();
   const isAccept = kind === 'accept';
   const isRemediate = kind === 'remediate';
-  const canSubmit = isRemediate ? true : isAccept ? text.trim().length > 0 && until.length > 0 : text.trim().length > 0;
+  const remediation = useRemediationPreview(isRemediate ? findingIds ?? null : null);
+  const canSubmit = isRemediate ? !remediationBlocked(remediation) : isAccept ? text.trim().length > 0 && until.length > 0 : text.trim().length > 0;
 
   // One factually-accurate consequence sentence per action, matching what the
   // API really does (see routes/vulnerabilities.ts + vulnerabilityRemediation.ts):
@@ -114,6 +119,7 @@ export function VulnBulkActionModal({
         <p data-testid="vuln-bulk-consequence" className="mt-2 text-sm text-muted-foreground">
           {consequence}
         </p>
+        <RemediationPreviewText state={remediation} />
         {!isRemediate && (
           <div className="mt-4 space-y-3">
             <label className="block text-sm">

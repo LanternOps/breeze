@@ -569,6 +569,13 @@ The script changes apply as soon as you fetch the current `guided-setup.sh` from
 | The pass also converts the device hardware, device network address, device group membership, remote session, security status, script execution and device reliability tables, and the organization part of the user notification policy, in the same way. Inserts of rows that refer to a script execution, a remote session or a user notification, such as remediation suggestions, file transfers and Wisp thread posts, also wait while the pass waits for or holds that table's lock. | Nothing. |
 | With `AUTO_MIGRATE=false` the pass does not run. | After the migrations, run the [`CALL` command](#v01330-row-security-policies-evaluate-the-tenant-context-once-per-statement) once, also if you ran it for an earlier release. |
 
+### Unreleased: Remediate installs the update
+
+| Change | Required action |
+|---|---|
+| **Remediate** on a vulnerability, and the AI tool that does the same, now install the update. Before, the command named only Breeze's own patch ids, which the agent cannot resolve, so nothing was installed. | Nothing. Expect real installs, and restarts where an update needs one, from the next **Remediate** on. |
+| The dialog says how many devices get an install, and how many findings are skipped and why. | Nothing. |
+
 ### v0.134.0: several API containers on one host (Beta)
 
 | Change | Required action |

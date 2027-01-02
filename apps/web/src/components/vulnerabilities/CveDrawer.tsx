@@ -384,6 +384,7 @@ export function CveDrawer({
           deviceCount={selectedDeviceCount}
           // Every finding here is the same CVE (it's in the drawer title), so
           // the summary lists device names only.
+          findingIds={selectedIds}
           selection={selectedFindings.map((f) => ({ deviceName: f.deviceName }))}
           busy={busy !== null}
           errorMessage={modalError}

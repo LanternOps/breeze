@@ -4,6 +4,8 @@ import { argumentDeviceId, resolveApprovalDeviceName } from './approvalDeviceNam
 import { argumentTicketId, resolveApprovalTicketNumber } from './approvalTicketNumber';
 import { resolveInventoryDenialFacts } from './approvalDenialFacts';
 import { resolveInventoryActionOrgName } from './approvalOrgName';
+import type { RemediatePreview } from '@breeze/shared';
+import { describeRemediationImpact, resolveRemediationPreview } from './remediationImpact';
 import { resolveApprovalPatchNames } from './approvalPatchNames';
 import { randomUUID, createHash } from 'crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -671,6 +673,8 @@ export interface ImpactSummaryContext {
   agentRun?: boolean;
   /** The target organization's name, for the actions whose text names it (resolveInventoryActionOrgName). */
   orgName?: string | null;
+  /** What a remediation would install now (resolveRemediationPreview). */
+  remediation?: RemediatePreview | null;
   /** What a Deny or Keep removing changes for other policies and devices (resolveInventoryDenialFacts). */
   denial?: DenialForApproval;
 }
@@ -844,8 +848,7 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
     'Shutting down the device will power it off; it will stay unreachable until someone turns it back on.',
   // #9657: plain-language impact for tools whose catalog description is
   // model-facing prompt text. Display only.
-  remediate_vulnerability: () =>
-    'Queues patches for the selected vulnerabilities on the affected devices; devices may restart to finish installing them.',
+  remediate_vulnerability: (_input, ctx) => describeRemediationImpact(ctx.remediation),
   restore_snapshot: () =>
     'Restores data from a backup snapshot. Files at the restore target can be overwritten.',
   trigger_backup: () => 'Starts a backup job now. It uses device and storage resources while it runs.',
@@ -2802,6 +2805,7 @@ export async function createActionIntent(
     : buildImpactSummary(input.toolName, input.input, guardrail, {
         agentRun: agentRun !== null,
         orgName: await resolveInventoryActionOrgName(input.toolName, input.input, orgId, auth),
+        remediation: await resolveRemediationPreview(input.toolName, input.input, auth),
         denial: await resolveInventoryDenialFacts(input.toolName, input.input, orgId, auth),
       });
   // Who the second person must be. The summary is the risk line on every

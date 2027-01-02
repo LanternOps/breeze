@@ -7,6 +7,7 @@ import {
   type DeviceVulnStats,
   type FleetVulnStats,
   type GroupFinding,
+  type RemediatePreview,
   type RemediateResult,
   type SkippedItem,
   type SoftwareGroup,
@@ -392,6 +393,25 @@ function remediateToast(d: RemediateResult, deviceIds: string[] | undefined): Pa
       onClick: () => void navigateTo(`/devices/${encodeURIComponent(deviceId!)}#patches`),
     },
   };
+}
+
+/** What `remediateVuln` would do now, for the text of the confirmation. Queues nothing. */
+export async function previewRemediateVuln(deviceVulnerabilityIds: string[], orgId?: string): Promise<RemediatePreview> {
+  const merged: RemediatePreview = { scheduled: 0, installs: 0, deviceIds: [], skipped: [] };
+  for (const batch of chunkIds(deviceVulnerabilityIds)) {
+    const res = await fetchForOrg(orgId, '/vulnerabilities/remediate/preview', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ deviceVulnerabilityIds: batch }),
+    });
+    if (!res.ok) throw await failedRead(res, 'remediation preview');
+    const part = (await res.json()) as RemediatePreview;
+    merged.scheduled += part.scheduled;
+    merged.installs += part.installs;
+    merged.deviceIds = [...new Set([...merged.deviceIds, ...listIn(part.deviceIds, 'devices of the remediation preview')])];
+    merged.skipped.push(...listIn(part.skipped, 'skipped findings of the remediation preview'));
+  }
+  return merged;
 }
 
 /** `deviceIds`: the devices of the findings, so that the message can lead to where the installs wait. */

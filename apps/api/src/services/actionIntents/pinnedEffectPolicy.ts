@@ -26,6 +26,9 @@ const PINNED_EFFECT_DIGEST_REQUIRED: ReadonlySet<string> = new Set([
   // order and restore configuration of every group); without that pin there
   // is nothing to run.
   'execute_dr_plan',
+  // #14577: the approval is for the installs the approver saw. One without a pin
+  // was made before this tool installed anything, and must not install now.
+  'remediate_vulnerability',
 ]);
 
 /**

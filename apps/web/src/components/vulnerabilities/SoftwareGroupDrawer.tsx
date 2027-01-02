@@ -567,6 +567,7 @@ export function SoftwareGroupDrawer({
           kind={modal}
           count={selectedIds.length}
           deviceCount={selectedDevices.length}
+          findingIds={selectedIds}
           selection={selectedDevices.map((d) => ({ deviceName: d.deviceName }))}
           busy={busy !== null}
           errorMessage={modalError}
