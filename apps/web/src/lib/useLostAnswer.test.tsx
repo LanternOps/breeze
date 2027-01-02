@@ -1,6 +1,6 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { HELD_BUTTON, LostAnswerNotice, heldBy } from '../components/shared/LostAnswerNotice';
 import { ActionError } from './runAction';
@@ -68,6 +68,60 @@ describe('useLostAnswer', () => {
     await act(async () => { happens(); });
     expect(look).toHaveBeenCalledTimes(2);
     expect(found).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a read that failed', () => {
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const failOnce = async () => {
+      vi.useFakeTimers();
+      look.mockRejectedValue(new Error('502'));
+      const view = render(<Form />);
+      fireEvent.click(save());
+      await wait(0);
+      expect(notice()).toHaveTextContent(/could not be read/);
+      look.mockClear();
+      return view;
+    };
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    it('is repeated every 15 seconds, and frees the button', async () => {
+      await failOnce();
+      await wait(14_900);
+      expect(look).not.toHaveBeenCalled();
+      look.mockResolvedValue(null);
+      await wait(200);
+      expect(look).toHaveBeenCalledTimes(1);
+      expect(save()).not.toHaveAttribute('aria-disabled');
+      await wait(60_000);
+      expect(look).toHaveBeenCalledTimes(1);
+    });
+
+    it('that fails again changes nothing in the page, so a screen reader stays silent', async () => {
+      await failOnce();
+      const changes = vi.fn();
+      const observer = new MutationObserver(changes);
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      await wait(45_500);
+      observer.disconnect();
+      expect(look).toHaveBeenCalledTimes(3);
+      expect(changes).not.toHaveBeenCalled();
+    });
+
+    it('is not repeated while the window is hidden, after the form was closed, or while a read is under way', async () => {
+      const { unmount } = await failOnce();
+      const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      await wait(31_000);
+      expect(look).not.toHaveBeenCalled();
+      visible.mockReturnValue('visible');
+      look.mockReturnValue(new Promise(() => {}));
+      await wait(60_000);
+      expect(look).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await wait(60_000);
+      unmount();
+      await wait(60_000);
+      expect(look).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('reads nothing by itself once the person decides', async () => {

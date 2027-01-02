@@ -8,6 +8,9 @@ import { isUnknownOutcome } from './unknownOutcome';
 export const isLostAnswer = (err: unknown): boolean =>
   err instanceof ActionError && isUnknownOutcome(err.status, err.code, err.body);
 
+/** A server that restarts tells nobody when it is back: a read that failed is repeated this often. */
+const READ_AGAIN_MS = 15_000;
+
 /** `reading`: the list is read. `unread`: that failed, too. `absent`: it was read, and what was made is not in it. */
 export type LostAnswerState = 'reading' | 'unread' | 'absent';
 
@@ -33,8 +36,8 @@ export interface LostAnswer {
 /**
  * After a request that makes something got no answer: reads the list that would
  * show the result, and holds the button until that read has come back. A read
- * that fails is repeated when the browser is online again or the person comes
- * back to the window. Drawn by `LostAnswerNotice`.
+ * that fails is repeated every 15 seconds, when the browser is online again and
+ * when the person comes back to the window. Drawn by `LostAnswerNotice`.
  */
 export function useLostAnswer(): LostAnswer {
   const [state, setState] = useState<LostAnswerState | null>(null);
@@ -44,11 +47,13 @@ export function useLostAnswer(): LostAnswer {
   const turn = useRef(0);
   const mounted = useRef(true);
 
-  const read = useCallback((twice: boolean) => {
-    if (!look.current || reading.current) return;
+  /** `quiet`: nobody asked for this read, so the page says nothing of it until it knows more. */
+  const read = useCallback(({ twice = false, quiet = false }) => {
+    if (!look.current) return;
+    if (!quiet) setState('reading');
+    if (reading.current) return;
     const mine = ++turn.current;
     reading.current = true;
-    setState('reading');
     const ask = look.current;
     const answer = ask().then(async (first) => {
       if (first || !twice) return first;
@@ -72,7 +77,7 @@ export function useLostAnswer(): LostAnswer {
       show();
     });
   }, []);
-  const lookAgain = useCallback(() => read(false), [read]);
+  const lookAgain = useCallback(() => read({}), [read]);
 
   const clear = useCallback(() => {
     turn.current += 1;
@@ -85,7 +90,7 @@ export function useLostAnswer(): LostAnswer {
     if (!mounted.current) return false;
     clear();
     look.current = next;
-    read(true);
+    read({ twice: true });
     return true;
   }, [clear, read]);
 
@@ -95,12 +100,19 @@ export function useLostAnswer(): LostAnswer {
   }, []);
 
   const unread = state === 'unread';
-  useOnWindowReturn(() => { if (unread) lookAgain(); });
+  const readQuietly = useCallback(() => {
+    if (document.visibilityState === 'visible') read({ quiet: true });
+  }, [read]);
+  useOnWindowReturn(() => { if (unread) readQuietly(); });
   useEffect(() => {
     if (!unread) return undefined;
-    window.addEventListener('online', lookAgain);
-    return () => window.removeEventListener('online', lookAgain);
-  }, [unread, lookAgain]);
+    const timer = window.setInterval(readQuietly, READ_AGAIN_MS);
+    window.addEventListener('online', readQuietly);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', readQuietly);
+    };
+  }, [unread, readQuietly]);
 
   return { state, waiting: state === 'reading' || unread, begin, lookAgain, clear };
 }
