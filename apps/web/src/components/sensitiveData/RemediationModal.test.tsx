@@ -113,13 +113,14 @@ describe('RemediationModal secure delete', () => {
 });
 
 describe('RemediationModal in the language of the person', () => {
-  const show = async (locale: string) => {
+  type Locale = Parameters<typeof loadLocale>[0];
+  const show = async (locale: Locale) => {
     await loadLocale(locale);
     await act(async () => { await i18n.changeLanguage(locale); });
   };
   afterEach(() => show('en'));
 
-  const SENTENCES: [string, string, string, string, string][] = [
+  const SENTENCES: [Locale, string, string, string, string][] = [
     ['en', 'Encrypt', 'Continue', 'You are about to encrypt 1 finding. This action may modify or remove files on target devices.', 'You are about to encrypt 2 findings. This action may modify or remove files on target devices.'],
     ['en', 'Quarantine', 'Continue', 'You are about to quarantine 1 finding. This action may modify or remove files on target devices.', 'You are about to quarantine 2 findings. This action may modify or remove files on target devices.'],
     ['en', 'Secure Delete', 'Continue', 'You are about to securely delete 1 finding. This action may modify or remove files on target devices.', 'You are about to securely delete 2 findings. This action may modify or remove files on target devices.'],
@@ -141,7 +142,7 @@ describe('RemediationModal in the language of the person', () => {
     }
   });
 
-  it.each([
+  it.each<[Locale, string, string]>([
     ['de-DE', 'Risiko akzeptieren', 'Falsch positiv'],
     ['tr-TR', 'Riski Kabul Et', 'Yanlış Pozitif'],
   ])('%s: the actions that change the finding only have their names, too', async (locale, accept, falsePositive) => {
