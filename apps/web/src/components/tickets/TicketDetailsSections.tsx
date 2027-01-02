@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { ChevronRight } from 'lucide-react';
@@ -18,6 +18,7 @@ import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
 import { ticketSourceLabel } from './ticketSourceLabel';
 import type { TicketDetail } from './ticketConfig';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 interface SectionProps {
   id: string;
@@ -66,6 +67,7 @@ const FIELD = 'rounded-md border bg-background px-2 py-1 text-xs';
  * nothing is saved until the field is left or Enter is pressed. Escape takes the
  * saved date back. Read from the field and not from state: only the field knows
  * that a date is half typed (`badInput`), which its value shows as no date.
+ * A date that is not saved yet is unsaved work: reload, Back and closing ask.
  */
 function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: boolean; onSave: (day: string | null) => void }) {
   const { t } = useTranslation('tickets');
@@ -73,6 +75,11 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
   /** null: nothing typed since the last save. */
   const [typed, setTyped] = useState<string | null>(null);
   const [refused, setRefused] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  useUnsavedGuard(() => {
+    const field = input.current;
+    return !!field && !field.disabled && (field.validity.badInput || field.value !== saved);
+  }, t('settings:partnerSettingsPage.unsavedConfirm'));
 
   const save = (field: HTMLInputElement) => {
     const day = field.value;
@@ -89,6 +96,7 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
   return (
     <>
       <input
+        ref={input}
         type="date"
         data-testid="ticket-workbench-due"
         aria-label={t('ticketWorkbench.dueDate')}

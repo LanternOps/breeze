@@ -9,6 +9,7 @@ for (const part of ['./TicketApprovalRail', './TicketTimeBilling', './TicketPart
 }
 const { default: TicketDetailsSections } = await import('./TicketDetailsSections');
 import type { TicketDetail } from './ticketConfig';
+import { confirmLeave } from '../../lib/unsavedWork';
 
 const onFieldSave = vi.fn();
 const ui = (dueDate: string | null, id = 'tk-1') => (
@@ -109,6 +110,47 @@ describe('due date', () => {
     expect(seen).toEqual([true, false]);
     await user.tab();
     expect(onFieldSave).not.toHaveBeenCalled();
+  });
+
+  describe('leaving the page', () => {
+    /** Reload and closing: whether the browser asks. */
+    const asksOnReload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    it('asks while a picked date is not saved, and not before or after', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const user = userEvent.setup();
+      const view = render(ui('2026-01-02T00:00:00.000Z'));
+      expect(asksOnReload()).toBe(false);
+      field().focus();
+      fireEvent.change(field(), { target: { value: '2027-06-15' } });
+      expect(asksOnReload()).toBe(true);
+      expect(confirmLeave()).toBe(false);
+      expect(confirm).toHaveBeenCalledWith('You have unsaved changes. Leave this page and discard them?');
+      expect(onFieldSave).not.toHaveBeenCalled();
+
+      await user.keyboard('{Enter}');
+      expect(onFieldSave).toHaveBeenCalledTimes(1);
+      expect(asksOnReload()).toBe(false);
+      view.rerender(ui('2027-06-15T00:00:00.000Z'));
+      expect(asksOnReload()).toBe(false);
+      confirm.mockRestore();
+    });
+
+    it('asks for a date that was refused, and not once Escape took it back', async () => {
+      const user = userEvent.setup();
+      render(ui('2026-01-02T00:00:00.000Z'));
+      field().focus();
+      typeYear(['0020-06-15']);
+      await user.keyboard('{Enter}');
+      expect(error()).not.toBeEmptyDOMElement();
+      expect(asksOnReload()).toBe(true);
+      await user.keyboard('{Escape}');
+      expect(asksOnReload()).toBe(false);
+    });
   });
 
   it('a date typed for one ticket is not shown on the next one', () => {
