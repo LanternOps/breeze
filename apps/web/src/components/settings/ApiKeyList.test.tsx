@@ -79,6 +79,26 @@ describe('ApiKeyList with long names', () => {
   });
 });
 
+describe('ApiKeyList column order', () => {
+  const key: ApiKey = { id: 'k-1', name: 'Key', orgId: 'org-1', orgName: 'Acme', keyPrefix: 'brz_abc', scopes: ['devices:read'],
+    createdAt: '2026-09-01T00:00:00.000Z', lastUsedAt: null, status: 'active', rateLimit: null, expiresAt: null };
+  const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent?.trim()).slice(0, 4);
+
+  it('has the status third, before the columns that can lie under the fixed actions', async () => {
+    await renderKeys([key]);
+    expect(heads()).toEqual(['Name', 'Organization', 'Status', 'Key Prefix']);
+  });
+
+  it('keeps the order that a person chose', async () => {
+    useAuthStore.setState({ user: { id: 'u-1' } as never, preferencesUnread: false });
+    const chosen = ['name', 'keyPrefix', 'organization', 'scopes', 'createdAt', 'lastUsedAt', 'expiresAt', 'status'];
+    window.localStorage.setItem('breeze.list.u-1.settings.api-keys',
+      JSON.stringify({ v: 1, columns: chosen.map((id) => ({ id, visible: true })), pageSize: 50 }));
+    await renderKeys([key]);
+    expect(heads()).toEqual(['Name', 'Key Prefix', 'Organization', 'Scopes']);
+  });
+});
+
 describe('ApiKeyList MCP domains badge (#6156)', () => {
   const base = {
     keyPrefix: 'brz_abc',

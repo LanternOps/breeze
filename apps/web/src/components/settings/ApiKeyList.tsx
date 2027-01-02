@@ -91,7 +91,8 @@ const STATUSES: readonly ApiKeyStatus[] = ['active', 'revoked', 'expired'];
 const STATUS_VALUES = { status: STATUSES };
 /** The server gives no more than 100 keys at once. */
 const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
-const COLUMNS = ['name', 'organization', 'keyPrefix', 'scopes', 'createdAt', 'lastUsedAt', 'expiresAt', 'status'];
+/** The status comes early: in German at 1280 px the last columns lie under the fixed actions. */
+const COLUMNS = ['name', 'organization', 'status', 'keyPrefix', 'scopes', 'createdAt', 'lastUsedAt', 'expiresAt'];
 const NO_CHANGES: Readonly<Record<string, Partial<ApiKey>>> = {};
 
 const apiKeyId = (apiKey: ApiKey) => apiKey.id;
