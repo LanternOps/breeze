@@ -2238,8 +2238,13 @@ export default function ApprovalsInbox() {
   const groupErrorId = (group: ApprovalGroup) =>
     groupErrors[group.identity] ? `approval-group-error-${group.testKey}` : undefined;
   const headerOrg = orgScope.scope === 'org' ? orgScope.org : null;
+  /** Only the filters go: the request that the address names was not followed again. */
   const clearFilters = () => {
+    const intent = hashIntentHandledRef.current;
+    const approval = hashApprovalHandledRef.current;
     setHashParams({ org: '', q: '' });
+    hashIntentHandledRef.current = intent;
+    hashApprovalHandledRef.current = approval;
   };
 
   return (
