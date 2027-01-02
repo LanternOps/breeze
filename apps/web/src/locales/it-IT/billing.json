@@ -1165,6 +1165,8 @@
       },
       "emptyBlocks": "Nessun contenuto. Aggiungi un'intestazione, testo formattato o una tabella prezzi qui sotto.",
       "errors": {
+        "termsNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se i termini siano stati salvati. Il testo è ancora qui.",
+        "termsNotSaved": "Non è arrivata alcuna risposta. Il preventivo è stato riletto: i termini non sono salvati. Il testo è ancora qui.",
         "addCatalogItem": "Impossibile aggiungere l'elemento di catalogo.",
         "addContractSection": "Impossibile aggiungere la sezione accordo",
         "addDistributorItem": "Impossibile aggiungere l'elemento del distributore.",
@@ -1464,6 +1466,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se l'invio sia avvenuto. L'invio resta in attesa finché il preventivo non viene riletto.",
+      "sendNotSent": "Non è arrivata alcuna risposta. Il preventivo è stato riletto: non è stato inviato e nessun invio è in attesa.",
+      "resendNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se questa copia sia stata inviata, e il preventivo non lo mostra. Chieda al cliente prima di inviarne un'altra.",
       "cloneDialog": {
         "companyLabel": "Azienda",
         "confirm": "Crea clone",
@@ -2013,6 +2018,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se la bozza sia stata creata. Non si può creare altro finché l'elenco non viene riletto.",
+      "notThere": "Non è arrivata alcuna risposta. L'elenco è stato riletto e non contiene nuove bozze."
+    },
     "margin": {
       "cost": "Costo",
       "missingCost": "La stima del profitto è incompleta: {{count}} riga senza costo.",

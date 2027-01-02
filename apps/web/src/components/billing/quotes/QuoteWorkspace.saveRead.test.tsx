@@ -119,7 +119,7 @@ describe('Send after a save', () => {
     await act(async () => { reads[0]!.answer(json({}, 500)); });
     expect(screen.queryByTestId('quote-send-to')).toBeNull();
     expect(screen.getByTestId('quote-stale')).toBeInTheDocument();
-    expect(screen.getByTestId('quote-send')).toBeDisabled();
+    expect(screen.getByTestId('quote-send')).toHaveAttribute('aria-disabled', 'true');
   });
 });
 

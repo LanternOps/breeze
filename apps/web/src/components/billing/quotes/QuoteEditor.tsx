@@ -5,6 +5,8 @@ import { Eye, EyeOff, GripVertical, MoreHorizontal } from 'lucide-react';
 import '../../../lib/i18n';
 import { fetchWithAuth } from '../../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../../lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '../../../lib/unknownOutcome';
+import { gotNoAnswer } from '../shared/lostDraft';
 import { strippedTagsFrom } from '../../../lib/richTextWarnings';
 import { formatTime } from '../../../lib/dateTimeFormat';
 import { usePermissions } from '../../../lib/permissions';
@@ -557,21 +559,63 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
     openWindow();
   }, [resync]);
 
+  /** Terms sent without an answer that could not be read since. */
+  const lostTerms = useRef<{ sent: string; typed: string } | null>(null);
   const saveTerms = useCallback(async () => {
     if (!termsDirty) return;
+    lostTerms.current = null;
     const ok = await runScoped('terms', async () => {
-      await runAction({
-        request: () => fetchWithAuth(`/quotes/${quote.id}`, {
-          method: 'PATCH', body: JSON.stringify({ termsAndConditions: terms }),
-        }),
-        errorFallback: t('quotes.editor.errors.saveTerms'),
-        onUnauthorized: UNAUTHORIZED,
-      });
+      try {
+        await runAction({
+          request: () => fetchWithAuth(`/quotes/${quote.id}`, {
+            method: 'PATCH', body: JSON.stringify({ termsAndConditions: terms }),
+          }),
+          errorFallback: t('quotes.editor.errors.saveTerms'),
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: requireApiAnswer,
+          onUnauthorized: UNAUTHORIZED,
+        });
+      } catch (err) {
+        if (!gotNoAnswer(err)) throw err;
+        // No answer: what the quote holds now says whether they were saved.
+        const held = await fetchWithAuth(`/quotes/${quote.id}`)
+          .then(async (res) => (res.ok ? ((await res.json())?.data?.quote as { termsAndConditions?: string | null } | undefined) : undefined))
+          .catch(() => undefined);
+        if (!held) {
+          showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotKnown') });
+          // The page says that it may be old and reads again. Ours when it comes: not someone else's change.
+          lostTerms.current = { sent: terms, typed: terms };
+          markTermsSaved(terms);
+          editTerms(terms);
+          refresh();
+          throw err;
+        }
+        if ((held.termsAndConditions ?? '') !== terms) {
+          showToast({ type: 'warning', message: t('quotes.editor.errors.termsNotSaved') });
+          throw err;
+        }
+      }
       markTermsSaved(terms);
       refresh();
     }, t('quotes.editor.errors.saveTerms'));
     if (ok) flashTermsSaved();
-  }, [termsDirty, terms, quote.id, refresh, runScoped, flashTermsSaved, markTermsSaved, t]);
+  }, [termsDirty, terms, quote.id, refresh, runScoped, flashTermsSaved, markTermsSaved, editTerms, t]);
+  // The quote was read at last: say what is true of the terms that had no answer.
+  useEffect(() => {
+    if (!lostTerms.current) return;
+    const { sent, typed } = lostTerms.current;
+    lostTerms.current = null;
+    if ((quote.termsAndConditions ?? '') !== sent) {
+      // Someone else's terms may have come with that read: the typed text stays, as the message says.
+      editTerms(typed);
+      showToast({ type: 'warning', message: stableT('quotes.editor.errors.termsNotSaved') });
+    } else if (terms === sent) {
+      markTermsSaved(sent);
+      setFailedKeys((s) => { const n = new Set(s); n.delete('terms'); return n; });
+      flashTermsSaved();
+    }
+    // Only a new read of the quote answers this, not a keystroke.
+  }, [quote]);
 
   // Blank → null, not '': the resolver uses `??`, so an empty string would WIN
   // over the partner/brand footer and print a blank footer instead of inheriting.
@@ -3347,7 +3391,10 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             <textarea
               id="quote-terms"
               value={terms}
-              onChange={(e) => editTerms(e.target.value)}
+              onChange={(e) => {
+                if (lostTerms.current) lostTerms.current.typed = e.target.value;
+                editTerms(e.target.value);
+              }}
               onBlur={() => { if (canWrite) void saveTerms(); }}
               disabled={!canWrite || isPending('terms')}
               data-testid="quote-terms"

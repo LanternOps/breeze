@@ -11,6 +11,7 @@ import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { useReadAgain } from './shared/useReadAgain';
 import { usePdfDownload } from './shared/usePdfDownload';
 import { useAfterRemovals, type SendRemovals } from './shared/pendingRemovals';
 import { useTimeChangesQuestion } from './useTimeChangesQuestion';
@@ -126,6 +127,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // Null until read, and when it could not be read: the composer says so.
   const [partnerDeviceAppendix, setPartnerDeviceAppendix] = useState<boolean | null>(null);
   const refresh = useCallback((outcome?: 'done') => onChanged?.(outcome), [onChanged]);
+  useReadAgain(stale, refresh);
 
   const isDraft = invoice.status === 'draft';
   // An invoice with no customer-visible line can't be issued.
@@ -176,6 +178,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     setIssuing(true);
     let done = false;
     let askAgain = false;
+    let turnedDown = false;
     try {
       if (alsoSend) {
         // /send owns draft issue + email as one lifecycle action. In particular,
@@ -220,13 +223,15 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       reportActionError(err, stableT('invoiceActions.issueError'));
       if (err instanceof ActionError) {
         askAgain = err.code === 'TIME_ENTRY_CHANGED';
+        turnedDown = err.status >= 400 && err.status < 500;
         setRefused(refusedLines(invoice.id, lines, err.code, err.body));
       }
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
-      // When something changed, the question lies over the message, which keeps what was typed.
-      if (!askAgain) setIssueSendOpen(false);
+      // Turned down, nothing went out: the message stays with what was typed. If the
+      // invoice was issued elsewhere, the read below makes it no draft and ends it.
+      if (!turnedDown) setIssueSendOpen(false);
       if (done) onDocumentDone?.();
       // Issue stays off until the page has its answer.
       await refresh(done ? 'done' : undefined);
@@ -361,6 +366,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
           body: JSON.stringify(opts),
         }),
         errorFallback: t('invoiceDetail.requestPayment.sendError'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       setResendOpen(false);
@@ -390,13 +397,13 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     } catch (err) {
       // Leave the composer open on a failure so the typed recipients and note
       // survive for a retry.
-      handleActionError(err, t('invoiceDetail.requestPayment.sendError'));
+      const unknown = reportActionError(err, t('invoiceDetail.requestPayment.sendError'));
       // It was emailed in the meantime, or is being emailed: this message is over.
       const elsewhere = err instanceof ActionError && (err.code === 'ALREADY_EMAILED' || err.code === 'EMAIL_IN_PROGRESS');
       if (elsewhere) setResendOpen(false);
       // Read first whether it was sent after all, before the same button is
       // offered again.
-      if (elsewhere || mayHaveHappened(err)) await refresh();
+      if (elsewhere || unknown || mayHaveHappened(err)) await refresh();
     } finally {
       setResending(false);
     }
@@ -514,7 +521,8 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // Nothing to show (e.g. a viewer on an issued invoice) — render no empty container.
   if (!canIssue && !canDownload && !canDelete && !canResend && !canCopyInvoiceLink) return null;
 
-  const issueDisabled = issuing || checkingTime || stale || !hasVisibleLines;
+  // Not `disabled` on an old page: the keyboard reaches the buttons and hears why they wait.
+  const issueDisabled = issuing || checkingTime || !hasVisibleLines;
   // Why the money-buttons are held, if they are. 'saving' resolves on its own
   // and a click queues behind it; 'unsaved' never will, so a click refuses and
   // names the field. Order matters: a field mid-save is dirty AND in flight.
@@ -559,11 +567,13 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
             <button
               type="button"
               onClick={() => {
+                if (stale) return;
                 if (savePending) { void sendRemovals?.(); setQueued({ kind: 'issue', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
                 askIssue();
               }}
               disabled={issueDisabled}
+              aria-disabled={stale || undefined}
               aria-describedby={
                 !hasVisibleLines ? `invoice-no-visible-hint-${variant}`
                   : heldReason ? heldHintId
@@ -577,7 +587,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
                   : undefined
               }
               data-testid="invoice-issue"
-              className={`${btnBase} relative border hover:bg-muted disabled:opacity-50`}
+              className={`${btnBase} relative border hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             >
               {/* Spinner = a promise of forthcoming completion, so it renders
                   only while something WILL complete: an in-flight issue or a
@@ -594,11 +604,13 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
             <button
               type="button"
               onClick={() => {
+                if (stale) return;
                 if (savePending) { void sendRemovals?.(); setQueued({ kind: 'issueSend', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
                 askIssueSend();
               }}
               disabled={issueDisabled}
+              aria-disabled={stale || undefined}
               aria-describedby={
                 !hasVisibleLines ? `invoice-no-visible-hint-${variant}`
                   : heldReason ? heldHintId
@@ -612,7 +624,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
                   : undefined
               }
               data-testid="invoice-issue-send"
-              className={`${btnBase} relative bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50`}
+              className={`${btnBase} relative bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
             >
               {/* Overlay spinner while a queued click settles or the issue is in
                   flight; the label always defines the button's size (mirrors the
@@ -634,12 +646,13 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         {canResend && (
           <button
             type="button"
-            onClick={() => setResendOpen(true)}
-            disabled={resending || stale}
+            onClick={() => { if (!stale) setResendOpen(true); }}
+            disabled={resending}
+            aria-disabled={stale || undefined}
             aria-describedby={stale ? heldHintId : undefined}
             title={stale ? t('invoiceActions.staleHint') : undefined}
             data-testid="invoice-resend"
-            className={`${btnBase} border hover:bg-muted disabled:opacity-50`}
+            className={`${btnBase} border hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
           >
             {resendLabel}
           </button>

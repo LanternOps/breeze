@@ -1185,6 +1185,8 @@
       },
       "emptyBlocks": "Ainda não há conteúdo. Adicione um título, rich text ou uma tabela de preços abaixo.",
       "errors": {
+        "termsNotKnown": "Nenhuma resposta chegou, por isso não se sabe se os termos foram salvos. Seu texto continua aqui.",
+        "termsNotSaved": "Nenhuma resposta chegou. A cotação foi lida novamente: os termos não estão salvos. Seu texto continua aqui.",
         "addCatalogItem": "Não foi possível adicionar o item do catálogo.",
         "addContractSection": "Não foi possível adicionar a seção de acordo",
         "addDistributorItem": "Não foi possível adicionar o item do distribuidor.",
@@ -1464,6 +1466,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se isto foi enviado. O envio aguarda até que a cotação seja lida novamente.",
+      "sendNotSent": "Nenhuma resposta chegou. A cotação foi lida novamente: ela não foi enviada e não há nenhum envio pendente.",
+      "resendNotKnown": "Nenhuma resposta chegou, por isso não se sabe se esta cópia foi enviada, e a cotação não mostra isso. Pergunte ao cliente antes de enviar outra.",
       "cloneDialog": {
         "companyLabel": "Empresa",
         "confirm": "Criar cópia",
@@ -2013,6 +2018,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Nenhuma resposta chegou, por isso não se sabe se o rascunho foi criado. Nada mais pode ser criado até que a lista seja lida novamente.",
+      "notThere": "Nenhuma resposta chegou. A lista foi lida novamente e não há nenhum rascunho novo nela."
+    },
     "margin": {
       "cost": "Custo",
       "missingCost": "A estimativa de lucro está incompleta — {{count}} linha sem custo.",

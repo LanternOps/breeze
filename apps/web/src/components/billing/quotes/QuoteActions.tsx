@@ -4,7 +4,11 @@ import { AlertTriangle, Loader2, MoreHorizontal } from 'lucide-react';
 import '../../../lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, mayHaveHappened, ActionError } from '../../../lib/runAction';
+import { reportActionError } from '../../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../../lib/unknownOutcome';
 import ReadFailed from '../../shared/ReadFailed';
+import { gotNoAnswer } from '../shared/lostDraft';
+import { useReadAgain } from '../shared/useReadAgain';
 import { useMenuKeyboard } from '../shared/menuKeyboard';
 import { parseAddressList, MAX_RECIPIENTS } from '../shared/addressList';
 import { scheduleQuoteSend, cancelScheduledSend } from '../../../lib/api/quotes';
@@ -15,6 +19,8 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { getJwtClaims } from '../../../lib/authScope';
 import { cloneQuote, reviseQuote, deleteQuote, sendQuote, resendQuote, getQuoteShareLink, type SendQuoteOptions, type QuoteSendEmailReason, type QuoteAcceptUrlOrigin } from '../../../lib/api/quotes';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useDiscardGuard } from '../../settings/useDiscardGuard';
+import { startUndoClock, type UndoClock } from '@/lib/undoClock';
 import { Dialog } from '../../shared/Dialog';
 import AcceptOnBehalfDialog from './AcceptOnBehalfDialog';
 import DeclineOnBehalfDialog from './DeclineOnBehalfDialog';
@@ -28,6 +34,10 @@ import { type Quote, type QuoteDetail as QuoteDetailData, formatMoney } from './
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+/** How long a send can be undone. A clock that runs apart from the server's must not show more. */
+const SEND_WINDOW_S = 30;
+/** As long as any other message without a button. */
+const UNDO_NOTICE_MS = 5_000;
 
 type TFunction = ReturnType<typeof useTranslation>['t'];
 
@@ -283,6 +293,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // (parseAddressList splits on comma / semicolon / newline); Subject left blank
   // means "use the server default".
   const [sendTo, setSendTo] = useState('');
+  /** The address the window filled in itself: not lost when it closes. */
+  const [prefilledTo, setPrefilledTo] = useState('');
   const [sendCc, setSendCc] = useState('');
   const [ccOpen, setCcOpen] = useState(false);
   const [sendSubject, setSendSubject] = useState('');
@@ -312,6 +324,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const [declineOpen, setDeclineOpen] = useState(false);
   const [cloneOrgId, setCloneOrgId] = useState(quote.orgId);
   const [cloneTitle, setCloneTitle] = useState('');
+  /** What the window filled in itself: not lost when it closes. */
+  const [openedCloneTitle, setOpenedCloneTitle] = useState('');
   // Header-variant overflow menu (Clone / Delete) so the header cluster stays a
   // stable two-buttons-plus-kebab instead of a wrapping four-button row.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -320,6 +334,11 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // Focus-on-open + arrow-key cycling for the menu items (Tab closes).
   const { listRef: menuListRef, onKeyDown: onMenuListKeyDown } = useMenuKeyboard(menuOpen, () => setMenuOpen(false));
   const refresh = useCallback((outcome?: 'done') => onChanged?.(outcome), [onChanged]);
+  // Nobody has to press Retry for the 30 seconds in which a send can be undone.
+  useReadAgain(stale, refresh);
+  // The open message was sent and no answer came. Send waits until the quote was read again.
+  const [lostSend, setLostSend] = useState(false);
+  const scheduledBefore = useRef<string | null>(null);
   // Why Send is held, if it is. 'saving' resolves on its own and a click queues
   // behind it; 'unsaved' never will, so a click refuses and names the field.
   // 'stale' comes first: nothing is sent before a successful read.
@@ -425,12 +444,14 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     const seq = ++composerSeq.current;
     setResendMode(opts.resend);
     setSendTo(opts.prefillTo.join(', '));
+    setPrefilledTo(opts.prefillTo.join(', '));
     setSendCc('');
     setCcOpen(false);
     setSendSubject('');
     setIncludePdf(true);
     setSignature(null);
     setToPrefillMissing(false);
+    setLostSend(false);
     setSendOpen(true);
     if (opts.prefillTo.length === 0) {
       void (async () => {
@@ -441,7 +462,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           if (seq !== composerSeq.current) return;
           const email = org.billingContact?.email?.trim();
           // Functional update so a slow response never clobbers a typed address.
-          if (email) setSendTo((cur) => cur || email);
+          if (email) { setSendTo((cur) => cur || email); setPrefilledTo(email); }
           // A CONFIRMED absence (the fetch succeeded and there is no contact)
           // earns an explanation under the To field — at 9pm an empty To with no
           // "why" forces the owner to recall an address from memory. A failed
@@ -491,11 +512,14 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     openComposer({ resend: true, prefillTo: recipients });
   }, [openComposer, recipients]);
 
-  const closeSend = useCallback(() => {
-    if (sending) return;
-    setSendOpen(false);
-    setSendMessage('');
-  }, [sending]);
+  const sendGuard = useDiscardGuard({
+    dirty: sendOpen && (sendTo !== prefilledTo || sendCc !== '' || sendSubject !== '' || sendMessage !== '' || !includePdf),
+    busy: sending,
+    onClose: () => {
+      setSendOpen(false);
+      setSendMessage('');
+    },
+  });
 
   // Refuse a click (or a queued click reaching quiescence) for a field that
   // already failed to save — waiting can never clear it, so name the field.
@@ -526,6 +550,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   // simply isn't offered and the window plays out normally.
   const [lastSendOpts, setLastSendOpts] = useState<SendQuoteOptions | null>(null);
   const [sendingNow, setSendingNow] = useState(false);
+  /** The message "you can still undo": it goes when that is no longer so. */
+  const undoNotice = useRef<UndoClock | null>(null);
   const sendNow = useCallback(async () => {
     if (sendingNow || stale || !lastSendOpts) return;
     setSendingNow(true);
@@ -538,15 +564,20 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       // and the window-expiry send WILL fire — "could not send" here would
       // assert the exact opposite of what happens next.
       let canceled = false;
+      // Pressed: from here on "you can still undo" is no longer what happens.
+      undoNotice.current?.finish();
       try {
         const result = await runAction<{ data?: { canceled?: boolean } }>({
           request: () => cancelScheduledSend(quote.id),
           errorFallback: t('quotes.actions.sendNowCancelError'),
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: requireApiAnswer,
           onUnauthorized: UNAUTHORIZED,
         });
         canceled = result?.data?.canceled === true;
       } catch (err) {
-        handleActionError(err, t('quotes.actions.sendNowCancelError'));
+        // Without an answer the schedule may be gone, and then nothing would go out.
+        if (reportActionError(err, t('quotes.actions.sendNowCancelError'))) await refresh();
         return;
       }
       if (!canceled) {
@@ -561,6 +592,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       const result = await runAction<{ data?: { deviceSetDrift?: QuoteDeviceSetDrift[] } }>({
         request: () => sendQuote(quote.id, lastSendOpts),
         errorFallback: t('quotes.actions.sendError'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       showDeviceSetDriftWarning(t, result?.data?.deviceSetDrift, 'send');
@@ -572,7 +605,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } catch (err) {
       // A failed immediate send after a successful cancel leaves an ordinary
       // draft — refresh restores the plain Send button for a retry.
-      handleActionError(err, t('quotes.actions.sendError'));
+      reportActionError(err, t('quotes.actions.sendError'));
       await refresh();
     } finally {
       setSendingNow(false);
@@ -614,6 +647,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       return;
     }
     setToMissing(false);
+    setLostSend(false);
     setSending(true);
     try {
       // The To list is always sent (the user saw and confirmed it); the other
@@ -634,6 +668,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         const result = await runAction<{ data?: { emailed?: boolean; origin?: QuoteAcceptUrlOrigin } }>({
           request: () => resendQuote(quote.id, opts),
           errorFallback: t('quotes.actions.resendError'),
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: requireApiAnswer,
           onUnauthorized: UNAUTHORIZED,
         });
         setSendOpen(false);
@@ -666,22 +702,29 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       // rather than emailing immediately — the quote stays a draft with the
       // window stamped, and the header offers Undo until it fires. The real
       // send (and its emailed:false honesty path) runs in the worker.
+      // Kept before the answer: when it is lost and the quote shows the send, "Send now" sends this one.
+      setLastSendOpts(opts);
+      scheduledBefore.current = quote.sendScheduledAt ?? null;
       await runAction<{ data?: { sendScheduledAt?: string } }>({
         request: () => scheduleQuoteSend(quote.id, opts),
         errorFallback: t('quotes.actions.sendError'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
-      setLastSendOpts(opts);
       setSendOpen(false);
       setSendMessage('');
-      showToast({ message: t('quotes.actions.sendScheduled', { orgName }), type: 'success' });
+      undoNotice.current = startUndoClock(UNDO_NOTICE_MS);
+      showToast({ message: t('quotes.actions.sendScheduled', { orgName }), type: 'success', clock: undoNotice.current });
       // Send stays off until the page has its answer.
       await refresh('done');
     } catch (err) {
-      handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
+      // Said in the open message, where it stays until the quote was read.
+      if (gotNoAnswer(err)) setLostSend(true);
+      else handleActionError(err, resendMode ? t('quotes.actions.resendError') : t('quotes.actions.sendError'));
       // Read first whether it was sent after all, before the same button is
       // offered again.
-      if (mayHaveHappened(err)) await refresh();
+      if (gotNoAnswer(err) || mayHaveHappened(err)) await refresh();
     } finally {
       setSending(false);
     }
@@ -763,11 +806,11 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   const openClone = useCallback(() => {
     setMenuOpen(false);
     setCloneOrgId(quote.orgId);
-    setCloneTitle(
-      t('quotes.actions.cloneDialog.defaultTitle', {
-        name: quote.title?.trim() || quote.quoteNumber || '',
-      }).slice(0, 200),
-    );
+    const title = t('quotes.actions.cloneDialog.defaultTitle', {
+      name: quote.title?.trim() || quote.quoteNumber || '',
+    }).slice(0, 200);
+    setCloneTitle(title);
+    setOpenedCloneTitle(title);
     setCloneOpen(true);
   }, [quote.orgId, quote.title, quote.quoteNumber, t]);
 
@@ -839,6 +882,13 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     openOnceSaved('clone');
   };
 
+  const cloneGuard = useDiscardGuard({
+    dirty: cloneOpen && (cloneTitle !== openedCloneTitle || cloneOrgId !== quote.orgId),
+    busy: cloning,
+    onClose: () => setCloneOpen(false),
+  });
+  const releaseClone = cloneGuard.release;
+
   const clone = useCallback(async () => {
     if (cloning || savePending) return;
     setCloning(true);
@@ -857,13 +907,14 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         'retarget',
       );
       setCloneOpen(false);
+      releaseClone(); // saved: going to the copy asks nothing
       if (result?.data?.id) void navigateTo(`/billing/quotes/${result.data.id}`);
     } catch (err) {
       handleActionError(err, t('quotes.actions.cloneError'));
     } finally {
       setCloning(false);
     }
-  }, [cloning, quote.id, cloneOrgId, cloneTitle, savePending, t]);
+  }, [cloning, quote.id, cloneOrgId, cloneTitle, savePending, releaseClone, t]);
 
   // Revise: create a linked draft that will REPLACE this quote when sent.
   // Distinct from Clone, which starts an unrelated quote and leaves this one
@@ -967,7 +1018,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
 
   // The read after a send without an answer found that it was sent: close the
   // open message, so that the next press is not a second one.
-  const sentAlready = !isDraft || scheduleLive;
+  // A new schedule counts also where a fast clock here takes it for over.
+  const sentAlready = !isDraft || scheduleLive
+    || (lostSend && quote.sendScheduledAt != null && quote.sendScheduledAt !== scheduledBefore.current);
   const sentAlreadyRef = useRef(sentAlready);
   useEffect(() => {
     const before = sentAlreadyRef.current;
@@ -975,8 +1028,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     if (before || !sentAlready || !sendOpen || resendMode) return;
     setSendOpen(false);
     setSendMessage('');
-    showToast({ type: 'warning', message: stableT('quotes.actions.sentMeanwhile') });
-  }, [sentAlready, sendOpen, resendMode, stableT]);
+    // Where the customer has it already, the message about the draft that became "sent" says so.
+    if (quote.status !== 'sent') showToast({ type: 'warning', message: stableT('quotes.actions.sentMeanwhile') });
+  }, [sentAlready, sendOpen, resendMode, quote.status, stableT]);
 
   const [undoing, setUndoing] = useState(false);
   /** False when no answer came: the send may still go out. */
@@ -989,6 +1043,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         errorFallback: t('quotes.actions.undoError'),
         onUnauthorized: UNAUTHORIZED,
       });
+      undoNotice.current?.finish();
       showToast(result?.data?.canceled
         ? { message: t('quotes.actions.undoSuccess'), type: 'success' }
         : { message: t('quotes.actions.undoTooLate'), type: 'warning' });
@@ -1087,7 +1142,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               aria-hidden="true"
             >
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              {t('quotes.actions.sendingIn', { seconds: Math.max(0, Math.ceil(((scheduledAtMs ?? 0) - nowMs) / 1000)) })}
+              {t('quotes.actions.sendingIn', { seconds: Math.min(SEND_WINDOW_S, Math.max(0, Math.ceil(((scheduledAtMs ?? 0) - nowMs) / 1000))) })}
             </span>
             {/* Power path: cancel the delayed job and dispatch the composed
                 email immediately — batching ten quotes shouldn't cost five
@@ -1097,11 +1152,12 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               <button
                 type="button"
                 onClick={() => void sendNow()}
-                disabled={sendingNow || undoing || stale}
+                disabled={sendingNow || undoing}
+                aria-disabled={stale || undefined}
                 aria-describedby={stale ? `quote-send-held-hint-${variant}` : undefined}
                 title={stale ? t('quotes.actions.staleHint') : undefined}
                 data-testid="quote-send-now"
-                className={`${btnBase} border font-medium hover:bg-muted disabled:opacity-50`}
+                className={`${btnBase} border font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
               >
                 {sendingNow ? t('quotes.actions.sending') : t('quotes.actions.sendNow')}
               </button>
@@ -1127,6 +1183,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           <button
             type="button"
             onClick={() => {
+              if (stale) return;
               // During savePending the click's job is the prerequisite: the
               // click itself blurs the dirty field (starting its save); queue
               // the composer to open the moment the editor goes quiescent —
@@ -1138,7 +1195,9 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               if (unsavedFieldLabel) { refuseForUnsaved(); return; }
               openSend();
             }}
-            disabled={sending || stale || isEmpty}
+            disabled={sending || isEmpty}
+            // Not `disabled` on an old page: the keyboard reaches it and hears why it waits.
+            aria-disabled={stale || undefined}
             // Tie the disabled button to the visible hint below (rendered in both
             // variants) so AT announces the reason when the button takes focus.
             aria-describedby={
@@ -1154,7 +1213,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
                 : undefined
             }
             data-testid="quote-send"
-            className={`${btnBase} relative bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50`}
+            className={`${btnBase} relative bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
           >
             {/* Overlay spinner: the label fades under a dead-centered spinner.
                 The label always defines the button's size and sits truly
@@ -1220,12 +1279,13 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         {canResend && (
           <button
             type="button"
-            onClick={openResend}
-            disabled={sending || stale}
+            onClick={() => { if (!stale) openResend(); }}
+            disabled={sending}
+            aria-disabled={stale || undefined}
             aria-describedby={stale ? `quote-send-held-hint-${variant}` : undefined}
             title={stale ? t('quotes.actions.staleHint') : undefined}
             data-testid="quote-resend"
-            className={`${btnBase} border hover:bg-muted disabled:opacity-50`}
+            className={`${btnBase} border hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
           >
             {t('quotes.actions.resend')}
           </button>
@@ -1407,7 +1467,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           partner-scoped session (not because the endpoints reject org tokens). */}
       <Dialog
         open={sendOpen}
-        onClose={closeSend}
+        onClose={sendGuard.requestClose}
         title={resendMode ? t('quotes.actions.resendConfirm.title') : t('quotes.actions.sendConfirm.title')}
         labelledBy="quote-send-dialog-title"
         maxWidth="xl"
@@ -1666,16 +1726,22 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           </div>
         )}
 
-        {stale && !sending && (
+        {(lostSend || (stale && !sending)) && (
           <div className="mt-4" id="quote-send-stale-reason">
-            <ReadFailed variant="warning" testId="quote-send-stale" message={t('quotes.actions.staleHint')} onRetry={() => refresh()} />
+            {stale || sending ? (
+              <ReadFailed variant="warning" testId="quote-send-stale" message={lostSend ? t('quotes.actions.sendNotKnown') : t('quotes.actions.staleHint')} onRetry={() => refresh()} retrying={sending} />
+            ) : (
+              <p role="alert" data-testid="quote-send-lost" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning">
+                {resendMode ? t('quotes.actions.resendNotKnown') : t('quotes.actions.sendNotSent')}
+              </p>
+            )}
           </div>
         )}
 
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
-            onClick={closeSend}
+            onClick={sendGuard.requestClose}
             disabled={sending}
             className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
           >
@@ -1684,10 +1750,11 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           <button
             type="button"
             onClick={() => void send()}
-            disabled={sending || stale}
-            aria-describedby={stale ? 'quote-send-stale-reason' : toMissing ? 'quote-send-to-missing' : toError ? 'quote-send-to-error' : undefined}
+            // Not `disabled`: the keyboard stays on it, and it says why it waits.
+            aria-disabled={sending || stale || undefined}
+            aria-describedby={stale || lostSend ? 'quote-send-stale-reason' : toMissing ? 'quote-send-to-missing' : toError ? 'quote-send-to-error' : undefined}
             data-testid="quote-send-confirm"
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {sending
               ? t('quotes.actions.sending')
@@ -1735,7 +1802,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           source quote's company) and a title (defaults to "Clone of …"). */}
       <Dialog
         open={cloneOpen}
-        onClose={() => { if (!cloning) setCloneOpen(false); }}
+        onClose={cloneGuard.requestClose}
         title={t('quotes.actions.cloneDialog.title')}
         labelledBy="quote-clone-dialog-title"
         maxWidth="md"
@@ -1790,7 +1857,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
         <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
-            onClick={() => setCloneOpen(false)}
+            onClick={cloneGuard.requestClose}
             disabled={cloning}
             className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
           >
@@ -1807,6 +1874,8 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
           </button>
         </div>
       </Dialog>
+      {cloneGuard.discardDialog}
+      {sendGuard.discardDialog}
     </>
   );
 }

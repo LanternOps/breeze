@@ -22,6 +22,17 @@ it('asks before a typed order is lost, not for the quantities and the vendor it 
   await expectAsks(win);
 });
 
+it('compares the quantity as a number: stepped up and down again it is not changed', () => {
+  type('quote-order-tracking-qty-l-1', '3');
+  type('quote-order-tracking-qty-l-1', '2');
+  expectClosesFreely(win);
+});
+
+it('asks for an emptied quantity', async () => {
+  type('quote-order-tracking-qty-l-1', '');
+  await expectAsks(win);
+});
+
 it('asks for a changed quantity', async () => {
   type('quote-order-tracking-qty-l-1', '1');
   await expectAsks(win);

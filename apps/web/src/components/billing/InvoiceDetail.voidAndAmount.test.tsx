@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoiceDetail from './InvoiceDetail';
 import type { InvoiceDetail as InvoiceDetailData } from './invoiceTypes';
 import { _resetShowMarginMemoryForTests } from './billingUi';
 import { fetchWithAuth } from '../../stores/auth';
+import { navigateTo } from '@/lib/navigation';
+import { pageAsks } from '@/lib/__tests__/windowAsks';
 
 const authPerms = vi.hoisted(() => ({
   permissions: [{ resource: '*', action: '*' }] as { resource: string; action: string }[],
@@ -109,7 +111,7 @@ describe('InvoiceDetail: what the void dialog promises', () => {
 });
 
 describe('InvoiceDetail: the void window after a refusal', () => {
-  it('closes on Escape after the server refused (409)', async () => {
+  it('hears Escape after the server refused (409), and asks about the typed reason', async () => {
     fetchMock.mockImplementation(async (input: string) => (input.endsWith('/void')
       ? json({ error: 'Invoice has payments' }, false, 409)
       : json({ data: [] })));
@@ -124,6 +126,7 @@ describe('InvoiceDetail: the void window after a refusal', () => {
     expect(submit).toBeDisabled();
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByTestId('invoice-void-dialog')).not.toBeInTheDocument());
   });
 });
@@ -155,5 +158,71 @@ describe('InvoiceDetail: a payment amount the server would refuse', () => {
     fireEvent.change(await screen.findByTestId('invoice-payment-amount'), { target: { value: '19.99' } });
     expect(screen.queryByTestId('invoice-payment-invalid-amount')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('invoice-payment-submit')).toBeEnabled());
+  });
+});
+
+describe('InvoiceDetail: the void window and the typed reason', () => {
+  const asks = () => screen.queryByTestId('settings-discard-dialog') !== null;
+  const escape = () => fireEvent.keyDown(screen.getByTestId('invoice-void-dialog').closest('[role="dialog"]')!, { key: 'Escape' });
+  const open = async () => {
+    render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('invoice-void-open'));
+  };
+  const reason = () => screen.getByTestId('invoice-void-reason');
+
+  it('closes freely while nothing is typed', async () => {
+    await open();
+    escape();
+    expect(asks()).toBe(false);
+    expect(screen.queryByTestId('invoice-void-dialog')).toBeNull();
+  });
+
+  it('asks before a typed reason is lost; Discard closes it and the next opening is empty', async () => {
+    await open();
+    fireEvent.change(reason(), { target: { value: 'Wrong customer' } });
+    for (const leave of [escape, () => fireEvent.click(screen.getByText('Cancel', { selector: '[data-testid="invoice-void-dialog"] button' }))]) {
+      leave();
+      expect(asks()).toBe(true);
+      fireEvent.keyDown(screen.getByTestId('settings-discard-dialog'), { key: 'Escape' });
+      await waitFor(() => expect(asks()).toBe(false));
+      expect(reason()).toHaveValue('Wrong customer');
+    }
+    expect(pageAsks()).toBe(true);
+    escape();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('invoice-void-dialog')).toBeNull());
+    fireEvent.click(screen.getByTestId('invoice-void-open'));
+    expect(reason()).toHaveValue('');
+  });
+
+  it('stays while it runs (a second press voids nothing twice), keeps the reason after a refusal, and goes to the new draft without a question', async () => {
+    let answer!: (r: Response) => void;
+    const voids = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/void')).length;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith('/void')) return new Promise<Response>((r) => { answer = r; });
+      return json({ data: url.endsWith('/payments') ? [] : {} });
+    });
+    await open();
+    fireEvent.change(reason(), { target: { value: 'Wrong customer' } });
+    fireEvent.click(screen.getByTestId('invoice-void-reissue'));
+    fireEvent.click(screen.getByTestId('invoice-void-submit'));
+    await act(async () => {});
+    fireEvent.click(screen.getByTestId('invoice-void-submit'));
+    escape();
+    expect(asks()).toBe(false);
+    expect(voids()).toBe(1);
+    await act(async () => answer(json({ error: 'It has a payment' }, false, 409)));
+    expect(reason()).toHaveValue('Wrong customer');
+    escape();
+    expect(asks()).toBe(true);
+    fireEvent.keyDown(screen.getByTestId('settings-discard-dialog'), { key: 'Escape' });
+
+    let askedOnLeaving: boolean | null = null;
+    vi.mocked(navigateTo).mockImplementation(async () => { askedOnLeaving = pageAsks(); return 'soft'; });
+    fireEvent.click(screen.getByTestId('invoice-void-submit'));
+    await act(async () => {});
+    await act(async () => answer(json({ data: { invoice: { id: 'inv-2' } } })));
+    expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-2');
+    expect(askedOnLeaving).toBe(false);
   });
 });

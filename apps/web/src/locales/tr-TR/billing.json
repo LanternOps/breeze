@@ -1193,6 +1193,8 @@
       },
       "emptyBlocks": "Henüz içerik yok. Aşağıya bir başlık, zengin metin veya fiyat tablosu ekleyin.",
       "errors": {
+        "termsNotKnown": "Yanıt gelmediği için şartların kaydedilip kaydedilmediği bilinmiyor. Metniniz hâlâ burada.",
+        "termsNotSaved": "Yanıt gelmedi. Teklif yeniden okundu: şartlar kaydedilmemiş. Metniniz hâlâ burada.",
         "addCatalogItem": "Katalog öğesi eklenemedi.",
         "addContractSection": "Anlaşma bölümü eklenemedi",
         "addDistributorItem": "Dağıtıcı öğesi eklenemedi.",
@@ -1464,6 +1466,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Yanıt gelmediği için bunun gönderilip gönderilmediği bilinmiyor. Teklif yeniden okunana kadar gönderme bekletilir.",
+      "sendNotSent": "Yanıt gelmedi. Teklif yeniden okundu: gönderilmedi ve bekleyen bir gönderim yok.",
+      "resendNotKnown": "Yanıt gelmediği için bu kopyanın gönderilip gönderilmediği bilinmiyor ve teklif bunu göstermiyor. Başka bir kopya göndermeden önce müşteriye sorun.",
       "cloneDialog": {
         "companyLabel": "Şirket",
         "confirm": "Klon oluştur",
@@ -2013,6 +2018,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Yanıt gelmediği için taslağın oluşturulup oluşturulmadığı bilinmiyor. Liste yeniden okunana kadar başka bir şey oluşturulamaz.",
+      "notThere": "Yanıt gelmedi. Liste yeniden okundu ve içinde yeni bir taslak yok."
+    },
     "margin": {
       "cost": "Maliyet",
       "missingCost": "Kâr tahmini eksik — {{count}} satırında maliyet eksik.",

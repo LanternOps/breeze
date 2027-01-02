@@ -97,7 +97,7 @@ describe('Issue after a save', () => {
     expect(screen.queryByTestId('invoice-issue-confirm')).toBeNull();
     expect(screen.queryByTestId('invoice-issue-saving-hint')).toBeNull();
     expect(screen.getByTestId('invoice-stale')).toBeInTheDocument();
-    expect(screen.getByTestId('invoice-issue')).toBeDisabled();
+    expect(screen.getByTestId('invoice-issue')).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('waits for the read of the LAST save when two are under way', async () => {

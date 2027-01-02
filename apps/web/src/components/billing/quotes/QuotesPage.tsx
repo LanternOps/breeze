@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Copy, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
-import { fetchWithAuth } from '../../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { fetchAllSites, ListFetchError } from '@/lib/fetchAllSites';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { useOrgStore } from '../../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, ActionError } from '../../../lib/runAction';
+import { isUnknownOutcome, requireApiAnswer } from '../../../lib/unknownOutcome';
 import { usePermissions } from '../../../lib/permissions';
 import { Dialog } from '../../shared/Dialog';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -39,6 +40,7 @@ import { FilterBar } from '../../shared/filter/FilterBar';
 import { ObjectList, type ListQueryState, type ObjectAction } from '../../shared/list';
 import { EmptyState } from '../../shared/states';
 import { useListScope } from '../shared/useListScope';
+import { gotNoAnswer, LostDraftNotice, useLostDraft } from '../shared/lostDraft';
 import { usePageHistory } from '@/lib/usePageHistory';
 import AccessDenied from '../../shared/AccessDenied';
 import { PageHeader } from '../../shared/PageHeader';
@@ -70,6 +72,19 @@ const sortAllowed = (key: string) => QUOTE_SORTS.includes(key);
 const filterPart = (part: string) => (part === 'search' ? 'quotes-search' : undefined);
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+
+interface CreatedQuote { data: { id?: string; quote?: { id?: string } } }
+const createdQuote = (data: unknown) => requireApiAnswer(data) as CreatedQuote;
+
+/** The draft that a request made: the customer and title it was asked with, and the contents of its source. */
+const isDraftOf = (orgId: string, title: string | null | undefined, source: Quote | null, siteId: string | null = null) => (row: Quote) =>
+  row.status === 'draft' && row.orgId === orgId && !row.revisionOfQuoteId
+  && (row.title ?? '').trim() === (title ?? '').trim()
+  && (source
+    ? row.currencyCode === source.currencyCode && (Number(row.subtotal) === 0) === (Number(source.subtotal) === 0)
+    : Number(row.subtotal) === 0 && (row.siteId ?? null) === siteId);
+const readNewestDrafts = (orgId: string) => listQuotes({ orgId, status: 'draft', limit: 50 });
+
 interface QuoteTotals extends BillingTotalsBase {
   awaitingCount: number;
   draftCount: number;
@@ -151,6 +166,11 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
   const [newSource, setNewSource] = useState<Quote | null>(null);
   const [newSites, setNewSites] = useState<Site[]>([]);
   const [creating, setCreating] = useState(false);
+  const userId = useAuthStore((s) => s.user?.id);
+  const lostNew = useLostDraft<Quote>(userId, createOpen);
+  // What the dialog shows now: a draft that is found late is only opened from the form that asked for it.
+  const formNow = useRef('');
+  formNow.current = createOpen ? [newOrgId, newSiteId, newSource?.id, newTitle].join('|') : '';
   // The organization the dialog chose itself when it opened.
   const [openedOrgId, setOpenedOrgId] = useState('');
   const { requestClose: requestCloseCreate, discardDialog: discardCreateDialog, release: releaseCreate } = useDiscardGuard({
@@ -215,19 +235,37 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
     setNewSites([]);
     setNewSource(null);
     setNewTitle('');
+    if (!lostNew.waiting) lostNew.clear();
     setCreateOpen(true);
     if (contextOrgId) void loadNewSites(contextOrgId);
-  }, [loadNewSites, lockedOrgId]);
+  }, [loadNewSites, lockedOrgId, lostNew]);
 
   // "c then q" from anywhere lands here with a create intent. Only the
   // standalone list answers it, not an org-record embed.
   useCreateIntent('quote', openCreate, canWrite && !lockedOrgId);
 
+  // Goes up when the organization is switched or the page is left.
+  const visit = useRef(0);
+  useEffect(() => () => { visit.current += 1; }, [scope]);
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  // The page was left: nothing found later opens over the next one.
+  useEffect(() => () => { refreshRef.current = () => undefined; formNow.current = ''; }, []);
+
   const submitCreate = useCallback(async () => {
-    if (creating || !newOrgId) return;
+    if (creating || lostNew.waiting || !newOrgId) return;
     setCreating(true);
+    lostNew.clear();
+    const pressedAt = Date.now();
+    const asked = formNow.current;
+    const open = (newId: string | undefined) => {
+      releaseCreate();
+      setCreateOpen(false);
+      if (newId) void navigateTo(`/billing/quotes/${newId}`);
+      else refresh();
+    };
     try {
-      const result = await runAction<{ data: { id?: string; quote?: { id?: string } } }>({
+      const result = await runAction<CreatedQuote>({
         // A chosen source turns "create" into a clone: full content (blocks,
         // lines, images, deposit config, cover page) copied, retargeted to the
         // selected org. Site is intentionally not passed — the clone service
@@ -237,39 +275,43 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
           : createQuote({ orgId: newOrgId, siteId: newSiteId || undefined, title: newTitle.trim() || undefined }),
         errorFallback: t('quotes.page.create.error'),
         successMessage: t('quotes.page.create.success'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: createdQuote,
         onUnauthorized: UNAUTHORIZED,
       });
-      releaseCreate();
-      setCreateOpen(false);
-      const newId = result?.data?.quote?.id ?? result?.data?.id;
-      if (newId) void navigateTo(`/billing/quotes/${newId}`);
-      else refresh();
+      open(result?.data?.quote?.id ?? result?.data?.id);
     } catch (err) {
+      if (gotNoAnswer(err)) {
+        await lostNew.look({
+          pressedAt,
+          read: () => readNewestDrafts(newOrgId),
+          matches: isDraftOf(newOrgId, newTitle.trim() || newSource?.title, newSource, newSiteId || null),
+          onMissing: () => refreshRef.current(),
+          onFound: (quote) => {
+            showToast({ type: 'success', message: t('quotes.page.create.success') });
+            // Closed, or another quote is being written in it: the draft is in the list, and the person stays.
+            if (formNow.current === asked) open(quote.id);
+            else refreshRef.current();
+          },
+        });
+        return;
+      }
       handleActionError(err, t('quotes.page.create.genericError'));
     } finally {
       setCreating(false);
     }
-  }, [creating, newOrgId, newSiteId, newTitle, newSource, refresh, releaseCreate, t]);
+  }, [creating, lostNew, newOrgId, newSiteId, newTitle, newSource, refresh, releaseCreate, t]);
 
   // One-click same-org duplicate from the list row — the cheap template flow.
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
-  // Goes up when the organization is switched or the page is left.
-  const visit = useRef(0);
-  useEffect(() => () => { visit.current += 1; }, [scope]);
-  const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
-  useEffect(() => () => { refreshRef.current = () => undefined; }, []);
+  const lostCopy = useLostDraft<Quote>(userId);
   const duplicateQuote = useCallback(async (qt: Quote) => {
-    if (duplicatingId) return;
+    if (duplicatingId || lostCopy.waiting) return;
     const asOf = visit.current;
     setDuplicatingId(qt.id);
-    try {
-      const result = await runAction<{ data: { id?: string; quote?: { id?: string } } }>({
-        request: () => cloneQuote(qt.id, {}),
-        errorFallback: t('quotes.page.duplicateError'),
-        onUnauthorized: UNAUTHORIZED,
-      });
-      const newId = result?.data?.quote?.id ?? result?.data?.id;
+    lostCopy.clear();
+    const pressedAt = Date.now();
+    const open = (newId: string | undefined) => {
       if (visit.current !== asOf) {
         // The person went elsewhere meanwhile: the draft is there, and they stay where they are.
         showToast({ type: 'success', message: t('quotes.page.create.success') });
@@ -279,12 +321,32 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       // Land in the new draft — the point of duplicating is to edit it now.
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
       else refresh();
+    };
+    try {
+      const result = await runAction<CreatedQuote>({
+        request: () => cloneQuote(qt.id, {}),
+        errorFallback: t('quotes.page.duplicateError'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: createdQuote,
+        onUnauthorized: UNAUTHORIZED,
+      });
+      open(result?.data?.quote?.id ?? result?.data?.id);
     } catch (err) {
+      if (gotNoAnswer(err)) {
+        await lostCopy.look({
+          pressedAt,
+          read: () => readNewestDrafts(qt.orgId),
+          matches: isDraftOf(qt.orgId, qt.title, qt),
+          onMissing: () => refreshRef.current(),
+          onFound: (quote) => open(quote.id),
+        });
+        return;
+      }
       handleActionError(err, t('quotes.page.duplicateError'));
     } finally {
       setDuplicatingId(null);
     }
-  }, [duplicatingId, refresh, t]);
+  }, [duplicatingId, lostCopy, refresh, t]);
 
   // ---- summary strip: the server's totals of the whole book ---------------
   const outForSignature = useMemo(() => amountsByCode(totals?.outForSignature), [totals]);
@@ -414,6 +476,7 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
       </StateRegion>
       )}
 
+      <LostDraftNotice lost={lostCopy} id="quotes-duplicate-lost" />
       <ObjectList<Quote, PagedQuery<QuoteQuery>>
         listId="billing.quotes"
         hashPrefix={hashPrefix}
@@ -438,10 +501,12 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
             type="button"
             onClick={() => void duplicateQuote(quote)}
             disabled={duplicatingId === quote.id}
+            aria-disabled={lostCopy.waiting || undefined}
+            aria-describedby={lostCopy.waiting ? 'quotes-duplicate-lost' : undefined}
             aria-label={t('quotes.page.duplicateAria', { quote: quote.quoteNumber ?? '' })}
             title={t('quotes.page.duplicate')}
             data-testid={`quotes-duplicate-${quote.id}`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:w-11"
+            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:w-11"
           >
             {duplicatingId === quote.id
               ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -586,6 +651,7 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
             </select>
           </label>
 
+          <LostDraftNotice lost={lostNew} id="quotes-create-lost" />
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -598,9 +664,12 @@ export function QuotesPage({ lockedOrgId, lockedOrgName }: QuotesPageProps = {})
             <button
               type="button"
               onClick={() => void submitCreate()}
-              disabled={!newOrgId || creating}
+              disabled={!newOrgId}
+              // Not `disabled`: the keyboard stays on it, and it says why it waits.
+              aria-disabled={creating || lostNew.waiting || undefined}
+              aria-describedby={lostNew.waiting ? 'quotes-create-lost' : undefined}
               data-testid="quotes-create-submit"
-              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
+              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {creating ? t('quotes.page.create.working') : t('quotes.page.create.submit')}
             </button>

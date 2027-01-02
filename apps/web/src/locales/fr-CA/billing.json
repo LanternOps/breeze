@@ -1165,6 +1165,8 @@
       },
       "emptyBlocks": "Aucun contenu pour le moment. Ajoutez un titre, du texte enrichi ou un tableau de prix ci-dessous.",
       "errors": {
+        "termsNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si les conditions ont été enregistrées. Votre texte est toujours là.",
+        "termsNotSaved": "Aucune réponse n'est revenue. La soumission a été relue : les conditions ne sont pas enregistrées. Votre texte est toujours là.",
         "addCatalogItem": "Impossible d'ajouter l'article du catalogue.",
         "addContractSection": "Impossible d'ajouter la section d'entente",
         "addDistributorItem": "Impossible d'ajouter l'article du distributeur.",
@@ -1464,6 +1466,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a eu lieu. L'envoi attend que la soumission ait été relue.",
+      "sendNotSent": "Aucune réponse n'est revenue. La soumission a été relue : elle n'a pas été envoyée et aucun envoi n'est en attente.",
+      "resendNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si cette copie a été envoyée, et la soumission ne l'indique pas. Demandez au client avant d'en envoyer une autre.",
       "cloneDialog": {
         "companyLabel": "Entreprise",
         "confirm": "Créer la copie",
@@ -2013,6 +2018,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Aucune réponse n'est revenue, on ne sait donc pas si le brouillon a été créé. Rien d'autre ne peut être créé tant que la liste n'a pas été relue.",
+      "notThere": "Aucune réponse n'est revenue. La liste a été relue et ne contient aucun nouveau brouillon."
+    },
     "margin": {
       "cost": "Coût",
       "missingCost": "L'estimation du profit est incomplète : {{count}} ligne sans coût.",

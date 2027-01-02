@@ -1185,6 +1185,8 @@
       },
       "emptyBlocks": "Noch kein Inhalt. Fügen Sie unten eine Überschrift, Rich-Text oder eine Preistabelle hinzu.",
       "errors": {
+        "termsNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Bedingungen gespeichert wurden. Ihr Text ist noch da.",
+        "termsNotSaved": "Es kam keine Antwort. Das Angebot wurde erneut gelesen: Die Bedingungen sind nicht gespeichert. Ihr Text ist noch da.",
         "addCatalogItem": "Das Katalogelement konnte nicht hinzugefügt werden.",
         "addContractSection": "Der Vereinbarungsabschnitt konnte nicht hinzugefügt werden",
         "addDistributorItem": "Der Händlerartikel konnte nicht hinzugefügt werden.",
@@ -1464,6 +1466,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gesendet wurde. Das Senden wartet, bis das Angebot erneut gelesen wurde.",
+      "sendNotSent": "Es kam keine Antwort. Das Angebot wurde erneut gelesen: Es wurde nicht gesendet, und es steht kein Versand aus.",
+      "resendNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob diese Kopie gesendet wurde, und das Angebot zeigt es nicht an. Fragen Sie den Kunden, bevor Sie eine weitere senden.",
       "cloneDialog": {
         "companyLabel": "Unternehmen",
         "confirm": "Kopie erstellen",
@@ -2013,6 +2018,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob der Entwurf erstellt wurde. Bis die Liste erneut gelesen wurde, kann nichts weiter erstellt werden.",
+      "notThere": "Es kam keine Antwort. Die Liste wurde erneut gelesen und enthält keinen neuen Entwurf."
+    },
     "margin": {
       "cost": "Kosten",
       "missingCost": "Gewinnschätzung unvollständig – {{count}} Position ohne Kostenangabe.",

@@ -179,10 +179,10 @@ describe('QuoteActions — post-send success copy', () => {
 
     await waitFor(() => expect(runAction).toHaveBeenCalled());
     await waitFor(() =>
-      expect(showToast).toHaveBeenCalledWith({
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
         type: 'success',
         message: 'Sending to Acme Inc. in 30 seconds — you can still undo.',
-      }),
+      })),
     );
   });
 

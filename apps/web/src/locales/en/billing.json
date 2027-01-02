@@ -1185,6 +1185,8 @@
       },
       "emptyBlocks": "No content yet. Add a heading, rich text, or a pricing table below.",
       "errors": {
+        "termsNotKnown": "No answer came back, so it is not known whether the terms were saved. Your text is still here.",
+        "termsNotSaved": "No answer came back. The quote was read again: the terms are not saved. Your text is still here.",
         "addCatalogItem": "Could not add the catalog item.",
         "addContractSection": "Couldn't add the agreement section",
         "addDistributorItem": "Could not add the distributor item.",
@@ -1464,6 +1466,9 @@
       }
     },
     "actions": {
+      "sendNotKnown": "No answer came back, so it is not known whether this was sent. Sending waits until the quote has been read again.",
+      "sendNotSent": "No answer came back. The quote was read again: it was not sent, and no send is waiting.",
+      "resendNotKnown": "No answer came back, so it is not known whether this copy was sent, and the quote does not show it. Ask the customer before you send another one.",
       "cloneDialog": {
         "companyLabel": "Company",
         "confirm": "Create clone",
@@ -2013,6 +2018,10 @@
     }
   },
   "billingUi": {
+    "lostDraft": {
+      "notKnown": "No answer came back, so it is not known whether the draft was created. Nothing more can be created until the list has been read again.",
+      "notThere": "No answer came back. The list was read again, and there is no new draft in it."
+    },
     "margin": {
       "cost": "Cost",
       "missingCost": "Profit estimate is incomplete — {{count}} line missing a cost.",
