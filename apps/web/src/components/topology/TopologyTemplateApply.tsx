@@ -12,6 +12,8 @@ export default function TopologyTemplateApply({ request, canApply, recurringAvai
   const { t } = useTranslation('topology');
   const sites = useOrgStore((state) => state.sites);
   const nameOf = (siteId: string) => sites.find((site) => site.id === siteId)?.name;
+  // A newer server may send a state that has no words here yet: then it is shown as it came.
+  const stateWords = (state: string) => t(/* i18n-dynamic */ `applicationStates.${state}`, { defaultValue: state });
   const unnamed = (siteId: string) => `${t('site')} ${siteId.slice(0, 8)}`;
   const [preview, setPreview] = useState<TopologyTemplatePreview>(), [operation, setOperation] = useState<TopologyTemplateApplication>(), [busy, setBusy] = useState(false), [expired, setExpired] = useState(false);
   const [applyKey, setApplyKey] = useState('');
@@ -66,7 +68,7 @@ export default function TopologyTemplateApply({ request, canApply, recurringAvai
       {previewExpired && <p role="alert">{t('previewExpired')}</p>}
       <button data-testid="topology-template-apply" className="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || previewExpired || !canApply || preview.sites.some((site) => site.errors.length > 0) || !!operation} onClick={() => void apply()}>{t('applyReviewed')}</button>
     </div>}
-    {operation && <div data-testid="topology-template-status" role="status"><p>{operation.state}</p>{operation.sites.map((site) => <p key={site.siteId}>{nameOf(site.siteId) || unnamed(site.siteId)}: {site.state}{site.code ? ` · ${site.code}` : ''}</p>)}</div>}
+    {operation && <div data-testid="topology-template-status" role="status"><p>{stateWords(operation.state)}</p>{operation.sites.map((site) => <p key={site.siteId}>{nameOf(site.siteId) || unnamed(site.siteId)}: {stateWords(site.state)}{site.code ? ` · ${site.code}` : ''}</p>)}</div>}
     <p data-testid="topology-recurring-capability" className="text-sm text-muted-foreground">{recurringAvailable ? t('recurringAvailable') : t('recurringUnavailable')}</p>
     {!recurringAvailable && <button data-testid="topology-enable-recurring" disabled className="rounded border px-3 py-2 opacity-50">{t('enableRecurring')}</button>}
   </div>;

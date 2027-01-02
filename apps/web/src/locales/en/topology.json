@@ -130,6 +130,15 @@
   },
   "previewFailed": "Unable to preview configuration",
   "previewReady": "Configuration preview ready",
+  "applicationStates": {
+    "queued": "Queued",
+    "running": "Running",
+    "completed": "Completed",
+    "partial": "Partly applied",
+    "failed": "Failed",
+    "applied": "Applied",
+    "conflict": "Conflict"
+  },
   "applyFailed": "Unable to apply configuration",
   "applyAccepted": "Configuration application accepted",
   "previewChanges": "Preview changes",

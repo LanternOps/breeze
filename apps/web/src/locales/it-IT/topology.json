@@ -130,6 +130,15 @@
   },
   "previewFailed": "Impossibile visualizzare l'anteprima della configurazione",
   "previewReady": "Anteprima della configurazione pronta",
+  "applicationStates": {
+    "queued": "In coda",
+    "running": "In esecuzione",
+    "completed": "Completato",
+    "partial": "Applicato in parte",
+    "failed": "Non riuscito",
+    "applied": "Applicato",
+    "conflict": "Conflitto"
+  },
   "applyFailed": "Impossibile applicare la configurazione",
   "applyAccepted": "Applicazione della configurazione accettata",
   "previewChanges": "Visualizza anteprima modifiche",

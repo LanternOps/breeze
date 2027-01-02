@@ -130,6 +130,15 @@
   },
   "previewFailed": "No se pudo previsualizar la configuración",
   "previewReady": "Vista previa de configuración lista",
+  "applicationStates": {
+    "queued": "En cola",
+    "running": "En ejecución",
+    "completed": "Completada",
+    "partial": "Aplicada en parte",
+    "failed": "Fallida",
+    "applied": "Aplicada",
+    "conflict": "Conflicto"
+  },
   "applyFailed": "No se pudo aplicar la configuración",
   "applyAccepted": "Aplicación de configuración aceptada",
   "previewChanges": "Previsualizar cambios",
