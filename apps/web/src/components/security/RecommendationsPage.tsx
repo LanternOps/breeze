@@ -103,7 +103,7 @@ const ADDRESS_KEYS = ["page"] as const;
 const PAGE_SIZE = 50;
 const PAGE_SIZES = [PAGE_SIZE] as const;
 const ACTION_DONE = { complete: "completeDone", dismiss: "dismissDone", reopen: "reopenDone" } as const;
-type RecommendationsAnswer = { listKey: string; recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
+type RecommendationsAnswer = { listKey: string; page: number; recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
 export default function RecommendationsPage() {
   usePageHistory();
   const { t } = useTranslation("security");
@@ -171,10 +171,13 @@ export default function RecommendationsPage() {
     if (!Array.isArray(json.data))
       throw new Error("[RecommendationsPage] the answer holds no list");
     if (!signal.aborted) lastSummary.current = { orgId: currentOrgId, summary: json.summary ?? null };
-    return { listKey, recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
+    return { listKey, page, recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
   }, { keepOnFailure: (data) => data.recs.length > 0 });
   // The rows of another page stay until the answer, so that the page keeps its height. Those of another filter or organization do not.
-  const answer = latest.data !== null && (held || latest.data.listKey !== listKey) ? { ...latest, data: null, busy: false } : latest;
+  // Reading the present page once more is no wait for other rows: the list and its pager stay as they are.
+  const answer = latest.data !== null && (held || latest.data.listKey !== listKey)
+    ? { ...latest, data: null, busy: false }
+    : { ...latest, busy: latest.busy && latest.data?.page !== page };
   const { read, totalPages, known } = useListPaging(answer, {
     listKey,
     page,

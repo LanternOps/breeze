@@ -481,6 +481,16 @@ describe('StorageRunway', () => {
         expect(scrollWithinNearest.mock.calls[0]![0]).toBe(next());
       });
 
+      it('also when only a part of it could be seen, or the focus is on what holds it', async () => {
+        const slow = held<Response>();
+        stage((shown) => (shown[0] === 'vol-p2' ? -250 : 750));
+        const { view } = await turnByKey(slow.promise, 30);
+        view.container.tabIndex = -1;
+        view.container.focus();
+        await act(async () => slow.answer(okJson(pageOf(2, 30))));
+        expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+      });
+
       it('moves nothing while the button can be seen', async () => {
         stage(() => 700);
         await turnByKey(Promise.resolve(okJson(pageOf(2, 30))), 30);

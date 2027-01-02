@@ -131,6 +131,27 @@ describe('RecommendationsPage by keyboard', () => {
     expect(list()).toBeNull();
   });
 
+  it('reading the present page once more leaves the pager free and an empty list in its place', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<RecommendationsPage />);
+    await screen.findByText('Recommendation 1');
+    fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+    await user.click(button('Refresh'));
+    await waitFor(() => expect(reads(1)).toBe(2));
+    expect(screen.getByTestId('recommendations-list')).not.toHaveAttribute('aria-busy');
+    expectReady(button('Next page'));
+    unmount();
+
+    fetchWithAuth.mockImplementation(async () => answer({ data: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 1 }, summary: null }));
+    render(<RecommendationsPage />);
+    const nothing = await screen.findByTestId('recommendations-none');
+    fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+    await user.click(button('Refresh'));
+    await waitFor(() => expect(reads(1)).toBe(4));
+    expect(nothing).toBeInTheDocument();
+    expect(screen.queryByTestId('recommendations-loading')).toBeNull();
+  });
+
   it('a page that cannot be read leaves the focus and the way back, and claims no range', async () => {
     fetchWithAuth.mockImplementation(async (url: string) =>
       (!isList(url) ? answer({ data: [] }) : pageAsked(url) === 2 ? answer({}, 500) : pageOf(pageAsked(url))));

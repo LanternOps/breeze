@@ -111,11 +111,12 @@ export function parseStorageRunwayResponse(json: unknown): StorageRunwayResponse
   return json as unknown as StorageRunwayResponse;
 }
 
-/** Whether `el` is inside what its page shows at this moment. */
-function isInView(el: HTMLElement): boolean {
+/** Whether `el` is inside what its page shows at this moment: all of it, or any `part`. */
+function isInView(el: HTMLElement, part = false): boolean {
   const { top, bottom } = el.getBoundingClientRect();
   const main = el.closest('main')?.getBoundingClientRect();
-  return top >= (main?.top ?? 0) && bottom <= (main?.bottom ?? window.innerHeight);
+  const [from, to] = [main?.top ?? 0, main?.bottom ?? window.innerHeight];
+  return part ? bottom > from && top < to : top >= from && bottom <= to;
 }
 
 // --- Component -----------------------------------------------------------
@@ -170,7 +171,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
         return;
       }
       // Whoever scrolled away from it meanwhile stays there.
-      bringBackRef.current = pressedRef.current && isInView(pressedRef.current) ? pressedRef.current : null;
+      bringBackRef.current = pressedRef.current && isInView(pressedRef.current, true) ? pressedRef.current : null;
       pressedRef.current = null;
       setShown({ response: parsed, within: windowDays, scope });
       setFailure(null);
@@ -199,9 +200,9 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     const button = bringBackRef.current;
     bringBackRef.current = null;
     if (!button?.isConnected || isInView(button)) return;
-    // Not for who went on to another control.
+    // Not for who went on to another control. A click in Safari focuses what holds the button, not the button.
     const active = document.activeElement;
-    if (!active || active === document.body || active === button) scrollWithinNearest(button);
+    if (!active || active.contains(button)) scrollWithinNearest(button);
   }, [shown]);
 
   const chooseWindow = (option: RunwayWindow) => show({ within: option, page: 1 });
