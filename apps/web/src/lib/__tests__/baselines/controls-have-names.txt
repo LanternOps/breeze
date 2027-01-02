@@ -51,7 +51,6 @@ components/devices/CustomFieldValueImportStep.tsx CustomFieldValueImportStep fie
 components/devices/DeviceFilters.tsx DeviceFilters control 5
 components/devices/DeviceFilters.tsx DeviceFilters field 2
 components/devices/DeviceGroupFormDialog.tsx DeviceGroupFormDialog field 2
-components/devices/DeviceLogsTab.tsx DeviceLogsTab field 2
 components/devices/DeviceMetricsChart.tsx DeviceMetricsChart field 2
 components/devices/DeviceSoftwareInventory.tsx DeviceSoftwareInventory control 2
 components/devices/FilterValueEditor.tsx FilterValueEditor field 1
