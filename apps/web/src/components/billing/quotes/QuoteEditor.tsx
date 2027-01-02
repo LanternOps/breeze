@@ -619,7 +619,6 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
       flashTermsSaved();
     }
     // Only a new read of the quote answers this, not a keystroke.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quote]);
 
   // Blank → null, not '': the resolver uses `??`, so an empty string would WIN
