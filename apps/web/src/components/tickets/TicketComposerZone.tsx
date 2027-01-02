@@ -128,7 +128,8 @@ function ResolveForm({ ticket, note, noteRef, onCancel, onSubmit, onShowAlert }:
           type="button"
           onClick={onSubmit}
           disabled={!value.trim()}
-          className="rounded-md bg-success px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+          // The ink as the fill: on `bg-success` no label reaches 4.5:1 in the light mode.
+          className="rounded-md bg-success-ink px-3 py-1.5 text-sm font-medium text-success-foreground disabled:opacity-50"
           data-testid="ticket-workbench-resolve-submit"
         >
           {t('ticketWorkbench.resolve.submit')}
