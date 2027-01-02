@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { GroupExecutionVerdict } from '@breeze/shared';
 
+import { configFeatureLabel } from '../configurationPolicies/configPolicyLabels';
 import { GroupExecutionNotice, admissionChangesPolicy } from './GroupExecutionNotice';
 import { parseListHash } from '../shared/list/useListHashState';
 const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
@@ -175,6 +176,31 @@ describe('GroupExecutionNotice', () => {
     it('says both when the policy mixes the two, then the proposals', () => {
       render(<GroupExecutionNotice context="policy" verdict={withFeatures(3, 2, ['software_policy', 'peripheral_control'])} />);
       expect(text()).toBe('Scripts and automations from this policy run on 3 admitted devices. Peripheral Control from this policy applies in full once a device is admitted. Until then it applies only to the device classes where it is stricter. 2 proposals are not admitted. Review.');
+    });
+
+    const STRICTER = 'Through this group, Remote Access can only make a device stricter: each setting applies only where it is stricter than what the device otherwise gets.';
+    const HELPER = 'Through this group, the Helper applies only its permission level, and only where it is lower than what the device otherwise gets.';
+
+    it.each([
+      ['remote_access', STRICTER],
+      ['containment', STRICTER.replace('Remote Access', configFeatureLabel('containment'))],
+      ['helper', HELPER],
+    ])('says of a policy with %s only that it restricts, and not that something runs', (type, sentence) => {
+      render(<GroupExecutionNotice context="policy" verdict={withFeatures(3, 2, [type])} />);
+      expect(text()).toBe(`${sentence} 2 proposals are not admitted. Review.`);
+    });
+
+    it('says what runs and what only restricts when the policy has both', () => {
+      render(<GroupExecutionNotice context="policy" verdict={withFeatures(3, 0, ['automation', 'remote_access', 'helper'])} />);
+      expect(text()).toBe(`Scripts and automations from this policy run on 3 admitted devices. ${STRICTER} ${HELPER}`);
+    });
+
+    it('leaves the number out when the assignment narrows the group by a filter', () => {
+      const view = render(<GroupExecutionNotice filtered verdict={admissions(5, 0)} />);
+      expect(text()).toBe("Runs on the admitted devices that match the assignment's filters.");
+      view.unmount();
+      render(<GroupExecutionNotice filtered verdict={admissions(0, 4)} />);
+      expect(text()).toBe('Runs on 0 devices until members are admitted. Review.');
     });
 
     it('shows nothing for a policy of purely protective features', () => {

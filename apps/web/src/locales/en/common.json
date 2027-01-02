@@ -728,6 +728,7 @@
         "runsOn_one": "Runs on {{count}} admitted device.",
         "runsOn_other": "Runs on {{count}} admitted devices.",
         "runsOnNone": "Runs on 0 devices until members are admitted.",
+        "runsOnFiltered": "Runs on the admitted devices that match the assignment's filters.",
         "policyRunsOn_one": "Scripts and automations from this policy run on {{count}} admitted device.",
         "policyRunsOn_other": "Scripts and automations from this policy run on {{count}} admitted devices.",
         "policyRunsOnNone": "Scripts and automations from this policy run on 0 devices until members are admitted.",

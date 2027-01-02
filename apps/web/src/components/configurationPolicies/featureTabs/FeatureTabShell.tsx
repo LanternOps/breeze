@@ -24,6 +24,9 @@ export const POLICY_FEATURE_MATURITY: Partial<Record<FeatureType, FeatureKey>> =
   wake_on_lan: "wol_policy",
 };
 
+/** `filtered`: an assignment of the group also has a role or operating system filter. */
+type ExecutionGroup = { id: string; name: string; filtered?: boolean };
+
 /**
  * What the policy page knows about the open feature and the device groups that
  * do not run on all their members. Without a provider the shell words every
@@ -35,12 +38,12 @@ export type FeatureExecution = {
   /** Every feature the policy carries, its own and its parent's. */
   featureTypesOn: readonly FeatureType[];
   /** The reach answer's `execution`; absent when every group runs on its members, or when that is not known. */
-  execution?: { direct: number; throughChildren: number; groups: ReadonlyArray<{ id: string; name: string }> };
+  execution?: { direct: number; throughChildren: number; groups: ReadonlyArray<ExecutionGroup> };
 };
 
 export const FeatureExecutionContext = createContext<FeatureExecution | null>(null);
 
-type ExecutionNotice = { group: { id: string; name: string }; verdict: GroupExecutionVerdict; context: "execution" | "policy" };
+type ExecutionNotice = { group: ExecutionGroup; verdict: GroupExecutionVerdict; context: "execution" | "policy" };
 
 const NO_GROUPS: NonNullable<FeatureExecution["execution"]>["groups"] = [];
 
@@ -437,7 +440,7 @@ export default function FeatureTabShell({
         {executionNotices.length > 0 && (
           <div id={executionNoticeId} data-testid="feature-tab-execution" className="mt-6 space-y-1">
             {executionNotices.map(({ group, verdict, context }) => (
-              <GroupExecutionNotice key={group.id} context={context} groupName={group.name} verdict={verdict} />
+              <GroupExecutionNotice key={group.id} context={context} groupName={group.name} verdict={verdict} filtered={group.filtered} />
             ))}
           </div>
         )}

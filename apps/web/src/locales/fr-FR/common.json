@@ -728,6 +728,7 @@
         "runsOn_one": "S'exécute sur {{count}} appareil admis.",
         "runsOn_other": "S'exécute sur {{count}} appareils admis.",
         "runsOnNone": "S'exécute sur 0 appareil tant que des membres ne sont pas admis.",
+        "runsOnFiltered": "S'exécute sur les appareils admis qui correspondent aux filtres de l'affectation.",
         "policyRunsOn_one": "Les scripts et automatisations de cette stratégie s'exécutent sur {{count}} appareil admis.",
         "policyRunsOn_other": "Les scripts et automatisations de cette stratégie s'exécutent sur {{count}} appareils admis.",
         "policyRunsOnNone": "Les scripts et automatisations de cette stratégie s'exécutent sur 0 appareil tant que des membres ne sont pas admis.",

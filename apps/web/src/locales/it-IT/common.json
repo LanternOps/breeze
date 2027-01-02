@@ -728,6 +728,7 @@
         "runsOn_one": "Viene eseguito su {{count}} dispositivo ammesso.",
         "runsOn_other": "Viene eseguito su {{count}} dispositivi ammessi.",
         "runsOnNone": "Viene eseguito su 0 dispositivi finché non vengono ammessi dei membri.",
+        "runsOnFiltered": "Viene eseguito sui dispositivi ammessi che corrispondono ai filtri dell'assegnazione.",
         "policyRunsOn_one": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivo ammesso.",
         "policyRunsOn_other": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivi ammessi.",
         "policyRunsOnNone": "Gli script e le automazioni di questa policy vengono eseguiti su 0 dispositivi finché non vengono ammessi dei membri.",
