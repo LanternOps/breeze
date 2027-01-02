@@ -121,6 +121,11 @@ describe('the two views in the hash', () => {
 });
 
 describe('hashAcrossOrgSwitch', () => {
+  it('takes the page of each rule list beside the Monitors list out too, and keeps its search and size', () => {
+    expect(hashAcrossOrgSwitch('#builtin.q=cpu&builtin.page=3&builtin.size=25')).toBe('#builtin.q=cpu&builtin.size=25');
+    expect(hashAcrossOrgSwitch('#needs-conversion&legacy.q=disk&legacy.page=2')).toBe('#needs-conversion&legacy.q=disk');
+  });
+
   const high = where('severity', 'equals', 'high');
   const partner = where('owner', 'equals', 'partner');
   const orgA = where('owner', 'in', ['partner', ORG_A]);

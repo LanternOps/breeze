@@ -6,10 +6,15 @@ const viewer = vi.hoisted(() => ({ user: { id: 'viewer', name: 'Sam Reed', permi
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
-  useAuthStore: (select: (s: typeof viewer) => unknown) => select(viewer),
+  useAuthStore: Object.assign((select: (s: typeof viewer) => unknown) => select(viewer), { getState: () => viewer, subscribe: () => () => {} }),
 }));
-vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: null }) }));
+vi.mock('../../stores/orgStore', () => {
+  const state = { currentOrgId: null, organizations: [] as unknown[] };
+  return { useOrgStore: Object.assign((select?: (s: typeof state) => unknown) => (select ? select(state) : state), { getState: () => state, subscribe: () => () => {} }) };
+});
 vi.mock('../shared/OrgRequiredState', () => ({ OrgRequiredState: ({ testId }: { testId: string }) => <div data-testid={testId} /> }));
+// Each session is also a card for a phone: aiUsageSessions.shared.test.tsx.
+vi.mock('../shared/list/ListCards', () => ({ ListCards: () => null }));
 vi.mock('./aiModels/AiUsageBreakdown', () => ({ default: () => null }));
 
 import AiUsagePage from './AiUsagePage';
@@ -53,7 +58,7 @@ describe('AiUsagePage says what was read', () => {
     render(<AiUsagePage />);
     expect(await screen.findByText('First')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox'));
-    expect(await screen.findByTestId('ai-usage-sessions-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('ai-usage-sessions-state-error')).toBeInTheDocument();
     expect(screen.queryByText('First')).not.toBeInTheDocument();
     expect(screen.queryByText(/no .*ai sessions/i)).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText('$5.00')).toHaveLength(2));

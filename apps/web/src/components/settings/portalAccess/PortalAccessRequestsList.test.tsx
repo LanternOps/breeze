@@ -9,6 +9,11 @@ vi.mock('@/lib/permissions', () => ({
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const showToastMock = vi.fn();
+// The phone cards draw every request a second time (`PortalAccessRequestsList.cards.test.tsx`); here the table is enough.
+vi.mock('../../shared/ResponsiveTable', async (original) => ({
+  ...(await original<typeof import('../../shared/ResponsiveTable')>()),
+  ResponsiveTable: ({ table }: { table: unknown }) => table,
+}));
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToastMock(...a) }));
 
 import { navigateTo } from '@/lib/navigation';

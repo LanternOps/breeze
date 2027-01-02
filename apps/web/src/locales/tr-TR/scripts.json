@@ -252,12 +252,14 @@
     },
     "title": "İşler",
     "summary": "{{total}} işten {{shown}} tanesi",
+    "object": "iş",
+    "sortCut": "İşlerin yalnızca bir kısmı okunduğu için sıralanamazlar.",
     "searchPlaceholder": "İş ara...",
     "filters": {
       "allTriggers": "Tüm Tetikleyiciler",
-      "allStatus": "Tüm Durumlar",
       "triggerLabel": "Tetikleyici",
-      "statusLabel": "Durum"
+      "statusLabel": "Durum",
+      "notHere": "Bu liste aynı anda yalnızca bir duruma göre filtrelenebilir."
     },
     "trigger": {
       "schedule": "Program",
@@ -269,7 +271,7 @@
       "trigger": "Tetikleyici",
       "lastRun": "Son Çalıştırma"
     },
-    "empty": "İş bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
+    "empty": "Burada henüz iş yok.",
     "read": {
       "reading": "İşler okunuyor: şu ana kadar {{read}} / {{total}}.",
       "limit": "{{total}} işten en son değiştirilen {{read}} tanesi. Arama, sekmeler ve filtreler yalnızca bunlara bakar.",
@@ -282,21 +284,16 @@
       "emptyPart": "Okunan {{read}} işte eşleşme yok. Diğerlerinde olabilir."
     },
     "partnerWideTitle": "İş ortağı genelinde iş: her kuruluş için geçerlidir",
+    "partnerWideLocked": "Bu iş her kuruluş için geçerlidir. Yalnızca hepsine erişimi olan bir kişi onu değiştirebilir veya çalıştırabilir.",
     "allOrgs": "İş ortağı çapında",
     "managedByAgent": "Yapay zeka aracısı tarafından yönetiliyor",
     "managedByAgentHint": "Bu iş, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın.",
+    "runDisabled": "Bu iş devre dışı. Çalıştırmak için etkinleştirin.",
     "never": "Hiçbir zaman",
     "actions": {
-      "runNow": "Şimdi çalıştır",
       "runHistory": "Çalıştırma Geçmişi",
       "runNowNamed": "“{{name}}” işini şimdi çalıştır",
-      "editNamed": "“{{name}}” işini düzenle",
-      "moreNamed": "“{{name}}” için diğer eylemler",
       "enabledNamed": "“{{name}}” etkin"
-    },
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
     },
     "movedToFlows": "{{formatted}} tane daha Akışlar’a taşındı",
     "movedToFlows_one": "{{formatted}} tane daha Akışlar’a taşındı",
@@ -525,7 +522,6 @@
       "runAgain": "Tekrar çalıştır"
     },
     "title": "Yürütme Ayrıntıları",
-    "partial": "Bu yürütmenin bazı ayrıntıları yüklenemedi.",
     "statusDescription": {
       "running": "Komut dosyası şu anda yürütülüyor...",
       "completed": "Komut dosyası başarıyla tamamlandı",

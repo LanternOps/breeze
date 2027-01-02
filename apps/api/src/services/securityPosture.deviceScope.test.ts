@@ -11,22 +11,23 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 const captured: { wheres: unknown[]; limit?: number } = { wheres: [] };
 
 vi.mock('../db', () => {
-  const rankedBuilder = {
-    from: () => rankedBuilder,
+  const builder = {
+    from: () => builder,
     where: (w: unknown) => {
       captured.wheres.push(w);
-      return rankedBuilder;
+      return builder;
     },
-    as: (name: string) => ({ _: { alias: name }, ...rankedBuilder }),
-    innerJoin: () => rankedBuilder,
-    orderBy: () => rankedBuilder,
+    as: (name: string) => ({ _: { alias: name }, ...builder }),
+    innerJoinLateral: () => builder,
+    orderBy: () => builder,
     limit: (n: number) => {
       captured.limit = n;
-      return Promise.resolve([]);
+      return builder;
     },
+    then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve([]).then(resolve),
   };
   return {
-    db: { select: vi.fn(() => rankedBuilder) },
+    db: { select: vi.fn(() => builder) },
     runOutsideDbContext: vi.fn((fn: any) => fn()),
     withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
     withDbAccessContext: vi.fn(async (_c: unknown, fn: () => Promise<unknown>) => fn()),
@@ -47,8 +48,9 @@ beforeEach(() => {
 describe('listLatestSecurityPosture — deviceIds filter', () => {
   it('binds the allowed device ids into the snapshot query', async () => {
     await listLatestSecurityPosture({ orgIds: ['org-1'], deviceIds: ['dev-1'], limit: 50 });
-    const { sql, params } = dialect.sqlToQuery(captured.wheres[0] as never);
-    expect(sql).toContain('"security_posture_snapshots"."device_id" in ($2)');
+    // The last where is the page query; the first one only finds a device's newest row.
+    const { sql, params } = dialect.sqlToQuery(captured.wheres.at(-1) as never);
+    expect(sql).toContain('"devices"."id" in ($2)');
     expect(params).toEqual(['org-1', 'dev-1']);
     // ...and the page limit is applied to the ALREADY-narrowed set.
     expect(captured.limit).toBe(50);
@@ -56,8 +58,9 @@ describe('listLatestSecurityPosture — deviceIds filter', () => {
 
   it('adds no device predicate for an unrestricted caller', async () => {
     await listLatestSecurityPosture({ orgIds: ['org-1'], limit: 50 });
-    const { sql } = dialect.sqlToQuery(captured.wheres[0] as never);
-    expect(sql).not.toContain('device_id');
+    const { sql, params } = dialect.sqlToQuery(captured.wheres.at(-1) as never);
+    expect(sql).toBe('"devices"."org_id" in ($1)');
+    expect(params).toEqual(['org-1']);
   });
 
   it('returns nothing, without querying, for an empty allowlist', async () => {

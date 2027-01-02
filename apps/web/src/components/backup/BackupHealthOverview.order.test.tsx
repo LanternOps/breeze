@@ -157,6 +157,16 @@ describe('Backup health: the server sorts the list', () => {
     await waitFor(() => expect(names()[0]).toBe('PC-450'));
   });
 
+  it('starts at page one also when that happens while a link to a later page is being read', async () => {
+    window.history.replaceState(null, '', '/backup#health.page=5');
+    fetchMock.mockImplementationOnce(sorting());
+    fetchMock.mockResolvedValueOnce(res({ error: 'The cursor belongs to another order', code: 'cursor_order_mismatch' }, 400));
+    render(<BackupHealthOverview orgId="org-1" />);
+    await waitFor(() => expect(names()[0]).toBe('PC-001'));
+    expect(reads()).toHaveLength(3);
+    expect(hash()).not.toContain('health.page');
+  });
+
   it('starts again at page one when the server refuses the cursor as one of another order', async () => {
     window.history.replaceState(null, '', '/backup#health.page=4&health.size=50');
     render(<BackupHealthOverview orgId="org-1" />);
