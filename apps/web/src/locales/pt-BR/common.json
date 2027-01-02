@@ -3785,6 +3785,9 @@
     "failed": "Não foi possível carregar os dispositivos",
     "label": "Dispositivo"
   },
+  "openAfterRead": {
+    "readFirst": "A alteração foi salva, mas depois não foi possível ler os dados novamente; por isso, o item não é aberto com os valores antigos. Escolha primeiro \"Tentar novamente\" e depois abra-o de novo."
+  },
   "loadErrors": {
     "unexpected": "Ocorreu um erro inesperado. Tente novamente.",
     "network": "Erro de rede — verifique sua conexão e tente novamente.",

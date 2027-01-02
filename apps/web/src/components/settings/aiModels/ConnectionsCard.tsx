@@ -73,18 +73,22 @@ export default function ConnectionsCard({
   snapshot,
   onChanged,
   onPoll,
+  opening,
 }: {
   snapshot: AiModelsSnapshotDto;
   /** Reads the snapshot again. `false`: it failed, which the page says. */
   onChanged: () => void | Promise<void | boolean>;
   /** Quiet re-read used while a queued job is pending (never replaces the tab with an error). Defaults to onChanged. */
   onPoll?: () => void | Promise<void>;
+  /** What the tab's Retry goes through as well, so that a saved row waits for it. Its own without one. */
+  opening?: ReturnType<typeof useOpenAfterRead>;
 }) {
   const { t } = useTranslation('settings');
-  const readAgain = async () => { await onChanged(); };
+  const own = useOpenAfterRead();
+  const { savedThenRead, openAfterRead } = opening ?? own;
+  const readAgain = () => savedThenRead(null, onChanged());
   const pollForJob = useJobPoll(jobFingerprint(snapshot), onPoll ?? readAgain);
   const [drawer, setDrawer] = useState<DrawerState>({ mode: 'closed' });
-  const { savedThenRead, openAfterRead } = useOpenAfterRead();
   const [chooserOpen, setChooserOpen] = useState(false);
   const modelCount = (id: string | null) => snapshot.offerings.filter((o) => o.connectionId === id).length;
   const editing = drawer.mode === 'edit' ? snapshot.connections.find((c) => c.id === drawer.id) ?? null : null;

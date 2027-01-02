@@ -3785,6 +3785,9 @@
     "failed": "Geräte konnten nicht geladen werden",
     "label": "Gerät"
   },
+  "openAfterRead": {
+    "readFirst": "Die Änderung wurde gespeichert, konnte danach aber nicht neu gelesen werden. Deshalb wird der Eintrag nicht mit den alten Werten geöffnet. Wählen Sie zuerst „Erneut versuchen“ und öffnen Sie ihn dann noch einmal."
+  },
   "loadErrors": {
     "unexpected": "Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es erneut.",
     "network": "Netzwerkfehler – prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",

@@ -3785,6 +3785,9 @@
     "failed": "Impossibile caricare i dispositivi",
     "label": "Dispositivo"
   },
+  "openAfterRead": {
+    "readFirst": "La modifica è stata salvata, ma poi non è stato possibile rileggere i dati, quindi l'elemento non si apre con i valori precedenti. Scegli prima \"Riprova\", poi aprilo di nuovo."
+  },
   "loadErrors": {
     "unexpected": "Si è verificato un errore imprevisto. Riprova.",
     "network": "Errore di rete: controlla la connessione e riprova.",
