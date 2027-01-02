@@ -100,8 +100,11 @@ export function StaticGroupMembers({
   const lastRead = useRef<ReadonlyMap<string, GroupMember>>(new Map());
   const memberOf = (id: string) => lastRead.current.get(id) ?? known.get(id);
   const incomplete = deviceIds.slice(0, wanted).filter(memberOf).length < wanted;
-  // The ids are part of the key: a group whose members changed is read again.
-  const read = useRead(knownSettled && incomplete ? `${groupId}:${deviceIds.join(",")}` : null, async (_key, signal) => {
+  // The ids are part of the key: a group whose members changed is read again. An answer for these ids stays in
+  // force, also when every device that is shown is known by then: who it leaves out is no member.
+  const key = `${groupId}:${deviceIds.join(",")}`;
+  const answeredKey = useRef<string | null>(null);
+  const read = useRead(knownSettled && (incomplete || answeredKey.current === key) ? key : null, async (_key, signal) => {
     const members = await readMembers(groupId, signal);
     return new Map(members.map((member) => [member.id, member]));
   },
@@ -109,16 +112,20 @@ export function StaticGroupMembers({
     { timeoutMs: 60_000 });
   const answer = read.data;
   useEffect(() => {
-    if (answer) lastRead.current = answer;
-  }, [answer]);
+    if (!answer) return;
+    lastRead.current = answer;
+    answeredKey.current = key;
+  }, [answer, key]);
 
-  // In the order of the group, so that a later answer moves nothing. An answer for these ids decides who is a member.
+  // In the order of the group, and before an answer only from the places that are shown: a later one takes nobody
+  // away who is a member. An answer for these ids decides who is a member.
   const ids = answer && new Set(deviceIds);
   const inOrder = answer && ids
     ? [...deviceIds.flatMap((id) => answer.get(id) ?? []), ...[...answer.values()].filter(({ id }) => !ids.has(id))]
-    : deviceIds.flatMap((id) => memberOf(id) ?? []);
+    : deviceIds.slice(0, wanted).flatMap((id) => memberOf(id) ?? []);
   const members = inOrder.slice(0, wanted);
-  const rest = total - limit;
+  // The group's number also counts devices this person may not see; the answer holds all that can be shown.
+  const rest = (answer ? inOrder.length : total) - limit;
   const counts = { shown: formatNumber(members.length), count: total, formatted: formatNumber(total) };
 
   // The button goes with the last members, and while the next ones are read: the focus goes on to the first of
@@ -132,6 +139,15 @@ export function StaticGroupMembers({
     const active = document.activeElement;
     if (!active || active === document.body || active === moreRef.current) link.focus();
   }, [members.length]);
+  // Nothing came: the way on is to try again.
+  const failed = Boolean(read.error);
+  useEffect(() => {
+    if (!failed || focusFrom.current === null) return;
+    focusFrom.current = null;
+    if (!document.activeElement || document.activeElement === document.body) {
+      document.querySelector<HTMLElement>(`[data-testid="group-members-${groupId}-error"] button`)?.focus();
+    }
+  }, [failed, groupId]);
 
   if (total === 0) {
     return <p className="mt-3 text-xs text-muted-foreground">{t("deviceGroupsPage.dropDevicesHereOrAssignThem")}</p>;
@@ -143,7 +159,7 @@ export function StaticGroupMembers({
           type="button"
           data-testid={`group-members-toggle-${groupId}`}
           aria-expanded={open}
-          aria-controls={listId}
+          aria-controls={members.length > 0 ? listId : undefined}
           onClick={() => {
             focusFrom.current = null;
             setOpen(!open);

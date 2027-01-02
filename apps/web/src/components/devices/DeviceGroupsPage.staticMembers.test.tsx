@@ -283,6 +283,55 @@ describe('a large group', () => {
     expect(toggle()).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('an answer takes no device away that was shown before it', async () => {
+    let answer = (_: Response) => {};
+    // The page knows every second device, as its own read holds only the first ones of all customers.
+    serve = (url) => url === '/devices' ? json({ data: [LISTED[0], ...LARGE.filter((_, i) => i % 2 === 0)] })
+      : url === '/device-groups/g1/devices' ? new Promise<Response>((resolve) => { answer = resolve; }) : undefined;
+    render(<DeviceGroupsPage />);
+    await (await card('g2')).findByRole('link', { name: 'Front desk' });
+    fireEvent.click(toggle());
+    const before = screen.getAllByTestId(/^group-member-g1-m\d+$/).map((el) => el.dataset.testid);
+    expect(before).toHaveLength(25);
+    await waitFor(() => expect(memberReads()).toBe(1));
+    answer(await json(members(LARGE)));
+    await waitFor(() => expect(shown()).toBe(50));
+    for (const id of before) expect(screen.getByTestId(id!)).toBeInTheDocument();
+  });
+
+  it('a device that the answer leaves out stays out, and the button counts what the person may see', async () => {
+    const seen = LARGE.slice(1, 71); // not m0, which the page's own read still has
+    serve = (url) => url === '/devices' ? json({ data: [LISTED[0], LARGE[0]] })
+      : url === '/device-groups/g1/devices' ? json(members(seen)) : undefined;
+    render(<DeviceGroupsPage />);
+    await (await card('g2')).findByRole('link', { name: 'Front desk' });
+    fireEvent.click(toggle());
+    await screen.findByTestId('group-member-g1-m1');
+    const more = screen.getByRole('button', { name: 'Show 20 more' });
+    fireEvent.click(more);
+    expect(shown()).toBe(70);
+    expect(screen.queryByTestId('group-member-g1-m0')).not.toBeInTheDocument();
+    fireEvent.click(toggle());
+    fireEvent.click(toggle());
+    expect(shown()).toBe(50);
+    expect(screen.queryByTestId('group-member-g1-m0')).not.toBeInTheDocument();
+    expect(memberReads()).toBe(1);
+  });
+
+  it('the focus goes to Retry when the next devices could not be read', async () => {
+    serve = (url) => url === '/devices' ? json({ data: [LISTED[0], ...LARGE.slice(0, 50)] })
+      : url === '/device-groups/g1/devices' ? json({ error: 'Database is busy' }, 500) : undefined;
+    render(<DeviceGroupsPage />);
+    await (await card('g2')).findByRole('link', { name: 'Front desk' });
+    fireEvent.click(toggle());
+    const more = screen.getByRole('button', { name: 'Show 50 more' });
+    more.focus();
+    fireEvent.click(more);
+    const error = await screen.findByTestId('group-members-g1-error');
+    await waitFor(() => expect(within(error).getByRole('button')).toHaveFocus());
+    expect(shown()).toBe(50);
+  });
+
   it('keeps the members on screen beside the error when a new read of them fails', async () => {
     let later = false;
     serve = (url, init) => {
