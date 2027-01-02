@@ -38,7 +38,8 @@ import TicketBulkBar, { MAX_BULK_TICKETS } from './TicketBulkBar';
 import { TicketFocusStrip, TicketNextOffer } from './TicketFocusStrip';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
-import { usePermissions } from '../../lib/permissions';
+import { hasPermission, usePermissions } from '../../lib/permissions';
+import { useReadRights } from '../dashboard/useReadRights';
 import { useQueueKeyboard } from './useQueueKeyboard';
 import { formatRelative, NEUTRAL_CHIP_TEXT, slaState, ticketDisplayNumber, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
 import { useTicketSessionStore } from '../../stores/ticketSessionStore';
@@ -66,6 +67,7 @@ import SiteScopeChip from '../shared/SiteScopeChip';
 
 const stripHash = (hash: string): string => hash.replace(/^#/, '');
 
+const TICKET_READS = ['tickets'] as const;
 // `#site=<id>` (#14528): the queue lists only tickets on that site's devices.
 // The site resolves, and the header switches to its organization, before the
 // queue reads anything (spec 2026-12-19 §4.4).
@@ -160,6 +162,16 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const mayWrite = can('tickets', 'write');
   // As GET /tickets/stats asks; false until the permissions are known.
   const mayReadTickets = can('tickets', 'read');
+  // The list and what serves it are asked for only with the right to read tickets, for the server
+  // refuses them without it. While no permissions are known the server decides. From the store: the
+  // first render of a hydrating page has no user yet. One that is missing may have been given since
+  // the sign-in, so the account is read first.
+  const ticketRights = useReadRights(TICKET_READS);
+  const stored = permissions ?? useAuthStore.getState().user?.permissions;
+  const ticketsRead = stored === undefined || hasPermission(stored, 'tickets', 'read') || ticketRights.enabled('tickets')
+    ? 'ask' : ticketRights.asking ? 'wait' : 'refused';
+  // The mail queue has a right of its own.
+  const mailRead = hasPermission(stored, 'tickets', 'email_review') ? 'ask' : ticketsRead;
   const session = useJwtClaims();
   // The Email tab is there for partner scope (TicketingSettingsTabs), and its route asks for all organizations.
   const allOrganizations = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
@@ -201,7 +213,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const { queueHash, focusKey, tab, tabReady, setTab, searchText, writeHash, actionTaken, setTicketTab, closeTicket, backToBoard, bar } = useTicketQueueHash({
     routeTicketId,
     access: {
-      review: orgScope ? false : reviewOffered ? reviewAvailable && true : siteStatus === 'reading' ? null : false,
+      review: orgScope || mailRead === 'refused' ? false : reviewOffered ? reviewAvailable && true : siteStatus === 'reading' ? null : false,
       // Not known: the server decides, and a refusal is shown.
       archived: permissions ? canManage : true,
     },
@@ -261,7 +273,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Filter options load once reads are allowed (under a site, once the header
   // shows its organization); failures degrade per-select (not critical path).
   useEffect(() => {
-    if (siteHeld) return;
+    if (siteHeld || ticketsRead !== 'ask') return;
     let cancelled = false;
     const readJson = async (res: Response): Promise<unknown> => (res.ok ? res.json() : null);
     void (async () => {
@@ -281,16 +293,16 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       }
     })();
     return () => { cancelled = true; };
-  }, [siteHeld]);
+  }, [siteHeld, ticketsRead]);
 
   // The /tickets query for the current tab + filters, without the page; null on the
   // review tab, which isn't a ticket query (InboundReviewQueue loads its own data).
   // null too while the filter is held: the bar says why, and no list is read without it.
   const viewQuery = useMemo(
-    () => (tab === 'review' || !tabReady || siteHeld || filterHeld
+    () => (tab === 'review' || !tabReady || siteHeld || filterHeld || ticketsRead !== 'ask'
       ? null
       : ticketListQuery({ tab, filter, search, sort, showMerged, siteId: siteFilter })),
-    [tab, tabReady, siteHeld, filterHeld, filter, search, sort, showMerged, siteFilter],
+    [tab, tabReady, siteHeld, filterHeld, ticketsRead, filter, search, sort, showMerged, siteFilter],
   );
   const ticketQuery = viewQuery === null ? null : `${viewQuery}&page=${page}&limit=${pageSize}`;
   // The query the rows in `tickets` were fetched for (null until the first load).
@@ -324,6 +336,16 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         // Loading, not empty: the release paints the list's loading state first.
         // A held filter waits for the person, not for an answer.
         setLoading(siteHeld);
+        return;
+      }
+      if (ticketsRead !== 'ask' && tab !== 'review') {
+        fetchSeq.current += 1;
+        readDuringFetch.current = null;
+        setTickets([]);
+        setTotal(null);
+        setLoadedQuery(null);
+        setError(ticketsRead === 'refused' ? { kind: 'forbidden', retryable: false, title: stableT('ticketsPage.loadFailed') } : undefined);
+        setLoading(ticketsRead === 'wait');
         return;
       }
       setLoading(tab !== 'review' && !tabReady);
@@ -370,7 +392,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         setLoading(false);
       }
     }
-  }, [ticketQuery, stableT, tab, tabReady, siteHeld, filterHeld]);
+  }, [ticketQuery, stableT, tab, tabReady, siteHeld, filterHeld, ticketsRead]);
 
   const fetchStats = useCallback(async () => {
     // The counts are the organization's: never read before the site resolves,
@@ -506,13 +528,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   useEffect(() => {
     // /ticket-config is partner-only on the API: an organization-scope token
     // keeps the null/core-status fallback without a guaranteed 403 (#13578).
-    if (orgScope) return;
+    if (orgScope || ticketsRead !== 'ask') return;
     let cancelled = false;
     void fetchTicketConfig().then((c) => {
       if (!cancelled && c) setConfig(c);
     });
     return () => { cancelled = true; };
-  }, [orgScope]);
+  }, [orgScope, ticketsRead]);
 
   // Probe the inbound review queue once: a 200 means the caller is an admin who
   // can act on it, so we reveal the tab + seed its badge count. A 403 (non-admin
@@ -523,7 +545,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     // never sees the tab, so do not probe it (#13578). Under a site (#14528)
     // the queue is the site's devices' tickets, which the inbound review queue
     // is not, so it is neither probed nor offered there.
-    if (orgScope || !reviewOffered) return;
+    if (orgScope || !reviewOffered || mailRead !== 'ask') return;
     try {
       const res = await fetchWithAuth('/ticket-config/email-inbound?page=1&limit=1');
       setReviewAvailable(res.ok || (![401, 403, 404].includes(res.status) && 'unknown'));
@@ -534,7 +556,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       // Network error — leave the tab hidden rather than risk a broken surface.
       setReviewAvailable((known) => known ?? 'unknown');
     }
-  }, [orgScope, reviewOffered]);
+  }, [orgScope, reviewOffered, mailRead]);
   useEffect(() => { void refreshReviewBadge(); }, [refreshReviewBadge]);
 
   // Selection survives page and tab switches (POST /tickets/bulk takes raw ids; the bar's

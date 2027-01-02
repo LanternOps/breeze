@@ -17,6 +17,7 @@ vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknow
 vi.mock('../../stores/auth', () => {
   const state = { user: { id: 'u-me', name: 'Me', permissions: [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }] }, tokens: null, sessionGeneration: 1 };
   return {
+    fetchAndApplyPreferences: vi.fn(async () => {}),
     fetchWithAuth: vi.fn(),
     registerOrgIdProvider: vi.fn(),
     useAuthStore: Object.assign((selector?: (s: unknown) => unknown) => (selector ? selector(state) : state), { subscribe: vi.fn(), getState: () => state }),

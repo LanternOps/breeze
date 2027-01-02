@@ -45,6 +45,8 @@ export function useReadRights(resources: readonly PermissionResource[]) {
   const enabled = (resource: PermissionResource) => hasPermission(permissions, resource, 'read') || account === 'unknown';
   return {
     enabled,
+    /** The account is being read: a right that is missing may have been given since. */
+    asking: account === 'asked',
     /** The slot as its card may show it: loading, not missing, while the right is not known or the slot was only just switched on. */
     settled: <T>(resource: PermissionResource, slot: DashboardQueryState<T>): DashboardQueryState<T> => {
       if (slot.refusedStatus === 403 && hasPermission(permissions, resource, 'read')) refused.current = true;

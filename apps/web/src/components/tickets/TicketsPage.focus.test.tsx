@@ -22,6 +22,7 @@ type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[], characterKeyShortcuts: true }));
 const userState = () => ({ id: 'user-1', permissions: authState.permissions, preferences: { characterKeyShortcuts: authState.characterKeyShortcuts } });
 vi.mock('../../stores/auth', () => ({
+  fetchAndApplyPreferences: vi.fn(async () => {}),
   fetchWithAuth: vi.fn(),
   // The site-in-hash hook reads the org store, which registers with auth.
   registerOrgIdProvider: vi.fn(),

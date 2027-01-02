@@ -25,8 +25,11 @@ vi.mock('../../stores/ticketSessionStore', async () => {
 // `user.permissions` via the selector form; assignMe reads `getState().user.id`.
 type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] | undefined, canManagePartnerWide: undefined as boolean | undefined }));
+/** Reads the account again; a read that changes nothing is one that failed. */
+const readAccount = vi.fn(async () => {});
 const userState = () => ({ id: 'user-1', permissions: authState.permissions, canManagePartnerWide: authState.canManagePartnerWide });
 vi.mock('../../stores/auth', () => ({
+  fetchAndApplyPreferences: (...args: []) => readAccount(...args),
   fetchWithAuth: vi.fn(),
   // The site-in-hash hook reads the org store, which registers with auth.
   registerOrgIdProvider: vi.fn(),
@@ -336,6 +339,74 @@ describe('TicketsPage', () => {
     authState.permissions = [{ resource: 'tickets', action: 'read' }];
     view.rerender(<TicketsPage />);
     await waitFor(() => expect(counts()).toBe(1));
+  });
+
+  describe('without the right to read tickets', () => {
+    const DEVICES = { resource: 'devices', action: 'read' };
+    const ASKED = ['/tickets', '/ticket-categories', '/users'];
+    const asked = () => [
+      ...ASKED.filter((path) => fetchMock.mock.calls.some(([url]) => String(url).split('?')[0] === path)),
+      ...(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/ticket-config/email-inbound')) ? ['mail'] : []),
+      ...(fetchConfigMock.mock.calls.length > 0 ? ['config'] : []),
+    ];
+    const ALL = [...ASKED, 'mail', 'config'];
+    afterEach(() => { readAccount.mockReset(); readAccount.mockImplementation(async () => {}); });
+    /** What the account holds now. The stored list may be older. */
+    const accountHolds = (...permissions: Perm[]) => readAccount.mockImplementation(async () => { authState.permissions = permissions; });
+
+    it('asks for nothing that would be refused, and says that there is no access', async () => {
+      mockListApi([healthy]);
+      authState.permissions = [DEVICES];
+      accountHolds(DEVICES);
+      render(<TicketsPage />);
+      expect(await screen.findByTestId('tickets-error')).toHaveTextContent('Access denied');
+      expect(asked()).toEqual([]);
+      expect(readAccount).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    });
+
+    it('a link to the mail queue ends there too, not in a page that loads for ever', async () => {
+      window.location.hash = '#queue=review';
+      mockListApi([healthy]);
+      authState.permissions = [DEVICES];
+      accountHolds(DEVICES);
+      render(<TicketsPage />);
+      expect(await screen.findByTestId('tickets-error')).toHaveTextContent('Access denied');
+      expect(asked()).toEqual([]);
+    });
+
+    it('the mail queue has a right of its own: who holds it is still asked for', async () => {
+      mockListApi([healthy]);
+      authState.permissions = [{ resource: 'tickets', action: 'email_review' }];
+      accountHolds({ resource: 'tickets', action: 'email_review' });
+      render(<TicketsPage />);
+      await screen.findByTestId('tickets-error');
+      expect(asked()).toEqual(['mail']);
+    });
+
+    it('a right given since the sign-in counts: everything waits for the account, and is then asked for', async () => {
+      mockListApi([healthy]);
+      let arrive!: () => void;
+      readAccount.mockImplementation(() => new Promise<void>((resolve) => {
+        arrive = () => { authState.permissions = [{ resource: 'tickets', action: 'read' }]; resolve(); };
+      }));
+      authState.permissions = [DEVICES];
+      render(<TicketsPage />);
+      await act(async () => {});
+      expect(asked()).toEqual([]);
+      expect(screen.queryByTestId('tickets-error')).toBeNull();
+      await act(async () => arrive());
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(asked()).toEqual(ALL);
+    });
+
+    it.each([['not known yet', undefined], ['of an account that cannot be read', [DEVICES]]])('with permissions %s the server decides', async (_name, permissions) => {
+      mockListApi([healthy]);
+      authState.permissions = permissions;
+      render(<TicketsPage />);
+      await screen.findByTestId('ticket-row-tk-healthy');
+      expect(asked()).toEqual(ALL);
+    });
   });
 
   it('shows "Import tickets" only to a partner-scope, partner-wide admin who may edit organizations (#8313)', async () => {

@@ -14,6 +14,7 @@ import type { TicketDetail, TicketSummary } from './ticketConfig';
 // only the modal body, flag and unrelated workbench cards are stubbed.
 
 vi.mock('../../stores/auth', () => ({
+  fetchAndApplyPreferences: vi.fn(async () => {}),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
