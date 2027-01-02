@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
-import type { Deliverable } from '../../lib/api/serviceDeliverables';
+import type { Deliverable, Fetcher } from '../../lib/api/serviceDeliverables';
 import DeliverableForm from '../deliverables/DeliverableForm';
 import DeliverableTable from '../deliverables/DeliverableTable';
 import OccurrenceDrawer from '../deliverables/OccurrenceDrawer';
@@ -36,6 +36,20 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
   // What the routes of all three ask for.
   const canWrite = usePermissions().can('contracts', 'write');
   const refresh = () => setRefreshKey((n) => n + 1);
+
+  // The form in the window says nothing of its request, so the window hears of it here:
+  // Escape and a press beside it wait for the answer, as the form's own Cancel does.
+  const sending = useRef(false);
+  const [formFetch] = useState<Fetcher>(() => async (path, init) => {
+    if (!init?.method) return fetchWithAuth(path, init);
+    sending.current = true;
+    try {
+      return await fetchWithAuth(path, init);
+    } finally {
+      sending.current = false;
+    }
+  });
+  const closeForm = () => { if (!sending.current) setAdding(false); };
 
   return (
     <div className="rounded-lg border bg-card shadow-xs" data-testid="contract-deliverables">
@@ -85,11 +99,11 @@ export default function ContractDeliverablesSection({ contractId, orgId, contrac
         />
       </div>
 
-      <Dialog open={adding} onClose={() => setAdding(false)} title={t('actions.add')} maxWidth="xl" className="p-5">
+      <Dialog open={adding} onClose={closeForm} title={t('actions.add')} maxWidth="xl" className="p-5">
         <h3 className="mb-3 text-base font-semibold">{t('actions.add')}</h3>
         {adding && (
           <DeliverableForm
-            fetcher={fetchWithAuth}
+            fetcher={formFetch}
             orgId={orgId}
             contractId={contractId}
             contractStartDate={contractStartDate}
