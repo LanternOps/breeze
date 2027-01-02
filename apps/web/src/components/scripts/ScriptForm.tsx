@@ -89,6 +89,7 @@ function TenantVariableBindingField({
   const warnId = useId();
   const inputId = useId();
   const errorId = useId();
+  const fieldRef = useRef<HTMLDivElement>(null);
   const secretMode = mode === 'secret';
   const matched = variables.find(v => v.key === value);
   // Only a KNOWN variable can be judged: an unknown key is a legitimate
@@ -104,7 +105,7 @@ function TenantVariableBindingField({
       <label htmlFor={inputId} className="text-xs font-medium text-muted-foreground">
         {t('scriptForm.parameterBinding.variableLabel')}
       </label>
-      <div className="flex items-stretch gap-2">
+      <div ref={fieldRef} className="flex items-stretch gap-2">
         <input
           {...registration}
           placeholder={t('scriptForm.parameterBinding.variablePlaceholder')}
@@ -118,7 +119,12 @@ function TenantVariableBindingField({
         />
         {!locked && <TenantVariableMenu
           variables={variables}
-          onSelect={onPick}
+          onSelect={key => {
+            // The menu goes with the choice. Without this the list of parameters would find the focus lost,
+            // and take it to the button that removes this one.
+            fieldRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
+            onPick(key);
+          }}
           // The parameter stores the bare KEY, so the row's secondary line is
           // the key itself — showing `{{var.key}}` here would advertise a shape
           // this field must not contain.
@@ -562,19 +568,18 @@ export default function ScriptForm({
   const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
   const showAvailabilityPicker = isPartnerScope && organizations.length > 1 && !isSystemScript;
 
-  // Another owner was chosen since: that was the answer.
+  // Another owner was chosen since the form was sent: that was the answer, also to a refusal that comes later.
   const [ownerSettled, setOwnerSettled] = useState(false);
   const settleOwner = () => setOwnerSettled(true);
   const ownerSaid = ownerSettled ? undefined : ownerError;
   /** Where the focus was when the form was sent. */
   const sentFrom = useRef<Element | null>(null);
   useEffect(() => {
-    if (!ownerError) return;
-    setOwnerSettled(false);
+    if (!ownerError || ownerSettled) return;
     // Not away from a field that the person went on to while the answer was on its way.
     const at = document.activeElement;
     if (!at || at === document.body || at === sentFrom.current) formRef.current?.querySelector<HTMLElement>('#script-org')?.focus();
-  }, [ownerError]);
+  }, [ownerError, ownerSettled]);
   const ownerAtPicker = showAvailabilityPicker && watchAvailability === 'org' ? ownerSaid : undefined;
   const saidAtSave = saveError ?? (ownerAtPicker ? undefined : ownerSaid);
   const savedMoreShown = !saidAtSave && !ownerAtPicker && savedWithMore && isDirty;
@@ -648,6 +653,7 @@ export default function ScriptForm({
       async values => {
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
+          setOwnerSettled(false);
           await onSubmit?.({ ...rest, exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping) });
           // Baseline on the SAVED snapshot, keeping the live buffer: edits
           // typed while the PUT was in flight stay dirty (so the next run
@@ -751,9 +757,9 @@ export default function ScriptForm({
       // now-`inert` CollapsibleSection and unfocusable, which is exactly
       // the class of bug noValidate + the zod resolver avoids entirely.
       noValidate
-      // An Enter that is held down would save again after each answer.
+      // An Enter that is held down would save again after each answer, and remove row after row, as the focus goes to the next one.
       onKeyDown={event => {
-        if (event.repeat && event.key === 'Enter' && (event.target as Element).matches('input, button[type="submit"]')) event.preventDefault();
+        if (event.repeat && event.key === 'Enter' && (event.target as Element).matches('input, button[type="submit"], [data-focus-row] button')) event.preventDefault();
       }}
       onSubmit={event => {
         event.preventDefault();
@@ -769,6 +775,7 @@ export default function ScriptForm({
               ...rest,
               exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping),
             };
+            setOwnerSettled(false);
             await onSubmit?.(submitValues);
             reset(asSaved, { keepValues: true });
             setSaved(true);

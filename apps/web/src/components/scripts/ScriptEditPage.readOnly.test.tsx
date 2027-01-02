@@ -257,4 +257,24 @@ describe('a script that the person may change', () => {
     expect(save()).toBeInTheDocument();
     expect(within(screen.getByTestId('script-edit-page')).getByTestId('script-test-runner')).toBeInTheDocument();
   });
+
+  it('permissions that do not come, because the read failed, leave Save to the API and a built-in script locked', async () => {
+    signIn(undefined);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const view = await show();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+      expect(note()).toBeNull();
+      expect(save()).toBeInTheDocument();
+      view.unmount();
+
+      script = { ...stored, orgId: null, partnerId: null, isSystem: true };
+      await show();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+      expect(note()).toBeInTheDocument();
+      expect(save()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

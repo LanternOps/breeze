@@ -1,8 +1,8 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
-import { useAuthStore } from '@/stores/auth';
+import { ACCOUNT_READ_LIMIT_MS, useAuthStore } from '@/stores/auth';
 import type { Script } from './ScriptList';
 
 /** Why a script cannot be changed here: its owner, or the permission of the person. */
@@ -29,12 +29,26 @@ export function useScriptOwnerLock(): (script: Owner) => ScriptLock | null | und
   }, [scope, wide]);
 }
 
+/** The permissions are not there after the time a read of the account gets: it failed, and is not tried again. */
+function usePermissionsUnread(unknown: boolean): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setLate(false);
+    if (!unknown) return;
+    const timer = setTimeout(() => setLate(true), ACCOUNT_READ_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [unknown]);
+  return unknown && late;
+}
+
 /** The same for the form of a script, which Save needs `scripts:write` for. A new script (null) has no owner yet. */
 export function useScriptLock(script: Owner | null): ScriptLock | null | undefined {
   const { permissions, can } = usePermissions();
   const ownerLock = useScriptOwnerLock();
-  if (permissions === undefined) return undefined;
-  if (!can('scripts', 'write')) return 'noWrite';
+  const unread = usePermissionsUnread(permissions === undefined);
+  // A failed read must not take Save from who may save: then the API decides.
+  if (permissions === undefined && !unread) return undefined;
+  if (permissions !== undefined && !can('scripts', 'write')) return 'noWrite';
   return script ? ownerLock(script) : null;
 }
 

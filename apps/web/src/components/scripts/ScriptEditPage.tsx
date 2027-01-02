@@ -13,7 +13,7 @@ import { followRun } from './followRun';
 import { deleteScriptsAfterUndo, ScriptDeleteDialog } from './deleteScripts';
 import type { ScriptParameter } from './ScriptFormSchema';
 import type { Script } from './ScriptList';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { PageHeader } from '../shared/PageHeader';
 import { useDiscardGuard } from '../settings/useDiscardGuard';

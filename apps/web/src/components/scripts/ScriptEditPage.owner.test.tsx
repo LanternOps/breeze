@@ -104,9 +104,24 @@ describe('the owner of a script that the server refuses', () => {
     await screen.findByTestId('editor');
     await user.selectOptions(picker(), '');
     await user.click(save());
-    await user.click(screen.getByLabelText('All my organizations'));
+    act(() => useOrgStore.setState({ organizations: [{ id: 'o1', name: 'One' }] } as never));
     await refuse();
     expect(atSave()).toHaveTextContent(TEXT);
+  });
+
+  it.each([
+    ['an organization', (user: ReturnType<typeof userEvent.setup>) => user.selectOptions(picker(), 'o2')],
+    ['all of them', (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByLabelText('All my organizations'))],
+  ])('a late answer does not ask for what was chosen since: %s', async (_what, choose) => {
+    const user = userEvent.setup();
+    render(<ScriptEditPage scriptId="s1" />);
+    await screen.findByTestId('editor');
+    await user.selectOptions(picker(), '');
+    await user.click(save());
+    await choose(user);
+    await refuse();
+    expect(screen.queryByText(TEXT)).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Organization' })?.getAttribute('aria-invalid') ?? null).toBeNull();
   });
 
   it('another refusal stays beside Save', async () => {
