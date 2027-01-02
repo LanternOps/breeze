@@ -87,6 +87,42 @@ describe('ApplicationDevicesDrawer: Run script', () => {
     ]);
   });
 
+  it.each([
+    ['one of two', [row(1), row(2, { status: 'offline' })], '1 device is offline'],
+    ['two', [row(1, { status: 'offline' }), row(2, { status: 'offline' })], '2 devices are offline'],
+  ])('says in the question that %s ticked devices are offline', async (_what, rows, text) => {
+    shownRows = rows;
+    render(drawer());
+    await askFor(1, 2);
+    expect(screen.getByTestId('confirm-script-offline')).toHaveTextContent(text);
+  });
+
+  it('says nothing about offline devices when none is', async () => {
+    render(drawer());
+    await askFor(1, 2);
+    expect(screen.queryByTestId('confirm-script-offline')).toBeNull();
+  });
+
+  const scriptReads = () => server.calls.filter((call) => /^\/scripts(\?|$)/.test(call.url)).map((call) => new URLSearchParams(call.url.split('?')[1]).get('orgId'));
+
+  it('with every organization in the header, asks for the scripts of the one the ticked devices belong to', async () => {
+    shownRows = [row(1, { orgId: uuid(901) }), row(2, { orgId: uuid(901) })];
+    render(drawer());
+    await askFor(1, 2);
+    expect(scriptReads()).toEqual([uuid(901)]);
+  });
+
+  it('names no organization for devices of several, and the right one for the next devices', async () => {
+    shownRows = [row(1, { orgId: uuid(901) }), row(2, { orgId: uuid(902) })];
+    render(drawer());
+    await askFor(1, 2);
+    expect(scriptReads()).toEqual([null]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-run-script`));
+    await waitFor(() => expect(scriptReads()).toEqual([null, uuid(902)]));
+  });
+
   it('runs on the device of the row whose menu was used', async () => {
     render(drawer());
     await screen.findAllByText('host-1');

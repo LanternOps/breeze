@@ -5,7 +5,9 @@ import { MissingValue } from "../shared/states/MissingValue";
 import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheck, RefreshCw } from "lucide-react";
-import { useRecordFetch } from "@/hooks/useRecordOrg";
+import { useRecordFetch, useRecordOrgId } from "@/hooks/useRecordOrg";
+import { orgPolicies } from "@/lib/siteLinks";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
@@ -53,6 +55,7 @@ export default function DeviceComplianceTab({
   timezone,
 }: DeviceComplianceTabProps) {
   const fetchWithAuth = useRecordFetch();
+  const recordOrgId = useRecordOrgId();
   const { t } = useTranslation("devices");
   const [rows, setRows] = useState<ComplianceRow[]>([]);
   const [ruleInfo, setRuleInfo] = useState<RuleInfo>({});
@@ -191,7 +194,8 @@ export default function DeviceComplianceTab({
                       )}
                     </p>
                     <a
-                      href="/configuration-policies"
+                      href={(recordOrgId && orgPolicies(recordOrgId)) || "/configuration-policies"}
+                      onClick={(event) => claimSamePageHashClick(event)}
                       className="mt-2 inline-block text-sm font-medium text-primary hover:underline"
                     >
                       {t("deviceComplianceTab.assignPolicy")}

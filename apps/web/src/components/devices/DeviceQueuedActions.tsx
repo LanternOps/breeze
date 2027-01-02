@@ -4,7 +4,11 @@ import { AlertTriangle, Clock } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
 import { usePermissions } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/lib/dateTimeFormat";
+import { deviceScriptsHref } from "@/lib/deviceScriptsLink";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
+import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
 import { COMMAND_QUEUED_EVENT } from "./commandQueuedEvent";
 import "../../lib/i18n";
 
@@ -16,6 +20,9 @@ type QueuedCommand = {
   targetRole?: string;
   deliverBy: string | null;
   createdBy: string | null;
+  /** Of a script, for a person who may read scripts. An older API does not send it. */
+  scriptName?: string | null;
+  payload?: unknown;
 };
 
 // #8296 — mirrors POWER_STATE_BARRIER_TYPES (apps/api/src/services/
@@ -51,6 +58,13 @@ function humanizeCommandType(type: string): string {
     .join(" ");
 }
 
+/** The run that a queued script belongs to. */
+function scriptRunId(command: QueuedCommand): string | undefined {
+  if (command.type !== "script") return undefined;
+  const id = (command.payload as { executionId?: unknown } | null | undefined)?.executionId;
+  return typeof id === "string" && id ? id : undefined;
+}
+
 // #5128 W2 — the device page's "Queued actions" list: pending device_commands
 // rows for this device, with a Cancel affordance. Hidden entirely when there
 // is nothing queued (design §H) — including while the initial fetch is still
@@ -58,7 +72,10 @@ function humanizeCommandType(type: string): string {
 export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsProps) {
   const { t } = useTranslation("devices");
   // UX gate; cancel and mark-failed both require devices.execute.
-  const canExecute = usePermissions().can("devices", "execute");
+  const { can } = usePermissions();
+  const canExecute = can("devices", "execute");
+  // A run opens for the people who may read scripts, as on the Scripts tab.
+  const canReadScripts = can("scripts", "read");
   const [rows, setRows] = useState<QueuedCommand[]>([]);
   const [loaded, setLoaded] = useState(false);
   // A load FAILURE (non-401 HTTP error, thrown fetch, bad body) is not the
@@ -305,19 +322,39 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
         </p>
       ) : (
         <ul className="mt-3 space-y-2">
-          {rows.map((row) => (
+          {rows.map((row) => {
+            const runId = canReadScripts ? scriptRunId(row) : undefined;
+            const kind = humanizeCommandType(row.type);
+            const name = row.scriptName || kind;
+            const nameId = `queued-action-name-${row.id}`;
+            return (
             <li
               key={row.id}
               data-testid="queued-action-row"
               className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm"
             >
               <div className="min-w-0">
-                <p className="truncate font-medium">{humanizeCommandType(row.type)}</p>
+                <p id={nameId} className={cn("font-medium", !runId && "truncate")}>
+                  {/* The link cuts its own name: a cut around it would hide the focus ring. */}
+                  {runId ? (
+                    <a
+                      href={deviceScriptsHref(deviceId, runId)}
+                      onClick={(event) => claimSamePageHashClick(event)}
+                      data-testid="queued-action-run-link"
+                      className={ENTITY_LINK_CLASS}
+                    >
+                      <span className="min-w-0 truncate" title={name}>{name}</span>
+                    </a>
+                  ) : (
+                    name
+                  )}
+                </p>
                 <p className="truncate text-xs text-muted-foreground">
                   {/* `createdBy` is a bare user id (no name join on this
                       endpoint) — a raw UUID would be meaningless to an
                       operator, so this only distinguishes human- from
                       system-initiated, not who specifically. */}
+                  {row.scriptName && `${kind} · `}
                   {t("queuedActions.requestedBy", {
                     who: row.createdBy ? t("queuedActions.aUser") : t("queuedActions.system"),
                   })}
@@ -333,6 +370,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                 <button
                   type="button"
                   data-testid="queued-action-cancel"
+                  aria-describedby={nameId}
                   onClick={() => handleCancel(row.id)}
                   disabled={cancellingIds.has(row.id)}
                   className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
@@ -341,7 +379,8 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                 </button>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </div>
