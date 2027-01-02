@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { listRowSelection } from "../../shared/list/rowSelection";
 import { SelectPageBox, SelectRowBox } from "../../shared/list/SelectBoxes";
 import { useListSelection } from "../../shared/list/useListSelection";
+import { focusLost } from "../../shared/overlayFocus";
 import { ActionError, runAction } from "../../../lib/runAction";
 import { fetchWithAuth } from "../../../stores/auth";
 import { formatBytes } from "../../../lib/utils";
@@ -337,11 +338,12 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
   useEffect(() => {
     if (cancelling) runningRef.current?.focus();
   }, [cancelling]);
-  // And so is the line that took it, once the cancel is over.
-  const cancelIsOver = cancelling && run !== null && isOver(run);
+  // So is the one that confirmed the run, and the line itself once the run is over. A focus that is elsewhere stays there, and so does the page.
+  const runIsShown = busy === "run" && run !== null && !isOver(run);
+  const runIsOver = run !== null && isOver(run);
   useEffect(() => {
-    if (cancelIsOver && (document.activeElement === document.body || !document.activeElement)) resultRef.current?.focus();
-  }, [cancelIsOver]);
+    if ((runIsShown || runIsOver) && focusLost()) (runIsShown ? runningRef : resultRef).current?.focus({ preventScroll: true });
+  }, [runIsShown, runIsOver]);
 
   const outcome: RunOutcome | null = run?.cancellation ? run.lateResult ?? null : run;
 
@@ -476,7 +478,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         </div>
       )}
 
-      {busy === "run" && run && !isOver(run) && (
+      {runIsShown && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <p ref={runningRef} tabIndex={-1} data-testid="system-cleanup-running" className="flex min-w-0 items-center gap-2 rounded-sm text-xs text-slate-600 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-slate-300" role="status">
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
@@ -497,7 +499,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
         </div>
       )}
 
-      {run && isOver(run) && (
+      {run && runIsOver && (
         <div ref={resultRef} tabIndex={-1} data-testid="system-cleanup-result" className="mt-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring border border-slate-200 p-3 text-xs dark:border-slate-700">
           {run.cancellation && (
             <p role="status" className="font-medium">{t(/* i18n-dynamic */ `systemCleanupPanel.cancel.${run.cancellation}`)}</p>
@@ -507,7 +509,7 @@ export default function SystemCleanupPanel({ deviceId }: { deviceId: string }) {
           <ul className="mt-1 space-y-0.5 text-slate-600 dark:text-slate-300">
             {outcome.volumes.map((volume) => (
               <li key={volume.mount} data-testid={`system-cleanup-volume-${volume.mount}`}>
-                {t("systemCleanupPanel.volumeFreed", { mount: volume.mount, size: formatBytes(Math.max(0, volume.freeAfter - volume.freeBefore)) })}
+                {t("systemCleanupPanel.volumeFreed", { mount: volume.mount.replace(/:$/, ""), size: formatBytes(Math.max(0, volume.freeAfter - volume.freeBefore)) })}
               </li>
             ))}
           </ul>
