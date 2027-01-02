@@ -373,7 +373,7 @@ describe('RolesPage — saved, and the list is still being read', () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
+    await waitFor(() => expect(confirm).toBeEnabled());
     expect(heldReads).toHaveLength(0);
   });
 
