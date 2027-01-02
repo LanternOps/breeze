@@ -242,12 +242,6 @@
         "message": "Breeze installiert {{packageId}} in dieser Version auf dem Testrechner und zeigt das Ergebnis unter „Letzter Test“.",
         "version": "Zu testende Version"
       },
-      "platformAdmin": {
-        "title": "Zugriff als Plattformadministrator erforderlich",
-        "prefix": "Der Drittanbieter-Katalog wird von Breeze-Plattformadministratoren verwaltet. Ihr Konto ",
-        "role": "als Organisations-/Partneradministrator",
-        "suffix": "kann den kuratierten Katalog über die regulären Patch-Abläufe anzeigen, aber nicht direkt bearbeiten."
-      },
       "table": {
         "vendor": "Anbieter",
         "package": "Paket",
@@ -385,12 +379,6 @@
       "empty": "Noch keine Katalogeinträge.",
       "noRevisions": "Noch keine Revisionen.",
       "dismiss": "Verwerfen",
-      "platformAdmin": {
-        "title": "Plattform-Administratorzugriff erforderlich",
-        "prefix": "Der LLM-Anbieterkatalog wird von Breeze-Plattformadministratoren verwaltet. Ihr Konto",
-        "role": "ein Organisations-/Partneradministrator",
-        "suffix": "kann ihn nicht direkt anzeigen oder bearbeiten."
-      },
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
         "createEntry": "Anbieter konnte nicht erstellt werden",
@@ -508,10 +496,6 @@
       "refresh": "Aktualisieren",
       "loading": "Status des Notausschalters wird geladen…",
       "impactNote": "Das Aktivieren des Schalters stoppt unbeaufsichtigte KI-Aktionen für alle Partner innerhalb von etwa 5 Sekunden. Bereits laufende Aktionen werden nicht unterbrochen.",
-      "platformAdmin": {
-        "title": "Plattform-Administratorzugriff erforderlich",
-        "description": "Der KI-Notausschalter ist eine plattformweite Kontrolle, die von Breeze-Plattformadministratoren verwaltet wird. Ihr Konto kann ihn nicht einsehen oder ändern."
-      },
       "status": {
         "active": "Unbeaufsichtigte KI-Aktionen aktiv",
         "killed": "Unbeaufsichtigte KI-Aktionen gestoppt"
@@ -559,10 +543,6 @@
       "disabled": "Wisp ist auf dieser Bereitstellung nicht aktiviert (BREEZE_WISP_ENABLED).",
       "errors": {
         "load": "Die Wisp-Übersicht konnte nicht geladen werden"
-      },
-      "platformAdmin": {
-        "title": "Nur für Plattformadministratoren",
-        "description": "Die Wisp-Übersicht steht Plattformadministratoren zur Verfügung."
       },
       "table": {
         "partner": "Partner",
@@ -771,7 +751,6 @@
       "title": "KI-Modelle",
       "subtitle": "Modelle, die die Plattform aus der Anthropic-Erkennung kennt. Neue Modelle kommen ohne Preis an und werden niemandem angeboten, bis Sie sie bepreisen und anbieten.",
       "refresh": "Modelle aktualisieren",
-      "requiresPlatformAdmin": "Für die Verwaltung von KI-Modellen sind Plattform-Administratorrechte erforderlich.",
       "empty": "Noch keine Modelle. Aktualisieren Sie, um Modelle mit dem Plattformschlüssel zu erkennen.",
       "newBadge": "Neu",
       "notSeen": "Von der Erkennung noch nicht gesehen",
@@ -1953,7 +1932,6 @@
     "sortNotHere": "Die Anzahlen werden nur für die Zeilen dieser Seite ermittelt, daher lässt sich die Liste nicht danach sortieren.",
     "filterNotHere": "Diese Liste lässt sich nur auf einen Status zugleich eingrenzen.",
     "busy": "Warten Sie, bis die laufende Änderung abgeschlossen ist.",
-    "unauthorized": "Patch-Hinweise sind nur für Plattformadministratoren verfügbar.",
     "empty": "Noch keine Hinweise.",
     "columns": {
       "package": "Paket",

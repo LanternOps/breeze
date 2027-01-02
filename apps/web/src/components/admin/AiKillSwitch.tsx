@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Power, PowerOff, RefreshCw, Lock } from 'lucide-react';
+import { Power, PowerOff, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 import { runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { CHIP_TONE } from '../shared/chipTones';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { ReasonDialog } from './ReasonDialog';
 import { useDialogAction } from './useDialogAction';
 // Initializes the shared i18next singleton — see ThirdPartyCatalog.tsx for why
@@ -127,23 +128,7 @@ export default function AiKillSwitch() {
   };
 
   if (requiresPlatformAdmin) {
-    return (
-      <div className="p-6">
-        <h1 className="text-2xl font-semibold flex items-center gap-2 mb-6">
-          <Power className="w-6 h-6" /> {t('admin.aiKillSwitch.title')}
-        </h1>
-        <div
-          data-testid="ai-kill-switch-requires-platform-admin"
-          className="bg-blue-50 border border-blue-200 text-blue-900 px-6 py-8 rounded flex items-start gap-4"
-        >
-          <Lock className="w-6 h-6 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold mb-1">{t('admin.aiKillSwitch.platformAdmin.title')}</div>
-            <div className="text-sm">{t('admin.aiKillSwitch.platformAdmin.description')}</div>
-          </div>
-        </div>
-      </div>
-    );
+    return <PlatformAdminOnly icon={<Power className="h-5 w-5" />} title={t('admin.aiKillSwitch.title')} testId="ai-kill-switch-requires-platform-admin" />;
   }
 
   const actor = row ? actorLabel(row) : null;

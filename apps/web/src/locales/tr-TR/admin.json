@@ -242,12 +242,6 @@
         "message": "Breeze, {{packageId}} paketinin bu sürümünü test makinesine kurar ve sonucu son test sütununda gösterir.",
         "version": "Test edilecek sürüm"
       },
-      "platformAdmin": {
-        "title": "Platform yöneticisi erişimi gerekli",
-        "prefix": "Üçüncü taraf kataloğu Breeze platform yöneticileri tarafından yönetilmektedir. Hesabınız",
-        "role": "bir kuruluş/iş ortağı yöneticisi",
-        "suffix": ", seçilmiş kataloğu normal yama akışları aracılığıyla görüntüleyebilir ancak doğrudan düzenleyemez."
-      },
       "table": {
         "vendor": "Satıcı",
         "package": "Paket",
@@ -385,12 +379,6 @@
       "empty": "Henüz katalog kaydı yok.",
       "noRevisions": "Henüz revizyon yok.",
       "dismiss": "Kapat",
-      "platformAdmin": {
-        "title": "Platform yöneticisi erişimi gerekli",
-        "prefix": "LLM sağlayıcı kataloğu Breeze platform yöneticileri tarafından yönetilir. Hesabınız",
-        "role": "bir organizasyon/ortak yöneticisi",
-        "suffix": "onu doğrudan görüntüleyemez veya düzenleyemez."
-      },
       "errors": {
         "load": "Katalog yüklenemedi",
         "createEntry": "Sağlayıcı oluşturulamadı",
@@ -508,10 +496,6 @@
       "refresh": "Yenile",
       "loading": "Acil durdurma anahtarı durumu yükleniyor…",
       "impactNote": "Anahtarı kapatmak, tüm iş ortakları için denetimsiz yapay zeka eylemlerini yaklaşık 5 saniye içinde durdurur. Devam etmekte olan eylemler kesintiye uğramaz.",
-      "platformAdmin": {
-        "title": "Platform yöneticisi erişimi gerekli",
-        "description": "Yapay zeka acil durdurma anahtarı, Breeze platform yöneticileri tarafından yönetilen platform genelinde bir kontroldür. Hesabınız bunu görüntüleyemez veya değiştiremez."
-      },
       "status": {
         "active": "Denetimsiz yapay zeka eylemleri etkin",
         "killed": "Denetimsiz yapay zeka eylemleri durduruldu"
@@ -559,10 +543,6 @@
       "disabled": "Wisp bu dağıtımda etkin değil (BREEZE_WISP_ENABLED).",
       "errors": {
         "load": "Wisp genel görünümü yüklenemedi"
-      },
-      "platformAdmin": {
-        "title": "Yalnızca platform yöneticileri",
-        "description": "Wisp genel görünümü platform yöneticileri için kullanılabilir."
       },
       "table": {
         "partner": "İş ortağı",
@@ -771,7 +751,6 @@
       "title": "Yapay zeka modelleri",
       "subtitle": "Platformun Anthropic keşfinden bildiği modeller. Yeni modeller fiyatsız gelir ve siz fiyatlandırıp sunana kadar kimseye sunulmaz.",
       "refresh": "Modelleri yenile",
-      "requiresPlatformAdmin": "Yapay zeka modellerini yönetmek için platform yöneticisi erişimi gerekir.",
       "empty": "Henüz model yok. Platform anahtarıyla modelleri keşfetmek için yenileyin.",
       "newBadge": "Yeni",
       "notSeen": "Keşif tarafından henüz görülmedi",
@@ -1953,7 +1932,6 @@
     "sortNotHere": "Sayılar yalnızca bu sayfadaki satırlar için hesaplanır, bu yüzden liste bunlara göre sıralanamaz.",
     "filterNotHere": "Bu liste aynı anda yalnızca bir duruma göre daraltılabilir.",
     "busy": "Süren değişikliğin bitmesini bekleyin.",
-    "unauthorized": "Yama bildirimleri yalnızca platform yöneticilerine açıktır.",
     "empty": "Henüz bildirim yok.",
     "columns": {
       "package": "Paket",

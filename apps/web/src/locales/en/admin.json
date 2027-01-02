@@ -242,12 +242,6 @@
         "message": "Breeze installs {{packageId}} in this version on the test machine and shows the result under Last test.",
         "version": "Version to test"
       },
-      "platformAdmin": {
-        "title": "Platform-admin access required",
-        "prefix": "The third-party catalog is managed by Breeze platform admins. Your account",
-        "role": "an org/partner admin",
-        "suffix": "can view the curated catalog through normal patch flows but cannot edit it directly."
-      },
       "table": {
         "vendor": "Vendor",
         "package": "Package",
@@ -385,12 +379,6 @@
       "empty": "No catalog entries yet.",
       "noRevisions": "No revisions yet.",
       "dismiss": "Dismiss",
-      "platformAdmin": {
-        "title": "Platform-admin access required",
-        "prefix": "The LLM provider catalog is managed by Breeze platform admins. Your account",
-        "role": "an org/partner admin",
-        "suffix": "cannot view or edit it directly."
-      },
       "errors": {
         "load": "Failed to load catalog",
         "createEntry": "Failed to create provider",
@@ -508,10 +496,6 @@
       "refresh": "Refresh",
       "loading": "Loading kill switch state…",
       "impactNote": "Killing the switch stops unattended AI actions for every partner within about 5 seconds. Existing in-flight actions are not interrupted.",
-      "platformAdmin": {
-        "title": "Platform-admin access required",
-        "description": "The AI kill switch is a platform-wide control managed by Breeze platform admins. Your account cannot view or change it."
-      },
       "status": {
         "active": "Unattended AI actions active",
         "killed": "Unattended AI actions killed"
@@ -559,10 +543,6 @@
       "disabled": "Wisp is not enabled on this deployment (BREEZE_WISP_ENABLED).",
       "errors": {
         "load": "Failed to load the Wisp overview"
-      },
-      "platformAdmin": {
-        "title": "Platform admin only",
-        "description": "The Wisp overview is available to platform administrators."
       },
       "table": {
         "partner": "Partner",
@@ -771,7 +751,6 @@
       "title": "AI models",
       "subtitle": "Models the platform knows from Anthropic discovery. New models arrive unpriced and are offered to no one until you price and offer them.",
       "refresh": "Refresh models",
-      "requiresPlatformAdmin": "Platform administrator access is required to manage AI models.",
       "empty": "No models yet. Refresh to discover models with the platform key.",
       "newBadge": "New",
       "notSeen": "Not yet seen by discovery",
@@ -1953,7 +1932,6 @@
     "sortNotHere": "The counts are worked out for the rows of this page, so the list cannot be sorted by them.",
     "filterNotHere": "This list can be narrowed to one state at a time.",
     "busy": "Wait until the running change is done.",
-    "unauthorized": "Patch advisories are available to platform admins only.",
     "empty": "No advisories yet.",
     "columns": {
       "package": "Package",

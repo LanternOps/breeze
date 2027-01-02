@@ -75,3 +75,16 @@ describe('PartnerRegisterForm password', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ password: 'Password1' })));
   });
 });
+
+describe('PartnerRegisterForm, the link to the sign-in page', () => {
+  // The message of the field would push the link from under the pointer between press and release.
+  it('leaves the focus in a field with a fault while it is pressed', async () => {
+    const user = userEvent.setup();
+    render(<PartnerRegisterForm />);
+    const field = screen.getByTestId('register-email');
+    await user.type(field, 'nobody');
+    await user.pointer({ keys: '[MouseLeft>]', target: screen.getByRole('link', { name: 'Sign in' }) });
+    expect(field).toHaveFocus();
+    expect(field).not.toHaveAttribute('aria-invalid');
+  });
+});

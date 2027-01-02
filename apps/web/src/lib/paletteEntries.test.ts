@@ -68,8 +68,8 @@ const RECORD_TAB_KEYS: Readonly<Record<string, readonly string[]>> = {
 };
 
 const routeOf = (href: string) => href.split(/[?#]/)[0]!;
-/** Pages that write their tab as `#tab=`, `#status=` or `?tab=`; all others as `#<tab>`. */
-const TAB_FORM: Readonly<Record<string, string>> = { '/agreements/signed': '#status=', '/contracts': '#tab=', '/operator': '#tab=', '/admin/system': '?tab=' };
+/** Pages that write their tab as `#tab=` or `#status=`; all others as `#<tab>`. */
+const TAB_FORM: Readonly<Record<string, string>> = { '/agreements/signed': '#status=', '/contracts': '#tab=', '/operator': '#tab=' };
 function tabOf(href: string): string | undefined {
   const rest = href.slice(routeOf(href).length);
   const form = TAB_FORM[routeOf(href)] ?? '#';

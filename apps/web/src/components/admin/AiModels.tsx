@@ -22,6 +22,7 @@ import { CHIP_TONE } from '../shared/chipTones';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import PromptVariantsCard from './PromptVariantsCard';
 // Initializes the shared i18next singleton before any island renders translated text.
 import '../../lib/i18n';
@@ -300,11 +301,7 @@ export default function AiModels() {
   };
 
   if (requiresPlatformAdmin) {
-    return (
-      <div data-testid="ai-models-requires-platform-admin" className="rounded-lg border bg-card text-card-foreground p-6 text-sm text-muted-foreground">
-        {t('admin.aiModels.requiresPlatformAdmin')}
-      </div>
-    );
+    return <PlatformAdminOnly icon={<Sparkles className="h-5 w-5" />} title={t('admin.aiModels.title')} testId="ai-models-requires-platform-admin" />;
   }
 
   const locked = editing?.isPlatformDefault === true;

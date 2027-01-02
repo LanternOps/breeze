@@ -45,7 +45,8 @@ const STATUS_LOOK: Record<string, { icon: typeof CheckCircle; tone: string }> = 
 
 const CHIP = 'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium';
 
-export const CHECK_COLUMNS = ['name', 'type', 'asset', 'target', 'monitor', 'status', 'response', 'interval', 'lastChecked'];
+/** What the list is for comes first: on a laptop the end of the row lies outside the frame. */
+export const CHECK_COLUMNS = ['name', 'status', 'lastChecked', 'response', 'type', 'asset', 'target', 'monitor', 'interval'];
 
 /** The name the page knows for an asset; null until the assets of the organization are read. */
 export const checkedAssetName = (asset: CheckedAsset | undefined): string | null =>

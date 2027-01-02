@@ -63,7 +63,7 @@ const QUEUES: Queue[] = [
     failed: ['wisp-admin-error', 'Failed to load the Wisp overview'],
     empty: ['wisp-admin-empty', 'No partners have Wisp grants yet'], none: { partners: [] },
     search: { hash: '#q=zzz', finds: { partners: [wispPartner()] }, says: ['wisp-admin-state-no-match', 'No partners match'] },
-    refused: 'Platform admin only',
+    refused: 'Only platform administrators can open this page.',
   },
 ];
 

@@ -210,7 +210,7 @@ const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
     cell: (row) => (
       <>
         <span>{codeLabel(t, 'ipClass', row.signupIpClass)}</span>
-        <div className="text-xs text-muted-foreground">ASN {displayValue(t, row.signupIpAsn)}</div>
+        {row.signupIpAsn !== null && <div className="text-xs text-muted-foreground">ASN {row.signupIpAsn}</div>}
         <div className="text-xs text-muted-foreground" data-testid={`trust-queue-ip-source-${row.id}`}>{ipSourceLabel(t, row.signupIpClass, row.signupIpClassSource)}</div>
       </>
     ),

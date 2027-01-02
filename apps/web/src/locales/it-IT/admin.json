@@ -242,12 +242,6 @@
         "message": "Breeze installa questa versione di {{packageId}} sul computer di test e mostra il risultato nella colonna dell’ultimo test.",
         "version": "Versione da testare"
       },
-      "platformAdmin": {
-        "title": "Accesso amministratore piattaforma richiesto",
-        "prefix": "Il catalogo di terze parti è gestito dagli amministratori della piattaforma Breeze. Il tuo account",
-        "role": "amministratore organizzazione/partner",
-        "suffix": "può visualizzare il catalogo curato nei normali flussi di patch, ma non può modificarlo direttamente."
-      },
       "table": {
         "vendor": "Fornitore",
         "package": "Pacchetto",
@@ -385,12 +379,6 @@
       "empty": "Ancora nessuna voce nel catalogo.",
       "noRevisions": "Nessuna revisione per ora.",
       "dismiss": "Ignora",
-      "platformAdmin": {
-        "title": "Accesso amministratore piattaforma richiesto",
-        "prefix": "Il catalogo dei fornitori LLM è gestito dagli amministratori della piattaforma Breeze. Il tuo account",
-        "role": "un amministratore di organizzazione/partner",
-        "suffix": "non può visualizzarlo né modificarlo direttamente."
-      },
       "errors": {
         "load": "Impossibile caricare il catalogo",
         "createEntry": "Impossibile creare il fornitore",
@@ -508,10 +496,6 @@
       "refresh": "Aggiorna",
       "loading": "Caricamento dello stato dell'interruttore di emergenza…",
       "impactNote": "Attivare l'interruttore interrompe le azioni IA non supervisionate per tutti i partner entro circa 5 secondi. Le azioni già in corso non vengono interrotte.",
-      "platformAdmin": {
-        "title": "È richiesto l'accesso come amministratore di piattaforma",
-        "description": "L'interruttore di emergenza IA è un controllo a livello di piattaforma gestito dagli amministratori di piattaforma di Breeze. Il tuo account non può visualizzarlo né modificarlo."
-      },
       "status": {
         "active": "Azioni IA non supervisionate attive",
         "killed": "Azioni IA non supervisionate interrotte"
@@ -559,10 +543,6 @@
       "disabled": "Wisp non è abilitato in questa distribuzione (BREEZE_WISP_ENABLED).",
       "errors": {
         "load": "Impossibile caricare la panoramica di Wisp"
-      },
-      "platformAdmin": {
-        "title": "Solo per amministratori della piattaforma",
-        "description": "La panoramica di Wisp è disponibile per gli amministratori della piattaforma."
       },
       "table": {
         "partner": "Partner",
@@ -771,7 +751,6 @@
       "title": "Modelli di IA",
       "subtitle": "Modelli noti alla piattaforma tramite il rilevamento di Anthropic. I nuovi modelli arrivano senza prezzo e non vengono offerti a nessuno finché non li prezzi e li offri.",
       "refresh": "Aggiorna modelli",
-      "requiresPlatformAdmin": "Per gestire i modelli di IA è necessario l'accesso di amministratore della piattaforma.",
       "empty": "Ancora nessun modello. Aggiorna per rilevare i modelli con la chiave della piattaforma.",
       "newBadge": "Nuovo",
       "notSeen": "Non ancora visto dal rilevamento",
@@ -1953,7 +1932,6 @@
     "sortNotHere": "I conteggi sono calcolati per le righe di questa pagina, quindi l’elenco non può essere ordinato in base a essi.",
     "filterNotHere": "Questo elenco può essere limitato a un solo stato alla volta.",
     "busy": "Attendi il termine della modifica in corso.",
-    "unauthorized": "Gli avvisi sulle patch sono disponibili solo agli amministratori della piattaforma.",
     "empty": "Nessun avviso per ora.",
     "columns": {
       "package": "Pacchetto",

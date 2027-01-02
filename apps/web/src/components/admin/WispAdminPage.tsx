@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { Sparkles, RefreshCw, Lock, ChevronDown, ChevronRight } from 'lucide-react';
+import { Sparkles, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
 // Initializes the shared i18next singleton — see ThirdPartyCatalog.tsx for why
 // this import must run before any island renders translated text.
@@ -13,6 +13,7 @@ import { OrgNameLink, useOrgName } from '../aiAgents/OrgNameLink';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ObjectList, type ListColumn, type ListQueryState } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
+import { PlatformAdminOnly } from './PlatformAdminOnly';
 import { EmptyState, ErrorState } from '../shared/states';
 
 // Contract of the platform-admin Wisp routes (apps/api/src/routes/admin/wisp.ts).
@@ -345,21 +346,7 @@ export default function WispAdminPage() {
   const heading = { title: t('admin.wisp.title'), icon: <Sparkles className="h-5 w-5" />, badge: <MaturityBadge feature="wisp" /> };
 
   if (state === 'locked') {
-    return (
-      <div className="space-y-6">
-        <PageHeader {...heading} />
-        <div
-          data-testid="wisp-admin-locked"
-          className="bg-blue-50 border border-blue-200 text-blue-900 dark:bg-blue-950/30 dark:border-blue-900 dark:text-blue-200 px-6 py-8 rounded flex items-start gap-4"
-        >
-          <Lock className="w-6 h-6 shrink-0 mt-0.5" />
-          <div>
-            <div className="font-semibold mb-1">{t('admin.wisp.platformAdmin.title')}</div>
-            <div className="text-sm">{t('admin.wisp.platformAdmin.description')}</div>
-          </div>
-        </div>
-      </div>
-    );
+    return <PlatformAdminOnly {...heading} testId="wisp-admin-locked" />;
   }
 
   if (state === 'disabled') {

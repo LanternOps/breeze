@@ -94,6 +94,14 @@ describe('MonitorsListPage (#5289)', () => {
     expect(row.getByTestId('scope-badge').parentElement).toHaveClass('max-w-40', 'flex-wrap', 'xl:max-w-72');
   });
 
+  it('shows whether a monitor is switched on beside its name: on a laptop the end of the row lies under the menu column', async () => {
+    render(<MonitorsListPage />);
+    const table = (await screen.findByTestId('monitors-list-table-row-m-org')).closest('table')!;
+    const heads = within(table).getAllByRole('columnheader');
+    expect(heads.map((th) => th.textContent?.trim()).filter(Boolean).slice(0, 6))
+      .toEqual(['Name', 'Enabled', 'Kind', 'Severity', 'Deployed to', 'Owner']);
+  });
+
   it('mounts the lifecycle defaults card at the #lifecycle anchor, above the views', async () => {
     render(<MonitorsListPage />);
     await screen.findByTestId('monitors-list-table-row-m-org');

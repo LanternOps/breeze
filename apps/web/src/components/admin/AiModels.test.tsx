@@ -53,14 +53,6 @@ beforeEach(() => {
 });
 
 describe('AiModels admin page', () => {
-  it('uses application theme colors in the permission panel', async () => {
-    fetchWithAuth.mockResolvedValue(jsonRes({ error: 'forbidden' }, 403));
-    render(<AiModels />);
-    const panel = await screen.findByTestId('ai-models-requires-platform-admin');
-    expect(panel).toHaveClass('bg-card', 'text-muted-foreground');
-    expect(panel).not.toHaveClass('bg-white');
-  });
-
   it('keeps native model fields readable with the selected application theme', async () => {
     mockApi();
     render(<AiModels />);

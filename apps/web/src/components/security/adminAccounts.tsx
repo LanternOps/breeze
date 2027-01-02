@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import { cn, formatNumber } from "@/lib/utils";
 import { formatDate } from "../../lib/dateTimeFormat";
 import { MissingValue } from "../shared/states/MissingValue";
-import { RowOrganization, useShowRowOrganization } from "./RowOrganization";
 import { adminIssueLabel } from "./securityLabels";
 
 export type AdminAccount = {
@@ -49,14 +48,10 @@ export interface AccountRow {
   /** How many such accounts the row stands for, when that is known. */
   unnamed?: number;
   device?: ReactNode;
-  /** Whose device it is; absent when the server did not say. */
-  organization?: { id: string; name?: string | null };
 }
 
 export function AdminAccountsTable({ rows, showDevice = false }: { rows: AccountRow[]; showDevice?: boolean }) {
   const { t } = useTranslation("security");
-  const severalInView = useShowRowOrganization();
-  const showOrganization = severalInView && showDevice && rows.some((row) => row.organization);
   const th = (label: string) => <th className="py-2 pr-4 font-semibold">{label}</th>;
   return (
     <div className="overflow-x-auto">
@@ -65,7 +60,6 @@ export function AdminAccountsTable({ rows, showDevice = false }: { rows: Account
           <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
             {th(t("securityAdminAuditPage.username"))}
             {showDevice && th(t("securityAdminAuditPage.device"))}
-            {showOrganization && th(t("common:labels.organization"))}
             {th(t("securityAdminAuditPage.type"))}
             {th(t("securityAdminAuditPage.enabled"))}
             {th(t("securityAdminAuditPage.lastLogin"))}
@@ -74,7 +68,7 @@ export function AdminAccountsTable({ rows, showDevice = false }: { rows: Account
           </tr>
         </thead>
         <tbody className="divide-y">
-          {rows.map(({ key, account, unnamed, device, organization }) => (
+          {rows.map(({ key, account, unnamed, device }) => (
             <tr key={key} data-testid="admin-account">
               <td className="py-2 pr-4 font-medium">
                 {account ? account.username : (
@@ -86,11 +80,6 @@ export function AdminAccountsTable({ rows, showDevice = false }: { rows: Account
                 )}
               </td>
               {showDevice && <td className="py-2 pr-4">{device}</td>}
-              {showOrganization && (
-                <td className="py-2 pr-4 text-muted-foreground" data-testid="admin-account-organization">
-                  <RowOrganization orgId={organization?.id} orgName={organization?.name} />
-                </td>
-              )}
               {account ? (
                 <>
                   <td className="py-2 pr-4 text-muted-foreground">

@@ -1,7 +1,7 @@
 import { i18n, loadLocale } from '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import ForgotPasswordForm from './ForgotPasswordForm';
 import ResetPasswordForm from './ResetPasswordForm';
 
@@ -14,6 +14,8 @@ function send(password: string, confirmation = password) {
   fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
   return onSubmit;
 }
+
+afterEach(async () => { await i18n.changeLanguage('en'); });
 
 describe('ResetPasswordForm (reset and invitation)', () => {
   it.each(['password1!', 'PASSWORD1!', 'Password!', 'Pass1', `Aa1${'x'.repeat(126)}`])('says at the field why "%s" is refused, and sends nothing', async (password) => {
@@ -82,12 +84,17 @@ describe('while the fields are filled in', () => {
   });
 });
 
-it('the way back reads as one sentence in German', async () => {
-  await loadLocale('de-DE');
-  await i18n.changeLanguage('de-DE');
+it.each([
+  ['de-DE', 'Zurück zur Anmeldung'],
+  ['fr-FR', 'Retour à la page de connexion'],
+  ['fr-CA', 'Retour à la page de connexion'],
+  ['it-IT', 'Torna alla pagina di accesso'],
+  ['tr-TR', 'Oturum açma sayfasına dön'],
+] as const)('the way back reads as one sentence in %s', async (locale, sentence) => {
+  await loadLocale(locale);
+  await i18n.changeLanguage(locale);
   render(<ResetPasswordForm />);
-  expect(screen.getByRole('link').parentElement).toHaveTextContent(/^Zurück zur Anmeldung$/);
-  await i18n.changeLanguage('en');
+  expect(screen.getByRole('link').parentElement?.textContent).toBe(sentence);
 });
 
 describe('the button that waits', () => {
