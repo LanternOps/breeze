@@ -47,4 +47,21 @@ describe('the number of devices a monitor covers (#5289, #14958)', () => {
     render(<MonitorDevicesLink monitorId="m1" onOpen={vi.fn()} />);
     expect(await screen.findByRole('link', { name: 'Devices (1,000 or more)' })).toBeInTheDocument();
   });
+
+  it('goes by what the server says, not by the length of the answer', async () => {
+    fetchMock.mockResolvedValue(json({ data: [{ deviceId: 'd1' }, { deviceId: 'd2' }], hasMore: true }));
+    const first = render(<MonitorDevicesLink monitorId="m1" onOpen={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'Devices (2 or more)' })).toBeInTheDocument();
+    first.unmount();
+    fetchMock.mockResolvedValue(json({ data: Array.from({ length: 1000 }, (_, i) => ({ deviceId: `d${i}` })), hasMore: false }));
+    render(<MonitorDevicesLink monitorId="m1" onOpen={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'Devices (1,000)' })).toBeInTheDocument();
+  });
+
+  it('never says that no device is covered while there are devices that were not looked at', async () => {
+    fetchMock.mockResolvedValue(json({ data: [], hasMore: true }));
+    render(<MonitorDevicesLink monitorId="m1" onOpen={vi.fn()} />);
+    expect(await screen.findByText(/None of the first 1,000 devices/)).toBeInTheDocument();
+    expect(screen.queryByText('No devices are covered by this monitor yet.')).toBeNull();
+  });
 });

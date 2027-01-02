@@ -238,6 +238,7 @@
       "site": "Site concerné",
       "noSite": "Aucun site",
       "sitesFailed": "Impossible de charger les sites.",
+      "noSiteToTest": "Vous n’avez aucun site dans cette organisation : il n’y a donc aucune alerte à tester.",
       "manage": "Gérer la livraison",
       "draft": "L’aperçu utilise les valeurs actuelles de l’éditeur.",
       "skipped": "Ignoré {{name}} : {{reason}}",
@@ -590,7 +591,7 @@
     "title": "Appareils",
     "count": "Appareils ({{formatted}})",
     "countAtLeast": "Appareils ({{formatted}} ou plus)",
-    "limit": "Cette liste est peut-être incomplète : elle contient au plus {{formatted}} appareils et le moniteur peut en couvrir davantage. Les nombres affichés ne concernent que les appareils listés.",
+    "limit": "Cette liste est peut-être incomplète : au plus {{formatted}} appareils sont vérifiés pour un moniteur, et il peut en couvrir d’autres. Les nombres affichés ne concernent que les appareils listés.",
     "unavailable": "Supprimé ou non disponible",
     "unavailableTitle": "Supprimés ou non disponibles ({{formatted}})",
     "unavailableHint": "Le moniteur a encore un état pour ces appareils. Aucune action ne peut y être exécutée.",
@@ -601,6 +602,7 @@
       "source": "Politique source"
     },
     "empty": "Aucun appareil n’est encore couvert par ce moniteur.",
+    "noneOfFirst": "Aucun des {{formatted}} premiers appareils n’est couvert par ce moniteur. D’autres appareils n’ont pas été vérifiés.",
     "openPolicy": "Ouvrir la politique",
     "errors": {
       "fetch": "Impossible de charger les appareils"

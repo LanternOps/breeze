@@ -885,6 +885,7 @@
       "system": "Sistem / aracılar",
       "loading": "Kullanım yükleniyor…",
       "empty": "Bu dönemde model çağrısı yok.",
+      "truncated": "Yalnızca maliyeti en yüksek {{count}} satır listelenir. Diğerlerini görmek için daha kısa bir aralık veya tek bir kuruluş seçin.",
       "searchScope": "Ada göre ara",
       "rows": "kayıt",
       "cut": "Yalnızca en pahalı {{count}} satır listelenir. Toplamlar tümünü kapsar.",
@@ -1524,6 +1525,10 @@
         "loading": "Kuruluşlar yükleniyor…",
         "error": "Kuruluşlar yüklenemedi.",
         "empty": "Bu listede kuruluş yok.",
+        "notSearched": "Kuruluşlarda arama yapılamadı.",
+        "noMatch": "Bu listede aramayla eşleşen kuruluş yok.",
+        "shown_one": "{{total}} kuruluştan {{shown}} tanesi",
+        "shown_other": "{{total}} kuruluştan {{shown}} tanesi",
         "loadMore": "Daha fazla yükle",
         "set": "Ayarlı",
         "notSet": "Ayarlanmadı",
@@ -2061,11 +2066,24 @@
   },
   "imapMailbox": {
     "title": "IMAP posta kutuları",
-    "description": "Kendi sunucunuzda barındırılan bir destek posta kutusunu doğrulayıp kaydedin. Bu sürüm e-postaları içe aktarmaz.",
+    "description": "Kendi sunucunuzda barındırılan bir destek posta kutusunu doğrulayıp kaydedin. Kaydedildikten sonra gelen e-postalar ticket olur.",
     "changeNeedsPartnerWide": "Bir posta kutusunu eklemek, değiştirmek veya devre dışı bırakmak için iş ortağı kuruluşlarına tam erişim gerekir.",
+    "status": {
+      "pending_consent": "Beklemede",
+      "connected": "Bağlandı",
+      "error": "İlgilenmesi gerekiyor",
+      "reauth_required": "Yeniden kimlik doğrulama gerekli",
+      "disabled": "Devre Dışı"
+    },
     "unavailable": "Sunucu işletmecisi IMAP kurulumunu devre dışı bıraktı.",
     "loadFailed": "IMAP posta kutuları yüklenemedi.",
     "verified": "Bağlantı doğrulandı",
+    "paused": "Tarama duraklatıldı",
+    "pausedNotice": "Klasör e-posta sunucusunda yeniden dizineklendi, bu yüzden kaydedilen okuma konumu artık geçerli değil.",
+    "rebaseline": "Yeniden hizala",
+    "rebaselineDescription": "Tarama, klasörün mevcut postalarının altına devam eder: klasörde zaten olan postalar içe aktarılmaz (duraklama sırasında gelenler dahil) ve yalnızca bundan sonra gelenler ticket olur.",
+    "rebaselined": "IMAP posta kutusu yeniden hizalandı.",
+    "rebaselineFailed": "IMAP posta kutusu yeniden hizalanamadı.",
     "add": "IMAP posta kutusu ekle",
     "edit": "Bağlantıyı düzenle",
     "address": "Posta kutusu adresi",
@@ -2699,7 +2717,9 @@
       "title": "Siteler",
       "empty": "(Bu kuruluşta site yok)",
       "activeCount": "{{count}} aktif",
-      "search": "Sitelerde ara"
+      "search": "Sitelerde ara",
+      "open": "Siteyi aç",
+      "openNamed": "{{name}} sitesini aç"
     },
     "allowlist": {
       "title": "Hedef İzin Verilenler Listesi",
@@ -2729,6 +2749,7 @@
       "title": "Aktif Tüneller",
       "refreshing": "Yenileniyor...",
       "empty": "(Etkin tünel yok)",
+      "newestOnly": "Yalnızca en yeni {{count}} tünel okunur ve bazıları başka kuruluşlara ait olabilir. Bu sitede daha fazlası olabilir.",
       "close": "Tüneli kapat",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -3041,7 +3062,6 @@
         "label": "Eylem modu",
         "hint": "Etkinleştirildiğinde, bu zamanlama onay beklemek yerine belirli düzeltmeleri otomatik olarak uygulayabilir.",
         "deploymentDisabledHint": "Bu dağıtımda BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED kapalı olduğundan eylem modu kullanılamıyor. Etkinleştirmek için yöneticinizle iletişime geçin.",
-        "disabledHint": "Eylem modunu etkinleştirmek için tüm kuruluşlara tam iş ortağı erişimi gerekir.",
         "scopeNote": "Gözetimsiz düzeltmeler yalnızca durmuş bir hizmeti yeniden başlatmakla sınırlıdır ve yalnızca kuruluşuna manage_services:restart izni zaten verilmiş cihazlarda uygulanır. Bunun dışındaki her şey onay beklemeye devam eder.",
         "disableForOrg": "Bu kuruluş için eylem modunu devre dışı bırak",
         "disableForOrgHint": "Bu kuruluş, burada devre dışı bırakılmadıkça her zaman iş ortağı temel çizgisinin eylem modu ayarını devralır — bağımsız olarak asla etkinleştirilemez."
@@ -3157,6 +3177,8 @@
       "at": "Son çalıştırma {{at}}"
     },
     "nextOccurrence": "Sonraki çalışma {{at}}",
+    "sortByLastRun": "Son çalışma",
+    "sortByNextRun": "Sonraki çalışma",
     "runNowNoOrg": "Bir yama planı çalıştırmak için bir kuruluş seçin.",
     "disableDialog": {
       "title": "{{name}} devre dışı bırakılsın mı?",
@@ -3235,6 +3257,7 @@
     "editor": {
       "newTitle": "Yeni aracı",
       "editTitle": "Aracıyı düzenle",
+      "viewTitle": "Aracıyı görüntüle",
       "scopeLegend": "Şunun için geçerli",
       "allOrgs": "Tüm kuruluşlar",
       "allOrgsHint": "(iş ortağı genelinde temel çizgi)",
@@ -3965,6 +3988,38 @@
         "empty": "Bu dönemde yapay zekâ taslağı veya talep onayı yok.",
         "truncated": "En yoğun 100 satır gösteriliyor.",
         "unknownOrganization": "Bilinmeyen kuruluş"
+      },
+      "spend": {
+        "title": "Harcama nereye gitti",
+        "scope": "Yalnızca ajan çalıştırmaları. Breeze AI konuşmaları ve betik araçları bu tutara dahil değildir.",
+        "usageLink": "Tüm yapay zeka kullanımını gör",
+        "error": "Harcama dökümü yüklenemedi",
+        "empty": "Bu dönemde hiçbir ajan çalışmadı.",
+        "columns": {
+          "work": "İş türü",
+          "runs": "Çalıştırmalar",
+          "cost": "Maliyet",
+          "share": "Harcamadaki pay"
+        },
+        "work": {
+          "assessment": "Wisp değerlendirmeleri",
+          "alertInvestigation": "Uyarı incelemeleri",
+          "full": "Diğer incelemeler",
+          "verdict": "Uyarı kararları",
+          "patch": "Yama planlaması",
+          "analysis": "Veri analizi",
+          "fixResearch": "Çözüm araştırması",
+          "deviceTroubleshooting": "Cihaz sorun giderme"
+        },
+        "wispHeading": "Wisp değerlendirmelerinin sonuçları",
+        "concernsRaised": "Bildirilen endişeler",
+        "nudgesSent": "Gönderilen hatırlatmalar",
+        "noResult": "Hiçbir şey kaydetmeyen değerlendirmeler",
+        "noResultValue": "{{none}} / {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Hiçbir şey değişmediği için ücretsiz atlananlar",
+        "wispControl": "Wisp’i kendi sayfasında duraklatabilir veya günlük bütçesini düşürebilirsiniz.",
+        "wispLink": "Wisp’i aç",
+        "pdfRow": "LLM harcaması: {{work}} (çalıştırma: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5578,7 +5633,8 @@
       "kindCard": {
         "runsWhenPrefix": "Çalıştığı zaman:",
         "recommendedPrefix": "Önerilen:",
-        "taken": "Bu sahip için zaten kullanımda"
+        "taken": "Bu sahip için zaten kullanımda",
+        "replaced": "{{previous}} bu sahip için kullanılamıyor. Tür artık {{current}}."
       }
     },
     "scripts": {
@@ -7261,6 +7317,9 @@
     "description": "Bu kuruluşta Breeze AI için harcama sınırları, uyarılar ve hız sınırları. İş ortağınızın ayarladığı alanlar burada gösterilir ancak yalnızca iş ortağı sekmesinden değiştirilebilir.",
     "selectOrganization": "Yapay zeka bütçesini yapılandırmak için bir kuruluş seçin."
   },
+  "permissionFieldset": {
+    "readOnly": "Bu ayarları görebilirsiniz ancak değiştiremezsiniz."
+  },
   "orgSettingsPage": {
     "loading": "Organizasyon ayarları yükleniyor...",
     "confirmDiscard": "Bu bölümde kaydedilmemiş değişiklikleriniz var. Geçiş yapmak onları ortadan kaldıracaktır. Devam etmek?",
@@ -7725,7 +7784,9 @@
       "updated": "{{count}} güncellendi",
       "skipped": "{{count}} atlandı",
       "failed": "{{count}} başarısız oldu",
-      "allFailed": "İçe aktarma başarısız oldu — {{summary}}."
+      "allFailed": "İçe aktarma başarısız oldu — {{summary}}.",
+      "nothingImported": "Hiçbir şey içe aktarılmadı: {{summary}}.",
+      "nothingImportedEmpty": "Hiçbir şey içe aktarılmadı."
     },
     "failures": {
       "title_one": "{{count}} satır başarısız oldu",
@@ -8722,7 +8783,6 @@
       "enforcementHard": "Katı (onaylanana kadar engelle)",
       "ttlLabel": "Onay isteği şu süre sonra sona erer (saat)",
       "ttlRange": "Sona erme süresi {{min}} ile {{max}} saat arasında olmalıdır",
-      "readOnly": "Bu ilkeyi değiştirmek için iş ortağı genelinde ayar yetkisine ihtiyacınız var. Geçerli değerler gösteriliyor.",
       "loadFailed": "Müşteri onayı ayarları yüklenemedi.",
       "source": {
         "org": "Kuruluş",
@@ -8936,7 +8996,6 @@
     "errors": {
       "previewFailed": "Dosya mevcut kişilerle karşılaştırılamadı.",
       "importFailed": "Seçilen kişiler içe aktarılamadı.",
-      "fileRead": "Bu dosya okunamadı. Lütfen yeniden seçin.",
       "noColumns": "Bu dosyada başlık satırı yok, dolayısıyla eşlenecek bir şey de yok."
     }
   },
@@ -9891,6 +9950,7 @@
       "orgPending_one": "{{count}} bekliyor",
       "orgPending_other": "{{count}} bekliyor",
       "review": "Talepleri incele",
+      "sortByPending": "Açık istekler",
       "loadError": "Bekleyen erişim talepleri yüklenemedi."
     },
     "refreshFailed": "Erişim istekleri yenilenemedi; bu liste güncel olmayabilir.",

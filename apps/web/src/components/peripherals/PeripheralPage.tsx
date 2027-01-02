@@ -5,12 +5,13 @@ import PeripheralActivityLog from "./PeripheralActivityLog";
 import { useTranslation } from "react-i18next";
 import MaturityBadge from '../shared/MaturityBadge';
 import { PageHeader } from '../shared/PageHeader';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { LoadingState } from '../shared/states';
 import { OverflowTabs, type OverflowTab } from '../shared/OverflowTabs';
 import { parseHashGrammar } from '../../lib/hashParams';
 import { useHashState } from '../../lib/useHashState';
 import { usePageHistory } from '../../lib/usePageHistory';
-import { PERIPHERAL_TABS, type PeripheralTab } from './peripheralView';
+import { PERIPHERAL_TABS, useMayChangePolicy, type PeripheralTab } from './peripheralView';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -28,6 +29,7 @@ export default function PeripheralPage() {
   const [tab, setActiveTab] = useHashState<PeripheralTab | null>(null, (hash) =>
     (parseHashGrammar(hash, PERIPHERAL_TABS).tab ?? "policies") as PeripheralTab);
   const activeTab = tab ?? "policies";
+  const { siteLimited } = useMayChangePolicy();
   const switchTab = useCallback((id: string) => {
     window.location.hash = id;
     setActiveTab(id as PeripheralTab);
@@ -46,6 +48,7 @@ export default function PeripheralPage() {
         onTabChange={switchTab}
         testIdPrefix="peripheral-tab-"
       />
+      {siteLimited && <SiteLimitNotice about="peripheralPolicies" />}
       <div role="tabpanel">
         {tab === null && <LoadingState layout="rows" testId="peripherals-loading" label={t("peripheralPage.title")} />}
         {tab === "policies" && <PeripheralPoliciesList />}

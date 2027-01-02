@@ -84,6 +84,7 @@ describe('WebhooksPage with more webhooks than one answer holds', () => {
     });
     render(<WebhooksPage />);
     expect(await screen.findByText('130 of 130 webhooks')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Search by name or URL'), { target: { value: 'Relay 100' } });
     expect(screen.getAllByText('https://hooks.example.com/100')).toHaveLength(1);
   });
 });

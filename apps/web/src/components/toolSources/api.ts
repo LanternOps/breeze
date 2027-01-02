@@ -57,6 +57,7 @@ export interface ToolTestResult {
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const BASE = '/tool-sources';
+const LIST_LIMIT = 200;
 
 const sourcePath = (id: string) => `${BASE}/${encodeURIComponent(id)}`;
 const toolPath = (id: string, toolId: string) =>
@@ -67,7 +68,16 @@ function jsonInit(method: 'POST' | 'PATCH', body: unknown): RequestInit {
 }
 
 export async function listToolSources(f: Fetcher): Promise<ToolSourceDto[]> {
-  return unwrapData<ToolSourceDto[]>(await f(BASE));
+  // The route answers 200 at most. A source that moved to the next page while
+  // the pages were read is kept once.
+  const all = new Map<string, ToolSourceDto>();
+  for (let offset = 0; ; offset += LIST_LIMIT) {
+    const page = await unwrapData<ToolSourceDto[]>(await f(`${BASE}?limit=${LIST_LIMIT}&offset=${offset}`));
+    const known = all.size;
+    for (const source of page) all.set(source.id, source);
+    // A page without a new source ends the list as well: reading on would never end.
+    if (page.length < LIST_LIMIT || all.size === known) return [...all.values()];
+  }
 }
 
 export async function getToolSource(f: Fetcher, id: string): Promise<ToolSourceDto> {

@@ -462,7 +462,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Style:** a 40px well (`h-10`; 36px `h-9` in toolbars and dense forms) on `background`, with a hairline border, 6px radius, 12px horizontal padding, and 14px text. `h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring` appears verbatim 151 times. `@tailwindcss/forms` normalizes native controls, and native `<select>` gets 28px of right padding globally.
 - **Focus:** the native outline gives way to a 2px slate-blue ring (`focus:ring-2 focus:ring-ring`). Inputs use `focus:` rather than `focus-visible:` so a clicked field still shows where typing goes.
 - **Filter select** (`shared/FilterSelect.tsx`): the same recipe plus a visually hidden `<label>`, so every filter has an accessible name.
-- **Error / Disabled:** a red border and red helper text; the error banner is `rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive`. Disabled is 50% opacity.
+- **Error / Disabled:** a red border and red helper text; the error banner is `rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive`. Disabled is 50% opacity. The text fields of a form that a person may read but not change (`PermissionFieldset`, `locked-fields`) take the `muted` background instead and keep the full text colour.
 - **Switch:** a 24×44px fully round track with a hairline border.
 
 ### Navigation

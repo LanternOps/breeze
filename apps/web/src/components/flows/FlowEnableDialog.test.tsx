@@ -130,7 +130,7 @@ describe('FlowEnableDialog', () => {
     const { onEnabled } = setup();
     await user.click(screen.getByTestId('flow-enable-confirm'));
     const list = await screen.findByTestId('flow-enable-missing');
-    expect(within(list).getByText(/scripts\.execute/)).toBeTruthy();
+    expect(within(list).getByText(/Scripts: Execute/)).toBeTruthy();
     expect(onEnabled).not.toHaveBeenCalled();
   });
 
@@ -252,9 +252,7 @@ describe('FlowEnableDialog', () => {
     setup();
     await user.click(screen.getByTestId('flow-enable-confirm'));
     const list = await screen.findByTestId('flow-enable-missing');
-    for (const text of ['run_a', 'scripts.execute', 'run_b', 'devices.write']) {
-      expect(within(list).getByText(text)).toBeTruthy();
-    }
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['run_a: Scripts: Execute', 'run_b: Devices: Write']);
   });
 
   it('a 409 asks the caller to reload the flow; a 422 does not', async () => {

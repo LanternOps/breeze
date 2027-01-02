@@ -289,7 +289,8 @@
     },
     "scope": {
       "system": "System",
-      "partnerWide": "Partner-wide"
+      "partnerWide": "Partner-wide",
+      "platform": "Platform"
     },
     "toast": {
       "undo": "Undo",
@@ -305,6 +306,22 @@
       "descending": "Descending",
       "sortBy": "Sort by {{label}}",
       "sortByWithDirection": "Sort by {{label}}, {{direction}}"
+    },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Your access is limited to some sites. Peripheral policies hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "ruleSets": "Your access is limited to some sites. Rule sets hold for the whole organization, so you can view and test them but not change them. Somebody whose access is not limited to sites can change them.",
+      "dnsSecurity": "Your access is limited to some sites. DNS integrations, policies and domain rules hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "alertDelivery": "Your access is limited to some sites. Channels and escalation policies hold for the whole organization, so you can view them but not change them. You can still change the routing rules of your sites. Somebody whose access is not limited to sites can change the rest.",
+      "customFields": "Your access is limited to some sites. Custom fields hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiForOffice": "Your access is limited to some sites. The AI for Office settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "promptTemplates": "Your access is limited to some sites. Prompt templates hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiAgents": "Your access is limited to some sites. AI agents hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "scriptAuthoring": "Your access is limited to some sites. The script authoring settings hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "aiDataPolicy": "Your access is limited to some sites. The settings for AI data and privacy hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "googleWorkspace": "Your access is limited to some sites. The Google Workspace connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
+      "microsoft365": "Your access is limited to some sites. The Microsoft 365 connection holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it.",
+      "signerGroups": "Your access is limited to some sites. Signer groups hold for the whole organization, so you can view them but not change them. Somebody whose access is not limited to sites can change them.",
+      "defaultVerdict": "Your access is limited to some sites. The default verdict holds for the whole organization, so you can view it but not change it. Somebody whose access is not limited to sites can change it."
     },
     "siteScope": {
       "label": "Site: {{name}}",
@@ -3336,6 +3353,12 @@
   "inheritChoice": {
     "inherit": "Inherit — {{value}} ({{source}})"
   },
+  "fileField": {
+    "chosen": "Chosen file:",
+    "tooLarge": "{{name}} is larger than {{max}}. Choose a smaller file.",
+    "unreadable": "{{name}} could not be read. Choose it again.",
+    "wrongType": "{{name}} cannot be used here. Choose a file of this type: {{types}}"
+  },
   "newRecordOrg": {
     "elsewhere": "This is saved for {{organization}}, also while the header shows something else. To change that, choose another organization here.",
     "listsFailed": "Not everything this form offers could be read for {{organization}}, so it cannot be saved now."
@@ -3620,6 +3643,10 @@
     "scrollLeft": "Scroll filters left",
     "scrollRight": "Scroll filters right",
     "remove": "Remove filter: {{filter}}",
+    "value": "{{field}}: value",
+    "valueUnit": "{{name}}, unit",
+    "valueFrom": "{{name}}, from",
+    "valueTo": "{{name}}, to",
     "operator": "How {{field}} is compared",
     "or": "or",
     "values_one": "{{formatted}} value",

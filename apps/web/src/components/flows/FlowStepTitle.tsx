@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowDocumentV1 } from '@breeze/shared';
-import { isBuiltinDisplayTool, SCRIPT_TOOLS, type FlowStepNames } from './useFlowStepNames';
+import { flowStepKind, SCRIPT_TOOLS, type FlowStepNames } from './useFlowStepNames';
 
 /**
  * What a step does, as the lead of its row in a pre-approval list: its number in the flow and the script it
@@ -27,10 +27,7 @@ export function FlowStepTitle({
   const index = steps.findIndex((s) => s.id === stepId);
   const scriptId = SCRIPT_TOOLS.has(tool) ? steps[index]?.input?.scriptId : undefined;
   const scriptName = (knownName ?? (typeof scriptId === 'string' ? names.scripts.get(scriptId) : undefined))?.trim();
-  const kind = isBuiltinDisplayTool(tool)
-    ? t(/* i18n-dynamic */ `step.builtin.${tool}`)
-    : tool === 'run_script' ? t('flowEditor.form.actions.runScript') : tool;
-  const what = scriptName || kind;
+  const what = scriptName || flowStepKind(t, tool);
   return (
     <>
       <span className="font-medium" data-testid={`flow-step-title-${stepId}`}>

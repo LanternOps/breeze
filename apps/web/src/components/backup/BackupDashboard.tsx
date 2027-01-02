@@ -189,7 +189,7 @@ function BackupDashboardInner() {
   const mayReadOrg = !permissions || can('organizations', 'read');
   // The overview was refused: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
-  const [nothingBackedUp, setNothingBackedUp] = useState(false);
+  const [nothingBackedUp, setNothingBackedUp] = useState<'nothing' | 'firstUnfinished' | null>(null);
   const changeShowAllJobs = (show: boolean) => {
     setShowAllJobs(show);
     openedByButton.current = show;
@@ -231,7 +231,8 @@ function BackupDashboardInner() {
       const overdueFailed = typeof overview.overdueError === 'boolean' ? overview.overdueError : attentionFailed;
       setAttentionUnknown(attentionFailed);
       setOverdueUnknown(overdueFailed);
-      setNothingBackedUp(overview.coverage?.nothingBackedUp === true && !overdueFailed);
+      const nothing = overview.coverage?.nothingBackedUp === true && !overdueFailed;
+      setNothingBackedUp(!nothing ? null : overview.coverage.firstBackupUnfinished === true ? 'firstUnfinished' : 'nothing');
 
       // Build stats from structured API response or accept pre-built stats array
       if (Array.isArray(overview.stats)) {

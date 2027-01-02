@@ -23,8 +23,10 @@ export function notAppliedCondition(): SQL {
  *    anywhere (#12567), so a policy whose targets were all removed stays in its
  *    own org's list;
  *  - its partner's MSP-managed policies that apply to it (plan D14), of any
- *    status, plus the inactive ones that apply nowhere yet (owner decision Q3).
- *    An active MSP-managed policy that applies nowhere is not listed.
+ *    status, plus the inactive and archived ones that apply nowhere (owner
+ *    decision Q3; archived since #16056, so that a policy archived from this
+ *    list can be found and restored here). An active MSP-managed policy that
+ *    applies nowhere is not listed.
  * `orgPartnerId` is the org's partner as the caller's context reads it; null
  * (the org row is missing or not visible) fails closed to the org's own
  * policies. Another org's policies never match: an org-owned policy's
@@ -33,6 +35,6 @@ export function notAppliedCondition(): SQL {
 export function appliesToOrgCondition(orgId: string, orgPartnerId: string | null): SQL {
   const owned = eq(configurationPolicies.orgId, orgId);
   if (!orgPartnerId) return owned;
-  const unassignedInactive = sql`(${configurationPolicies.status} = 'inactive' AND ${notAppliedCondition()})`;
-  return sql`(${owned} OR (${isNull(configurationPolicies.orgId)} AND ${eq(configurationPolicies.partnerId, orgPartnerId)} AND (${policyAppliesToOrgsSql([orgId], orgPartnerId)} OR ${unassignedInactive})))`;
+  const unassignedNotActive = sql`(${configurationPolicies.status} IN ('inactive', 'archived') AND ${notAppliedCondition()})`;
+  return sql`(${owned} OR (${isNull(configurationPolicies.orgId)} AND ${eq(configurationPolicies.partnerId, orgPartnerId)} AND (${policyAppliesToOrgsSql([orgId], orgPartnerId)} OR ${unassignedNotActive})))`;
 }

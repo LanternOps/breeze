@@ -383,6 +383,42 @@ describe('DeliverableTable', () => {
       expect(await screen.findByTestId('deliverables-table-select-d-3')).not.toBeChecked();
     });
 
+    describe('the oldest open occurrence of each', () => {
+      const reads = (fetcher: ReturnType<typeof vi.fn>) =>
+        fetcher.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith('/orgs/org-1/deliverables/d-') && path.includes('/occurrences'));
+      const movedIds = (fetcher: ReturnType<typeof vi.fn>) => JSON.parse(String(
+        fetcher.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST')![1].body)).occurrenceIds;
+      /** `answers`: what the list of one deliverable gives for a query. */
+      const withLists = (answers: (id: string, query: URLSearchParams) => unknown) => {
+        const rest = bulkFetcher({ bulk: () => jsonResp(200, { data: { results: [] } }) });
+        return vi.fn(async (path: string, init?: RequestInit) => {
+          const m = /\/(d-\d)\/occurrences\?(.*)$/.exec(path);
+          return m ? jsonResp(200, answers(m[1]!, new URLSearchParams(m[2]))) : rest(path, init);
+        });
+      };
+
+      it('is asked of the server, one row for each deliverable', async () => {
+        const fetcher = withLists((id) => ({ data: [occ(`${id}-2019`, 'missed', '2019-01-01')], applied: { state: 'live', order: 'asc' } }));
+        await selectThreeAndSubmit(fetcher as unknown as ReturnType<typeof bulkFetcher>);
+        await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+        expect(movedIds(fetcher)).toEqual(['d-1-2019', 'd-2-2019', 'd-3-2019']);
+        const asked = reads(fetcher);
+        expect(asked).toHaveLength(3);
+        for (const path of asked) {
+          expect(Object.fromEntries(new URLSearchParams(path.split('?')[1]))).toEqual({ state: 'live', order: 'asc', limit: '1' });
+        }
+      });
+
+      it('comes from the newest 100 on an older server, which ignores the filter and gives its newest row', async () => {
+        const all = (id: string) => [occ(`${id}-new`, 'scheduled', '2026-12-01'), occ(`${id}-old`, 'open', '2026-10-01'), occ(`${id}-done`, 'delivered', '2026-08-01')];
+        const fetcher = withLists((id, query) => ({ data: all(id).slice(0, Number(query.get('limit'))) }));
+        await selectThreeAndSubmit(fetcher as unknown as ReturnType<typeof bulkFetcher>);
+        await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+        expect(movedIds(fetcher)).toEqual(['d-1-old', 'd-2-old', 'd-3-old']);
+        expect(reads(fetcher).filter((path) => path.endsWith('?limit=100'))).toHaveLength(3);
+      });
+    });
+
     it('asks for the date in a window that names the deliverables, and sends nothing without one', async () => {
       const fetcher = bulkFetcher();
       render(<DeliverableTable fetcher={fetcher} orgId="org-1" selectable />);

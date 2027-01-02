@@ -131,6 +131,8 @@ export interface DeviceLiveSource {
 /** Row fields a live event may change in place. */
 type LivePatch = Partial<Pick<DeviceRow, 'status' | 'lastSeenAt' | 'agentVersion'>>;
 
+const deviceRowName = (row: DeviceRow) => row.displayName || row.hostname;
+
 /** Actions that skip rows by status; the page is handed only the rows they apply to. */
 const STATUS_GATED_ACTIONS: ReadonlySet<string> = new Set(['wake', 'maintenance-off', 'restore', 'permanent-delete']);
 
@@ -562,11 +564,18 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   // Live changes to rows on the page, by device id, until the page is read again.
   const [livePatches, setLivePatches] = useState<Record<string, LivePatch>>({});
+  // The merged row of each patch, so an event gives a new row only to its own device.
+  const patchedRows = useRef(new WeakMap<LivePatch, { row: DeviceRow; patched: DeviceRow }>());
   const liveRow = useMemo(() => {
     if (Object.keys(livePatches).length === 0) return undefined;
     return (row: DeviceRow): DeviceRow => {
       const patch = row.class === 'agent' ? livePatches[row.id] : undefined;
-      return patch ? { ...row, ...patch } : row;
+      if (!patch) return row;
+      const kept = patchedRows.current.get(patch);
+      if (kept?.row === row) return kept.patched;
+      const patched = { ...row, ...patch };
+      patchedRows.current.set(patch, { row, patched });
+      return patched;
     };
   }, [livePatches]);
   // A live event that can move rows: offer a refresh rather than reflowing.
@@ -1289,7 +1298,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       visitColumns={facts.visitColumns}
       source={source}
       getRowId={deviceRowId}
-      getRowLabel={(row) => row.displayName || row.hostname}
+      getRowLabel={deviceRowName}
       getRowFacts={review.factsOf}
       narrowKey={review.narrowKey}
       selectionKey={review.selectionKey}

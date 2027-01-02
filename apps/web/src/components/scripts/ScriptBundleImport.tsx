@@ -117,17 +117,13 @@ export function ScriptBundleExportModal({
     try {
       const ids = chosen.map(scriptId).join(',');
       const response = await fetchWithAuth(`/scripts/bundle/export?ids=${encodeURIComponent(ids)}`);
-      if (!response.ok) {
-        throw new Error(t('bundle.exportFailed'));
-      }
+      if (!response.ok) throw new Error(`bundle export: ${response.status}`);
       const bundle = (await response.json()) as ScriptBundle;
       downloadBundle(bundle);
       onClose();
     } catch (err) {
-      showToast({
-        type: 'error',
-        message: err instanceof Error ? err.message : t('bundle.exportFailed')
-      });
+      console.warn('[ScriptBundleExportModal] the export failed', err);
+      showToast({ type: 'error', message: t('bundle.exportFailed') });
     } finally {
       setExporting(false);
     }
@@ -185,7 +181,7 @@ export function ScriptBundleExportModal({
                           <SelectRowBox row={script} id={script.id} selection={ticks} testId={`bundle-export-check-${script.id}`} />
                           <span className="flex-1 truncate">{script.name}</span>
                           {script.language && (
-                            <span className="text-xs text-muted-foreground">{script.language}</span>
+                            <span className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ `scriptExecutionModal.languages.${script.language}`, { defaultValue: script.language })}</span>
                           )}
                         </label>
                       </li>

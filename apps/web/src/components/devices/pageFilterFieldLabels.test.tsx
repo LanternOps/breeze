@@ -14,6 +14,7 @@ import type { FilterFieldDefinition } from '@breeze/shared';
 
 import { accountingMappingFilterFields } from '../integrations/AccountingMappingList';
 import { pax8CompanyFilterFields } from '../integrations/Pax8CompanyList';
+import { pax8SubscriptionFilterFields } from '../integrations/Pax8SubscriptionList';
 import { runFilterFields } from '../aiAgents/runFilterCatalog';
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
@@ -23,6 +24,7 @@ import { hypervVmFilterFields } from '../backup/hypervVmFilter';
 import { recoveryTokenFilterFields } from '../backup/recoveryTokenFilter';
 import { instanceFilterFields } from '../backup/mssqlInstances';
 import { vaultFilterFields } from '../backup/vaultRows';
+import { slaEventFilterFields } from '../backup/slaEventFilter';
 import { packageCatalogFilterFields } from '../admin/packageCatalogFilter';
 import { patchAdvisoryFilterFields } from '../admin/patchAdvisoryFilter';
 import { monitorDeviceFilterFields } from '../monitoring/monitorDeviceFilter';
@@ -106,6 +108,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   recoveryTokenFilterFields: { factory: recoveryTokenFilterFields, ns: 'backup' },
   instanceFilterFields: { factory: instanceFilterFields, ns: 'backup' },
   vaultFilterFields: { factory: vaultFilterFields, ns: 'backup' },
+  slaEventFilterFields: { factory: slaEventFilterFields, ns: 'backup' },
   packageCatalogFilterFields: { factory: packageCatalogFilterFields, ns: 'admin' },
   patchAdvisoryFilterFields: { factory: patchAdvisoryFilterFields, ns: 'admin' },
   catalogItemFilterFields: { factory: catalogItemFilterFields, ns: 'settings' },
@@ -170,6 +173,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   pax8CompanyFilterFields: { factory: pax8CompanyFilterFields, ns: 'integrations' },
+  pax8SubscriptionFilterFields: { factory: pax8SubscriptionFilterFields, ns: 'integrations' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchJobFilterFields: { factory: patchJobFilterFields, ns: 'patches' },
   patchJobResultFilterFields: { factory: patchJobResultFilterFields, ns: 'patches' },

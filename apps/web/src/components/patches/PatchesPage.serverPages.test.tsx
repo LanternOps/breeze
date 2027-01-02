@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import type { FilterConditionGroup } from '@breeze/shared';
 import '@/lib/i18n';
 

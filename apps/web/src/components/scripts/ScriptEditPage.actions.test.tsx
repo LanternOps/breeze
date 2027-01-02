@@ -164,9 +164,11 @@ describe('Leaving with unsaved changes', () => {
     await waitFor(() => expect(calls('POST /scripts/s1/clone')).toHaveLength(1));
     act(() => form().onDirtyChange(true));
     await act(async () => answer(json({ id: 's9' }, 201)));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
-    // The form keeps its guard, which asks before the page goes.
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
     expect(form().discarded).toBe(false);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
   });
 
   it('the answer to the question is only for the changes it was given for: a later one is asked about', async () => {
@@ -179,7 +181,8 @@ describe('Leaving with unsaved changes', () => {
     await waitFor(() => expect(calls('POST /scripts/s1/clone')).toHaveLength(1));
     act(() => form().onEdit());
     await act(async () => answer(json({ id: 's9' }, 201)));
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
     expect(form().discarded).toBe(false);
     // The person can still stay, so the message does not say that they are on the copy.
     expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Copy created. It is in the list of scripts.' });

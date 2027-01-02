@@ -15,7 +15,8 @@ const fetchMock = vi.mocked(fetchWithAuth);
 
 const EVENTS = '/backup/sla/events?';
 /** A page of events; without a total, all there are. */
-const eventPage = (data: unknown[] = [], total = data.length) => makeJsonResponse({ data, pagination: { limit: 25, offset: 0, count: data.length, total } });
+const eventPage = (data: unknown[] = [], total = data.length, state: string | null = null) =>
+  makeJsonResponse({ data, pagination: { limit: 25, offset: 0, count: data.length, total }, ...(state && { state }) });
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -374,7 +375,7 @@ describe('SLADashboard breach event pages (F34)', () => {
       if (url.pathname !== '/backup/sla/events') return makeJsonResponse({ data: {} });
       const offset = Number(url.searchParams.get('offset'));
       if (failing.includes(offset)) return makeJsonResponse({ error: 'boom' }, false, 500);
-      return eventPage(events.slice(offset, offset + Number(url.searchParams.get('limit'))), events.length);
+      return eventPage(events.slice(offset, offset + Number(url.searchParams.get('limit'))), events.length, url.searchParams.get('state'));
     });
   });
 
@@ -430,6 +431,123 @@ describe('SLADashboard breach event pages (F34)', () => {
     await shown('PC 59');
     expect(range()).toBe('51–60 of 60');
     expect(screen.queryByText('No breach events recorded.')).toBeNull();
+  });
+
+  describe('the events behind "Active Breaches"', () => {
+    const resolvedAt = '2026-04-02T00:00:00Z';
+    beforeEach(() => {
+      // Every third of 130 is resolved: 44, which leaves 86.
+      const stored = all.map((event, i) => (i % 3 === 0 ? { ...event, resolvedAt } : event));
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = new URL(String(input), 'http://x');
+        if (url.pathname === '/backup/sla/dashboard') return makeJsonResponse({ data: { activeBreaches: stored.filter((e) => !e.resolvedAt).length } });
+        const state = url.searchParams.get('state');
+        events = stored.filter((e) => !state || (state === 'open') === !e.resolvedAt) as typeof all;
+        return answer(input, init);
+      });
+    });
+
+    it('the number opens the list with as many rows as it says, and a reload keeps them', async () => {
+      const { unmount } = render(<SLADashboard />);
+      await shown('PC 0');
+      const link = screen.getByRole('link', { name: '86 active breaches: show them' });
+      expect(link).toHaveTextContent(/^86$/);
+      fireEvent.click(link);
+      await waitFor(() => expect(range()).toBe('1–50 of 86'));
+      expect(list().queryByText('PC 0')).toBeNull();
+      expect(screen.getByTestId('sla-events-filter-active')).toHaveTextContent(/Active/);
+      expect(window.location.hash).toMatch(/^#sla&.*events\.filters=/);
+      unmount();
+
+      render(<SLADashboard />);
+      await waitFor(() => expect(range()).toBe('1–50 of 86'));
+      expect(eventReads().at(-1)).toBe('/backup/sla/events?limit=50&offset=0&state=open');
+    });
+
+    it('the number leaves the list of configurations as it was, and starts at the first page of the events', async () => {
+      window.location.hash = '#sla&slas.sort=name.desc&events.page=3&events.size=25';
+      render(<SLADashboard />);
+      fireEvent.click(await screen.findByRole('link', { name: '86 active breaches: show them' }));
+      await waitFor(() => expect(range()).toBe('1–25 of 86'));
+      expect(window.location.hash).toMatch(/^#sla&/);
+      for (const kept of ['slas.sort=name.desc', 'events.size=25', 'events.filters=']) expect(window.location.hash).toContain(kept);
+      expect(window.location.hash).not.toContain('events.page');
+    });
+
+    it('the number moves the focus to the heading of the events', async () => {
+      render(<SLADashboard />);
+      const link = await screen.findByRole('link', { name: '86 active breaches: show them' });
+      fireEvent.click(link);
+      expect(screen.getByRole('heading', { name: 'Breach Events' })).toHaveFocus();
+      // A second click changes nothing in the address, and still leads there.
+      link.focus();
+      fireEvent.click(link);
+      expect(screen.getByRole('heading', { name: 'Breach Events' })).toHaveFocus();
+    });
+
+    it('leaves a click for another tab to the browser', async () => {
+      render(<SLADashboard />);
+      const link = await screen.findByRole('link', { name: '86 active breaches: show them' });
+      // The test browser would follow the link in place.
+      window.addEventListener('click', (event) => event.preventDefault(), { once: true });
+      fireEvent.click(link, { ctrlKey: true });
+      expect(window.location.hash).not.toContain('events.filters');
+      expect(screen.getByRole('heading', { name: 'Breach Events' })).not.toHaveFocus();
+    });
+
+    it('asks an older server for no state until somebody filters by it', async () => {
+      render(<SLADashboard />);
+      await shown('PC 0');
+      expect(eventReads().some((url) => url.includes('state'))).toBe(false);
+      fireEvent.click(within(screen.getByTestId('sla-events-filter')).getByRole('button', { name: 'Resolved' }));
+      await waitFor(() => expect(range()).toBe('1–44 of 44'));
+    });
+
+    it('shows an error, and not every event as an active one, when an older server leaves the filter out', async () => {
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => answer(String(input).replace(/&state=\w+/, ''), init));
+      render(<SLADashboard />);
+      await shown('PC 0');
+      fireEvent.click(screen.getByRole('link', { name: '86 active breaches: show them' }));
+      expect(await screen.findByTestId('sla-events-state-error')).toBeInTheDocument();
+      expect(screen.queryByText('PC 0')).toBeNull();
+    });
+
+    it('shows that error, and no wrong total, also when every event on the page is of the state that was asked for', async () => {
+      // 130 events, 110 of them active: the newest page holds active ones only, and the older server counts all.
+      const active = all.map((event, i) => (i < 110 ? event : { ...event, resolvedAt }));
+      fetchMock.mockImplementation(async (input) => {
+        const url = new URL(String(input), 'http://x');
+        if (url.pathname === '/backup/sla/dashboard') return makeJsonResponse({ data: { activeBreaches: 110 } });
+        if (url.pathname === '/backup/sla/configs') return makeJsonResponse({ data: [] });
+        return eventPage(active.slice(0, 50), active.length);
+      });
+      render(<SLADashboard />);
+      await shown('PC 0');
+      fireEvent.click(screen.getByRole('link', { name: '110 active breaches: show them' }));
+      expect(await screen.findByTestId('sla-events-state-error')).toBeInTheDocument();
+      expect(screen.queryByText('PC 0')).toBeNull();
+      expect(screen.queryByText(/of 130/)).toBeNull();
+    });
+
+    it('does not say that nothing was ever recorded when only the filter finds nothing', async () => {
+      const answer = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input).includes('state=') ? eventPage([], 0, 'resolved') : answer(input, init)));
+      render(<SLADashboard />);
+      await shown('PC 0');
+      fireEvent.click(within(screen.getByTestId('sla-events-filter')).getByRole('button', { name: 'Resolved' }));
+      await waitFor(() => expect(list).toThrow());
+      expect(screen.queryByText('No breach events recorded.')).toBeNull();
+      expect(screen.getByTestId('sla-events')).toHaveTextContent(/filter/i);
+    });
+  });
+
+  it('links no number that is 0 or unknown', async () => {
+    render(<SLADashboard />);
+    await shown('PC 0');
+    expect(screen.getByTestId('sla-active-breaches-value')).toHaveTextContent('0');
+    expect(within(screen.getByTestId('sla-active-breaches-value')).queryByRole('link')).toBeNull();
   });
 
   it('calls an answer without a total a failed read, not the whole list', async () => {

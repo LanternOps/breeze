@@ -3,10 +3,9 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
   bulkRescheduleOccurrences,
-  listOccurrences,
+  oldestLiveOccurrence,
   type Deliverable,
   type Fetcher,
-  type Occurrence,
 } from '../../lib/api/serviceDeliverables';
 import { handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
@@ -15,16 +14,6 @@ import { showToast } from '../shared/Toast';
 
 /** One request of `POST …/occurrences/reschedule` takes this many occurrences, one for each deliverable. */
 export const MAX_RESCHEDULE = 100;
-
-// Statuses a reschedule is allowed from (mirrors the API's RESCHEDULABLE set).
-const LIVE_OCCURRENCE: ReadonlySet<string> = new Set(['scheduled', 'open', 'awaiting_evidence', 'missed']);
-
-/** The deliverable's oldest live occurrence — the slipped one a bulk reschedule targets. */
-function oldestLive(occurrences: Occurrence[]): Occurrence | undefined {
-  return occurrences
-    .filter((o) => LIVE_OCCURRENCE.has(o.status))
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
-}
 
 /** Asks for a new due date for the deliverables it names, and moves the oldest open occurrence of each (#9314). */
 export function RescheduleDeliverablesDialog({ fetcher, orgId, deliverables, onClose, onDone }: {
@@ -48,11 +37,8 @@ export function RescheduleDeliverablesDialog({ fetcher, orgId, deliverables, onC
     try {
       // Which deliverable each occurrence belongs to: the answer names occurrences only.
       const owners = await runClientAction(async () => {
-        const lists = await Promise.all(deliverables.map(({ id }) => listOccurrences(fetcher, orgId, id, 100)));
-        return lists.flatMap((list, i) => {
-          const occurrence = oldestLive(list);
-          return occurrence ? [{ occurrenceId: occurrence.id, deliverable: deliverables[i]! }] : [];
-        });
+        const oldest = await Promise.all(deliverables.map(({ id }) => oldestLiveOccurrence(fetcher, orgId, id)));
+        return oldest.flatMap((occurrence, i) => (occurrence ? [{ occurrenceId: occurrence.id, deliverable: deliverables[i]! }] : []));
       }, { errorFallback: t('bulk.failed') });
       if (owners.length === 0) {
         showToast({ type: 'warning', message: t('bulk.none') });

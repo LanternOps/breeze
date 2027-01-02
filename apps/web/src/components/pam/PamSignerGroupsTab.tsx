@@ -4,11 +4,13 @@ import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
+import { useCloseWhenSiteLimited, useSiteLimit } from '../../lib/siteLimit';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { ReadRegion } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
 import DeleteSignerGroupDialog from './DeleteSignerGroupDialog';
@@ -44,10 +46,17 @@ import {
 export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?: number; onRead?: OnRead }) {
   const { t } = useTranslation('security');
   const { can } = usePermissions();
-  const canManage = can('pam', 'manage_policy');
+  const permitted = can('pam', 'manage_policy');
+  const siteLimited = useSiteLimit() === 'limited' && permitted;
+  const canManage = permitted && !siteLimited;
   const [editing, setEditing] = useState<PamSignerGroup | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamSignerGroup | null>(null);
+  useCloseWhenSiteLimited(siteLimited, creating || editing !== null || deleteTarget !== null, () => {
+    setCreating(false);
+    setEditing(null);
+    setDeleteTarget(null);
+  });
 
   const read = useLiveRead(
     '/pam/signer-groups',
@@ -82,6 +91,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
         )}
       </div>
 
+      {siteLimited && <SiteLimitNotice about="signerGroups" />}
       <ReadRegion
         read={read}
         label={t('pamPamPage.tabs.signerGroups')}
@@ -188,7 +198,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
         )}
       </ReadRegion>
 
-      {deleteTarget && (
+      {canManage && deleteTarget && (
         <DeleteSignerGroupDialog
           key={deleteTarget.id}
           group={deleteTarget}
@@ -198,7 +208,7 @@ export default function PamSignerGroupsTab({ liveTick = 0, onRead }: { liveTick?
         />
       )}
 
-      {(creating || editing) && (
+      {canManage && (creating || editing) && (
         <PamSignerGroupModal
           group={editing}
           onClose={() => {

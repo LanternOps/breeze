@@ -401,6 +401,15 @@ describe('ScriptBundleExportModal: the scripts that are exported', () => {
 
   beforeEach(() => { exported = []; });
 
+  it('names the language of a script, and says in the language of the page that the export failed', async () => {
+    await open();
+    expect(screen.getAllByText('Bash')).toHaveLength(5);
+    fetchWithAuthMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent.click(box(1));
+    fireEvent.click(submit());
+    await waitFor(() => expect(showToastMock).toHaveBeenLastCalledWith({ type: 'error', message: 'Failed to export scripts' }));
+  });
+
   it('sends the one script that is ticked', async () => {
     await open();
     fireEvent.click(box(3));

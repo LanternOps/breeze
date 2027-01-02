@@ -133,6 +133,10 @@ export const bulkRescheduleOccurrencesSchema = z.object({
 });
 export const listOccurrencesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(24),
+  /** `live`: only those that can still be moved to another date. Without it, all. */
+  state: z.enum(['live']).optional(),
+  /** By due date; without it, the newest first. */
+  order: z.enum(['asc', 'desc']).optional(),
 });
 
 export type CreateDeliverableInput = z.infer<typeof createDeliverableSchema>;
@@ -141,6 +145,7 @@ export type MoveDeliverablesInput = z.infer<typeof moveDeliverablesSchema>;
 export type DeliverOccurrenceInput = z.infer<typeof deliverOccurrenceSchema>;
 export type WaiveOccurrenceInput = z.infer<typeof waiveOccurrenceSchema>;
 export type RescheduleOccurrenceInput = z.infer<typeof rescheduleOccurrenceSchema>;
+export type ListOccurrencesQuery = z.infer<typeof listOccurrencesQuerySchema>;
 export type BulkRescheduleOccurrencesInput = z.infer<typeof bulkRescheduleOccurrencesSchema>;
 export type AddEvidenceInput = z.infer<typeof addEvidenceSchema>;
 export type EvidenceRef = z.infer<typeof evidenceRefSchema>;

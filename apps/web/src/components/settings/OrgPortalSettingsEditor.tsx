@@ -14,6 +14,7 @@ import { runAction, ActionError } from '@/lib/runAction';
 import InheritedField from '../shared/InheritedField';
 import OrgPortalPreviewPanel from './OrgPortalPreviewPanel';
 import { useReportDirty } from './useReportDirty';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 
 type PortalSettings = {
   enableTickets: boolean;
@@ -288,6 +289,7 @@ function changedFields(draft: PortalSettings, stored: PortalSettings) {
 
 export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSave }: OrgPortalSettingsEditorProps) {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChange('organizations', 'write');
   const [draft, setDraft] = useState<PortalSettings | null>(null);
   // The stored values the draft started from: a save sends the difference.
   const [stored, setStored] = useState<PortalSettings | null>(null);
@@ -404,6 +406,7 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
 
   return (
     <div className="space-y-6" data-testid="org-portal-settings">
+      <PermissionFieldset allowed={mayChange} className="space-y-6">
       <section className="rounded-lg border bg-card p-6 shadow-xs">
         <h2 className="text-lg font-semibold">{t('orgPortalSettingsEditor.features.title')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -599,13 +602,15 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
         </div>
       </section>
 
+      </PermissionFieldset>
+
       <OrgPortalPreviewPanel orgId={orgId} refreshKey={previewRefreshKey} />
 
       <div className="flex justify-end">
         <button
           type="button"
           onClick={() => void save()}
-          disabled={saving || !stored || (edits === savedEdits && Object.keys(changedFields(draft, stored)).length === 0)}
+          disabled={!mayChange || saving || !stored || (edits === savedEdits && Object.keys(changedFields(draft, stored)).length === 0)}
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           data-testid="org-portal-save"
         >

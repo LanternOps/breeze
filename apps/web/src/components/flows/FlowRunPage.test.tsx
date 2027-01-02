@@ -18,7 +18,10 @@ vi.mock('../../stores/orgStore', () => ({
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { id: 'me' } }),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({
+    user: { id: 'me' },
+    tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: 'organization', orgId: 'org-1' }))}.x` },
+  }),
 }));
 const perms = vi.hoisted(() => ({ write: true }));
 vi.mock('@/lib/permissions', () => ({
@@ -27,6 +30,7 @@ vi.mock('@/lib/permissions', () => ({
 
 import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
+import { runLogoutHooks } from '../../stores/logoutHooks';
 import FlowRunPage from './FlowRunPage';
 
 const step = (over: Record<string, unknown>) => ({
@@ -654,7 +658,10 @@ describe('FlowRunPage', () => {
     const me = (siteRestricted: unknown, ok = true) =>
       vi.mocked(fetchWithAuth).mockResolvedValue({ ok, json: async () => ({ id: 'me', siteRestricted }) } as Response);
     const asked = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => url === '/users/me').length;
-    beforeEach(() => { vi.mocked(fetchWithAuth).mockReset(); });
+    beforeEach(() => {
+      vi.mocked(fetchWithAuth).mockReset();
+      runLogoutHooks(); // the limit is kept for the session
+    });
 
     it('is offered no Cancel: the server refuses it', async () => {
       me(true);
@@ -682,17 +689,15 @@ describe('FlowRunPage', () => {
       },
     );
 
-    it('is not asked about where there is nothing to offer', async () => {
+    it('is asked about once, also when another run is opened', async () => {
       me(true);
-      api.getFlowRun.mockResolvedValue(runDetail({ status: 'completed' }));
       const first = render(<FlowRunPage runId="run-1" />);
-      await screen.findByTestId('flow-run-status');
+      await waitFor(() => expect(asked()).toBe(1));
       first.unmount();
-      perms.write = false;
-      api.getFlowRun.mockResolvedValue(runDetail());
       render(<FlowRunPage runId="run-1" />);
       await screen.findByTestId('flow-run-status');
-      expect(asked()).toBe(0);
+      expect(screen.queryByTestId('flow-run-more')).toBeNull();
+      expect(asked()).toBe(1);
     });
   });
 

@@ -6,6 +6,7 @@ import { useOrgStore } from "../../stores/orgStore";
 import { handleActionError, runAction } from "../../lib/runAction";
 import { navigateToMicrosoftLogin } from "@/lib/navigation";
 import "@/lib/i18n";
+import { OrgInText } from "../settings/OrgName";
 
 /**
  * Confirm-tenant interstitial (#7913 W03), shared by both Customer Graph
@@ -232,7 +233,7 @@ export function M365ConfirmTenantPanel({
           </dl>
           <p className="mt-3 max-w-prose text-sm font-medium text-foreground">
             {orgName
-              ? t("m365ConfirmTenant.requestFor", { orgName })
+              ? <OrgInText id={orgId} name={orgName}>{(org) => t("m365ConfirmTenant.requestFor", { orgName: org })}</OrgInText>
               : t("m365ConfirmTenant.requestForThisOrg")}
           </p>
           <p className="mt-3 flex max-w-prose items-start gap-2 text-sm text-foreground">

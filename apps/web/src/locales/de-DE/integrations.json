@@ -240,6 +240,7 @@
       "title": "Organisationen, die eine erneute Zustimmung für Microsoft 365 brauchen",
       "description": "Diese Kunden verwenden noch einen älteren Berechtigungssatz. Öffnen Sie die Organisation, um die erneute Zustimmung zu starten.",
       "empty": "Keine Organisation braucht eine erneute Zustimmung.",
+      "cut": "Nur die ersten {{count}} Verbindungen sind aufgeführt. Es kann weitere geben.",
       "columnOrganization": "Organisation",
       "columnTenant": "Mandant",
       "columnVersion": "Berechtigungssatz",
@@ -312,6 +313,7 @@
       "error": "Fehler",
       "mailbox_error": "Postfachfehler",
       "poll_failing": "Abfrage schlägt fehl",
+      "rebaseline_required": "Neu abgrenzen erforderlich",
       "needs_consent": "Zustimmung erforderlich",
       "degraded": "Eingeschränkt",
       "suspended": "Ausgesetzt",
@@ -487,8 +489,6 @@
     "unmap": "Zuordnung aufheben",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Bisher wurden noch keine Huntress-Organisationen entdeckt. Speichern Sie die Anmeldeinformationen und führen Sie „Jetzt synchronisieren“ aus.",
     "noOrganizationsMatchTheCurrentFilter": "Keine Organisation entspricht dem aktuellen Filter.",
-    "previous": "Zurück",
-    "next": "Als nächstes",
     "recentIncidents": "Aktuelle Vorfälle",
     "liveStatusError": "Der Status „Live Huntress“ konnte nicht vollständig geladen werden. Die unten aufgeführten Abdeckungs- und Vorfalldaten sind möglicherweise unvollständig oder veraltet.",
     "severity": {
@@ -535,9 +535,7 @@
     "update": "Aktualisieren",
     "saveAndConnect": "Speichern und verbinden",
     "unknownTime": "Unbekannte Zeit",
-    "askAdminToConnect": "Huntress wird einmal auf Partnerebene konfiguriert und für alle Organisationen genutzt. Bitten Sie Ihren MSP-Administrator, die Verbindung einzurichten.",
-    "showingRange": "Zeigt {{start}}–{{end}} von {{total}}",
-    "pageOf": "Seite {{current}} von {{total}}"
+    "askAdminToConnect": "Huntress wird einmal auf Partnerebene konfiguriert und für alle Organisationen genutzt. Bitten Sie Ihren MSP-Administrator, die Verbindung einzurichten."
   },
   "integrationsPage": {
     "scope": {
@@ -890,6 +888,11 @@
     "subscriptions": "Abonnements",
     "subscriptionObservationDescription": "Von Pax8 gemeldete Lizenzabonnements. Verknüpfen Sie ein Abonnement mit einer manuellen Vertragsposition, um die von Pax8 beobachtete Menge mit der Breeze-Abrechnungsmenge zu vergleichen. Die Verknüpfung überschreibt niemals die Breeze-Abrechnungsmenge.",
     "noSubscriptionsYetRunASyncToPull": "Noch keine Abonnements. Führen Sie eine Synchronisierung durch, um Abonnements von Pax8 abzurufen.",
+    "noMappedSubscriptions": "Diese Liste hat keine Abonnements von Unternehmen mit einer Breeze-Organisation.",
+    "pax8Status": "Pax8-Status",
+    "showUnmapped": "Anzeigen",
+    "unmappedLeftOut_one": "{{count}} Abonnement von Unternehmen ohne Breeze-Organisation fehlt in dieser Liste.",
+    "unmappedLeftOut_other": "{{count}} Abonnements von Unternehmen ohne Breeze-Organisation fehlen in dieser Liste.",
     "product": "Produkt",
     "company": "Unternehmen",
     "qty": "Von Pax8 gemeldet",

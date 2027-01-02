@@ -8,6 +8,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { installAstroClientRouterStandIn } from "../../__tests__/astroClientRouterStandIn";
 
 vi.mock("../../stores/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   resolveApiOrigin: vi.fn(() => "https://us.2breeze.app"),
@@ -44,10 +45,10 @@ function incident(over: Partial<ConnectionIncident> = {}): ConnectionIncident {
   };
 }
 
-function mockBoth(open: unknown[], recent: unknown[] = [], truncated = false) {
+function mockBoth(open: unknown[], recent: unknown[] = [], truncated = false, recentTruncated = false) {
   fetchMock.mockImplementation(async (url: string) => {
     if (String(url).includes("status=open")) return res({ data: open, truncated });
-    return res({ data: recent, truncated: false });
+    return res({ data: recent, truncated: recentTruncated });
   });
 }
 
@@ -196,6 +197,21 @@ describe("ConnectionHealthPanel", () => {
     expect(screen.getByTestId("connection-health-panel").textContent).toContain("500");
   });
 
+  it("says of the recently resolved ones too that it shows only the first, in the same words", async () => {
+    mockBoth([], [incident({ id: "r1", resolvedAt: new Date(now - 60_000).toISOString(), resolution: "recovered" })], false, true);
+    render(<ConnectionHealthPanel />);
+    // Beside the number on the closed section, which is not the whole number.
+    expect(await screen.findByTestId("connection-health-recent-truncated")).toHaveTextContent("Showing the first 500");
+    expect(screen.queryByTestId("connection-health-open-truncated")).toBeNull();
+  });
+
+  it("says nothing of the kind when it shows all of the recently resolved ones", async () => {
+    mockBoth([incident()], [incident({ id: "r1", resolvedAt: new Date(now - 60_000).toISOString(), resolution: "recovered" })], true, false);
+    render(<ConnectionHealthPanel />);
+    expect(await screen.findByTestId("connection-health-open-truncated")).toHaveTextContent("Showing the first 500");
+    expect(screen.queryByTestId("connection-health-recent-truncated")).toBeNull();
+  });
+
   it("has an en translation for every known condition", () => {
     const en = JSON.parse(
       readFileSync(join(__dirname, "../../locales/en/integrations.json"), "utf8"),
@@ -203,7 +219,7 @@ describe("ConnectionHealthPanel", () => {
     for (const code of [...KNOWN_CONDITIONS, "unknown"]) {
       expect(typeof en.connectionHealthPanel.condition[code]).toBe("string");
     }
-    expect(KNOWN_CONDITIONS).toHaveLength(24);
+    expect(KNOWN_CONDITIONS).toHaveLength(25);
   });
 });
 

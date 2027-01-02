@@ -6,6 +6,7 @@ import { ScopeBadge } from '../../shared/ScopeBadge';
 import { EmptyState } from '../../shared/EmptyState';
 import { NoMatchState } from '../../shared/states/NoMatchState';
 import { ActionError } from '../../../lib/runAction';
+import { useCloseWhenSiteLimited } from '../../../lib/siteLimit';
 import type { ChannelChoice } from './useDeliveryResource';
 import { DeliverySearch, useDeliverySearch } from './DeliverySearch';
 import { DiscardQuestion, LinkFailed } from './RecordFormParts';
@@ -13,18 +14,20 @@ import { useRecordForm } from './useDeliveryHash';
 import EscalationPolicyDrawer, { type EscalationDrawerValues } from './EscalationPolicyDrawer';
 import { runEscalationPolicyDelete, runEscalationPolicySave, canEditEscalationPolicy, isPartnerRail, type EditableEscalationPolicy, type EscalationPolicy } from './deliveryActions';
 
-export default function EscalationPoliciesSection({ policies, channels, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
+export default function EscalationPoliciesSection({ policies, channels, siteLimited = false, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   policies: EscalationPolicy[]; channels: ChannelChoice[]; currentOrgId: string | null;
   isPartnerScope: boolean; defaultOwnerScope: 'organization' | 'partner';
+  /** The person is limited to some sites: they read the policies, and change none. */
+  siteLimited?: boolean;
   onChanged: () => Promise<void>; onUnauthorized: () => void;
 }) {
   const { t } = useTranslation('alerts');
   const [creating, setCreating] = useState(false);
-  const canEdit = (p: EscalationPolicy): p is EditableEscalationPolicy => canEditEscalationPolicy(p, { currentOrgId, isPartnerScope });
+  const opens = (p: EscalationPolicy): p is EditableEscalationPolicy => canEditEscalationPolicy(p, { currentOrgId, isPartnerScope });
   // The policy whose form is open is in the address, so a link can open it.
-  const form = useRecordForm('escalation', id => policies.filter(canEdit).find(p => p.id === id));
+  const form = useRecordForm('escalation', id => policies.filter(opens).find(p => p.id === id));
   const editing = form.record;
-  const drawer = { open: creating || editing !== null, policy: creating ? null : editing };
+  const drawer = { open: (creating && !siteLimited) || editing !== null, policy: creating ? null : editing };
   const [dirty, setDirty] = useState(false);
   const [askingDiscard, setAskingDiscard] = useState(false);
   const closeDrawer = () => { setAskingDiscard(false); setCreating(false); setDirty(false); form.close(); };
@@ -32,6 +35,12 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
   const { setUnsaved } = form;
   const handleDirtyChange = useCallback((value: boolean) => { setDirty(value); setUnsaved(value && !creating); }, [creating, setUnsaved]);
   const [deleting, setDeleting] = useState<EditableEscalationPolicy | null>(null);
+  // What can be read stays open, as it is saved.
+  useCloseWhenSiteLimited(siteLimited, creating || dirty || askingDiscard || deleting !== null, () => {
+    setDeleting(null);
+    if (creating || form.left) { closeDrawer(); return; }
+    setAskingDiscard(false); setDirty(false); setUnsaved(false);
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const search = useDeliverySearch('policyq', policies, (policy) => [policy.name]);
@@ -54,9 +63,9 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
     <section className="space-y-3" data-testid="delivery-escalation">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">{t('deliveryPage.sections.escalation')}</h2>
-        <button type="button" onClick={() => setCreating(true)} data-testid="escalation-new" className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted">
+        {!siteLimited && <button type="button" onClick={() => setCreating(true)} data-testid="escalation-new" className="inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted">
           <Plus className="h-3.5 w-3.5" /> {t('deliveryPage.escalation.new')}
-        </button>
+        </button>}
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
       {form.missing && !creating && <LinkFailed testId="escalation-link-failed" message={t('deliveryPage.escalation.linkFailed')} />}
@@ -67,7 +76,7 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
           title={t('deliveryPage.escalation.emptyTitle')}
           description={t('deliveryPage.escalation.emptyDescription')}
           testId="escalation-empty"
-          action={(
+          action={!siteLimited && (
             <button type="button" onClick={() => setCreating(true)} data-testid="escalation-empty-new" className="inline-flex items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted">
               <Plus className="h-3.5 w-3.5" /> {t('deliveryPage.escalation.new')}
             </button>
@@ -89,7 +98,10 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
                   {p.inherited !== true && Array.isArray(p.steps) && p.steps.length ? ` · ${p.steps.map((s) => `${s?.delayMinutes ?? '—'}m`).join(' → ')}` : ''}
                 </p>
               </div>
-              {canEdit(p) && (
+              {siteLimited && opens(p) && (
+                <button type="button" onClick={() => form.open(p.id)} data-testid="escalation-row-view" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.view')}</button>
+              )}
+              {!siteLimited && opens(p) && (
                 <div className="flex items-center gap-1">
                   <button type="button" onClick={() => form.open(p.id)} data-testid="escalation-row-edit" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.edit')}</button>
                   <button type="button" onClick={() => setDeleting(p)} data-testid="escalation-row-delete" aria-label={t('common:actions.delete')} className="rounded-md p-1 text-destructive hover:bg-muted"><Trash2 className="h-3.5 w-3.5" /></button>
@@ -100,7 +112,7 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
         </ul>
       )}
       {drawer.open && (
-        <EscalationPolicyDrawer key={drawer.policy?.id ?? 'new'} open policy={drawer.policy} channels={channels} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={requestClose} onDirtyChange={handleDirtyChange} />
+        <EscalationPolicyDrawer key={`${siteLimited ? 'view' : 'edit'}-${drawer.policy?.id ?? 'new'}`} open readOnly={siteLimited} policy={drawer.policy} channels={channels} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={requestClose} onDirtyChange={handleDirtyChange} />
       )}
       <DiscardQuestion
         title={t('deliveryPage.escalation.discardTitle')} testId="escalation-discard" unsaved={drawer.open && dirty}
@@ -108,7 +120,7 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
         onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
       />
       <ConfirmDialog
-        open={deleting !== null} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
+        open={!siteLimited && deleting !== null} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
         title={t('common:actions.delete')} message={t('deliveryPage.escalation.deleteConfirm', { name: deleting?.name ?? '' })}
         confirmTestId="escalation-delete-confirm"
         onConfirm={() => { if (deleting) void run(() => runEscalationPolicyDelete(deleting, { onUnauthorized }), t('deliveryPage.escalation.failedToDelete')); }}

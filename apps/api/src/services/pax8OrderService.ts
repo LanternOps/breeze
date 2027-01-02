@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PAX8_BILLING_TERMS, type Pax8BillingTerm, type Pax8OrderAction } from '@breeze/shared';
-import { and, asc, count, desc, eq, ilike, inArray, max, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, ilike, inArray, max, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import {
   db,
   runOutsideDbContext,
@@ -17,6 +17,7 @@ import {
   pax8SubscriptionSnapshots,
   catalogItems,
   contractLines,
+  quotes,
 } from '../db/schema';
 import { escapeLike } from '../utils/sql';
 import { createPax8ClientForIntegration } from './pax8SyncService';
@@ -860,11 +861,27 @@ export async function updateOrderLine(input: UpdateOrderLineInput): Promise<Pax8
   });
 }
 
+/** An order as it is read: with the number of the quote it came from, null without one. */
+export type Pax8OrderWithQuote = Pax8OrderRow & { sourceQuoteNumber: string | null };
+
+const readOrdersWithQuote = () => db
+  .select({ ...getTableColumns(pax8Orders), sourceQuoteNumber: quotes.quoteNumber })
+  .from(pax8Orders)
+  // Only a quote of the order's own partner and organization.
+  .leftJoin(quotes, and(
+    eq(pax8Orders.sourceQuoteId, quotes.id),
+    eq(pax8Orders.partnerId, quotes.partnerId),
+    eq(pax8Orders.orgId, quotes.orgId),
+  ));
+
 export async function getOrderWithLines(input: {
   partnerId: string;
   orderId: string;
-}): Promise<{ order: Pax8OrderRow; lines: Pax8OrderLineRow[] }> {
-  const order = await loadOrder(input.partnerId, input.orderId);
+}): Promise<{ order: Pax8OrderWithQuote; lines: Pax8OrderLineRow[] }> {
+  const [order] = await readOrdersWithQuote()
+    .where(and(eq(pax8Orders.partnerId, input.partnerId), eq(pax8Orders.id, input.orderId)))
+    .limit(1);
+  if (!order) throw new Pax8OrderError('Pax8 order not found.', 404);
   const lines = await db
     .select()
     .from(pax8OrderLines)
@@ -903,10 +920,8 @@ function pax8OrderListConditions(input: Pax8OrderListInput): SQL[] {
  * terminal completed/cancelled rows so failed and partially-failed work stays
  * visible for technician action. Both views are bounded and deterministic.
  */
-export async function listPax8Orders(input: Pax8OrderListInput): Promise<Pax8OrderRow[]> {
-  return db
-    .select()
-    .from(pax8Orders)
+export async function listPax8Orders(input: Pax8OrderListInput): Promise<Pax8OrderWithQuote[]> {
+  return readOrdersWithQuote()
     .where(and(...pax8OrderListConditions(input)))
     .orderBy(desc(pax8Orders.updatedAt), desc(pax8Orders.id))
     .limit(100);
@@ -921,11 +936,9 @@ export interface Pax8ListPage<Row> {
 /** One page of the orders `listPax8Orders` starts with, and how many there are. */
 export async function listPax8OrdersPage(
   input: Pax8OrderListInput & { page: number; limit: number },
-): Promise<Pax8ListPage<Pax8OrderRow>> {
+): Promise<Pax8ListPage<Pax8OrderWithQuote>> {
   const where = and(...pax8OrderListConditions(input));
-  const rows = await db
-    .select()
-    .from(pax8Orders)
+  const rows = await readOrdersWithQuote()
     .where(where)
     .orderBy(desc(pax8Orders.updatedAt), desc(pax8Orders.id))
     .limit(input.limit)

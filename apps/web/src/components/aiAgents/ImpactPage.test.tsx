@@ -5,7 +5,7 @@ import type { AiAgentImpactDto } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 // Reads for itself; what it decides is tested in ImpactPage.links.test.tsx.
-vi.mock('./useSiteLimit', () => ({ useSiteLimit: () => null }));
+vi.mock('@/lib/siteLimit', () => ({ useSiteLimit: () => 'unknown' }));
 
 // Pin the org-scope selectors so the page doesn't reach for a real store —
 // same pattern as RunsListPage.test.tsx.
@@ -69,6 +69,16 @@ vi.mock('./WispTrustSection', () => ({
   default: ({ window: w }: { window: number }) => <div data-testid="ai-impact-wisp-trust-stub" data-window={w} />,
 }));
 
+// #16113: the spend section reads for itself and has its own suite
+// (ImpactSpendSection.test.tsx); here only what the page hands it.
+const spendArgs: unknown[][] = [];
+let mockSpendRows: Array<{ metric: string; value: string }> = [];
+vi.mock('./ImpactSpendSection', () => ({
+  default: () => <div data-testid="ai-impact-spend-stub" />,
+  useImpactSpend: (...args: unknown[]) => { spendArgs.push(args); return { data: null, error: null, loading: true, loadedAt: null, reload: () => {} }; },
+  impactSpendPdfRows: () => mockSpendRows,
+}));
+
 // The drawer has its own full test suite (ImpactWeightsDrawer.test.tsx) —
 // stub it here to a thin marker so this page's tests exercise only the
 // gating (canEditWeights) and the open/close wiring, not the drawer's own
@@ -87,7 +97,7 @@ vi.mock('./ImpactWeightsDrawer', () => ({
     ) : null,
 }));
 
-import { formatDate } from '@/lib/dateTimeFormat';
+import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import ImpactPage from './ImpactPage';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -191,6 +201,8 @@ beforeEach(() => {
   chartDataCalls.length = 0;
   toasts.length = 0;
   exportReportCalls.length = 0;
+  spendArgs.length = 0;
+  mockSpendRows = [];
   mockCurrentOrgId = 'org-1';
   mockAllOrgs = false;
   window.location.hash = '';
@@ -678,6 +690,43 @@ describe('ImpactPage', () => {
         'Not built yet — first rebuild runs nightly',
       ),
     );
+  });
+
+  it('shows the newest day that has figures and when that day was rebuilt (#16113)', async () => {
+    mockImpact(dto({ dataThrough: '2026-08-30', dataRebuiltAt: '2026-08-31T18:33:00.000Z', rebuiltAt: '2026-06-08T18:33:00.000Z' }));
+    render(<ImpactPage />);
+    const line = await screen.findByTestId('ai-impact-freshness');
+    expect(line).toHaveTextContent(formatDate('2026-08-30', { timeZone: 'UTC' }));
+    expect(line).toHaveTextContent(formatDateTime('2026-08-31T18:33:00.000Z'));
+    expect(line).not.toHaveTextContent(formatDate('2026-06-08', { timeZone: 'UTC' }));
+  });
+
+  it('puts the spend breakdown between the figures and the chart, and reads it for the figures shown (#16113)', async () => {
+    mockImpact(dto({ dataThrough: '2026-08-30', dataRebuiltAt: '2026-08-31T18:33:00.000Z' }));
+    render(<ImpactPage />);
+    const spend = await screen.findByTestId('ai-impact-spend-stub');
+    const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(screen.getByTestId('ai-impact-tile-llm-cents').compareDocumentPosition(spend) & follows).toBeTruthy();
+    expect(spend.compareDocumentPosition(screen.getByTestId('ai-impact-chart')) & follows).toBeTruthy();
+    expect(spendArgs[0]).toEqual([30, 'org-1', null]);
+    expect(spendArgs.at(-1)).toEqual([30, 'org-1', expect.stringContaining('2026-08-31T18:33:00.000Z')]);
+  });
+
+  it('keeps the spend breakdown when the main report cannot be read (#16113)', async () => {
+    fetchMock.mockResolvedValue(json({}, false, 500));
+    render(<ImpactPage />);
+    await screen.findByTestId('ai-impact-error');
+    expect(screen.getByTestId('ai-impact-spend-stub')).toBeInTheDocument();
+    expect(spendArgs.at(-1)![2]).not.toBeNull();
+  });
+
+  it('exports the spend breakdown with the report (#16113)', async () => {
+    mockSpendRows = [{ metric: 'Wisp assessments', value: '$1.00' }];
+    mockImpact(dto());
+    render(<ImpactPage />);
+    fireEvent.click(await screen.findByTestId('ai-impact-export-pdf'));
+    await waitFor(() => expect(exportReportCalls.length).toBe(1));
+    expect(exportReportCalls[0]!.rows).toContainEqual(mockSpendRows[0]);
   });
 
   it('renders the page title as an h1 via PageHeader', async () => {

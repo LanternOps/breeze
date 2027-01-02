@@ -240,6 +240,7 @@
       "title": "Organizations needing Microsoft 365 re-consent",
       "description": "These customers are still on an earlier permission set. Open the organization to start re-consent.",
       "empty": "No organizations need re-consent.",
+      "cut": "Only the first {{count}} connections are listed. There can be more.",
       "columnOrganization": "Organization",
       "columnTenant": "Tenant",
       "columnVersion": "Permission set",
@@ -312,6 +313,7 @@
       "error": "Error",
       "mailbox_error": "Mailbox error",
       "poll_failing": "Polling failing",
+      "rebaseline_required": "Re-baseline required",
       "needs_consent": "Consent needed",
       "degraded": "Degraded",
       "suspended": "Suspended",
@@ -466,8 +468,6 @@
     "unmap": "Unmap ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "No Huntress organizations discovered yet. Save credentials and run Sync Now. ",
     "noOrganizationsMatchTheCurrentFilter": "No organizations match the current filter. ",
-    "previous": "Previous ",
-    "next": "Next ",
     "recentIncidents": "Recent incidents",
     "liveStatusError": "Live Huntress status could not be fully loaded. Coverage and incident data below may be incomplete or out of date.",
     "severity": {
@@ -514,9 +514,7 @@
     "update": "Update",
     "saveAndConnect": "Save & Connect",
     "unknownTime": "Unknown time",
-    "askAdminToConnect": "Huntress is configured once at the partner level and shared across every organization. Ask your MSP administrator to connect it.",
-    "showingRange": "Showing {{start}}–{{end}} of {{total}}",
-    "pageOf": "Page {{current}} of {{total}}"
+    "askAdminToConnect": "Huntress is configured once at the partner level and shared across every organization. Ask your MSP administrator to connect it."
   },
   "integrationsPage": {
     "scope": {
@@ -869,6 +867,11 @@
     "subscriptions": "Subscriptions",
     "subscriptionObservationDescription": "License subscriptions reported by Pax8. Link a subscription to a manual contract line to compare Pax8's observed quantity with Breeze's billing quantity. Linking never overwrites the Breeze billing quantity. ",
     "noSubscriptionsYetRunASyncToPull": "No subscriptions yet. Run a sync to pull subscriptions from Pax8. ",
+    "noMappedSubscriptions": "This list has no subscriptions of companies with a Breeze organization.",
+    "pax8Status": "Pax8 status",
+    "showUnmapped": "Show them",
+    "unmappedLeftOut_one": "{{count}} subscription of companies without a Breeze organization is not in this list.",
+    "unmappedLeftOut_other": "{{count}} subscriptions of companies without a Breeze organization are not in this list.",
     "product": "Product",
     "company": "Company",
     "qty": "Pax8 reported",

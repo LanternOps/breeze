@@ -885,6 +885,7 @@
       "system": "System / agents",
       "loading": "Loading usage…",
       "empty": "No model calls in this period.",
+      "truncated": "Only the {{count}} rows with the highest cost are listed. Choose a shorter range or one organization to see the others.",
       "searchScope": "Search by name",
       "rows": "entries",
       "cut": "Only the {{count}} most expensive rows are listed. The totals cover all of them.",
@@ -1524,6 +1525,10 @@
         "loading": "Loading organizations…",
         "error": "Couldn't load the organizations.",
         "empty": "No organizations in this list.",
+        "notSearched": "The organizations could not be searched.",
+        "noMatch": "No organization in this list matches the search.",
+        "shown_one": "{{shown}} of {{total}} organization",
+        "shown_other": "{{shown}} of {{total}} organizations",
         "loadMore": "Load more",
         "set": "Set",
         "notSet": "Not set",
@@ -2061,11 +2066,24 @@
   },
   "imapMailbox": {
     "title": "IMAP mailboxes",
-    "description": "Verify and save a self-hosted support mailbox. Mail import is not enabled in this build.",
+    "description": "Verify and save a self-hosted support mailbox. Mail that arrives after it is saved becomes tickets.",
     "changeNeedsPartnerWide": "Adding, changing or disabling a mailbox requires full partner org access.",
+    "status": {
+      "pending_consent": "Pending",
+      "connected": "Connected",
+      "error": "Needs attention",
+      "reauth_required": "Re-auth required",
+      "disabled": "Disabled"
+    },
     "unavailable": "IMAP setup is disabled by the server operator.",
     "loadFailed": "Could not load IMAP mailboxes.",
     "verified": "Connection verified",
+    "paused": "Polling paused",
+    "pausedNotice": "The folder was re-indexed on the mail server, so the saved read position is no longer valid.",
+    "rebaseline": "Re-baseline",
+    "rebaselineDescription": "Re-baselining resumes polling below the folder's current mail: mail already in the folder stays un-imported (including mail that arrived during the pause), and only mail arriving from now on becomes tickets.",
+    "rebaselined": "IMAP mailbox re-baselined.",
+    "rebaselineFailed": "Could not re-baseline the IMAP mailbox.",
     "add": "Add IMAP mailbox",
     "edit": "Edit connection",
     "address": "Mailbox address",
@@ -2699,7 +2717,9 @@
       "title": "Sites",
       "empty": "(No sites in this organization)",
       "activeCount": "{{count}} active",
-      "search": "Search sites"
+      "search": "Search sites",
+      "open": "Open site",
+      "openNamed": "Open site {{name}}"
     },
     "allowlist": {
       "title": "Destination Allowlist",
@@ -2729,6 +2749,7 @@
       "title": "Active Tunnels",
       "refreshing": "Refreshing...",
       "empty": "(No active tunnels)",
+      "newestOnly": "Only the {{count}} newest tunnels are read, and some of them can belong to other organizations. This site may have more.",
       "close": "Close tunnel",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -3041,7 +3062,6 @@
         "label": "Act mode",
         "hint": "When armed, this schedule may apply certain fixes automatically instead of waiting for approval.",
         "deploymentDisabledHint": "Act mode is unavailable because BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED is off for this deployment. Contact your administrator to enable it.",
-        "disabledHint": "Arming act mode requires full partner access to all organizations.",
         "scopeNote": "Unattended fixes are limited to restarting a stopped service, and only on devices whose organization has already been granted manage_services:restart. Everything else still waits for approval.",
         "disableForOrg": "Disable act mode for this organization",
         "disableForOrgHint": "This organization always inherits the partner baseline's act mode setting unless disabled here — it can never be armed independently."
@@ -3157,6 +3177,8 @@
       "at": "Last run {{at}}"
     },
     "nextOccurrence": "Next run {{at}}",
+    "sortByLastRun": "Last run",
+    "sortByNextRun": "Next run",
     "runNowNoOrg": "Select an organization to run a patch plan.",
     "disableDialog": {
       "title": "Disable {{name}}?",
@@ -3235,6 +3257,7 @@
     "editor": {
       "newTitle": "New agent",
       "editTitle": "Edit agent",
+      "viewTitle": "View agent",
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "(partner-wide baseline)",
@@ -3965,6 +3988,38 @@
         "empty": "No AI drafts or ticket approvals in this period.",
         "truncated": "Showing the 100 busiest rows.",
         "unknownOrganization": "Unknown organization"
+      },
+      "spend": {
+        "title": "Where the spend went",
+        "scope": "Agent runs only. Breeze AI conversations and the script tools are not in this figure.",
+        "usageLink": "See all AI usage",
+        "error": "The spend breakdown could not be loaded",
+        "empty": "No agent ran in this period.",
+        "columns": {
+          "work": "Kind of work",
+          "runs": "Runs",
+          "cost": "Cost",
+          "share": "Share of spend"
+        },
+        "work": {
+          "assessment": "Wisp assessments",
+          "alertInvestigation": "Alert investigations",
+          "full": "Other investigations",
+          "verdict": "Alert verdicts",
+          "patch": "Patch planning",
+          "analysis": "Data analysis",
+          "fixResearch": "Fix research",
+          "deviceTroubleshooting": "Device troubleshooting"
+        },
+        "wispHeading": "What the Wisp assessments led to",
+        "concernsRaised": "Concerns raised",
+        "nudgesSent": "Nudges sent",
+        "noResult": "Assessments that recorded nothing",
+        "noResultValue": "{{none}} of {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Skipped at no cost, nothing had changed",
+        "wispControl": "You can pause Wisp or lower its daily budget on its own page.",
+        "wispLink": "Open Wisp",
+        "pdfRow": "LLM spend: {{work}} (runs: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5578,7 +5633,8 @@
       "kindCard": {
         "runsWhenPrefix": "Runs when:",
         "recommendedPrefix": "Recommended:",
-        "taken": "Already in use for this owner"
+        "taken": "Already in use for this owner",
+        "replaced": "{{previous}} is not available for this owner. Kind is now {{current}}."
       }
     },
     "scripts": {
@@ -7256,6 +7312,9 @@
     },
     "notSet": "Not set"
   },
+  "permissionFieldset": {
+    "readOnly": "You can view these settings but not change them."
+  },
   "orgSettingsPage": {
     "loading": "Loading organization settings...",
     "confirmDiscard": "You have unsaved changes in this section. Switching will discard them. Continue?",
@@ -7720,7 +7779,9 @@
       "updated": "{{count}} updated",
       "skipped": "{{count}} skipped",
       "failed": "{{count}} failed",
-      "allFailed": "Import failed — {{summary}}."
+      "allFailed": "Import failed — {{summary}}.",
+      "nothingImported": "Nothing was imported: {{summary}}.",
+      "nothingImportedEmpty": "Nothing was imported."
     },
     "failures": {
       "title_one": "{{count}} row failed",
@@ -8717,7 +8778,6 @@
       "enforcementHard": "Hard (block until approved)",
       "ttlLabel": "Approval request expires after (hours)",
       "ttlRange": "Expiry must be between {{min}} and {{max}} hours",
-      "readOnly": "You need partner-wide settings rights to change this policy. Showing the current values.",
       "loadFailed": "Could not load the customer approval settings.",
       "source": {
         "org": "Organization",
@@ -8819,7 +8879,6 @@
     "errors": {
       "previewFailed": "Could not check the file against existing contacts.",
       "importFailed": "Could not import the selected contacts.",
-      "fileRead": "Could not read that file. Choose it again.",
       "noColumns": "That file has no header row, so there is nothing to map."
     }
   },
@@ -9891,6 +9950,7 @@
       "orgPending_one": "{{count}} pending",
       "orgPending_other": "{{count}} pending",
       "review": "Review requests",
+      "sortByPending": "Open requests",
       "loadError": "Couldn't load pending access requests."
     },
     "refreshFailed": "Couldn't refresh the access requests, so this list may be out of date.",

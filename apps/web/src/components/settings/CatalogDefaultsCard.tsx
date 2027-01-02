@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { useUnsavedForm } from './unsavedForms';
 
@@ -17,6 +18,7 @@ interface PartnerCatalogDefaults {
  */
 export default function CatalogDefaultsCard() {
   const { t } = useTranslation(['settings', 'billing']);
+  const mayChange = useMayChange('invoices', 'write', { partnerWide: true });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   // 403: these defaults are not this person's to read or change, so no card and no Retry.
@@ -101,7 +103,8 @@ export default function CatalogDefaultsCard() {
     <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="catalog-defaults-card">
       <h2 className="text-lg font-semibold">{t('catalogDefaultsCard.title')}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t('catalogDefaultsCard.description')}</p>
-      <div className="mt-4">
+      <PermissionFieldset allowed={mayChange} className="mt-4">
+      <div>
         <label className="text-sm font-medium" htmlFor="cd-markup">{t('billing:partnerBillingSettings.defaults.defaultMarkup')}</label>
         <input
           id="cd-markup" type="number" min={0} max={9999.99} step="0.01" value={markupPercent}
@@ -141,6 +144,7 @@ export default function CatalogDefaultsCard() {
           {saving ? t('common:states.saving') : t('catalogDefaultsCard.saveButton')}
         </button>
       </div>
+      </PermissionFieldset>
     </section>
   );
 }

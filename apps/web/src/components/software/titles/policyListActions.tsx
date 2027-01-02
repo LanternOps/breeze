@@ -18,6 +18,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { usePermissions } from '../../../lib/permissions';
 import { ActionError, runAction } from '../../../lib/runAction';
+import { useCloseWhenSiteLimited } from '../../../lib/siteLimit';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -348,12 +349,15 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   const resolveSeq = useRef(0);
   const { start: startDeny, drop: dropQuestion, giveWay, element: questionDialog } = useListQuestion(`${orgId}|${siteId}`);
   // Another filter, search or site: what was chosen before it is dropped, asked or not.
-  useTitlesChange(siteId, () => {
+  const dropAll = () => {
     resolveSeq.current += 1;
     setPending(null);
     setPendingTitles(null);
     dropQuestion();
-  });
+  };
+  useTitlesChange(siteId, dropAll);
+  // The server would refuse each of them.
+  useCloseWhenSiteLimited(siteLimited, true, dropAll);
 
   /** One title by the row route, several in one bulk request: the ones that now are as asked, or null when nothing was written. */
   const writeTitles = useCallback(

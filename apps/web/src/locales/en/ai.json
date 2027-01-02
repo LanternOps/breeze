@@ -519,6 +519,8 @@
       "message": "Delete \"{{name}}\"? It disappears from the add-in's template picker immediately."
     },
     "editTemplate": "Edit template",
+    "viewTemplate": "View template",
+    "linkFailed": "The template in this link could not be opened. It may be gone, or you may not have access to it.",
     "categoryPlaceholder": "e.g. finance",
     "promptBody": "Prompt body",
     "partnerWide": "All organizations (partner-wide)",
@@ -647,6 +649,7 @@
     "reviewVerdictApprove": "Reviewer recommends approving",
     "reviewVerdictChanges": "Reviewer recommends changes",
     "reviewVerdictReject": "Reviewer recommends rejecting",
+    "reviewVerdictOther": "Reviewer recommends: {{verdict}}",
     "promoteDescription": "Description (optional)",
     "ownerScopeOrganization": "This organization only",
     "ownerScopePartner": "All organizations under this partner",

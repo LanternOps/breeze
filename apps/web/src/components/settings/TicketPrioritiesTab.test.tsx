@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 vi.mock('../../stores/auth', () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }),
   fetchWithAuth: vi.fn()
 }));
 

@@ -638,7 +638,20 @@ function FragmentRow({
         onClick={onToggle}
         data-testid="posture-product-row"
       >
-        <td className="p-3 font-medium">{product.product}</td>
+        <td className="p-3 font-medium">
+          {/* The way in without a mouse; the row stays the larger target for one. */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+            }}
+            aria-expanded={isOpen}
+            className="rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {product.product}
+          </button>
+        </td>
         <td className="p-3">
           <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(product.status)}`}>
             {postureStatusLabel(t, product.status)}
@@ -656,7 +669,11 @@ function FragmentRow({
           </span>
         </td>
         <td className="p-3 text-right text-muted-foreground">
-          {isOpen ? <ChevronDown className="ml-auto h-4 w-4" /> : <ChevronRight className="ml-auto h-4 w-4" />}
+          {isOpen ? (
+            <ChevronDown aria-hidden="true" className="ml-auto h-4 w-4" />
+          ) : (
+            <ChevronRight aria-hidden="true" className="ml-auto h-4 w-4" />
+          )}
         </td>
       </tr>
       {isOpen && (

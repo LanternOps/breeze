@@ -315,6 +315,23 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
       expect(screen.getByText('Device is updating, cannot execute backup')).toBeTruthy();
     });
 
+    it('says it in the language of the person when the refusal has the code for it', async () => {
+      mockTab({ status: { lastJob: failedJob, lastFinishedJob: failedJob, activeJobs: [] }, jobs: [failedJob] });
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input) === '/backup/jobs/run/device-1'
+        ? json({ code: 'offline', error: 'Device is updating, cannot execute backup' }, false, 409)
+        : base(input, init)));
+      render(<DeviceBackupTab deviceId="device-1" deviceStatus="online" />);
+      await flush();
+      await act(async () => {
+        screen.getByRole('button', { name: /Run backup now/i }).click();
+      });
+      await flush();
+
+      expect(screen.getByText("Backups start only when the device's status is Online. Try again when it is.")).toBeTruthy();
+      expect(screen.queryByText(/cannot execute backup/)).toBeNull();
+    });
+
     it('is enabled for an online, protected device with no backup in flight', async () => {
       mockTab({ status: { lastJob: failedJob, lastFinishedJob: failedJob, activeJobs: [] }, jobs: [failedJob] });
       render(<DeviceBackupTab deviceId="device-1" deviceStatus="online" />);

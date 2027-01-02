@@ -2,6 +2,7 @@ import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadOnlyNote, useMayChangeTicketSetup } from './PermissionFieldset';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
@@ -64,6 +65,7 @@ const draftOf = (s: StatusRow): EditDraft => ({ name: s.name, coreStatus: s.core
 
 export default function TicketStatusesTab() {
   const { t } = useTranslation('settings');
+  const mayChange = useMayChangeTicketSetup();
   const friendlyCode = (code: string): string | undefined =>
     FRIENDLY_CODE_KEYS[code] ? t(/* i18n-dynamic */ FRIENDLY_CODE_KEYS[code]) : undefined;
   const [statuses, setStatuses] = useState<StatusRow[]>([]);
@@ -238,15 +240,17 @@ export default function TicketStatusesTab() {
           <p className="mt-1 text-sm text-muted-foreground">
             {t('ticketStatusesTab.manageTheStatusesAvailableInYourTicketingQueueBuiltInSta')}</p>
         </div>
-        <button
+        {mayChange && <button
           type="button"
           onClick={() => (addOpen ? addGuard.requestClose() : setAddOpen(true))}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white"
           data-testid="status-add-toggle"
         >
           {addOpen ? t('ticketStatusesTab.cancel') : t('ticketStatusesTab.addStatus')}
-        </button>
+        </button>}
       </div>
+
+      <ReadOnlyNote allowed={mayChange} className="mt-4" />
 
       {addOpen && (
         <form
@@ -362,6 +366,7 @@ export default function TicketStatusesTab() {
                             )}
                           </td>
                           <td className="px-4 py-2 text-right space-x-2">
+                            {mayChange && <>
                             <button
                               type="button"
                               onClick={() => void move(s, -1)}
@@ -399,6 +404,7 @@ export default function TicketStatusesTab() {
                                 {s.isActive ? t('ticketStatusesTab.deactivate') : t('ticketStatusesTab.activate')}
                               </button>
                             )}
+                            </>}
                           </td>
                         </tr>
                         {editingId === s.id && (

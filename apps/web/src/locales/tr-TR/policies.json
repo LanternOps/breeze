@@ -2776,6 +2776,18 @@
       "uninstallCommand": "Kaldırma komutu",
       "managedByBreezeHint": "Breeze tarafından yönetilir. Bu paket burada düzenlenemez, silinemez veya yeni sürüm eklenemez."
     },
+    "addToPolicy": {
+      "action": "Var olan politikaya ekle",
+      "title": "Bir yazılım politikasına ekle",
+      "meaning": "Bir politika seçin. Seçilen yazılımlar eklenmiş olarak açılır; siz kaydedene kadar hiçbir şey değişmez.",
+      "search": "Politikalarda ara",
+      "none": "Bu yazılımları alabilecek bir yazılım politikası yok. Bunun yerine yeni bir tane oluşturun.",
+      "noMatch": "Aramayla eşleşen politika yok.",
+      "open": "Politikayı aç",
+      "readFailed": "Yazılım politikaları yüklenemedi",
+      "added": "Aşağıdaki kurallara eklenen yazılım sayısı: {{formatted}}. Kontrol edin, ardından politikayı kaydedin.",
+      "already": "Bu politikada zaten var, yeniden eklenmedi: {{names}}"
+    },
     "softwareInventory": {
       "allowed": "İzin veriliyor",
       "allowedRequired": "İzin veriliyor, zorunlu",

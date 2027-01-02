@@ -102,6 +102,8 @@ export type AttentionItem = {
   failures?: number;
   reason?: string | null;
   at?: string;
+  /** An entry about one device; an older server names no id. */
+  deviceId?: string;
   deviceName?: string;
   stalled?: boolean;
   configId?: string;

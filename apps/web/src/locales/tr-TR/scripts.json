@@ -845,6 +845,15 @@
       "partiallyAdmitted": "Bazı cihazlar kabul edildi ve kuyruğa alındı. Kalan hedefleri inceleyin.",
       "rejected": "Hiçbir cihaz kabul edilmedi. Aşağıdaki nedenleri inceleyin.",
       "queued": "Kuyruğa alındı",
+      "notQueued": {
+        "excluded": "Dışarıda bırakıldı",
+        "suppressed": "Atlandı",
+        "denied": "Reddedildi"
+      },
+      "judged": {
+        "excluded": "Sunucu bu cihazı çalıştırmanın dışında bıraktı",
+        "suppressed": "Sunucu bu cihazı atladı"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Cihaz bulunamadı veya erişilemiyor",
         "site_access_denied": "Bu cihazın sitesine erişiminiz yok",
@@ -1490,10 +1499,6 @@
     "noDevices": "Görebildiğiniz hedef cihaz yok.",
     "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
     "deviceUnnamed": "Adı olmayan cihaz",
-    "riskLow": "Düşük",
-    "riskMedium": "Orta",
-    "riskHigh": "Yüksek",
-    "riskCritical": "Kritik",
     "reviewInApprovals": "Onaylar’da incele",
     "status": {
       "proposed": "İnceleme bekliyor",

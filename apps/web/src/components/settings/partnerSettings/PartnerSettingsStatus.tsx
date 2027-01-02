@@ -78,11 +78,13 @@ const TAB_SLOT = '⁣tab⁣';
 const savedTime = (ms: number) => formatTime(ms, { hour: 'numeric', minute: '2-digit' });
 
 type Props = {
+  /** Read-only because of the role, not because some organizations are missing. */
+  roleRefuses?: boolean;
   state: StatusState;
   onOpenTab: (key: TabKey, fieldId?: string | null) => void;
 };
 
-export default function PartnerSettingsStatus({ state, onOpenTab }: Props) {
+export default function PartnerSettingsStatus({ state, onOpenTab, roleRefuses = false }: Props) {
   const { t } = useTranslation('settings');
   const label = (key: TabKey) => t(/* i18n-dynamic */ TAB_BY_KEY[key].label);
 
@@ -140,7 +142,7 @@ export default function PartnerSettingsStatus({ state, onOpenTab }: Props) {
       content = t('partnerSettingsPage.status.autosaveFailed');
       break;
     case 'readOnly':
-      content = t('partnerSettingsPage.status.readOnly');
+      content = roleRefuses ? t('permissionFieldset.readOnly') : t('partnerSettingsPage.status.readOnly');
       break;
   }
 

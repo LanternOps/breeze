@@ -4252,6 +4252,7 @@
       "definitions": "Feld-Definitionen",
       "values": "Gerätewerte"
     },
+    "definitionsLocked": "Nur Personen, deren Zugriff nicht auf einige Standorte beschränkt ist, können hier Felder anlegen. Sie können Werte für Geräte Ihrer Standorte importieren. Werte für ein Feld, das es nicht gibt, werden ausgelassen.",
     "backToDefinitions": "Zurück zu den Feld-Definitionen"
   },
   "customFieldDefinitionImport": {

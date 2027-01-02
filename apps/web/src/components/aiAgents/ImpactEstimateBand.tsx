@@ -8,6 +8,7 @@
  * `ImpactMeasuredBand` is for, and the two are visually separated for exactly
  * that reason.
  */
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { BellOff, Clock, Coins, ListChecks, Send, Ticket, TrendingUp, Wrench } from 'lucide-react';
@@ -37,7 +38,7 @@ import type { AiAgentImpactDto, ImpactWeights } from '@breeze/shared';
 // ImpactPage, which renders this component.
 import type { ImpactChartRow } from './ImpactPage';
 import { countedRunsHref } from './runFilterQuery';
-import { useSiteLimit } from './useSiteLimit';
+import { useSiteLimit } from '@/lib/siteLimit';
 
 /** The day under a bar; the buckets are UTC days. */
 const chartDay = (day: string) => formatDate(day, { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -120,6 +121,8 @@ export interface ImpactEstimateBandProps {
   /** Gates ONLY the chart panel, never the tile groups. */
   hasChartOutcome: boolean;
   weights: ImpactWeights;
+  /** What the spend figure went on (#16113): right under the figures it explains. */
+  spend: ReactNode;
 }
 
 export default function ImpactEstimateBand({
@@ -129,10 +132,11 @@ export default function ImpactEstimateBand({
   hasAnyOutcome,
   hasChartOutcome,
   weights,
+  spend,
 }: ImpactEstimateBandProps) {
   const { t } = useTranslation('settings');
   // The list leaves out what a person limited to certain sites may not see; the figure does not.
-  const mayLink = useSiteLimit(dto.totals.ticketsTriaged > 0) === false && dto.totals.ticketsTriaged > 0;
+  const mayLink = useSiteLimit() === 'none' && dto.totals.ticketsTriaged > 0;
   const firstDay = dto.series[0]?.day;
   const triagedHref = mayLink && firstDay
     ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, orgId)
@@ -249,6 +253,8 @@ export default function ImpactEstimateBand({
       </div>
     </div>
   )}
+
+  {hasAnyOutcome && spend}
 
   {/* Freshness now lives in the header, beside the window switcher —
       see ai-impact-freshness-wrap. Positive feedback is a separate

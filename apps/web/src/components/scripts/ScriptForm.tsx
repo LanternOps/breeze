@@ -30,6 +30,7 @@ import {
   secretParameterRequired,
   type ScriptFormDefaults, type ScriptFormValues, type ScriptSubmitValues,
 } from './ScriptFormSchema';
+import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 import ReadFailed from '../shared/ReadFailed';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
@@ -1163,7 +1164,7 @@ export default function ScriptForm({
         title={t('scriptForm.sections.executionSettings')}
         open={settingsOpen}
         onToggle={() => setSettingsOpen(prev => !prev)}
-        summary={<span className="text-xs text-muted-foreground">{watch('timeoutSeconds')}s &middot; {runAsLabel(watch('runAs'))}</span>}
+        summary={<span className="text-xs text-muted-foreground">{formatNumber(Number(watch('timeoutSeconds')) || 0, { style: 'unit', unit: 'second', unitDisplay: 'narrow' })} &middot; {runAsLabel(watch('runAs'))}</span>}
       >
         <div className="grid gap-6 md:grid-cols-2">
           <div className="space-y-2">

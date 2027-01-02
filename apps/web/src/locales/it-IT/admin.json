@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Richieste di eliminazione account",
       "description": "Utenti nel tuo tenant che hanno chiesto di eliminare il proprio account Breeze. Approva per accodarli all'elaborazione oppure rifiuta con una nota che spiega il motivo.",
+      "object": "richieste di eliminazione account",
       "filterLabel": "Filtra per stato",
       "refresh": "Aggiorna",
-      "retry": "Riprova",
-      "errors": {
-        "network": "Errore di rete",
-        "requestFailed": "Richiesta non riuscita ({{status}})"
-      },
       "status": {
         "pending": "In sospeso",
         "processing": "In elaborazione",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Utente",
+        "organization": "Organizzazione",
         "requested": "Richiesta",
         "processBy": "Da elaborare entro",
         "reason": "Motivo",
-        "status": "Stato",
-        "action": "Azione"
+        "status": "Stato"
       },
+      "sortNotHere": "Le richieste più recenti sono in cima e non si possono ordinare.",
       "noReasonGiven": "Nessun motivo indicato",
       "review": "Esamina",
-      "pagination": {
-        "showing": "Visualizzazione {{from}}-{{to}} di {{total}}",
-        "previous": "Precedente",
-        "next": "Avanti"
-      }
+      "reviewOf": "Esamina la richiesta di {{name}}",
+      "reviewOne": "Esamina la richiesta"
     },
     "orgConnectedAppsPage": {
       "title": "App connesse (a livello organizzazione)",
@@ -548,7 +542,8 @@
       "description": "Panoramica per partner delle autorizzazioni Wisp e dell'attività di oggi. Sola lettura.",
       "refresh": "Aggiorna",
       "retry": "Riprova",
-      "loading": "Caricamento...",
+      "object": "partner",
+      "search": "Cerca per partner",
       "empty": "Nessun partner ha ancora autorizzazioni Wisp",
       "disabled": "Wisp non è abilitato in questa distribuzione (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -570,6 +565,7 @@
       },
       "grants": {
         "loading": "Caricamento autorizzazioni...",
+        "loadingAgain": "Le autorizzazioni vengono ricaricate. Quelle mostrate sono le precedenti.",
         "error": "Impossibile caricare le autorizzazioni",
         "empty": "Questo partner non ha autorizzazioni",
         "grantor": "Concedente",
@@ -871,12 +867,167 @@
       }
     },
     "trustQueue": {
-      "loadMoreFailed": "Impossibile caricare altri partner"
+      "loadedMore": "Partner caricati: {{loaded}}. Ce ne sono altri.",
+      "loadedAll": "Partner in coda: {{loaded}}",
+      "loadMoreFailed": "Impossibile caricare altri partner",
+      "title": "Coda di fiducia dei partner",
+      "description": "Esamina le evidenze dei partner e decidi come operatore.",
+      "requiresPlatformAdmin": "Accedi come amministratore della piattaforma",
+      "loading": "Caricamento della coda di fiducia dei partner…",
+      "loadFailed": "Impossibile caricare la coda di fiducia dei partner",
+      "empty": "La coda di fiducia è vuota",
+      "emptyDescription": "Nessun partner è in attesa di una verifica di fiducia.",
+      "loadMore": "Carica altri",
+      "loadingMore": "Caricamento…",
+      "columns": {
+        "partner": "Partner",
+        "plan": "Piano",
+        "trustState": "Stato di fiducia",
+        "reason": "Motivo",
+        "changed": "Modificato",
+        "signupIp": "IP di registrazione",
+        "blockers": "Ostacoli all’approvazione",
+        "devices": "Dispositivi",
+        "reviewRequested": "Verifica richiesta"
+      },
+      "trustStates": {
+        "probation": "in prova",
+        "trusted": "attendibile",
+        "restricted": "limitato"
+      },
+      "accountStates": {
+        "pending": "Account in attesa",
+        "suspended": "Account sospeso",
+        "churned": "Account cessato",
+        "offboarding": "Account in chiusura"
+      },
+      "ipClasses": {
+        "residential": "residenziale",
+        "business": "aziendale",
+        "hosting": "hosting",
+        "vpn": "VPN",
+        "tor": "Tor",
+        "unknown": "sconosciuto"
+      },
+      "ipSources": {
+        "notRecorded": "non registrato",
+        "nothingFound": "offline: nessun risultato",
+        "baseline": "dati di base offline",
+        "torOnly": "offline: solo elenco Tor",
+        "privateAddress": "indirizzo privato, non verificato"
+      },
+      "notAvailable": "Non disponibile",
+      "notRequested": "Non richiesta",
+      "yes": "Sì",
+      "no": "No",
+      "none": "Nessuno",
+      "fraudFlag": "Segnalazione di frode dalla fatturazione ({{flags}}); prima: {{state}}",
+      "blockers": {
+        "heldByRestriction": "Bloccato dalla limitazione",
+        "notEvaluated": "Non ancora valutato",
+        "asOf": "al {{date}}",
+        "card_not_settled": "Pagamento con carta non regolato",
+        "settled_too_recent": "Pagamento con carta regolato da meno di 24 ore",
+        "signup_ip_hosting": "L’IP di registrazione appartiene a hosting, VPN o Tor",
+        "signup_ip_unclassified": "IP di registrazione non classificato",
+        "device_on_tor": "Un dispositivo è stato registrato da Tor",
+        "device_ip_unclassified": "L’IP di registrazione di un dispositivo non è classificato",
+        "unresolved_alert": "Avviso di abuso non risolto",
+        "billing_hold": "Blocco per rischio di fatturazione",
+        "billing_hold_unknown": "Blocco per rischio di fatturazione sconosciuto",
+        "email_unverified": "E-mail non verificata",
+        "too_young": "Partner creato da meno di 24 ore"
+      },
+      "evidence": {
+        "show": "Mostra le evidenze di {{name}}",
+        "hide": "Nascondi le evidenze di {{name}}",
+        "missing": "Le evidenze non sono disponibili.",
+        "userName": "Nome dell’utente",
+        "cardholderName": "Nome del titolare della carta",
+        "namesMatch": "I nomi corrispondono",
+        "billingRegion": "Regione di fatturazione",
+        "paymentMethods": "Metodi di pagamento",
+        "paymentFailures": "Pagamenti non riusciti",
+        "denials": "Rifiuti nelle ultime 24 ore",
+        "matchedAxes": "Corrispondenze con partner sospesi",
+        "axes": {
+          "email_domain": "Dominio e-mail",
+          "billing_card_fingerprint": "Impronta della carta di pagamento"
+        },
+        "sendingDomains": "Domini di invio",
+        "devices": "Dispositivi",
+        "noDevices": "Nessun dispositivo registrato",
+        "hostname": "Nome host",
+        "enrollmentIpClass": "Classe IP alla registrazione",
+        "virtual": "Virtuale"
+      },
+      "actions": {
+        "approve": "Approva",
+        "approveName": "Approva {{name}}",
+        "restrict": "Limita",
+        "suspend": "Sospendi",
+        "restore": "Ripristina"
+      },
+      "done": {
+        "approve": "Partner approvato",
+        "restrict": "Partner limitato",
+        "suspend": "Partner sospeso",
+        "restore": "Partner ripristinato"
+      },
+      "errors": {
+        "approve": "Impossibile approvare il partner",
+        "restrict": "Impossibile limitare il partner",
+        "suspend": "Impossibile sospendere il partner",
+        "restore": "Impossibile ripristinare il partner"
+      },
+      "partialSuspend": "{{name}} è sospeso, ma non è stato possibile chiudere tutti gli accessi. Sospendilo di nuovo per chiudere i restanti.",
+      "leftovers": {
+        "subscription": "Il suo abbonamento non è stato annullato e potrebbe ancora essere addebitato. Annullalo in Stripe.",
+        "checkouts": "I suoi pagamenti aperti non sono stati chiusi. Chiudili in Stripe.",
+        "sessions_one": "Non è stato possibile terminare le sessioni remote di {{count}} utente. Terminale manualmente.",
+        "sessions_other": "Non è stato possibile terminare le sessioni remote di {{count}} utenti. Terminale manualmente.",
+        "message": "{{name}} è sospeso, ma non tutto è stato terminato. {{rest}}"
+      },
+      "override": {
+        "title": "Approvare {{name}} con una deroga?",
+        "message": "{{name}} è limitato. Una deroga lo approva comunque e lo toglie dalla coda.",
+        "confirm": "Approva con deroga",
+        "reason": "Motivo:"
+      },
+      "restore": {
+        "title": "Ripristinare {{name}}?",
+        "message": "{{name}} torna allo stato «{{state}}». Gli oggetti di fatturazione all’origine di questa limitazione non lo limiteranno di nuovo. I pagamenti chiusi dalla limitazione non vengono riaperti."
+      }
     },
     "sendingDomainsAdmin": {
+      "title": "Domini di invio dei partner",
+      "object": "domini di invio",
+      "search": "Cerca per dominio o partner",
+      "empty": "Nessun partner ha ancora aggiunto un dominio di invio.",
+      "requiresPlatformAdmin": "Accedi come amministratore della piattaforma",
+      "columns": {
+        "partner": "Partner",
+        "domain": "Dominio",
+        "status": "Stato",
+        "messages": "Messaggi in 7 giorni",
+        "bounceRate": "Tasso di rimbalzo",
+        "complaints": "Segnalazioni"
+      },
+      "sortNotHere": "I numeri di un partner non si possono ordinare. Ordina per partner, dominio o stato.",
+      "olderServer": {
+        "note": "Il server è meno recente di questa pagina. Elenca al massimo {{limit}} domini, quelli il cui stato è cambiato per ultimo, che non si possono cercare né ordinare.",
+        "noSort": "Il server è meno recente di questa pagina e non può ordinare i domini."
+      },
       "suspended": "{{domain}} è stato sospeso",
       "unsuspended": "La sospensione di {{domain}} è stata revocata",
       "forceReleased": "{{domain}} è stato rilasciato forzatamente",
+      "unsuspend": "Revoca sospensione",
+      "running": "Un’azione per questo dominio è ancora in corso.",
+      "errors": {
+        "suspend": "Impossibile sospendere {{domain}}",
+        "unsuspend": "Impossibile revocare la sospensione di {{domain}}",
+        "forceRelease": "Impossibile forzare il rilascio di {{domain}}"
+      },
       "suspendConfirm": {
         "title": "Sospendere {{domain}}?",
         "message": "Le e-mail che {{partner}} invia da {{domain}} vengono trattenute da subito e non partono. Potranno ripartire dopo la revoca della sospensione del dominio.",
@@ -1445,6 +1596,7 @@
       "requestMetadata": "Metadati richiesta",
       "fields": {
         "timestamp": "Timestamp:",
+        "organization": "Organizzazione:",
         "action": "Azione:",
         "resource": "Risorsa:",
         "details": "Dettagli:",

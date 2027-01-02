@@ -5,6 +5,7 @@ import "@/lib/i18n";
 import { formatTimeAgo } from "../../lib/formatTime";
 import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import { useConnectionHealth, type ConnectionHealth } from "./useConnectionHealth";
+import { OrgName } from "../settings/OrgName";
 
 export const KNOWN_CONDITIONS = [
   "sync_failed",
@@ -13,6 +14,7 @@ export const KNOWN_CONDITIONS = [
   "error",
   "mailbox_error",
   "poll_failing",
+  "rebaseline_required",
   "needs_consent",
   "degraded",
   "suspended",
@@ -145,7 +147,7 @@ export default function ConnectionHealthPanel({
                             data-testid="connection-health-row-scope"
                             className="text-xs text-muted-foreground"
                           >
-                            {scope}
+                            <OrgName id={inc.orgId} name={scope} tone="muted" />
                           </span>
                         ) : null}
                         <span
@@ -196,7 +198,7 @@ export default function ConnectionHealthPanel({
           )}
 
           {state.open.truncated ? (
-            <p className="mt-2 text-xs text-muted-foreground">
+            <p data-testid="connection-health-open-truncated" className="mt-2 text-xs text-muted-foreground">
               {t("connectionHealthPanel.truncated", { count: 500 })}
             </p>
           ) : null}
@@ -219,6 +221,11 @@ export default function ConnectionHealthPanel({
                   count: state.recent.data.length,
                 })}
               </button>
+              {state.recent.truncated ? (
+                <p data-testid="connection-health-recent-truncated" className="mt-1 text-xs text-muted-foreground">
+                  {t("connectionHealthPanel.truncated", { count: 500 })}
+                </p>
+              ) : null}
               {showRecent ? (
                 <ul className="mt-2 space-y-1">
                   {state.recent.data.map((inc) => (
@@ -230,6 +237,7 @@ export default function ConnectionHealthPanel({
                       <span className="font-medium text-foreground">
                         {inc.displayName}
                       </span>
+                      {scopeLabel(inc.orgId) ? <OrgName id={inc.orgId} name={scopeLabel(inc.orgId) ?? ""} tone="muted" /> : null}
                       <span>
                         {inc.resolution === "retired"
                           ? t("connectionHealthPanel.resolution.retired")

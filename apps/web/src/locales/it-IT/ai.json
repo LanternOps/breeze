@@ -519,6 +519,8 @@
       "message": "Eliminare \"{{name}}\"? Scomparirà immediatamente dal selettore template dell'add-in."
     },
     "editTemplate": "Modifica template",
+    "viewTemplate": "Visualizza template",
+    "linkFailed": "Impossibile aprire il template di questo link. Potrebbe non esistere più oppure non hai accesso.",
     "categoryPlaceholder": "ad es. finanza",
     "promptBody": "Corpo del prompt",
     "partnerWide": "Tutte le organizzazioni (partner-wide)",
@@ -647,6 +649,7 @@
     "reviewVerdictApprove": "Il revisore consiglia di approvare",
     "reviewVerdictChanges": "Il revisore consiglia modifiche",
     "reviewVerdictReject": "Il revisore consiglia di rifiutare",
+    "reviewVerdictOther": "Il revisore consiglia: {{verdict}}",
     "promoteDescription": "Descrizione (facoltativa)",
     "ownerScopeOrganization": "Solo questa organizzazione",
     "ownerScopePartner": "Tutte le organizzazioni di questo partner",

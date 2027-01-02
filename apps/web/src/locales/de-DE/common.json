@@ -289,7 +289,8 @@
     },
     "scope": {
       "system": "System",
-      "partnerWide": "Partnerweit"
+      "partnerWide": "Partnerweit",
+      "platform": "Plattform"
     },
     "toast": {
       "undo": "Rückgängig",
@@ -305,6 +306,22 @@
       "descending": "Absteigend",
       "sortBy": "Sortieren nach {{label}}",
       "sortByWithDirection": "Sortieren nach {{label}}, {{direction}}"
+    },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Ihr Zugriff ist auf einige Standorte beschränkt. Peripherierichtlinien gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "ruleSets": "Ihr Zugriff ist auf einige Standorte beschränkt. Regelsätze gelten für die ganze Organisation, daher können Sie sie ansehen und testen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "dnsSecurity": "Ihr Zugriff ist auf einige Standorte beschränkt. DNS-Integrationen, Richtlinien und Domänenregeln gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "alertDelivery": "Ihr Zugriff ist auf einige Standorte beschränkt. Kanäle und Eskalationsrichtlinien gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Die Weiterleitungsregeln Ihrer Standorte können Sie weiterhin ändern. Personen ohne Beschränkung auf Standorte können das Übrige ändern.",
+      "customFields": "Ihr Zugriff ist auf einige Standorte beschränkt. Benutzerdefinierte Felder gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "aiForOffice": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Einstellungen von AI for Office gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "promptTemplates": "Ihr Zugriff ist auf einige Standorte beschränkt. Prompt-Vorlagen gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "aiAgents": "Ihr Zugriff ist auf einige Standorte beschränkt. KI-Agenten gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "scriptAuthoring": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Einstellungen zur Skripterstellung gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "aiDataPolicy": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Einstellungen zu KI-Daten und Datenschutz gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "googleWorkspace": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Verbindung zu Google Workspace gilt für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "microsoft365": "Ihr Zugriff ist auf einige Standorte beschränkt. Die Verbindung zu Microsoft 365 gilt für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "signerGroups": "Ihr Zugriff ist auf einige Standorte beschränkt. Unterzeichnergruppen gelten für die ganze Organisation, daher können Sie sie ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können sie ändern.",
+      "defaultVerdict": "Ihr Zugriff ist auf einige Standorte beschränkt. Das Standardurteil gilt für die ganze Organisation, daher können Sie es ansehen, aber nicht ändern. Personen ohne Beschränkung auf Standorte können es ändern."
     },
     "siteScope": {
       "label": "Standort: {{name}}",
@@ -3333,6 +3350,12 @@
     "overriding": "Überschreibt {{source}}",
     "overridingWithValue": "Überschreibt {{source}} ({{value}})"
   },
+  "fileField": {
+    "chosen": "Ausgewählte Datei:",
+    "tooLarge": "{{name}} ist größer als {{max}}. Wählen Sie eine kleinere Datei.",
+    "unreadable": "{{name}} konnte nicht gelesen werden. Wählen Sie die Datei erneut aus.",
+    "wrongType": "{{name}} kann hier nicht verwendet werden. Wählen Sie eine Datei dieses Typs: {{types}}"
+  },
   "newRecordOrg": {
     "elsewhere": "Dies wird für {{organization}} gespeichert, auch wenn in der Kopfzeile etwas anderes ausgewählt ist. Um das zu ändern, wählen Sie hier eine andere Organisation.",
     "listsFailed": "Nicht alles, was dieses Formular anbietet, konnte für {{organization}} gelesen werden. Speichern ist deshalb gerade nicht möglich."
@@ -3620,6 +3643,10 @@
     "scrollLeft": "Filter nach links scrollen",
     "scrollRight": "Filter nach rechts scrollen",
     "remove": "Filter entfernen: {{filter}}",
+    "value": "{{field}}: Wert",
+    "valueUnit": "{{name}}, Einheit",
+    "valueFrom": "{{name}}, von",
+    "valueTo": "{{name}}, bis",
     "operator": "Vergleich für {{field}}",
     "or": "oder",
     "values_one": "{{formatted}} Wert",

@@ -34255,6 +34255,20 @@
   }
 }
 
+@utility locked-fields {
+  /* A form a person may read but not change (PermissionFieldset). A disabled text
+     field looks almost as an open one, so the locked ones take the muted background.
+     Their text keeps its full color, whatever a field does of its own when disabled:
+     muted or faded text on this background is under 4.5:1. */
+  & :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])):disabled {
+    background-color: hsl(var(--muted));
+    color: hsl(var(--foreground));
+    -webkit-text-fill-color: currentColor;
+    opacity: 1;
+    cursor: not-allowed;
+  }
+}
+
 @utility no-scrollbar {
   /* Hide the scrollbar while keeping horizontal scroll/swipe — used by the
      device filter chip row, where a visible track would overlay the short

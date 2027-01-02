@@ -240,6 +240,7 @@
       "title": "Microsoft 365 için yeniden onay gereken kuruluşlar",
       "description": "Bu müşteriler hâlâ daha önceki bir izin kümesini kullanıyor. Yeniden onayı başlatmak için kuruluşu açın.",
       "empty": "Yeniden onay gerektiren kuruluş yok.",
+      "cut": "Yalnızca ilk {{count}} bağlantı listelenir. Daha fazlası olabilir.",
       "columnOrganization": "Kuruluş",
       "columnTenant": "Kiracı",
       "columnVersion": "İzin kümesi",
@@ -312,6 +313,7 @@
       "error": "Hata",
       "mailbox_error": "Posta kutusu hatası",
       "poll_failing": "Yoklama başarısız",
+      "rebaseline_required": "Yeniden hizalama gerekli",
       "needs_consent": "Onay gerekli",
       "degraded": "Performans düştü",
       "suspended": "Askıya alındı",
@@ -487,8 +489,6 @@
     "unmap": "Haritayı kaldır ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Henüz Huntress kuruluş keşfedilmedi. Kimlik bilgilerini kaydedin ve Şimdi Eşitle'yi çalıştırın. ",
     "noOrganizationsMatchTheCurrentFilter": "Mevcut filtreyle eşleşen kuruluş yok. ",
-    "previous": "Önceki ",
-    "next": "Sonraki ",
     "recentIncidents": "Son olaylar",
     "liveStatusError": "Canlı Huntress durumu tam olarak yüklenemedi. Aşağıdaki kapsam ve olay verileri eksik veya güncelliğini kaybetmiş olabilir.",
     "severity": {
@@ -535,9 +535,7 @@
     "update": "Güncelle",
     "saveAndConnect": "Kaydet ve Bağlan",
     "unknownTime": "Bilinmeyen zaman",
-    "askAdminToConnect": "Huntress iş ortağı düzeyinde bir kez yapılandırılır ve her kuruluşta paylaşılır. MSP yöneticinizden onu bağlamasını isteyin.",
-    "showingRange": "{{start}}–{{end}} / {{total}} gösteriliyor",
-    "pageOf": "Sayfa {{current}} / {{total}}"
+    "askAdminToConnect": "Huntress iş ortağı düzeyinde bir kez yapılandırılır ve her kuruluşta paylaşılır. MSP yöneticinizden onu bağlamasını isteyin."
   },
   "integrationsPage": {
     "scope": {
@@ -890,6 +888,11 @@
     "subscriptions": "Abonelikler",
     "subscriptionObservationDescription": "Pax8 tarafından bildirilen lisans abonelikleri. Pax8'in gözlemlenen miktarını Breeze'nin fatura miktarıyla karşılaştırmak için bir aboneliği manuel bir sözleşme hattına bağlayın. Bağlantı hiçbir zaman Breeze fatura miktarının üzerine yazmaz. ",
     "noSubscriptionsYetRunASyncToPull": "Henüz abonelik yok. Abonelikleri Pax8'den almak için bir senkronizasyon çalıştırın. ",
+    "noMappedSubscriptions": "Bu listede Breeze kuruluşu olan şirketlerin aboneliği yok.",
+    "pax8Status": "Pax8 durumu",
+    "showUnmapped": "Göster",
+    "unmappedLeftOut_one": "Breeze kuruluşu olmayan şirketlerin {{count}} aboneliği bu listede yok.",
+    "unmappedLeftOut_other": "Breeze kuruluşu olmayan şirketlerin {{count}} aboneliği bu listede yok.",
     "product": "Ürün",
     "company": "Şirket",
     "qty": "Pax8 bildirildi",

@@ -37,8 +37,8 @@ function fieldChangeOf(body: z.infer<typeof bulkTicketActionSchema>): FieldChang
 //     once before the loop — the same assignee applies to every ticket, so it is
 //     the caller's error, not a per-ticket condition)
 //   - bad categoryId (unknown / cross-partner)  → request-level 400, likewise
-//   - priority / category / type the ticket has
-//     already                                   → skipped (UNCHANGED, not written)
+//   - status / priority / category / type the
+//     ticket has already                        → skipped (UNCHANGED, not written)
 //   - out-of-scope / not-found ids              → skipped (never reach the service)
 //   - TicketServiceError (FSM-invalid, CAS,
 //     per-ticket tenant validation)             → skipped (not currently actionable)
@@ -135,56 +135,67 @@ ticketsBulkRoutes.post(
       }
     };
 
-    for (const ticketId of body.ticketIds) {
-      const ticket = await getScopedTicketOr404(auth, ticketId);
-      if (!ticket) {
-        countSkip('OUT_OF_SCOPE'); // out-of-scope or missing — indistinguishable by design
-        continue;
-      }
-      const tally = tallyFor(ticket.orgId);
-      tally.ticketIds.push(ticketId);
+    // By id, each once: two requests for the same tickets then lock their rows in
+    // the same order, and neither waits for a row of the other in a circle.
+    const ticketIds = [...new Set(body.ticketIds.map((id) => id.toLowerCase()))].sort();
 
-      if (fieldChange && (Object.keys(fieldChange) as Array<keyof FieldChange>).every((key) => ticket[key] === fieldChange[key])) {
-        countSkip('UNCHANGED', tally);
-        continue;
-      }
-
+    for (const ticketId of ticketIds) {
+      // Set once the ticket is found in scope.
+      const found: { tally?: OrgTally } = {};
       try {
-        if (body.action === 'assign') {
-          // Schema refine guarantees assigneeId is present (null = unassign).
-          await assignTicket(ticketId, body.assigneeId ?? null, actor);
-        } else if (body.action === 'delete') {
-          // Soft-delete. Already-deleted ids can't reach here (getScopedTicketOr404
-          // excludes deleted rows → counted as OUT_OF_SCOPE skip above).
-          await softDeleteTicket(ticketId, actor);
-        } else if (fieldChange) {
-          // No device-link source, unlike PATCH /tickets/:id: it is only read
-          // for a new device, and a bulk change never sets one.
-          // In a savepoint: a statement that fails for one ticket is caught
-          // below, and the changes of the others stay.
-          await withDbTransactionAndItsCommitWork(() => updateTicketFields(ticketId, fieldChange, actor));
-        } else if (body.action === 'status') {
-          // Schema refine guarantees status is present and not 'resolved'.
-          await changeTicketStatus(ticketId, { status: body.status! }, {}, actor);
+        // In a savepoint, the lookup too: a statement that fails for one ticket
+        // is caught below, takes only that ticket back, and the changes of the
+        // others stay. The outbox rows and the after-commit work of that ticket
+        // go with it.
+        const skip = await withDbTransactionAndItsCommitWork(async (): Promise<string | null> => {
+          const ticket = await getScopedTicketOr404(auth, ticketId);
+          if (!ticket) return 'OUT_OF_SCOPE'; // out-of-scope or missing — indistinguishable by design
+          found.tally = tallyFor(ticket.orgId);
+          found.tally.ticketIds.push(ticketId);
+
+          if (fieldChange && (Object.keys(fieldChange) as Array<keyof FieldChange>).every((key) => ticket[key] === fieldChange[key])) {
+            return 'UNCHANGED';
+          }
+          if (body.action === 'assign') {
+            // Schema refine guarantees assigneeId is present (null = unassign).
+            await assignTicket(ticketId, body.assigneeId ?? null, actor);
+          } else if (body.action === 'delete') {
+            // Soft-delete. Already-deleted ids can't reach here (getScopedTicketOr404
+            // excludes deleted rows → counted as OUT_OF_SCOPE skip above).
+            await softDeleteTicket(ticketId, actor);
+          } else if (fieldChange) {
+            // No device-link source, unlike PATCH /tickets/:id: it is only read
+            // for a new device, and a bulk change never sets one.
+            await updateTicketFields(ticketId, fieldChange, actor);
+          } else if (body.action === 'status') {
+            // Schema refine guarantees status is present and not 'resolved'.
+            // Refused with UNCHANGED when there is nothing to write.
+            await changeTicketStatus(ticketId, { status: body.status! }, { refuseUnchanged: true }, actor);
+          }
+          return null;
+        });
+        if (skip) {
+          countSkip(skip, found.tally);
+          continue;
         }
         results.updated++;
-        tally.updated++;
-        tally.updatedIds.push(ticketId);
+        found.tally!.updated++;
+        found.tally!.updatedIds.push(ticketId);
       } catch (err) {
         if (err instanceof TicketMergedError) {
           // #8972: a merged tombstone is read-only — a skip, like any other
           // per-ticket refusal, not a failure.
-          countSkip(err.code, tally);
+          countSkip(err.code, found.tally);
           console.warn(`[tickets/bulk] Skipped ${body.action} for merged ticket ${ticketId} (merged into ${err.mergedIntoTicketId})`);
         } else if (err instanceof TicketServiceError) {
           // FSM-invalid transition, CAS conflict, vanished ticket, or per-ticket
           // tenant validation — not currently actionable; mirrors alerts bulk's
           // "skipped" bucket, with the code surfaced via skippedReasons.
-          countSkip(err.code ?? 'OTHER', tally);
-          console.warn(`[tickets/bulk] Skipped ${body.action} for ticket ${ticketId}: ${err.message}`);
+          countSkip(err.code ?? 'OTHER', found.tally);
+          if (err.code !== 'UNCHANGED') console.warn(`[tickets/bulk] Skipped ${body.action} for ticket ${ticketId}: ${err.message}`);
         } else {
           results.failed++;
-          tally.failed++;
+          if (found.tally) found.tally.failed++; // unset when the lookup itself failed
           console.error(
             `[tickets/bulk] Failed to ${body.action} ticket ${ticketId}:`,
             err instanceof Error ? err.message : err
@@ -217,6 +228,6 @@ ticketsBulkRoutes.post(
       });
     }
 
-    return c.json({ data: { ...results, skippedReasons, total: body.ticketIds.length } });
+    return c.json({ data: { ...results, skippedReasons, total: ticketIds.length } });
   }
 );

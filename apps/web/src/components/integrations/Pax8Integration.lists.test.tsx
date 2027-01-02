@@ -20,7 +20,8 @@ vi.mock("../../lib/permissions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/permissions")>()),
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));
-vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock("../shared/Toast", () => ({ showToast }));
 
 const json = (body: unknown, status = 200) =>
   Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
@@ -31,11 +32,29 @@ const company = (n: number, over: Record<string, unknown> = {}) => ({
 const subscription = (id: string, over: Record<string, unknown> = {}) => ({
   id, pax8SubscriptionId: `pax8-${id}`, pax8CompanyId: "c1", pax8CompanyName: "Company 001", orgId: "org-1",
   productId: "p", productName: `Product ${id}`, vendorName: "Vendor", status: "active", billingTerm: "monthly",
-  quantity: 2, unitPrice: "20.00", unitCost: "15.00", currencyCode: "USD", contractLineId: null, syncEnabled: null, ...over,
+  quantity: 2, lastSeenAt: "2026-12-01T10:00:00.000Z", unitPrice: "20.00", unitCost: "15.00", currencyCode: "USD", contractLineId: null, syncEnabled: null, ...over,
 });
 let companies: ReturnType<typeof company>[] = [];
 let companiesStatus = 200;
 let subscriptions: ReturnType<typeof subscription>[] = [];
+/** Without an organization: left out of the plain answer, which says how many they are. */
+let unmappedSubscriptions: ReturnType<typeof subscription>[] = [];
+/** A server from before the orders and the count: it ignores what it does not know. */
+let olderServer = false;
+function subscriptionPage(url: string) {
+  const q = new URL(url, "http://x").searchParams;
+  const only = q.get("unmappedOnly") === "true";
+  const term = (q.get("search") ?? "").toLowerCase();
+  const found = (rows: typeof subscriptions) => rows.filter((row) => row.productName.toLowerCase().includes(term));
+  const rows = found(only ? unmappedSubscriptions : subscriptions);
+  const sort = q.get("sort");
+  return {
+    data: rows, pagination: { total: rows.length },
+    ...(olderServer || only ? {} : { unmappedTotal: found(unmappedSubscriptions).length }),
+    ...(olderServer || !sort ? {} : { sort, order: q.get("order") }),
+  };
+}
+const subscriptionReads = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/pax8/subscriptions?"));
 
 const saved = () => fetchWithAuthMock.mock.calls.filter(([url, init]) => String(url).startsWith("/pax8") && (init as RequestInit | undefined)?.method);
 const table = () => screen.getByTestId("pax8-companies-table");
@@ -54,6 +73,9 @@ beforeEach(() => {
   companiesStatus = 200;
   companies = Array.from({ length: 120 }, (_, i) => company(i + 1));
   subscriptions = [subscription("a")];
+  unmappedSubscriptions = [];
+  olderServer = false;
+  showToast.mockClear();
   window.localStorage.clear();
   useAuthStore.setState({ user: { id: "u1" } as never, preferencesUnread: false });
   fetchWithAuthMock.mockReset();
@@ -65,7 +87,7 @@ beforeEach(() => {
     if (init?.method) return json({ data: {} });
     if (url === "/pax8/integration") return json({ data: { id: "int-1", partnerId: "partner-1", name: "Pax8", isActive: true, lastSyncAt: null, lastSyncStatus: null, lastSyncError: null, hasClientId: true, hasClientSecret: true, hasWebhookSecret: false } });
     if (url === "/pax8/companies") return companiesStatus === 200 ? json({ data: companies }) : json({ error: "The companies are not there" }, companiesStatus);
-    if (url.startsWith("/pax8/subscriptions")) return json({ data: subscriptions, pagination: { total: subscriptions.length } });
+    if (url.startsWith("/pax8/subscriptions")) return json(subscriptionPage(url));
     if (url.startsWith("/orgs/organizations")) return json({ data: [{ id: "org-1", name: "First org" }, { id: "org-2", name: "Second org" }] });
     return json({}, 404);
   });
@@ -202,9 +224,100 @@ describe("the list of Pax8 subscriptions", () => {
     expect(await within(await rowOf("Product a")).findByRole("link", { name: "First org" })).toHaveAttribute("href", "/organizations/org-1");
   });
 
-  it("offers no order, which the server does not have", async () => {
+  it("asks the server for the order of a pressed header, over all pages", async () => {
+    await open("#pax8&subscriptions.page=2");
+    await screen.findByTestId("pax8-subscriptions-table");
+    fireEvent.click(screen.getByTestId("pax8-subscriptions-table-sort-quantity"));
+    await waitFor(() => expect(subscriptionReads().at(-1)).toBe("/pax8/subscriptions?page=1&limit=50&sort=quantity&order=asc"));
+    fireEvent.click(screen.getByTestId("pax8-subscriptions-table-sort-quantity"));
+    await waitFor(() => expect(subscriptionReads().at(-1)).toBe("/pax8/subscriptions?page=1&limit=50&sort=quantity&order=desc"));
+    await rowOf("Product a");
+    expect(screen.getByTestId("pax8-subscriptions-table-sort-product")).toBeInTheDocument();
+    expect(screen.getByTestId("pax8-subscriptions-table-sort-company")).toBeInTheDocument();
+    // Amounts of several currencies have no common order.
+    expect(screen.queryByTestId("pax8-subscriptions-table-sort-unitCost")).toBeNull();
+  });
+
+  it.each([["lastSeen", "lastSeen.desc"], ["status", "status.asc"]])("opens in the order by %s that the address names", async (key, sort) => {
+    await open(`#pax8&subscriptions.sort=${sort}`);
+    await rowOf("Product a");
+    expect(subscriptionReads().at(-1)).toContain(`sort=${key}&order=${sort.split(".")[1]}`);
+  });
+
+  it.each(["unitCost.asc", "pax8Status.desc"])("opens as without an order when the address names %s, which the server does not know", async (sort) => {
+    await open(`#pax8&subscriptions.sort=${sort}`);
+    await rowOf("Product a");
+    expect(subscriptionReads().every((url) => !url.includes("sort="))).toBe(true);
+  });
+
+  it("does not claim an order that an older server did not use", async () => {
+    olderServer = true;
+    await open("#pax8&subscriptions.sort=quantity.desc");
+    await rowOf("Product a");
+    await waitFor(() => expect(subscriptionReads().at(-1)).toBe("/pax8/subscriptions?page=1&limit=50"));
+    // It says so, and offers no order from then on.
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "warning" }));
+    expect(document.querySelector('[data-testid^="pax8-subscriptions-table-sort-"]')).toBeNull();
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+  });
+
+  it("says how many subscriptions of companies without an organization are not shown, and shows exactly those", async () => {
+    unmappedSubscriptions = [subscription("cloud x", { orgId: null }), subscription("cloud y", { orgId: null }), subscription("mail z", { orgId: null })];
     await open();
     await rowOf("Product a");
-    expect(document.querySelector('[data-testid^="pax8-subscriptions-table-sort-"]')).toBeNull();
+    expect(screen.getByTestId("pax8-subscriptions-left-out")).toHaveTextContent("3 subscriptions of companies without a Breeze organization are not in this list.");
+    // The count is of the search, as the list it opens is.
+    fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "cloud" } });
+    await waitFor(() => expect(screen.getByTestId("pax8-subscriptions-left-out")).toHaveTextContent("2 subscriptions"));
+    fireEvent.click(screen.getByTestId("pax8-subscriptions-show-unmapped"));
+    await rowOf("Product cloud x");
+    expect(subscriptionReads().at(-1)).toBe("/pax8/subscriptions?page=1&limit=50&search=cloud&unmappedOnly=true");
+    expect(screen.getByTestId("pax8-subscriptions-pager-range")).toHaveTextContent("of 2");
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+  });
+
+  it("says nothing of what is left out while the answer to another search is on its way, and after it failed", async () => {
+    unmappedSubscriptions = [subscription("cloud x", { orgId: null }), subscription("mail z", { orgId: null })];
+    await open();
+    await rowOf("Product a");
+    expect(screen.getByTestId("pax8-subscriptions-left-out")).toHaveTextContent("2 subscriptions");
+    const answer = fetchWithAuthMock.getMockImplementation()!;
+    let late: (value: Response) => void = () => {};
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) =>
+      (url.includes("search=cloud") ? new Promise<Response>((resolve) => { late = resolve; }) : answer(url, init)));
+    fireEvent.change(screen.getByTestId("pax8-subscriptions-search"), { target: { value: "cloud" } });
+    // The number of the former search would stand beside the new one, and the button would open other rows than it says.
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+    await waitFor(() => expect(subscriptionReads().at(-1)).toContain("search=cloud"));
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+    await act(async () => { late(await json({ error: "down" }, 500)); });
+    const retry = await screen.findByTestId("pax8-subscriptions-state-retry");
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+    fireEvent.click(retry);
+    expect(screen.queryByTestId("pax8-subscriptions-left-out")).toBeNull();
+    await act(async () => { late(await answer("/pax8/subscriptions?page=1&limit=50&search=cloud")); });
+    expect(await screen.findByTestId("pax8-subscriptions-left-out")).toHaveTextContent("1 subscription");
+  });
+
+  it("opens with the unmapped subscriptions that the address asks for", async () => {
+    unmappedSubscriptions = [subscription("x", { orgId: null })];
+    await open("#pax8");
+    fireEvent.click(await screen.findByTestId("pax8-subscriptions-show-unmapped"));
+    await rowOf("Product x");
+    const address = window.location.hash;
+    document.body.innerHTML = "";
+    fetchWithAuthMock.mockClear();
+    await open(address);
+    await rowOf("Product x");
+    expect(subscriptionReads()[0]).toContain("unmappedOnly=true");
+  });
+
+  it("does not say that there are no subscriptions while it leaves some out", async () => {
+    subscriptions = [];
+    unmappedSubscriptions = [subscription("x", { orgId: null })];
+    await open();
+    expect(await screen.findByTestId("pax8-subscriptions-left-out")).toHaveTextContent("1 subscription of companies without a Breeze organization is not in this list.");
+    expect(screen.queryByText(/No subscriptions yet/)).toBeNull();
+    expect(screen.getByTestId("pax8-subscriptions-empty")).toHaveTextContent("This list has no subscriptions of companies with a Breeze organization.");
   });
 });

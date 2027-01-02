@@ -186,7 +186,7 @@ describe('DRPlanEditor step type', () => {
                 dependsOnGroupId: null,
                 devices: ['d-99'],
                 estimatedDurationMinutes: 30,
-                restoreConfig: { commandType: 'MSSQL_RESTORE', payload: { databaseName: 'erp' } },
+                restoreConfig: { commandType: 'MSSQL_RESTORE', payload: { snapshotId: 'snap-1', databaseName: 'erp' } },
               },
             ],
           },
@@ -212,40 +212,95 @@ describe('DRPlanEditor step type', () => {
       ([url, init]) => String(url) === '/dr/plans/plan-1/groups/group-1' && (init as RequestInit | undefined)?.method === 'PATCH'
     );
     const body = JSON.parse(String((groupCall![1] as RequestInit).body));
-    expect(body.restoreConfig).toEqual({ commandType: 'hyperv_restore', payload: { databaseName: 'erp' } });
+    expect(body.restoreConfig).toEqual({ commandType: 'hyperv_restore', payload: { snapshotId: 'snap-1', databaseName: 'erp' } });
   });
+
+  /** A plan with one stored group; its writes succeed. */
+  async function openStoredGroup(restoreConfig: Record<string, unknown>) {
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
+      if (method !== 'GET') return makeJsonResponse({ data: { id: 'x' } });
+      return makeJsonResponse({
+        data: {
+          id: 'plan-1', name: 'Plan A', description: null, status: 'draft', rpoTargetMinutes: null, rtoTargetMinutes: null,
+          groups: [{ id: 'group-1', name: 'Tier 1', sequence: 0, dependsOnGroupId: null, devices: ['d-99'], estimatedDurationMinutes: null, restoreConfig }],
+        },
+      });
+    });
+    const onSaved = vi.fn();
+    render(<DRPlanEditor open planId="plan-1" onClose={vi.fn()} onSaved={onSaved} />);
+    const select = (await screen.findByTestId('dr-group-step-type')) as HTMLSelectElement;
+    const save = async () => {
+      const button = screen.getByText('Save plan').closest('button')!;
+      await waitFor(() => expect(button).not.toBeDisabled());
+      fireEvent.click(button);
+    };
+    return { select, save, onSaved };
+  }
+  const writes = () => fetchMock.mock.calls
+    .filter(([, init]) => ['POST', 'PATCH', 'DELETE'].includes((init as RequestInit | undefined)?.method ?? 'GET'))
+    .map(([url, init]) => [String(url), JSON.parse(String((init as RequestInit).body))] as const);
 
   // #11856: the editor saved step types that execution refused. Every step type
   // the selector offers must be saved in a spelling the shared normaliser (the
   // one dispatch uses) maps to itself.
   it.each(DR_STEP_TYPES)('saves step type %s in the canonical spelling dispatch accepts (#11856)', async (stepType) => {
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = String(input);
-      const method = (init as RequestInit | undefined)?.method ?? 'GET';
-      if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
-      if (url === '/dr/plans' && method === 'POST') return makeJsonResponse({ data: { id: 'plan-1', groups: [{ id: 'group-1' }] } });
-      return makeJsonResponse({}, false, 404);
-    });
-    const onSaved = vi.fn();
-
-    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={onSaved} />);
-    fireEvent.change(screen.getByLabelText('Plan name'), { target: { value: 'Plan A' } });
-    fireEvent.change(screen.getByPlaceholderText('Core services'), { target: { value: 'Tier 1' } });
-    fireEvent.change(screen.getByTestId('dr-group-step-type'), { target: { value: stepType } });
-    const deviceRows = await screen.findAllByText('zzz-dr-device');
-    fireEvent.click(deviceRows[0]!.closest('label')!.querySelector('input')!);
-
-    const save = screen.getByText('Save plan').closest('button')!;
-    await waitFor(() => expect(save).not.toBeDisabled());
-    fireEvent.click(save);
+    const other = stepType === 'hyperv_restore' ? 'mssql_restore' : 'hyperv_restore';
+    const { select, save, onSaved } = await openStoredGroup({ commandType: other, payload: { snapshotId: 'snap-1' } });
+    fireEvent.change(select, { target: { value: stepType } });
+    await save();
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
 
-    const groupCall = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/dr/plans' && (init as RequestInit | undefined)?.method === 'POST'
-    );
-    const { commandType } = JSON.parse(String((groupCall![1] as RequestInit).body)).groups[0].restoreConfig;
+    const groupWrite = writes().find(([url]) => url === '/dr/plans/plan-1/groups/group-1');
+    const { commandType } = groupWrite![1].restoreConfig;
     expect(commandType).toBe(stepType);
     expect(normalizeDrStepType(commandType)).toBe(commandType);
+  });
+
+  // #11822: only the rebuild step finds its own source; the editor cannot set one for the others.
+  it.each(DR_STEP_TYPES.filter((type) => type !== 'BARE_METAL_REBUILD'))(
+    'a new %s group says that it has no recovery source, and Save writes nothing', async (stepType) => {
+      fetchMock.mockResolvedValue(makeJsonResponse(deviceOptionsPayload));
+      render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+      fireEvent.change(screen.getByLabelText('Plan name'), { target: { value: 'Plan A' } });
+      fireEvent.change(screen.getByPlaceholderText('Core services'), { target: { value: 'Tier 1' } });
+      const select = screen.getByTestId('dr-group-step-type');
+      expect(screen.queryByTestId('dr-group-no-source')).toBeNull();
+      fireEvent.change(select, { target: { value: stepType } });
+      expect(select).toHaveAccessibleDescription(/needs a recovery source/);
+      const deviceRow = await screen.findByText('zzz-dr-device');
+      fireEvent.click(deviceRow.closest('label')!.querySelector('input')!);
+
+      const save = screen.getByText('Save plan').closest('button')!;
+      await waitFor(() => expect(save).not.toBeDisabled());
+      fireEvent.click(save);
+      expect(await screen.findByText(/^"Tier 1" cannot start: its step type needs a recovery source/)).toBeInTheDocument();
+      expect(writes()).toEqual([]);
+
+      fireEvent.change(select, { target: { value: 'BARE_METAL_REBUILD' } });
+      expect(screen.queryByTestId('dr-group-no-source')).toBeNull();
+    });
+
+  it('a stored group with a source shows no note', async () => {
+    await openStoredGroup({ commandType: 'hyperv_restore', payload: { snapshotId: 'snap-1' } });
+    expect(screen.queryByTestId('dr-group-no-source')).toBeNull();
+  });
+
+  it('a stored group without a source shows the note, but does not stop a rename of the plan', async () => {
+    const { select, save, onSaved } = await openStoredGroup({ commandType: 'hyperv_restore' });
+    expect(screen.getByTestId('dr-group-no-source')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Plan name'), { target: { value: 'Plan B' } });
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(writes().map(([url]) => url)).toEqual(['/dr/plans/plan-1']);
+
+    fetchMock.mockClear();
+    fireEvent.change(select, { target: { value: 'mssql_restore' } });
+    await save();
+    expect(await screen.findByText(/^"Tier 1" cannot start/)).toBeInTheDocument();
+    expect(writes()).toEqual([]);
   });
 });
 
@@ -541,14 +596,14 @@ describe('DRPlanEditor writes only what changed', () => {
       const { save, onSaved } = await openPlan([stored('a', 0), stored('b', 5)]);
       fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
       fireEvent.change(groupNames()[2]!, { target: { value: 'New tier' } });
-      fireEvent.change(screen.getAllByTestId('dr-group-step-type')[2]!, { target: { value: 'hyperv_restore' } });
+      fireEvent.change(screen.getAllByTestId('dr-group-step-type')[2]!, { target: { value: 'BARE_METAL_REBUILD' } });
       await waitFor(() => expect(screen.getAllByText('zzz-dr-device').length).toBeGreaterThanOrEqual(3));
       const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
       fireEvent.click(boxes.filter((box) => !box.checked && box.closest('label')?.textContent?.includes('zzz-dr-device')).at(-1)!);
       await save();
       await waitFor(() => expect(onSaved).toHaveBeenCalled());
       expect(groupWrites()).toEqual([['POST', null, {
-        name: 'New tier', sequence: 6, devices: ['d-99'], restoreConfig: { commandType: 'hyperv_restore' },
+        name: 'New tier', sequence: 6, devices: ['d-99'], restoreConfig: expect.objectContaining({ commandType: 'BARE_METAL_REBUILD' }),
       }]]);
     });
 
@@ -795,7 +850,7 @@ it('stays open on Escape while its request is under way', async () => {
   await user.type(screen.getByLabelText('Plan name'), 'Plan A');
   await user.type(screen.getByPlaceholderText('Core services'), 'Tier 1');
   await user.click(await screen.findByText('zzz-dr-device'));
-  await user.selectOptions(screen.getByLabelText(/step type/i), normalizeDrStepType(DR_STEP_TYPES[0])!);
+  await user.selectOptions(screen.getByLabelText(/step type/i), 'BARE_METAL_REBUILD');
   await user.click(screen.getByText('Save plan'));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
   await user.keyboard('{Escape}');

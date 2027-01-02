@@ -157,3 +157,27 @@ describe('Drawer keyboard: a layer that is not portaled after it (the command pa
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe('Drawer keyboard: a form that is locked as a whole', () => {
+  it.each(['first', 'last'])('keeps the focus in the drawer when the locked form stands %s', async (place) => {
+    const user = userEvent.setup();
+    const locked = <fieldset disabled><button type="button">Save</button></fieldset>;
+    render(
+      <Drawer open onClose={() => {}} title="Locked" dataTestId="my-drawer">
+        {place === 'first' && locked}
+        <button type="button">Copy</button>
+        {place === 'last' && locked}
+      </Drawer>,
+    );
+    appendPageAfter();
+    await waitFor(() => expect(inPanel()).toBe(true));
+    for (let i = 0; i < 4; i += 1) {
+      await user.tab();
+      expect(inPanel()).toBe(true);
+    }
+    for (let i = 0; i < 4; i += 1) {
+      await user.tab({ shift: true });
+      expect(inPanel()).toBe(true);
+    }
+  });
+});

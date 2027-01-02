@@ -240,6 +240,7 @@
       "title": "Organizações que precisam de novo consentimento do Microsoft 365",
       "description": "Estes clientes ainda estão em um conjunto de permissões anterior. Abra a organização para iniciar o novo consentimento.",
       "empty": "Nenhuma organização precisa de novo consentimento.",
+      "cut": "Somente as primeiras {{count}} conexões são listadas. Pode haver mais.",
       "columnOrganization": "Organização",
       "columnTenant": "Locatário",
       "columnVersion": "Conjunto de permissões",
@@ -312,6 +313,7 @@
       "error": "Erro",
       "mailbox_error": "Erro na caixa de correio",
       "poll_failing": "Falha na consulta periódica",
+      "rebaseline_required": "Ressincronização necessária",
       "needs_consent": "Consentimento necessário",
       "degraded": "Degradada",
       "suspended": "Suspensa",
@@ -487,8 +489,6 @@
     "unmap": "Desmapear ",
     "noHuntressOrganizationsDiscoveredYetSaveCredentialsAnd": "Nenhuma organização Huntress foi descoberta ainda. Salve as credenciais e execute Sincronizar agora. ",
     "noOrganizationsMatchTheCurrentFilter": "Nenhuma organização corresponde ao filtro atual. ",
-    "previous": "Anterior ",
-    "next": "Próximo ",
     "recentIncidents": "Incidentes recentes",
     "liveStatusError": "Não foi possível carregar completamente o status atual do Huntress. Os dados de cobertura e incidentes abaixo podem estar incompletos ou desatualizados.",
     "severity": {
@@ -535,9 +535,7 @@
     "update": "Atualizar",
     "saveAndConnect": "Salvar e conectar",
     "unknownTime": "Horário desconhecido",
-    "askAdminToConnect": "O Huntress é configurado uma única vez no nível do parceiro e compartilhado com todas as organizações. Peça ao administrador do seu MSP para conectá-lo.",
-    "showingRange": "Mostrando {{start}}–{{end}} de {{total}}",
-    "pageOf": "Página {{current}} de {{total}}"
+    "askAdminToConnect": "O Huntress é configurado uma única vez no nível do parceiro e compartilhado com todas as organizações. Peça ao administrador do seu MSP para conectá-lo."
   },
   "integrationsPage": {
     "scope": {
@@ -890,6 +888,11 @@
     "subscriptions": "Assinaturas",
     "subscriptionObservationDescription": "Assinaturas de licença informadas pelo Pax8. Vincule uma assinatura a uma linha de contrato manual para comparar a quantidade observada pelo Pax8 com a quantidade de cobrança do Breeze. A vinculação nunca sobrescreve a quantidade de cobrança do Breeze. ",
     "noSubscriptionsYetRunASyncToPull": "Ainda não há assinaturas. Execute uma sincronização para obter assinaturas do Pax8. ",
+    "noMappedSubscriptions": "Esta lista não tem assinaturas de empresas com uma organização do Breeze.",
+    "pax8Status": "Status no Pax8",
+    "showUnmapped": "Mostrar",
+    "unmappedLeftOut_one": "{{count}} assinatura de empresas sem organização do Breeze não está nesta lista.",
+    "unmappedLeftOut_other": "{{count}} assinaturas de empresas sem organização do Breeze não estão nesta lista.",
     "product": "Produto",
     "company": "Empresa",
     "qty": "Informada pelo Pax8",

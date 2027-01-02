@@ -10,6 +10,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import ReadFailed from '../shared/ReadFailed';
 import { RecordPage } from '../shared/record';
+import { usePageItem } from '../layout/usePageItemName';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import {
   formatDateTime,
@@ -139,6 +140,7 @@ function AlertRecordPage({ alertId }: AlertDetailPageProps) {
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  usePageItem(alert && (alert.title || t('alertDetailPage.alertFallback')), alert?.orgId);
 
   // `refresh` re-reads an alert that is already shown. It never replaces the
   // record with a spinner; a fault is said above the record.

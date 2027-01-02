@@ -289,7 +289,8 @@
     },
     "scope": {
       "system": "Sistema",
-      "partnerWide": "En todo el socio"
+      "partnerWide": "En todo el socio",
+      "platform": "Plataforma"
     },
     "toast": {
       "undo": "Deshacer",
@@ -305,6 +306,22 @@
       "descending": "Descendente",
       "sortBy": "Ordenar por {{label}}",
       "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
+    },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Su acceso está limitado a algunos sitios. Las políticas de periféricos valen para toda la organización, por lo que puede verlas, pero no modificarlas. Puede modificarlas una persona cuyo acceso no esté limitado a sitios.",
+      "ruleSets": "Su acceso está limitado a algunos sitios. Los conjuntos de reglas valen para toda la organización, por lo que puede verlos y probarlos, pero no modificarlos. Puede modificarlos una persona cuyo acceso no esté limitado a sitios.",
+      "dnsSecurity": "Su acceso está limitado a algunos sitios. Las integraciones, las políticas y las reglas de dominio de DNS valen para toda la organización, por lo que puede verlas, pero no modificarlas. Puede modificarlas una persona cuyo acceso no esté limitado a sitios.",
+      "alertDelivery": "Su acceso está limitado a algunos sitios. Los canales y las políticas de escalamiento valen para toda la organización, por lo que puede verlos, pero no modificarlos. Aún puede modificar las reglas de enrutamiento de sus sitios. Puede modificar el resto una persona cuyo acceso no esté limitado a sitios.",
+      "customFields": "Su acceso está limitado a algunos sitios. Los campos personalizados valen para toda la organización, por lo que puede verlos, pero no modificarlos. Puede modificarlos una persona cuyo acceso no esté limitado a sitios.",
+      "aiForOffice": "Su acceso está limitado a algunos sitios. La configuración de AI for Office vale para toda la organización, por lo que puede verla, pero no modificarla. Puede modificarla una persona cuyo acceso no esté limitado a sitios.",
+      "promptTemplates": "Su acceso está limitado a algunos sitios. Las plantillas de aviso valen para toda la organización, por lo que puede verlas, pero no modificarlas. Puede modificarlas una persona cuyo acceso no esté limitado a sitios.",
+      "aiAgents": "Su acceso está limitado a algunos sitios. Los agentes de IA valen para toda la organización, por lo que puede verlos, pero no modificarlos. Puede modificarlos una persona cuyo acceso no esté limitado a sitios.",
+      "scriptAuthoring": "Su acceso está limitado a algunos sitios. La configuración de la creación de scripts vale para toda la organización, por lo que puede verla, pero no modificarla. Puede modificarla una persona cuyo acceso no esté limitado a sitios.",
+      "aiDataPolicy": "Su acceso está limitado a algunos sitios. La configuración de datos y privacidad de IA vale para toda la organización, por lo que puede verla, pero no modificarla. Puede modificarla una persona cuyo acceso no esté limitado a sitios.",
+      "googleWorkspace": "Su acceso está limitado a algunos sitios. La conexión con Google Workspace vale para toda la organización, por lo que puede verla, pero no modificarla. Puede modificarla una persona cuyo acceso no esté limitado a sitios.",
+      "microsoft365": "Su acceso está limitado a algunos sitios. La conexión con Microsoft 365 vale para toda la organización, por lo que puede verla, pero no modificarla. Puede modificarla una persona cuyo acceso no esté limitado a sitios.",
+      "signerGroups": "Su acceso está limitado a algunos sitios. Los grupos de firmantes valen para toda la organización, por lo que puede verlos, pero no modificarlos. Puede modificarlos una persona cuyo acceso no esté limitado a sitios.",
+      "defaultVerdict": "Su acceso está limitado a algunos sitios. El veredicto predeterminado vale para toda la organización, por lo que puede verlo, pero no modificarlo. Puede modificarlo una persona cuyo acceso no esté limitado a sitios."
     },
     "siteScope": {
       "label": "Sitio: {{name}}",
@@ -3333,6 +3350,12 @@
     "overriding": "Anula {{source}}",
     "overridingWithValue": "Anula {{source}} ({{value}})"
   },
+  "fileField": {
+    "chosen": "Archivo elegido:",
+    "tooLarge": "{{name}} supera los {{max}}. Elija un archivo más pequeño.",
+    "unreadable": "No se pudo leer {{name}}. Elíjalo de nuevo.",
+    "wrongType": "{{name}} no se puede usar aquí. Elija un archivo de este tipo: {{types}}"
+  },
   "newRecordOrg": {
     "elsewhere": "Esto se guarda para {{organization}}, aunque el encabezado muestre otra cosa. Para cambiarlo, elige aquí otra organización.",
     "listsFailed": "No se pudo leer todo lo que ofrece este formulario para {{organization}}, por lo que ahora no se puede guardar."
@@ -3620,6 +3643,10 @@
     "scrollLeft": "Desplazar filtros a la izquierda",
     "scrollRight": "Desplazar filtros a la derecha",
     "remove": "Quitar filtro: {{filter}}",
+    "value": "{{field}}: valor",
+    "valueUnit": "{{name}}, unidad",
+    "valueFrom": "{{name}}, desde",
+    "valueTo": "{{name}}, hasta",
     "operator": "Cómo se compara {{field}}",
     "or": "o",
     "values_one": "{{formatted}} valor",

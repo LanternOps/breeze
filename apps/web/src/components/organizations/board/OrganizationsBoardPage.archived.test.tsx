@@ -214,6 +214,28 @@ describe('OrganizationsBoardPage — restore', () => {
     expect(store.fetchOrganizations).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['the connection is lost', () => { throw new TypeError('Failed to fetch'); }],
+    ['the server breaks off', () => ({ body: null, status: 502 })],
+    ['the answer names no status', () => ({ body: {} })],
+  ])('says that the result is not known when %s, and reads the organizations again', async (_name, onRestore) => {
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG], onRestore });
+    render(<OrganizationsBoardPage />);
+    await settle();
+    await openArchived();
+    const before = archivedFetches().length;
+    await restore(ARCHIVED_ORG.id);
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      message: expect.stringMatching(new RegExp(`^No answer came back, so it is not known whether ${ARCHIVED_ORG.name} was restored`)),
+    }));
+    // Neither list says anything that was not read.
+    expect(desktop().getByTestId(`org-board-table-row-${ARCHIVED_ORG.id}`)).toBeInTheDocument();
+    expect(archivedFetches().length).toBeGreaterThan(before);
+    expect(store.fetchOrganizations).toHaveBeenCalledTimes(1);
+  });
+
   it('says that a confirmed permanent deletion was withdrawn by the restore', async () => {
     mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG], onRestore: () => ({ body: { status: 'active', recreateRequired: [], erasureWithdrawn: true } }) });
     render(<OrganizationsBoardPage />);

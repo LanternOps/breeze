@@ -853,6 +853,15 @@
       "partiallyAdmitted": "Some devices were admitted and queued. Review the remaining targets.",
       "rejected": "No devices were admitted. Review the reasons below.",
       "queued": "Queued",
+      "notQueued": {
+        "excluded": "Left out",
+        "suppressed": "Skipped",
+        "denied": "Refused"
+      },
+      "judged": {
+        "excluded": "The server left this device out of the run",
+        "suppressed": "The server skipped this device"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Device not found or not accessible",
         "site_access_denied": "You don't have access to this device's site",
@@ -1490,10 +1499,6 @@
     "noDevices": "No target device that you can see.",
     "visibleDevicesOnly": "Only target devices that you can see are listed, here and under Runs. There may be others.",
     "deviceUnnamed": "Device without a name",
-    "riskLow": "Low",
-    "riskMedium": "Medium",
-    "riskHigh": "High",
-    "riskCritical": "Critical",
     "reviewInApprovals": "Review in Approvals",
     "status": {
       "proposed": "Awaiting review",

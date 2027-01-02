@@ -16,7 +16,7 @@ import { checklistCountsForTickets } from './ticketChecklistService';
 import { ticketComments, tickets } from '../db/schema/portal';
 import type {
   CreateDeliverableInput, UpdateDeliverableInput, MoveDeliverablesInput, DeliverOccurrenceInput, WaiveOccurrenceInput,
-  RescheduleOccurrenceInput, EvidenceRef, ManagedEvidenceReportType,
+  RescheduleOccurrenceInput, ListOccurrencesQuery, EvidenceRef, ManagedEvidenceReportType,
 } from '@breeze/shared';
 import { isDeliverableEvidenceReportType } from '@breeze/shared';
 import { transition, InvalidTransitionError, type OccurrenceStatus } from './serviceDeliverableState';
@@ -118,7 +118,9 @@ function withSavepoint<T>(executor: DbExecutor, fn: (tx: DbExecutor) => Promise<
 
 const NON_TERMINAL: readonly OccurrenceStatus[] = ['scheduled', 'open', 'awaiting_evidence', 'missed'];
 const ACTIONABLE: readonly OccurrenceStatus[] = ['open', 'awaiting_evidence', 'missed'];
-const RESCHEDULABLE: ReadonlySet<OccurrenceStatus> = new Set(NON_TERMINAL);
+/** The statuses an occurrence can be moved from, which are also those of a list with `state: 'live'`. */
+export const RESCHEDULABLE_STATUSES: readonly OccurrenceStatus[] = NON_TERMINAL;
+const RESCHEDULABLE: ReadonlySet<OccurrenceStatus> = new Set(RESCHEDULABLE_STATUSES);
 
 const notFound = () => new DeliverableServiceError('Not found', 404, 'NOT_FOUND');
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -733,21 +735,27 @@ async function updateOccurrenceFrom(
 // Occurrences
 // ---------------------------------------------------------------------------
 
+/** The newest first, unless `order` says otherwise; `state: 'live'` leaves only those that can still be moved. */
 export async function listOccurrences(
-  orgId: string, deliverableId: string, q: { limit: number }, actor: DeliverableActor,
+  orgId: string, deliverableId: string, q: ListOccurrencesQuery, actor: DeliverableActor,
 ): Promise<OccurrenceView[]> {
   requireOrgAccess(actor, orgId);
   const [d] = await db.select({ id: serviceDeliverables.id }).from(serviceDeliverables)
     .where(and(eq(serviceDeliverables.id, deliverableId), eq(serviceDeliverables.orgId, orgId))).limit(1);
   if (!d) throw notFound();
+  const direction = q.order === 'asc' ? asc : desc;
   const rows = await db.select(occurrenceWithDeliverable)
     .from(serviceDeliverableOccurrences)
     .innerJoin(serviceDeliverables, and(
       eq(serviceDeliverables.id, serviceDeliverableOccurrences.deliverableId),
       eq(serviceDeliverables.orgId, serviceDeliverableOccurrences.orgId),
     ))
-    .where(and(eq(serviceDeliverableOccurrences.deliverableId, deliverableId), eq(serviceDeliverableOccurrences.orgId, orgId)))
-    .orderBy(desc(serviceDeliverableOccurrences.dueAt))
+    .where(and(
+      eq(serviceDeliverableOccurrences.deliverableId, deliverableId), eq(serviceDeliverableOccurrences.orgId, orgId),
+      q.state === 'live' ? inArray(serviceDeliverableOccurrences.status, [...RESCHEDULABLE_STATUSES]) : undefined,
+    ))
+    // Two can have the same due date after a move: then by their period.
+    .orderBy(direction(serviceDeliverableOccurrences.dueAt), direction(serviceDeliverableOccurrences.periodStart), direction(serviceDeliverableOccurrences.id))
     .limit(q.limit);
   if (rows.length === 0) return [];
   const evidence = await selectEvidence(db)

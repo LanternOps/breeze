@@ -53,9 +53,13 @@ vi.mock('./CustomFieldValueImportStep', async () => {
   } };
 });
 
+const limit = vi.hoisted(() => ({ now: 'none' }));
+vi.mock('../../lib/siteLimit', () => ({ useSiteLimit: () => limit.now }));
+
 import RmmCustomFieldImport from './RmmCustomFieldImport';
 
 beforeEach(() => {
+  limit.now = 'none';
   window.location.hash = '';
 });
 
@@ -64,6 +68,31 @@ afterEach(() => {
 });
 
 describe('RmmCustomFieldImport', () => {
+  it('a person limited to some sites cannot create fields, is told why, and goes on to the values from the chosen source', () => {
+    limit.now = 'limited';
+    render(<RmmCustomFieldImport organizationId="org-1" onClose={vi.fn()} />);
+    expect(screen.queryByTestId('mock-definitions-step')).toBeNull();
+    expect(screen.getByTestId('rmm-import-definitions-locked')).toHaveTextContent('Values for a field that does not exist are left out.');
+    fireEvent.change(screen.getByTestId('rmm-import-source'), { target: { value: 'ninjaone' } });
+    fireEvent.click(screen.getByTestId('rmm-import-to-values'));
+    expect(screen.getByTestId('mock-values-step')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#import-values');
+  });
+
+  it('typed field definitions go with their question when the limit becomes known, and closing asks nothing', async () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<RmmCustomFieldImport organizationId="org-1" onClose={onClose} />);
+    fireEvent.change(screen.getByTestId('mock-name'), { target: { value: 'typed' } });
+    fireEvent.click(screen.getByTestId('rmm-import-close'));
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    limit.now = 'limited';
+    rerender(<RmmCustomFieldImport organizationId="org-1" onClose={onClose} />);
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('rmm-import-close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('opens on the definitions step by default', () => {
     render(<RmmCustomFieldImport organizationId="org-1" onClose={vi.fn()} />);
     expect(screen.getByTestId('mock-definitions-step')).toBeInTheDocument();

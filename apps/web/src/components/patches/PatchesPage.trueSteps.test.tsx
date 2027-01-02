@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // Deploy keeps the chosen patches, and a bulk decline says what it clears.
@@ -92,7 +93,8 @@ describe('Deploy on approved patches', () => {
     expect(choice).toHaveTextContent(/all the approved patches it is due/i);
     // How many devices need it, with their names on click.
     expect(within(choice).getByTestId('patch-row-p-a-devices')).toHaveTextContent('3');
-    expect(screen.getByTestId('patch-tab-compliance')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('patch-tab-compliance')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tablist')).toHaveAccessibleName(/patch/i);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
   });

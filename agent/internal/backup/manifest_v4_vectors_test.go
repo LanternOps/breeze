@@ -427,7 +427,7 @@ func checkManifestReaders(t *testing.T, vectors []vector, segmented bool) {
 			}
 			vault := vectorStore{}
 			manager := VaultManager{vault: vault}
-			result, err := manager.syncSnapshotFrom(store, "s1")
+			result, err := manager.syncSnapshotFrom(store, "s1", nil)
 			if err != nil || result.FileCount != len(store) || !reflect.DeepEqual(store, vault) {
 				t.Fatalf("vault %+v %v", result, err)
 			}

@@ -403,7 +403,7 @@ export default function WispMemoryPage() {
                           </td>
                           <td className="block px-4 py-1 md:table-cell md:py-3 align-top md:text-right">
                             <div className="flex flex-wrap gap-2 md:justify-end">
-                              {block.sourceSessionId && (
+                              {block.sourceSessionId && (block.ownerKind !== 'user' || block.ownerUserId === viewerId) && (
                                 <button
                                   type="button"
                                   data-testid="wisp-memory-from-conversation"

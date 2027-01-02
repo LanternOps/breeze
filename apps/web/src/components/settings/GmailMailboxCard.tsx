@@ -12,6 +12,7 @@ import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
 import '@/lib/i18n';
 import { useUnsavedForm } from './unsavedForms';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
+import { OrgInText } from './OrgName';
 
 // Gmail management surface (#6593). The API is provider-agnostic — `GET
 // /tickets/mailbox/connections` returns gmail rows and `DELETE
@@ -463,13 +464,17 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
                 </span>
               </div>
               <p className="text-xs text-muted-foreground" data-testid="gmail-credential-org">
-                {t('gmailMailbox.credentialOrg', {
+                <OrgInText
+                  id={c.orgName || orgs.some((o) => o.id === c.orgId) ? c.orgId : null}
+                  tone="muted"
                   // A failed org lookup proves nothing about access, so show the id
                   // rather than claiming the org cannot be viewed.
-                  org: c.orgName
+                  name={c.orgName
                     ?? orgs.find((o) => o.id === c.orgId)?.name
-                    ?? (orgsLoadError ? c.orgId : t('gmailMailbox.credentialOrgUnknown')),
-                })}
+                    ?? ((orgsLoadError && c.orgId) || t('gmailMailbox.credentialOrgUnknown'))}
+                >
+                  {(org) => t('gmailMailbox.credentialOrg', { org })}
+                </OrgInText>
               </p>
               {c.status === 'reauth_required' ? (
                 <p className="text-xs text-destructive">

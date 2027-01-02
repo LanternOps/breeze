@@ -6,6 +6,13 @@ import { navigateTo } from '@/lib/navigation';
 import { formatCurrency, formatNumber, formatPercent } from '@/lib/i18n/format';
 import { MissingValue } from '../../shared/states/MissingValue';
 import { SURFACE_LABEL_KEYS } from './surfaceLabels';
+import { useSortedPages } from '../useSortedPages';
+import { ListPager } from '../../shared/list/ListPager';
+import { ListSortSelect } from '../../shared/list/ListSortSelect';
+
+/** The server answers with at most this many rows, those with the highest cost. */
+const SERVER_MAX = 200;
+const NO_ROWS: AiQualityRowDto[] = [];
 
 /** Below this many conversations a row is marked as too small to read much into. */
 export const QUALITY_FEW_CONVERSATIONS = 20;
@@ -118,6 +125,30 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
     return `${row.label ?? t('aiModels.quality.removedModel')} · ${row.connectionName ?? t('aiModels.quality.platformConnection')}`;
   };
 
+  const rows = data?.rows ?? NO_ROWS;
+  const complete = rows.length < SERVER_MAX;
+  const list = useSortedPages({
+    rows,
+    complete,
+    testId: 'ai-quality',
+    // The address names the view and the grouping, and nothing beside them.
+    inAddress: false,
+    valueOf: {
+      name: labelOf,
+      conversations: (row) => row.conversations,
+      costPerConversation: (row) => row.costPerConversationCents,
+      refusal: (row) => row.refusalRate,
+      refusedToolBatch: (row) => row.refusedToolBatchRate,
+      failover: (row) => row.failoverRate,
+      flag: (row) => row.flagRate,
+      left: (row) => row.leftRate,
+      turns: (row) => row.medianTurnsToResolution,
+      agents: (row) => row.agentCompletionRate,
+    },
+  });
+  const { resetPage } = list;
+  useEffect(() => resetPage(), [groupBy, orgId, from, to]);
+
   const notRecorded = t('aiModels.quality.notRecorded');
   // A rate, cost or median of nothing (no conversation, no run) is null: it does not apply.
   const notApplicable = <MissingValue reason="notApplicable" />;
@@ -173,6 +204,19 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
       ) : data && data.rows.length === 0 ? (
         <p className="px-6 py-6 text-sm text-muted-foreground" data-testid="ai-quality-empty">{t('aiModels.quality.empty')}</p>
       ) : data ? (
+        <>
+        {!complete && <p className="px-6 py-3 text-sm text-muted-foreground" data-testid="ai-quality-truncated">{t('aiModels.usage.truncated', { count: SERVER_MAX })}</p>}
+        {/* Not in the headers: each of them says on hover what its number means. */}
+        {complete && rows.length > 1 && (
+          <ListSortSelect
+            {...list.sortSelect}
+            options={[
+              { key: 'name', label: t(/* i18n-dynamic */ GROUP_HEADER_KEYS[groupBy]) },
+              ...COLUMNS.map(([key, label]) => ({ key, label: t(/* i18n-dynamic */ label) })),
+            ]}
+            className="mt-3 max-w-sm px-6"
+          />
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="ai-quality-table">
             <thead>
@@ -184,7 +228,7 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((r) => (
+              {list.pageRows.map((r) => (
                 <tr key={r.key} className="border-b last:border-0" data-testid={`ai-quality-row-${r.key}`}>
                   <td className="px-6 py-2">{labelOf(r)}</td>
                   {cells(r, r.key)}
@@ -199,6 +243,8 @@ export default function AiQualityTable({ groupBy, orgId, from, to, onRange }: {
             </tfoot>
           </table>
         </div>
+        {list.pager && <ListPager {...list.pager} />}
+        </>
       ) : null}
     </div>
   );

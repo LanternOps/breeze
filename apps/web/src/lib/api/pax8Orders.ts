@@ -46,6 +46,8 @@ export interface Pax8Order {
   status: Pax8OrderStatus;
   source: 'direct' | 'quote';
   sourceQuoteId: string | null;
+  /** Absent from an older server; null when the quote is gone. */
+  sourceQuoteNumber?: string | null;
   pax8OrderId: string | null;
   error: string | null;
   submittedAt: string | null;

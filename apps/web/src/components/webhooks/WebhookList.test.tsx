@@ -60,3 +60,44 @@ describe('WebhookList delivery stats (#9656)', () => {
     expect(screen.getByText(/2026/)).toBeInTheDocument();
   });
 });
+
+it('names the search box (#12858)', () => {
+  render(<WebhookList webhooks={[]} />);
+  expect(screen.getByRole('textbox').getAttribute('aria-label')).toBeTruthy();
+});
+
+describe('WebhookList sorting and pages', () => {
+  const hook = (id: string, over: Record<string, unknown> = {}) => ({
+    id, name: id, url: `https://example.com/${id}`, events: [], status: 'active' as const, ...over,
+  });
+  const shown = () => screen.getAllByRole('row').slice(1).map((row) => row.querySelector('td')!.textContent);
+
+  it('sorts by name, URL, status and last delivery', () => {
+    render(<WebhookList webhooks={[
+      hook('Bravo', { url: 'https://a.example.com', status: 'paused', lastDeliveryAt: '2026-02-02T00:00:00Z' }),
+      hook('Alpha', { url: 'https://c.example.com', lastDeliveryAt: '2026-02-03T00:00:00Z' }),
+      hook('Charlie', { url: 'https://b.example.com', lastDeliveryAt: null }),
+    ]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Name' }));
+    expect(shown()).toEqual(['Alpha', 'Bravo', 'Charlie']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by URL' }));
+    expect(shown()).toEqual(['Bravo', 'Charlie', 'Alpha']);
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Status' }));
+    expect(shown()).toEqual(['Alpha', 'Charlie', 'Bravo']);
+    // A webhook that never delivered stands last, in both directions.
+    fireEvent.click(screen.getByTestId('webhooks-sort-delivered'));
+    expect(shown()).toEqual(['Bravo', 'Alpha', 'Charlie']);
+    fireEvent.click(screen.getByTestId('webhooks-sort-delivered'));
+    expect(shown()).toEqual(['Alpha', 'Bravo', 'Charlie']);
+  });
+
+  it('has pages, and a search starts at the first one', () => {
+    render(<WebhookList webhooks={Array.from({ length: 60 }, (_, i) => hook(`Hook ${i}`))} />);
+    expect(shown()).toHaveLength(50);
+    fireEvent.click(screen.getByTestId('webhooks-pager-next'));
+    expect(shown()).toHaveLength(10);
+    fireEvent.change(screen.getByTestId('webhooks-search'), { target: { value: 'hook' } });
+    expect(shown()[0]).toBe('Hook 0');
+    expect(shown()).toHaveLength(50);
+  });
+});

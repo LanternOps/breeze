@@ -11,6 +11,7 @@ import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { friendlyFetchError } from '../../lib/utils';
+import { readinessRiskText, type ReadinessRiskFactor } from './readinessRiskText';
 import { useTranslation } from 'react-i18next';
 import { ErrorState } from '../shared/states/ErrorState';
 import { showToast } from '../shared/Toast';
@@ -21,11 +22,7 @@ import { saidOnlyWhile, startedInOrg } from './orgOfAction';
 import { readWhileVisible, type ReadPace } from './readWhileVisible';
 import '../../lib/i18n';
 
-type RiskFactor = {
-  code: string;
-  severity: 'low' | 'medium' | 'high';
-  message: string;
-};
+type RiskFactor = ReadinessRiskFactor & { severity: 'low' | 'medium' | 'high' };
 
 type Readiness = {
   deviceId: string;
@@ -269,16 +266,13 @@ export default function BackupVerificationTab({
             </div>
             <div>
               {readiness.riskFactors.length > 0 ? (
-                // The API's `message` is the human sentence ("No restore test
-                // has run in the last 30 days."); the code is only a fallback
-                // for a row that somehow arrives without one.
-                <ul className="space-y-1">
+                <ul data-testid="backup-risk-factors" className="space-y-1">
                   {readiness.riskFactors.map((rf) => (
                     <li
                       key={rf.code}
                       className={`rounded-md border px-2 py-1 text-xs font-medium ${severityColors[rf.severity] || ''}`}
                     >
-                      {rf.message?.trim() || rf.code.replace(/_/g, ' ')}
+                      {readinessRiskText(rf, t)}
                     </li>
                   ))}
                 </ul>

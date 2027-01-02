@@ -23,7 +23,7 @@ At the top of the dashboard, summary cards show:
 | Metric | What it means |
 |--------|---------------|
 | **Total jobs** | Number of backup jobs created |
-| **Snapshots** | Total point-in-time snapshots stored |
+| **Snapshots** | Total point-in-time snapshots stored, as the **Snapshots** tab lists them; choose the number to open that list |
 | **Success rate (24h)** | Percentage of jobs in the last 24 hours that produced a restore point (**Completed** or **Completed with errors**). Color-coded: green (90%+), yellow (70–89%), red (below 70%). Shows `--` while no job has finished in that time |
 | **Devices with a restore point** | Devices with at least one snapshot that can be restored, or whose last successful backup with a connected third-party provider is recent. A device that only has a backup policy does not count until its first backup has finished |
 | **Storage used** | Bytes stored across all providers. For each device's backup chain, the oldest retained snapshot counts at its full size and each later incremental counts only the data it uploaded — unchanged files an incremental references from an earlier snapshot are not counted again. It is an estimate from backup results, not a figure reported by the storage provider. See [How Incremental Backups Work](/backup/incremental-backups/#why-storage-in-the-bucket-can-be-larger-than-you-expect) |
@@ -37,7 +37,7 @@ A live feed of the latest backup activity. Each job card shows:
 
 Click **View all** to see the full job history and search it by device or configuration. A filter bar narrows it by status and by configuration, and the address of the page keeps the filter, so you can share or bookmark it. The list names the kind of each backup (files, system image, system state, SQL Server or Hyper-V) and refreshes by itself while a job is queued or running. Stopping jobs from the list asks for confirmation first.
 
-An organization that has no backup yet shows **Nothing is backed up yet** with a link to set one up, instead of the health summary.
+An organization that has no backup yet shows **Nothing is backed up yet** with a link to set one up, instead of the health summary. If the only backup so far is a part of a first backup, it shows **The first backup is not finished yet**.
 
 ### Storage by Provider
 
@@ -57,7 +57,7 @@ At the end you see how many devices started, were refused or were not sent. If s
 
 ### Attention Items
 
-Issues requiring admin action — failed jobs, configuration errors, or policy gaps — listed with severity indicators.
+Issues requiring admin action — failed jobs, configuration errors, or policy gaps — listed with severity indicators. An entry about one device links to that device.
 
 ---
 

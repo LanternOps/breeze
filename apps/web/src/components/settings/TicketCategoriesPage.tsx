@@ -2,6 +2,8 @@ import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { useJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
@@ -93,6 +95,10 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 
 export default function TicketCategoriesPage() {
   const { t } = useTranslation('settings');
+  // The routes take a category from a person of the partner only.
+  const jwt = useJwtClaims();
+  const ofOneOrganization = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
+  const mayChange = useMayChange('tickets', 'write', { partnerWide: true }) && !ofOneOrganization;
   const [categories, setCategories] = useState<Category[]>([]);
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -263,7 +269,8 @@ export default function TicketCategoriesPage() {
       <p className="mt-1 text-sm text-muted-foreground">
         {t('ticketCategoriesPage.intro')}</p>
 
-      <div className="mt-4 flex items-end gap-2">
+      <ReadOnlyNote allowed={mayChange} className="mt-4" />
+      {mayChange && <div className="mt-4 flex items-end gap-2">
         <div className="flex-1">
           <label className="text-sm font-medium" htmlFor="cat-name">{t('ticketCategoriesPage.newCategory')}</label>
           <input
@@ -302,7 +309,7 @@ export default function TicketCategoriesPage() {
           data-testid="ticket-categories-create-button"
         >
           {t('ticketCategoriesPage.add')}</button>
-      </div>
+      </div>}
 
       <table className="mt-4 min-w-full divide-y" data-testid="ticket-categories-table">
         <thead className="bg-muted/40">
@@ -343,6 +350,7 @@ export default function TicketCategoriesPage() {
                 <td className="px-4 py-2 text-sm text-muted-foreground">{defaultsSummary(c)}</td>
                 <td className="px-4 py-2 text-sm">{c.isActive ? t('ticketCategoriesPage.active') : t('ticketCategoriesPage.inactive')}</td>
                 <td className="px-4 py-2 text-right space-x-2">
+                  {mayChange && <>
                   <button
                     type="button"
                     onClick={() => void move(c, -1)}
@@ -378,6 +386,7 @@ export default function TicketCategoriesPage() {
                   >
                     {c.isActive ? t('ticketCategoriesPage.deactivate') : t('ticketCategoriesPage.activate')}
                   </button>
+                  </>}
                 </td>
               </tr>
               {editingId === c.id && (

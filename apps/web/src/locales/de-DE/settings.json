@@ -885,6 +885,7 @@
       "system": "System / Agenten",
       "loading": "Nutzung wird geladen…",
       "empty": "Keine Modellaufrufe in diesem Zeitraum.",
+      "truncated": "Nur die {{count}} Zeilen mit den höchsten Kosten sind aufgeführt. Wählen Sie einen kürzeren Zeitraum oder eine Organisation, um die übrigen zu sehen.",
       "searchScope": "Nach Name suchen",
       "rows": "Einträge",
       "cut": "Nur die {{count}} teuersten Zeilen werden aufgeführt. Die Summen umfassen alle.",
@@ -1524,6 +1525,10 @@
         "loading": "Organisationen werden geladen…",
         "error": "Die Organisationen konnten nicht geladen werden.",
         "empty": "Keine Organisationen in dieser Liste.",
+        "notSearched": "Die Organisationen konnten nicht durchsucht werden.",
+        "noMatch": "Keine Organisation in dieser Liste passt zur Suche.",
+        "shown_one": "{{shown}} von {{total}} Organisation",
+        "shown_other": "{{shown}} von {{total}} Organisationen",
         "loadMore": "Mehr laden",
         "set": "Festgelegt",
         "notSet": "Nicht festgelegt",
@@ -2061,11 +2066,24 @@
   },
   "imapMailbox": {
     "title": "IMAP-Postfächer",
-    "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. Diese Version importiert keine E-Mails.",
+    "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. E-Mails, die nach dem Speichern eintreffen, werden zu Tickets.",
     "changeNeedsPartnerWide": "Zum Hinzufügen, Ändern oder Deaktivieren eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
+    "status": {
+      "pending_consent": "Ausstehend",
+      "connected": "Verbunden",
+      "error": "Aktion erforderlich",
+      "reauth_required": "Erneute Authentifizierung erforderlich",
+      "disabled": "Deaktiviert"
+    },
     "unavailable": "Der Serverbetreiber hat die IMAP-Einrichtung deaktiviert.",
     "loadFailed": "IMAP-Postfächer konnten nicht geladen werden.",
     "verified": "Verbindung geprüft",
+    "paused": "Abruf pausiert",
+    "pausedNotice": "Der Ordner wurde auf dem Mailserver neu indiziert, die gespeicherte Leseposition ist also nicht mehr gültig.",
+    "rebaseline": "Neu abgrenzen",
+    "rebaselineDescription": "Der Abruf wird unterhalb der aktuellen E-Mails im Ordner fortgesetzt: E-Mails, die bereits im Ordner liegen, bleiben unimportiert (einschließlich der während der Pause eingetroffenen E-Mails); nur E-Mails, die von jetzt an eintreffen, werden zu Tickets.",
+    "rebaselined": "IMAP-Postfach neu abgegrenzt.",
+    "rebaselineFailed": "Das IMAP-Postfach konnte nicht neu abgegrenzt werden.",
     "add": "IMAP-Postfach hinzufügen",
     "edit": "Verbindung bearbeiten",
     "address": "Postfachadresse",
@@ -2699,7 +2717,9 @@
       "title": "Standorte",
       "empty": "(Keine Standorte in dieser Organisation)",
       "activeCount": "{{count}} aktiv",
-      "search": "Standorte suchen"
+      "search": "Standorte suchen",
+      "open": "Standort öffnen",
+      "openNamed": "Standort {{name}} öffnen"
     },
     "allowlist": {
       "title": "Ziel-Zulassungsliste",
@@ -2729,6 +2749,7 @@
       "title": "Aktive Tunnel",
       "refreshing": "Wird aktualisiert...",
       "empty": "(Keine aktiven Tunnel)",
+      "newestOnly": "Es werden nur die {{count}} neuesten Tunnel gelesen, und einige davon können zu anderen Organisationen gehören. Dieser Standort kann weitere haben.",
       "close": "Tunnel schließen",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -3041,7 +3062,6 @@
         "label": "Aktionsmodus",
         "hint": "Wenn aktiviert, kann dieser Zeitplan bestimmte Korrekturen automatisch anwenden, anstatt auf eine Genehmigung zu warten.",
         "deploymentDisabledHint": "Der Aktionsmodus ist nicht verfügbar, da BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED für diese Bereitstellung deaktiviert ist. Wenden Sie sich zur Aktivierung an Ihren Administrator.",
-        "disabledHint": "Zum Aktivieren des Aktionsmodus ist vollständiger Partnerzugriff auf alle Organisationen erforderlich.",
         "scopeNote": "Unbeaufsichtigte Korrekturen beschränken sich auf den Neustart eines gestoppten Dienstes, und das nur auf Geräten, deren Organisation bereits die Berechtigung manage_services:restart erhalten hat. Alles andere wartet weiterhin auf eine Genehmigung.",
         "disableForOrg": "Aktionsmodus für diese Organisation deaktivieren",
         "disableForOrgHint": "Diese Organisation übernimmt immer die Aktionsmodus-Einstellung der Partner-Basis, sofern sie hier nicht deaktiviert wird — sie kann ihn niemals unabhängig aktivieren."
@@ -3157,6 +3177,8 @@
       "at": "Letzte Ausführung {{at}}"
     },
     "nextOccurrence": "Nächster Lauf {{at}}",
+    "sortByLastRun": "Letzte Ausführung",
+    "sortByNextRun": "Nächste Ausführung",
     "runNowNoOrg": "Wählen Sie eine Organisation aus, um einen Patch-Plan auszuführen.",
     "disableDialog": {
       "title": "{{name}} deaktivieren?",
@@ -3235,6 +3257,7 @@
     "editor": {
       "newTitle": "Neuer Agent",
       "editTitle": "Agent bearbeiten",
+      "viewTitle": "Agent ansehen",
       "scopeLegend": "Gilt für",
       "allOrgs": "Alle Organisationen",
       "allOrgsHint": "(partnerweite Grundlinie)",
@@ -3965,6 +3988,38 @@
         "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
         "truncated": "Die 100 aktivsten Zeilen werden angezeigt.",
         "unknownOrganization": "Unbekannte Organisation"
+      },
+      "spend": {
+        "title": "Wofür das Geld ausgegeben wurde",
+        "scope": "Nur Agentenläufe. Unterhaltungen mit Breeze AI und die Skript-Werkzeuge sind in diesem Betrag nicht enthalten.",
+        "usageLink": "Gesamte KI-Nutzung ansehen",
+        "error": "Die Aufschlüsselung der Ausgaben konnte nicht geladen werden",
+        "empty": "In diesem Zeitraum lief kein Agent.",
+        "columns": {
+          "work": "Art der Arbeit",
+          "runs": "Läufe",
+          "cost": "Kosten",
+          "share": "Anteil an den Ausgaben"
+        },
+        "work": {
+          "assessment": "Wisp-Prüfungen",
+          "alertInvestigation": "Alarmuntersuchungen",
+          "full": "Andere Untersuchungen",
+          "verdict": "Alarmbewertungen",
+          "patch": "Patch-Planung",
+          "analysis": "Datenanalyse",
+          "fixResearch": "Recherche zu Lösungen",
+          "deviceTroubleshooting": "Gerätefehlersuche"
+        },
+        "wispHeading": "Was die Wisp-Prüfungen ergeben haben",
+        "concernsRaised": "Gemeldete Anliegen",
+        "nudgesSent": "Gesendete Hinweise",
+        "noResult": "Prüfungen ohne Ergebnis",
+        "noResultValue": "{{none}} von {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Ohne Kosten übersprungen, da sich nichts geändert hatte",
+        "wispControl": "Auf der Wisp-Seite können Sie Wisp pausieren oder das Tagesbudget senken.",
+        "wispLink": "Wisp öffnen",
+        "pdfRow": "LLM-Ausgaben: {{work}} (Läufe: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5578,7 +5633,8 @@
       "kindCard": {
         "runsWhenPrefix": "Läuft, wenn:",
         "recommendedPrefix": "Empfohlen:",
-        "taken": "Für diesen Eigentümer bereits vergeben"
+        "taken": "Für diesen Eigentümer bereits vergeben",
+        "replaced": "{{previous}} ist für diesen Eigentümer nicht verfügbar. Die Art ist jetzt {{current}}."
       }
     },
     "scripts": {
@@ -7195,6 +7251,9 @@
     "description": "Ausgabenlimits, Warnungen und Ratenlimits für Breeze AI in dieser Organisation. Felder, die Ihr Partner festgelegt hat, werden hier angezeigt, können aber nur im Partner-Tab geändert werden.",
     "selectOrganization": "Wählen Sie eine Organisation aus, um ihr KI-Budget zu konfigurieren."
   },
+  "permissionFieldset": {
+    "readOnly": "Sie können diese Einstellungen ansehen, aber nicht ändern."
+  },
   "orgSettingsPage": {
     "loading": "Organisationseinstellungen werden geladen...",
     "confirmDiscard": "Sie haben in diesem Abschnitt nicht gespeicherte Änderungen. Beim Wechsel werden sie verworfen. Weitermachen?",
@@ -7659,7 +7718,9 @@
       "updated": "{{count}} aktualisiert",
       "skipped": "{{count}} übersprungen",
       "failed": "{{count}} fehlgeschlagen",
-      "allFailed": "Import fehlgeschlagen — {{summary}}."
+      "allFailed": "Import fehlgeschlagen — {{summary}}.",
+      "nothingImported": "Es wurde nichts importiert: {{summary}}.",
+      "nothingImportedEmpty": "Es wurde nichts importiert."
     },
     "failures": {
       "title_one": "{{count}} Zeile fehlgeschlagen",
@@ -8722,7 +8783,6 @@
       "enforcementHard": "Hart (blockieren bis zur Freigabe)",
       "ttlLabel": "Freigabeanfrage läuft ab nach (Stunden)",
       "ttlRange": "Die Ablaufzeit muss zwischen {{min}} und {{max}} Stunden liegen",
-      "readOnly": "Zum Ändern dieser Richtlinie benötigen Sie partnerweite Einstellungsrechte. Es werden die aktuellen Werte angezeigt.",
       "loadFailed": "Die Einstellungen zur Kundenfreigabe konnten nicht geladen werden.",
       "source": {
         "org": "Organisation",
@@ -8936,7 +8996,6 @@
     "errors": {
       "previewFailed": "Die Datei konnte nicht mit den vorhandenen Kontakten abgeglichen werden.",
       "importFailed": "Die ausgewählten Kontakte konnten nicht importiert werden.",
-      "fileRead": "Die Datei konnte nicht gelesen werden. Wählen Sie sie erneut aus.",
       "noColumns": "Diese Datei hat keine Kopfzeile, es gibt also nichts zuzuordnen."
     }
   },
@@ -9891,6 +9950,7 @@
       "orgPending_one": "{{count}} ausstehend",
       "orgPending_other": "{{count}} ausstehend",
       "review": "Anfragen prüfen",
+      "sortByPending": "Offene Anfragen",
       "loadError": "Ausstehende Zugriffsanfragen konnten nicht geladen werden."
     },
     "refreshFailed": "Die Zugriffsanfragen konnten nicht aktualisiert werden. Diese Liste ist möglicherweise veraltet.",

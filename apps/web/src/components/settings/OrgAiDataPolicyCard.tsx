@@ -3,9 +3,12 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ShieldCheck } from 'lucide-react';
 import { ActionError, runAction } from '@/lib/runAction';
+import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
+import SiteLimitNotice from '../shared/SiteLimitNotice';
 import { showToast } from '../shared/Toast';
 import TranscriptRetentionPreview, { previewDays } from '../ai/TranscriptRetentionPreview';
+import { useMayChange } from './PermissionFieldset';
 
 /**
  * Org-level AI data policy (device file reads, tool output retention, and the
@@ -52,6 +55,15 @@ export default function OrgAiDataPolicyCard({ orgId }: { orgId: string }) {
   const [reloadKey, setReloadKey] = useState(0);
   // The transcript box as typed, so the preview follows the edit before it is saved.
   const [transcriptText, setTranscriptText] = useState<string | null>(null);
+  // The policy holds for the whole organization, so a limit to some sites locks it. The page locks it for a missing permission.
+  const siteLimited = useSiteLimit() === 'limited';
+  const mayChange = useMayChange('ai_agents', 'write');
+  const locked = saving || siteLimited;
+  // Days that were typed before the limit was known: the saved ones come back.
+  useCloseWhenSiteLimited(siteLimited, effective !== null, () => {
+    setReloadKey((k) => k + 1);
+    setTranscriptText(null);
+  });
 
   const load = async () => {
     try {
@@ -156,8 +168,9 @@ export default function OrgAiDataPolicyCard({ orgId }: { orgId: string }) {
         <h2 className="text-lg font-semibold">{t('aiDataPolicy.title')}</h2>
       </div>
       <p className="mt-1 mb-4 text-sm text-muted-foreground">{t('aiDataPolicy.orgDescription')}</p>
+      {siteLimited && mayChange && <div className="mb-4"><SiteLimitNotice about="aiDataPolicy" /></div>}
 
-      <fieldset disabled={saving}>
+      <fieldset disabled={locked}>
         <legend className="text-sm font-medium">{t('aiDataPolicy.levelLabel')}</legend>
         <label className="mt-2 flex items-center gap-2 text-sm">
           <input type="radio" name="org-ai-data-policy-level" value="" checked={current === ''} onChange={() => void save({ deviceFileReadLevel: null })} />
@@ -189,7 +202,7 @@ export default function OrgAiDataPolicyCard({ orgId }: { orgId: string }) {
 
       <label className="mt-6 block max-w-xs">
         <span className="text-sm font-medium">{t('aiDataPolicy.retentionLabel')}</span>
-        <input type="number" min={1} max={ceiling.toolOutputRetentionDays ?? 3650} disabled={saving}
+        <input type="number" min={1} max={ceiling.toolOutputRetentionDays ?? 3650} disabled={locked}
           data-testid="org-ai-data-policy-retention"
           key={`${policy?.toolOutputRetentionDays ?? 'inherit'}-${reloadKey}`}
           defaultValue={policy?.toolOutputRetentionDays ?? ''}
@@ -205,7 +218,7 @@ export default function OrgAiDataPolicyCard({ orgId }: { orgId: string }) {
       <div className="mt-6 max-w-md">
         <label className="block max-w-xs">
           <span className="text-sm font-medium">{t('aiDataPolicy.transcriptLabel')}</span>
-          <input type="number" min={1} max={ceiling.transcriptRetentionDays ?? 3650} disabled={saving}
+          <input type="number" min={1} max={ceiling.transcriptRetentionDays ?? 3650} disabled={locked}
             data-testid="org-ai-data-policy-transcript-retention"
             key={`${policy?.transcriptRetentionDays ?? 'inherit'}-${reloadKey}`}
             defaultValue={policy?.transcriptRetentionDays ?? ''}

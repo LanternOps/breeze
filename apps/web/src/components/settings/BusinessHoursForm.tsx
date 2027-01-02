@@ -8,6 +8,7 @@ import { showToast } from '../shared/Toast';
 import TimezoneSelect from '@/components/shared/TimezoneSelect';
 import { useDefaultTimezone } from '@/hooks/useDefaultTimezone';
 import { runAction, ActionError } from '@/lib/runAction';
+import PermissionFieldset from './PermissionFieldset';
 import BusinessHoursWeekEditor from './BusinessHoursWeekEditor';
 import { defaultWeek, weekFromCalendar, weekToIntervals, type WeekDraft } from './businessHoursModel';
 
@@ -19,11 +20,15 @@ type Props = {
   orgs: OrgOption[];
   /** Org-scoped callers can only create calendars for their own org; no owner selector. */
   forcedOrgId: string | null;
+  /** False: this person may not own a calendar for every organization. */
+  mayOwnPartnerWide?: boolean;
+  /** False: the form stays open with its text, but nothing in it can be changed or saved. */
+  mayChange?: boolean;
   onSaved: (id: string | null) => void;
   onCancel: () => void;
 };
 
-export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved, onCancel }: Props) {
+export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, mayOwnPartnerWide = true, mayChange = true, onSaved, onCancel }: Props) {
   const { t } = useTranslation('settings');
   const editing = calendar !== null;
   const [name, setName] = useState(calendar?.name ?? '');
@@ -32,13 +37,14 @@ export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved
   const timezone = chosenTimezone ?? defaultTimezone;
   const [week, setWeek] = useState<WeekDraft>(() => (calendar ? weekFromCalendar(calendar) : defaultWeek()));
   // Owner scope is chosen once, at creation — never editable afterwards.
-  const [ownerScope, setOwnerScope] = useState<'partner' | 'organization'>(forcedOrgId ? 'organization' : 'partner');
+  const [chosenScope, setOwnerScope] = useState<'partner' | 'organization'>(forcedOrgId ? 'organization' : 'partner');
+  const ownerScope = mayOwnPartnerWide ? chosenScope : 'organization';
   const [orgId, setOrgId] = useState(forcedOrgId ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
-    if (saving) return;
+    if (saving || !mayChange) return;
     if (name.trim() === '') { setError(t('businessHoursCard.errors.nameRequired')); return; }
     if (!editing && ownerScope === 'organization' && !orgId) { setError(t('businessHoursCard.errors.orgRequired')); return; }
     const parsed = weekToIntervals(week, timezone);
@@ -85,6 +91,7 @@ export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved
 
   return (
     <div className="space-y-4 rounded-md border p-4" data-testid="business-hours-form">
+      <PermissionFieldset allowed={mayChange} className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1">
           <label htmlFor="business-hours-name" className="text-sm font-medium">{t('businessHoursCard.name')}</label>
@@ -119,7 +126,7 @@ export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                 data-testid="business-hours-owner-scope"
               >
-                <option value="partner">{t('businessHoursCard.ownerPartner')}</option>
+                <option value="partner" disabled={!mayOwnPartnerWide}>{t('businessHoursCard.ownerPartner')}</option>
                 <option value="organization">{t('businessHoursCard.ownerOrg')}</option>
               </select>
             </div>
@@ -150,6 +157,7 @@ export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved
       <p className="text-xs text-muted-foreground" data-testid="business-hours-new-tickets-note">
         {t('businessHoursCard.newTicketsOnly')}
       </p>
+      </PermissionFieldset>
 
       {error && <p className="text-sm text-destructive" role="alert" data-testid="business-hours-form-error">{error}</p>}
 
@@ -157,7 +165,7 @@ export default function BusinessHoursForm({ calendar, orgs, forcedOrgId, onSaved
         <button
           type="button"
           onClick={() => void submit()}
-          disabled={saving}
+          disabled={saving || !mayChange}
           className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           data-testid="business-hours-save"
         >

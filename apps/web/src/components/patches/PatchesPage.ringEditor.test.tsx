@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // Chromium calls the listeners on window in the order they were added, capture or not; jsdom
@@ -313,7 +314,7 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     await go('#jobs');
     expect(nameInput().value).toBe('Pilot');
     fireEvent.click(await screen.findByTestId('discard-ring-changes-confirm'));
-    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-current', 'page'));
+    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-selected', 'true'));
     expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/);
   });
 
@@ -388,7 +389,7 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     await go('#jobs');
     expect(await screen.findByTestId('discard-ring-changes-confirm')).toBeInTheDocument();
     await act(async () => { answer(json({ data: RING })); });
-    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-current', 'page'));
+    await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-selected', 'true'));
     expect(window.location.hash).toMatch(/^#jobs(&jobs\.size=50)?$/);
   });
 

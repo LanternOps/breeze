@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { BusinessCalendarDto } from '@breeze/shared';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { useJwtClaims } from '../../lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
@@ -14,6 +14,12 @@ import { useHashState } from '@/lib/useHashState';
 import BusinessHoursForm from './BusinessHoursForm';
 import BusinessHoursHolidays from './BusinessHoursHolidays';
 import BusinessHoursApplyDialog from './BusinessHoursApplyDialog';
+import { EntityLink } from '../shared/EntityLink';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { useOpensRecords } from '@/hooks/useOpensRecords';
+import { useMayChange } from './PermissionFieldset';
+import { useSortedPages } from './useSortedPages';
 import { WEEKDAY_ORDER, weekFromCalendar } from './businessHoursModel';
 
 const HASH_PREFIX = 'priorities/';
@@ -85,6 +91,24 @@ function BusinessHoursCardContent() {
     setMode({ kind: 'idle' });
   };
 
+  const opens = useOpensRecords();
+  const mayChangeCalendars = useMayChange('tickets', 'write');
+  const mayChangePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const mayChange = (calendar: BusinessCalendarDto) =>
+    mayChangeCalendars && (calendar.ownerScope !== 'partner' || mayChangePartnerWide);
+
+  const list = useSortedPages({
+    rows: calendars,
+    testId: 'business-hours',
+    // The address names the chosen calendar.
+    inAddress: false,
+    valueOf: {
+      name: (calendar) => calendar.name,
+      owner: (calendar) => (calendar.ownerScope === 'partner' ? null : orgName(calendar.orgId)),
+      timezone: (calendar) => calendar.currentRevision?.timezone,
+    },
+  });
+
   const selected = calendars.find((c) => c.id === selectedId) ?? null;
 
   const friendly = (code: string): string | undefined => {
@@ -142,20 +166,22 @@ function BusinessHoursCardContent() {
             {t('businessHoursCard.newTicketsOnly')}
           </p>
         </div>
-        <button
+        {mayChangeCalendars && <button
           type="button"
           onClick={() => setMode({ kind: 'create' })}
           className="shrink-0 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
           data-testid="business-hours-create"
         >
           {t('businessHoursCard.create')}
-        </button>
+        </button>}
       </div>
 
       <div className="mt-4 space-y-3">
         {mode.kind === 'create' && (
           <BusinessHoursForm
             calendar={null}
+            mayChange={mayChangeCalendars}
+            mayOwnPartnerWide={mayChangePartnerWide}
             orgs={organizations}
             forcedOrgId={forcedOrgId}
             onCancel={() => setMode({ kind: 'idle' })}
@@ -173,17 +199,28 @@ function BusinessHoursCardContent() {
         ) : calendars.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="business-hours-empty">{t('businessHoursCard.empty')}</p>
         ) : (
+          <>
+          {calendars.length > 1 && (
+            <ListSortSelect
+              {...list.sortSelect}
+              options={[
+                { key: 'name', label: t('common:labels.name') },
+                { key: 'owner', label: t('businessHoursCard.organization') },
+                { key: 'timezone', label: t('businessHoursCard.timezone') },
+              ]}
+            />
+          )}
           <ul className="divide-y rounded-md border" data-testid="business-hours-list">
-            {calendars.map((c) => {
+            {list.pageRows.map((c) => {
               const partnerWide = c.ownerScope === 'partner';
               const owner = partnerWide ? null : orgName(c.orgId);
               return (
-                <li key={c.id} data-testid={`business-hours-row-${c.id}`}>
+                <li key={c.id} className="flex items-center gap-2 pr-3 hover:bg-muted/50" data-testid={`business-hours-row-${c.id}`}>
                   <button
                     type="button"
                     onClick={() => select(c.id === selectedId ? null : c.id)}
                     aria-expanded={c.id === selectedId}
-                    className={`flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50 ${c.archivedAt ? 'opacity-60' : ''}`}
+                    className={`flex min-w-0 flex-1 flex-wrap items-center gap-2 px-3 py-2 text-left text-sm ${c.archivedAt ? 'opacity-60' : ''}`}
                     data-testid={`business-hours-select-${c.id}`}
                   >
                     <span className="font-medium">{c.name}</span>
@@ -192,7 +229,6 @@ function BusinessHoursCardContent() {
                         {t('businessHoursCard.allOrgs')}
                       </span>
                     )}
-                    {owner && <span className="text-xs text-muted-foreground">{owner}</span>}
                     {c.isPartnerDefault && (
                       <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary" data-testid={`business-hours-default-${c.id}`}>
                         {t('businessHoursCard.default')}
@@ -205,10 +241,13 @@ function BusinessHoursCardContent() {
                     )}
                     <span className="ml-auto text-xs text-muted-foreground">{c.currentRevision?.timezone}</span>
                   </button>
+                  {owner && <EntityLink kind="org" id={opens.org ? c.orgId ?? '' : ''} name={owner} tone="muted" className="shrink-0 text-xs" />}
                 </li>
               );
             })}
           </ul>
+          {list.pager && <ListPager {...list.pager} />}
+          </>
         )}
 
         {selected && (
@@ -217,6 +256,7 @@ function BusinessHoursCardContent() {
               <BusinessHoursForm
                 key={selected.id}
                 calendar={selected}
+                mayChange={mayChange(selected)}
                 orgs={organizations}
                 forcedOrgId={forcedOrgId}
                 onCancel={() => setMode({ kind: 'idle' })}
@@ -232,7 +272,7 @@ function BusinessHoursCardContent() {
                     </div>
                   ))}
                 </dl>
-                <div className="flex flex-wrap gap-2">
+                {mayChange(selected) && <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={busy} onClick={() => setMode({ kind: 'edit' })} className="rounded-md border px-3 py-1.5 text-sm" data-testid="business-hours-edit">
                     {t('businessHoursCard.edit')}
                   </button>
@@ -277,8 +317,8 @@ function BusinessHoursCardContent() {
                   <button type="button" disabled={busy} onClick={() => setDeleting(selected)} className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive" data-testid="business-hours-delete">
                     {t('businessHoursCard.delete')}
                   </button>
-                </div>
-                <BusinessHoursHolidays calendar={selected} onChanged={() => void load()} />
+                </div>}
+                <BusinessHoursHolidays calendar={selected} mayChange={mayChange(selected)} onChanged={() => void load()} />
               </>
             )}
           </div>
