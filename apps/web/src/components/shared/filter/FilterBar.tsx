@@ -25,7 +25,8 @@ const NO_CHIPS: readonly QuickFilter[] = [];
  * The one filter bar for a list: search, one-click filters, Add filter,
  * Groups and Advanced in a row, and under it what is applied. It knows only
  * the fields it is given and keeps its state where the page says (`state`).
- * Below `sm` the last three open from one Filters button, in a drawer.
+ * Below `sm` the last three open from one Filters button, in a drawer, and with
+ * `foldEnd` the page's own controls too.
  */
 export function FilterBar({
   state,
@@ -44,6 +45,7 @@ export function FilterBar({
   valueFooter,
   filterFooter,
   end,
+  foldEnd,
   testId,
   testIds,
 }: FilterBarProps): JSX.Element {
@@ -53,6 +55,8 @@ export function FilterBar({
   // Without a field to filter on, Add filter, Advanced and the drawer would open an empty list.
   const fieldless = fields.length === 0 && deviceFields === undefined && !groups;
   const advanced = advancedWanted && !fieldless;
+  // Without a drawer it stays in the bar.
+  const endInDrawer = foldEnd !== undefined && narrow && !fieldless;
   const searchOnly = fieldless && quickFilters.length === 0 && !end;
   // What is on screen to be edited. A draft or an open edit is of one of these and goes when it changes,
   // so it is never applied to a filter the person did not see when starting it.
@@ -131,6 +135,7 @@ export function FilterBar({
   };
 
   const activeCount = ownConditions(filter, impliedConditions).length + (state.unreadable ? 1 : 0);
+  const drawerCount = activeCount + (endInDrawer ? foldEnd.on : 0);
   // The box itself is where a search that stands alone is emptied.
   const clearable = activeCount > 0 || (state.search !== '' && !searchOnly) || presetChip?.clearedWithFilters === true;
 
@@ -225,8 +230,8 @@ export function FilterBar({
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted"
               >
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                {activeCount > 0
-                  ? t('filterBar.filtersActive', { count: activeCount, formatted: formatNumber(activeCount) })
+                {drawerCount > 0
+                  ? t('filterBar.filtersActive', { count: drawerCount, formatted: formatNumber(drawerCount) })
                   : t('filterBar.filters')}
               </button>
             ) : (
@@ -236,7 +241,7 @@ export function FilterBar({
                 {advancedToggle}
               </>
             )}
-            {end}
+            {!endInDrawer && end}
           </div>
           )}
         </div>
@@ -288,6 +293,7 @@ export function FilterBar({
           {groupMenu}
           {advancedToggle}
           {advancedPanel}
+          {endInDrawer && end}
         </FilterDrawer>
       )}
     </div>

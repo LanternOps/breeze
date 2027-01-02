@@ -6,7 +6,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useAuthStore } from '../../stores/auth';
 import type { CreateShortcut, GoToShortcut } from '../../lib/keyboard/goToShortcuts';
 import { useOfferedShortcuts } from '../../lib/keyboard/shortcutAccess';
-import { QUEUE_SHORTCUTS, queueKeyLabel } from '../tickets/queueShortcuts';
+import { queueKeyLabel } from '../tickets/queueShortcuts';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 function Kbd({ children }: { children: ReactNode }) {
@@ -54,7 +54,8 @@ function ChordSection({ id, prefix, title, hint, then, rows, testId, label }: {
  * The "?" cheat sheet. Open state lives in the ui store so the global shortcut
  * hook and the command palette's quick action can both open it. The go-to and
  * create rows come from the list their key handler reads and follow the menu;
- * the ticket-queue rows from the table of the queue, for those who have it. So
+ * the ticket-queue rows from the table of the queue: for those who have it, and
+ * the ones that change a ticket for those who may. So
  * the card never advertises a key that does nothing.
  */
 export default function KeyboardShortcutsHelp() {
@@ -123,13 +124,13 @@ export default function KeyboardShortcutsHelp() {
             </dl>
           </section>
 
-          {offered.ticketQueue && <section aria-labelledby="keyboard-shortcuts-queue">
+          {offered.ticketQueue.length > 0 && <section aria-labelledby="keyboard-shortcuts-queue">
             <h3 id="keyboard-shortcuts-queue" className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {t('layout.shortcuts.queueTitle')}
             </h3>
             <p className="mb-2 text-xs text-muted-foreground">{t('layout.shortcuts.queueHint')}</p>
             <dl className="space-y-1.5">
-              {QUEUE_SHORTCUTS.map((s) => (
+              {offered.ticketQueue.map((s) => (
                 <div key={s.action} data-testid="shortcut-queue" className="flex items-center justify-between gap-3 text-sm">
                   <dd className="min-w-0 text-foreground">{t(/* i18n-dynamic */ s.labelKey)}</dd>
                   <dt className="flex shrink-0 items-center gap-1">

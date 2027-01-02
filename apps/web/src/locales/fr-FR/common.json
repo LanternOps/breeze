@@ -862,10 +862,10 @@
       "menu": "Menu",
       "openMenu": "Ouvrir le menu de navigation",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Aide et documentation",
       "ticketReply": "Réponse au ticket",
-      "helpTitle": "Aide & Documentation (Cmd+Shift+H)",
+      "helpTitle": "Aide & Documentation ({{keys}})",
       "theme": "Thème",
       "themeOptions": {
         "light": "Lumière",
@@ -2632,7 +2632,7 @@
       "HelpPanel": {
         "documentation": "Documentation",
         "openInNewTab": "Ouvrir dans un nouvel onglet",
-        "closeShortcut": "Fermeture (Cmd+Shift+H)",
+        "closeShortcut": "Fermeture ({{keys}})",
         "loadError": "Impossible de charger la documentation dans le panneau latéral.",
         "embedBlocked": "Les documents intégrés sont bloqués sur cette application Origin. Ouvrirz la page dans un nouvel onglet à la place."
       }
@@ -2971,7 +2971,7 @@
           },
           "search": {
             "title": "Rechercher n’importe quoi",
-            "description": "Appuyez sur Cmd+K pour trouver instantanément les appareils, tickets, scripts, alertes ou paramètres."
+            "description": "Appuyez sur {{keys}} pour trouver instantanément les appareils, tickets, scripts, alertes ou paramètres."
           },
           "switchOrgs": {
             "title": "Changer d’organisation",
@@ -2979,7 +2979,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Posez des questions sur votre flotte, dépannez les problèmes ou générez des rapports. Appuyez sur ⌘⇧A à tout moment."
+            "description": "Posez des questions sur votre flotte, dépannez les problèmes ou générez des rapports. Appuyez sur {{keys}} à tout moment."
           }
         },
         "skipTour": "Ignorer la visite",

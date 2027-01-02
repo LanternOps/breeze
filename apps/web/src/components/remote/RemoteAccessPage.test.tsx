@@ -15,6 +15,11 @@ describe('RemoteAccessPage', () => {
     await act(() => i18n.changeLanguage('en'));
   });
 
+  it('has the title of the shared page header', () => {
+    render(<RemoteAccessPage />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Remote Access' })).toHaveClass('text-xl', 'font-semibold');
+  });
+
   it('renders the landing page in Brazilian Portuguese', async () => {
     await loadLocale('pt-BR');
     await act(() => i18n.changeLanguage('pt-BR'));

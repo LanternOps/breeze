@@ -68,6 +68,15 @@ describe('Header on a phone: Breeze AI and Help', () => {
     window.removeEventListener(DOCK_FOCUS_EVENT, asked);
   });
 
+  it.each([['MacIntel', 'Cmd'], ['Win32', 'Ctrl']])('on %s their buttons on a wide window name %s', (platform, modifier) => {
+    windowIs(false);
+    const system = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+    render(<Header />);
+    expect(screen.getByTitle(`Breeze AI (${modifier}+Shift+A)`)).toBeInTheDocument();
+    expect(screen.getByTitle(`Help & Docs (${modifier}+Shift+H)`)).toBeInTheDocument();
+    system.mockRestore();
+  });
+
   it('an open tool is marked there, and choosing it again closes it without a request for the focus', () => {
     windowIs(true);
     tools.ai.isOpen = true;

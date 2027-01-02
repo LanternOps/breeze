@@ -382,7 +382,7 @@ export default function OrgKeyDatesCard({ orgId, orgFetch }: { orgId: string; or
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate font-medium">{row.label}</span>
+                    <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{row.label}</span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                         isContract ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'

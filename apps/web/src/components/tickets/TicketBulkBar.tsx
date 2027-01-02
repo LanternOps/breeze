@@ -28,7 +28,7 @@ interface Props {
 
 const SELECT = 'h-8 max-w-[150px] rounded-md border bg-background px-2 py-1 text-sm leading-tight';
 
-/** Slide-up bar at the bottom of the queue while rows are selected (brief §6). */
+/** Slide-up bar at the bottom of the queue while rows are selected (brief §6); on a phone, where the queue ends below the window, of the window. */
 export default function TicketBulkBar({ count, offPage, shown, running, loading, lists, choice, onChoice, onSelectAll, onApply, onDelete, onClear }: Props) {
   const { t } = useTranslation('tickets');
   const tooMany = count > MAX_BULK_TICKETS ? t('ticketsPage.bulk.tooMany', { max: MAX_BULK_TICKETS }) : undefined;
@@ -37,7 +37,7 @@ export default function TicketBulkBar({ count, offPage, shown, running, loading,
   return (
     // Reuses the global fade-up keyframes (translate-y + fade) at 180ms ease-out.
     <div
-      className="absolute inset-x-0 bottom-0 z-10 border-t bg-background px-3 py-2 shadow-[0_-4px_12px_-6px_rgba(0,0,0,0.15)] animate-[fade-up_0.18s_ease-out_both]"
+      className="absolute inset-x-0 bottom-0 z-10 max-sm:fixed max-sm:z-30 border-t bg-background px-3 py-2 shadow-[0_-4px_12px_-6px_rgba(0,0,0,0.15)] animate-[fade-up_0.18s_ease-out_both]"
       data-testid="tickets-bulk-bar"
     >
       <div className="flex flex-wrap items-center gap-2">

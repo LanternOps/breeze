@@ -500,7 +500,7 @@
     "createTicket": "Ticket erstellen",
     "reviewQueue": "Prüfwarteschlange",
     "archived": "Archiviert",
-    "searchPlaceholder": "Nach Nummer oder Betreff suchen",
+    "searchPlaceholder": "Nummer oder Betreff",
     "assigneeLockedTitle": "Die Registerkarte filtert bereits nach Beauftragtem",
     "sortTickets": "Tickets sortieren",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",

@@ -20,6 +20,7 @@ import { useHashState } from '@/lib/useHashState';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import AccessDenied from '@/components/shared/AccessDenied';
+import { PageHeader } from '@/components/shared/PageHeader';
 import ConnectDesktopButton from './ConnectDesktopButton';
 import { useMayQuickSupport } from './remoteAccess';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -661,18 +662,21 @@ function QuickSupportSessions() {
           dialogTestId="quick-support-end-dialog"
         />
       )}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <QuickSupportTitle />
-        <button
-          type="button"
-          data-testid="quick-support-new"
-          onClick={openForm}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('quickSupport.newSession')}
-        </button>
-      </div>
+      <PageHeader
+        title={t('quickSupport.title')}
+        description={t('quickSupport.subtitle')}
+        actions={
+          <button
+            type="button"
+            data-testid="quick-support-new"
+            onClick={openForm}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" />
+            {t('quickSupport.newSession')}
+          </button>
+        }
+      />
 
       {dialogOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -1093,23 +1097,14 @@ function QuickSupportSessions() {
   );
 }
 
-function QuickSupportTitle() {
-  const { t } = useTranslation('remote');
-  return (
-    <div>
-      <h1 className="text-3xl font-bold tracking-tight">{t('quickSupport.title')}</h1>
-      <p className="text-muted-foreground">{t('quickSupport.subtitle')}</p>
-    </div>
-  );
-}
-
 /** The page for those who may make a code. Nothing is asked for anyone else. */
 export default function QuickSupportPage() {
+  const { t } = useTranslation('remote');
   const may = useMayQuickSupport();
   if (may) return <QuickSupportSessions />;
   return (
     <div className="space-y-6">
-      <QuickSupportTitle />
+      <PageHeader title={t('quickSupport.title')} description={t('quickSupport.subtitle')} />
       {may === false && <AccessDenied testId="quick-support-denied" />}
     </div>
   );

@@ -178,7 +178,7 @@
     "unflagConversation": "Unflag conversation",
     "flagConversation": "Flag conversation for review",
     "flaggedLocked": "Flagged for review. Only your service provider can remove the flag.",
-    "closeShortcut": "Close (Cmd+Shift+A)",
+    "closeShortcut": "Close ({{keys}})",
     "searchPlaceholder": "Search conversations...",
     "noResults": "No results found",
     "untitledConversation": "Untitled conversation",
@@ -621,7 +621,7 @@
     "renameHint": "Double-click to rename"
   },
   "workspaceTabBar": {
-    "newTabShortcut": "New tab (Cmd+Shift+N)",
+    "newTabShortcut": "New tab ({{keys}})",
     "new": "New"
   },
   "createTicketFromChatModal": {

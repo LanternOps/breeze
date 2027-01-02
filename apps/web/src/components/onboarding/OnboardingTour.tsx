@@ -5,11 +5,14 @@ import { X } from 'lucide-react';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
+import { useShortcutKeys } from '../../lib/keyboard/shortcutKeys';
 
 interface TourStep {
   target: string; // CSS selector for the target element
   titleKey: string;
   descriptionKey: string;
+  /** The shortcut that the description names, after the modifier. */
+  keys?: string;
   position: 'bottom' | 'right' | 'left';
 }
 
@@ -24,6 +27,7 @@ const TOUR_STEPS: TourStep[] = [
     target: '[data-tour="search"]',
     titleKey: 'longTail.onboarding.OnboardingTour.steps.search.title',
     descriptionKey: 'longTail.onboarding.OnboardingTour.steps.search.description',
+    keys: 'K',
     position: 'bottom'
   },
   {
@@ -36,6 +40,7 @@ const TOUR_STEPS: TourStep[] = [
     target: '[data-tour="ai-assistant"]',
     titleKey: 'longTail.onboarding.OnboardingTour.steps.aiHelp.title',
     descriptionKey: 'longTail.onboarding.OnboardingTour.steps.aiHelp.description',
+    keys: 'Shift+A',
     position: 'bottom'
   }
 ];
@@ -60,6 +65,7 @@ const drawnAfter = (index: number): number[] =>
 
 export default function OnboardingTour() {
   const { t } = useTranslation('common');
+  const shortcutKeys = useShortcutKeys();
   const [currentStep, setCurrentStep] = useState(-1); // -1 = not started
   /** Where the card is, and which of the steps that are shown it is; null until the first target is found. */
   const [card, setCard] = useState<{ top: number; left: number; number: number; total: number } | null>(null);
@@ -206,7 +212,7 @@ export default function OnboardingTour() {
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
-        <p className="text-xs text-muted-foreground leading-relaxed mb-3">{t(/* i18n-dynamic */ step.descriptionKey)}</p>
+        <p className="text-xs text-muted-foreground leading-relaxed mb-3">{t(/* i18n-dynamic */ step.descriptionKey, { keys: step.keys && shortcutKeys(step.keys) })}</p>
         <div className="flex items-center justify-between">
           <span className="text-xs text-muted-foreground/70">
             {t('longTail.onboarding.OnboardingTour.progress', { current: card.number, total: card.total })}

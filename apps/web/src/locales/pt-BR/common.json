@@ -862,10 +862,10 @@
       "menu": "Menu",
       "openMenu": "Abrir menu de navegação",
       "ai": "Breeze AI",
-      "aiTitle": "Breeze AI (⌘⇧A)",
+      "aiTitle": "Breeze AI ({{keys}})",
       "help": "Ajuda e documentação",
       "ticketReply": "Resposta ao chamado",
-      "helpTitle": "Ajuda e documentação (Cmd+Shift+H)",
+      "helpTitle": "Ajuda e documentação ({{keys}})",
       "theme": "Tema",
       "themeOptions": {
         "light": "Claro",
@@ -2632,7 +2632,7 @@
       "HelpPanel": {
         "documentation": "Documentação",
         "openInNewTab": "Abrir em nova aba",
-        "closeShortcut": "Fechar (Cmd+Shift+H)",
+        "closeShortcut": "Fechar ({{keys}})",
         "loadError": "Não foi possível carregar a documentação no painel lateral.",
         "embedBlocked": "A documentação incorporada está bloqueada nesta origem do aplicativo. Abra a página em uma nova aba."
       }
@@ -2971,7 +2971,7 @@
           },
           "search": {
             "title": "Pesquise qualquer coisa",
-            "description": "Pressione Cmd+K para encontrar dispositivos, chamados, scripts, alertas ou configurações instantaneamente."
+            "description": "Pressione {{keys}} para encontrar dispositivos, chamados, scripts, alertas ou configurações instantaneamente."
           },
           "switchOrgs": {
             "title": "Troque de organização",
@@ -2979,7 +2979,7 @@
           },
           "aiHelp": {
             "title": "Breeze AI",
-            "description": "Faça perguntas sobre sua frota em linguagem natural, solucione problemas ou gere relatórios. Pressione ⌘⇧A a qualquer momento."
+            "description": "Faça perguntas sobre sua frota em linguagem natural, solucione problemas ou gere relatórios. Pressione {{keys}} a qualquer momento."
           }
         },
         "skipTour": "Pular tour",

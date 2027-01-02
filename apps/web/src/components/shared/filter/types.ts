@@ -136,6 +136,8 @@ export interface FilterBarProps {
   filterFooter?: (filter: FilterConditionGroup | null) => ReactNode;
   /** Controls of the page's own at the end of the bar. */
   end?: ReactNode;
+  /** In a narrow window `end` is in the drawer with the filters, not in the bar. `on`: how many of its controls are on, for the number on the Filters button. */
+  foldEnd?: { on: number };
   testId: string;
   /** Test ids a page had for a part before it used this bar; undefined keeps `<testId>-<part>`. */
   testIds?: (part: string) => string | undefined;
