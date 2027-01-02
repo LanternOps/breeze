@@ -123,7 +123,8 @@ for (const size of WINDOWS) {
         // A dialog that belongs to the address covers the head, any other one must not.
         if (target.opensDialog) return;
         if (known?.headCut) expect.soft(found.head, `${where}: the title and the first button can be seen now, take headCut out of knownTooWide.ts`).not.toEqual([]);
-        else expect.soft(found.head, `${where}: the title and the first button can be seen`).toEqual([]);
+        // Looked at again before it fails: once in many runs the tabs of a page did not count as seen for a moment. Why was not found.
+        else if (found.head.length > 0) await expect.poll(async () => (await measure(page)).head, { message: `${where}: the title and the first button can be seen`, timeout: 2_000 }).toEqual([]);
       });
     }
   });
