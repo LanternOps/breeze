@@ -192,7 +192,7 @@ describe.each(MAPPED)("$vendor: a mapping that exists asks before it changes", (
     render(<Card />);
     await choose("org-b");
     fireEvent.click(await screen.findByTestId(`${question}-confirm`));
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not this one" })));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: Card === Pax8Integration ? "Not this one" : "Contoso: Not this one" })));
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId(question)).toBeInTheDocument();
     expect((await field()).value).toBe(unsent);
