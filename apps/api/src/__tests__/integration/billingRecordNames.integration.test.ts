@@ -30,6 +30,8 @@ async function insertInvoice(partnerId: string, orgId: string, number: string): 
 }
 
 describe('readInvoiceSource', () => {
+  const notReissued = { replacesInvoiceId: null, replacedByInvoiceId: null };
+  const noLinks = { billsPeriod: false, replaces: null, replacedBy: null };
   async function seed() {
     const s = await seedTwoOrgs();
     const contract = await insertContract(s.partner.id, s.orgA.id);
@@ -48,18 +50,19 @@ describe('readInvoiceSource', () => {
 
   runDb('names the contract once and the quote', async () => {
     const s = await seed();
-    const source = await withDbAccessContext(s.ctxA, () => readInvoiceSource({ id: s.invoice, orgId: s.orgA.id },
+    const source = await withDbAccessContext(s.ctxA, () => readInvoiceSource({ id: s.invoice, orgId: s.orgA.id, ...notReissued },
       { contractReadable: readableBy(s.partner.id, [s.orgA.id]), canReadQuotes: true }));
-    expect(source).toEqual({ contracts: [{ id: s.contract, name: 'Managed services' }], quote: { id: s.quote, quoteNumber: 'Q-1' } });
+    expect(source).toEqual({ contracts: [{ id: s.contract, name: 'Managed services' }], quote: { id: s.quote, quoteNumber: 'Q-1' }, fromQuote: true, ...noLinks });
   });
 
   runDb('names nothing to a reader without those rights, of another organization, or of another site', async () => {
     const s = await seed();
-    const invoice = { id: s.invoice, orgId: s.orgA.id };
-    const none = { contracts: [], quote: null };
+    const invoice = { id: s.invoice, orgId: s.orgA.id, ...notReissued };
+    // Who may open the invoice learns that there is a quote, not which one.
+    const none = { contracts: [], quote: null, fromQuote: true, ...noLinks };
     expect(await sys(() => readInvoiceSource(invoice, { canReadQuotes: false }))).toEqual(none);
     expect(await withDbAccessContext(s.ctxB, () => readInvoiceSource(invoice,
-      { contractReadable: readableBy(s.partner.id, [s.orgB.id]), canReadQuotes: true }))).toEqual(none);
+      { contractReadable: readableBy(s.partner.id, [s.orgB.id]), canReadQuotes: true }))).toEqual({ ...none, fromQuote: false });
     const sites = [randomUUID()];
     expect(await sys(() => readInvoiceSource(invoice, {
       contractReadable: contractAccessConditions({}, actorOf(s.partner.id, [s.orgA.id], sites)), canReadQuotes: true, allowedSiteIds: sites,

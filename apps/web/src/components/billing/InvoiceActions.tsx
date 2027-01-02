@@ -13,6 +13,8 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePdfDownload } from './shared/usePdfDownload';
 import { useTimeChangesQuestion } from './useTimeChangesQuestion';
+import type { SourceChangesAnswer } from './sourceChanges';
+import { refusedLines, RefusedLinesDialog, type RefusedLines } from './RefusedLinesDialog';
 import InvoiceSendComposer, { type ComposedInvoiceEmail } from './InvoiceSendComposer';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMoney } from './invoiceTypes';
 import { invoiceTotalsAtRate } from './invoiceTotals';
@@ -99,6 +101,9 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
   // Holds the id of the invoice that the question names, so that the question
   // closes when the page shows another one.
   const [issueAskedFor, setIssueAskedFor] = useState<string | null>(null);
+  // What was answered about time and parts that changed since; it goes with the issue.
+  const sourceAnswer = useRef<SourceChangesAnswer | undefined>(undefined);
+  const [refused, setRefused] = useState<RefusedLines | null>(null);
   const [delOpen, setDelOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // During savePending an Issue click's job is the prerequisite: the click
@@ -142,16 +147,16 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     setIssueSendOpen(true);
   }, [partnerDeviceAppendix, loadPartnerDeviceAppendix]);
 
-  // Both ways to issue ask first about hours corrected since the draft was created.
+  // Both ways to issue ask first about time and parts changed since the draft was created.
   const { ask: askTimeChanges, checking: checkingTime, dialog: timeChangesDialog } = useTimeChangesQuestion({
     invoiceId: invoice.id,
     currency,
-    hasTimeLines: lines.some((l) => l.sourceType === 'time_entry' && l.customerVisible),
+    hasSourceLines: lines.some((l) => l.sourceType === 'time_entry' || l.sourceType === 'part'),
     canEdit: can('invoices', 'write'),
     refresh,
   });
-  const askIssue = useCallback(() => askTimeChanges(() => setIssueAskedFor(invoice.id)), [askTimeChanges, invoice.id]);
-  const askIssueSend = useCallback(() => askTimeChanges(() => void openIssueSendComposer()), [askTimeChanges, openIssueSendComposer]);
+  const askIssue = useCallback((again = false) => askTimeChanges((answer) => { sourceAnswer.current = answer; setIssueAskedFor(invoice.id); }, again), [askTimeChanges, invoice.id]);
+  const askIssueSend = useCallback((again = false) => askTimeChanges((answer) => { sourceAnswer.current = answer; void openIssueSendComposer(); }, again), [askTimeChanges, openIssueSendComposer]);
 
   const issue = useCallback(async (alsoSend: boolean, opts?: ComposedInvoiceEmail) => {
     if (issuing) return;
@@ -160,9 +165,16 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
     const approval = approvalFriendly(stableT);
     const issueFriendly = (code: string) => (code === 'SOURCE_HELD_FOR_HOUR_BLOCK'
       ? stableT('invoiceActions.sourceHeldForHourBlock')
+      : code === 'TIME_ENTRY_CHANGED' ? stableT('invoiceActions.timeChanges.changedAgain')
+      : code === 'SOURCE_ALREADY_BILLED' ? stableT('invoiceActions.refused.alreadyBilled')
+      : code === 'SOURCE_NOT_FOUND' ? stableT('invoiceActions.refused.notFound')
       : approval(code));
+    // A refusal that names lines opens a dialog with them, so it is not toasted as well.
+    const quiet = (status: number, code?: string, body?: unknown) => isUnknownOutcome(status, code, body) || refusedLines(invoice.id, lines, code, body) !== null;
+    const answer = sourceAnswer.current;
     setIssuing(true);
     let done = false;
+    let askAgain = false;
     try {
       if (alsoSend) {
         // /send owns draft issue + email as one lifecycle action. In particular,
@@ -172,11 +184,11 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
           request: () => fetchWithAuth(`/invoices/${invoice.id}/send`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(opts ?? {}),
+            body: JSON.stringify({ ...opts, ...(answer && { sourceChanges: answer }) }),
           }),
           errorFallback: stableT('invoiceActions.issueSendError'),
           friendly: issueFriendly,
-          suppressErrorToast: isUnknownOutcome,
+          suppressErrorToast: quiet,
           parseSuccess: (data) => requireApiAnswer(data) as { data: { emailed: boolean; reason?: string } },
           onUnauthorized: UNAUTHORIZED,
         });
@@ -190,11 +202,14 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         }
       } else {
         await runAction({
-          request: () => fetchWithAuth(`/invoices/${invoice.id}/issue`, { method: 'POST' }),
+          request: () => fetchWithAuth(`/invoices/${invoice.id}/issue`, {
+            method: 'POST',
+            ...(answer && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sourceChanges: answer }) }),
+          }),
           errorFallback: stableT('invoiceActions.issueError'),
           successMessage: stableT('invoiceActions.issueSuccess'),
           friendly: issueFriendly,
-          suppressErrorToast: isUnknownOutcome,
+          suppressErrorToast: quiet,
           parseSuccess: requireApiAnswer,
           onUnauthorized: UNAUTHORIZED,
         });
@@ -202,6 +217,10 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       }
     } catch (err) {
       reportActionError(err, stableT('invoiceActions.issueError'));
+      if (err instanceof ActionError) {
+        askAgain = err.code === 'TIME_ENTRY_CHANGED';
+        setRefused(refusedLines(invoice.id, lines, err.code, err.body));
+      }
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
@@ -211,7 +230,9 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       await refresh(done ? 'done' : undefined);
       setIssuing(false);
     }
-  }, [issuing, invoice.id, refresh, onDocumentDone, stableT]);
+    // Something changed after the question: it is asked once more, with what is so now.
+    if (askAgain) (alsoSend ? askIssueSend : askIssue)(true);
+  }, [issuing, invoice.id, lines, refresh, onDocumentDone, stableT, askIssue, askIssueSend]);
 
   // Refuse a click (or a queued click reaching quiescence) that can only ever
   // wait on a save that isn't coming — name the field instead. Hoisted above
@@ -661,6 +682,7 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
       </div>
 
       {timeChangesDialog}
+      <RefusedLinesDialog refused={refused?.invoiceId === invoice.id ? refused : null} onClose={() => setRefused(null)} />
       <ConfirmDialog
         open={canIssue && issueAskedFor === invoice.id}
         onClose={() => setIssueAskedFor(null)}
@@ -718,7 +740,9 @@ export default function InvoiceActions({ detail, onChanged, onDocumentDone, vari
         onConfirm={() => void remove()}
         isLoading={deleting}
         title={t('invoiceActions.deleteConfirm.title')}
-        message={t('invoiceActions.deleteConfirm.message')}
+        // As with a void: the period of a contract is not released with its draft.
+        message={(detail.source?.billsPeriod ?? lines.some((l) => l.sourceType === 'contract'))
+          ? t('invoiceActions.deleteConfirm.contractMessage') : t('invoiceActions.deleteConfirm.message')}
         confirmLabel={t('invoiceActions.deleteDraft')}
         confirmTestId="invoice-delete-confirm"
       />

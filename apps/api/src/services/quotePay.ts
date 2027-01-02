@@ -6,6 +6,7 @@ import { invoices } from '../db/schema/invoices';
 import { QuoteServiceError, assertQuoteAccess } from './quoteTypes';
 import { createInvoicePayLink, PAYABLE } from './invoiceCheckout';
 import { isPayOnAcceptAvailable } from './quoteAcceptCheckout';
+import { resolveLiveInvoice } from './invoiceSource';
 import type { InvoiceActor } from './invoiceTypes';
 
 /**
@@ -42,7 +43,10 @@ export async function createQuotePayLink(quoteId: string, actor: InvoiceActor): 
   if (q.status !== 'converted' || !q.convertedInvoiceId) {
     throw new QuoteServiceError('Quote must be accepted before it can be paid', 409, 'NOT_CONVERTED');
   }
-  return createInvoicePayLink(q.convertedInvoiceId, actor);
+  // A void invoice that was reissued leads to its replacement; while that is a
+  // draft, or when there is none, createInvoicePayLink refuses (NOT_PAYABLE).
+  const live = await withSystemDbAccessContext(() => resolveLiveInvoice(q.convertedInvoiceId!, q.orgId));
+  return createInvoicePayLink(live?.id ?? q.convertedInvoiceId, actor);
 }
 
 /** What paying an accepted quote's converted invoice would charge right now. */

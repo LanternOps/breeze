@@ -70,7 +70,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
-  const { invoice, lines } = detail;
+  const { invoice, lines, source } = detail;
   const canPushInvoices = can('invoices', 'write');
   // Where a push from the sync card goes when the invoice has no mapping row
   // yet: the partner's active connection, iff it can push invoices. Only asked
@@ -320,6 +320,10 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // it belongs beside Issue & Send, and only there is it reachable from the
   // workspace header as well as this rail.
 
+  // A new due date is not sent to the accounting. An older API only says when the invoice was sent there.
+  const sync = detail.accountingSync;
+  const dueDateInBooks = sync && (sync.inBooks ?? (!!sync.lastSyncedAt && !sync.remoteDeleted)) ? ACCOUNTING_PROVIDER_NAMES[sync.provider] : null;
+
   const saveDueDate = useCallback(async () => {
     if (busy || !dueDateDraft) return;
     setBusy(true);
@@ -329,7 +333,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           method: 'PATCH', body: JSON.stringify({ dueDate: dueDateDraft }),
         }),
         errorFallback: t('invoiceDetail.dueDate.updateError'),
-        successMessage: t('invoiceDetail.dueDate.updateSuccess'),
+        successMessage: dueDateInBooks
+          ? t('invoiceDetail.dueDate.updateSuccessBooks', { provider: dueDateInBooks }) : t('invoiceDetail.dueDate.updateSuccess'),
         onUnauthorized: UNAUTHORIZED,
       });
       setDueDateEditing(false);
@@ -339,11 +344,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     } finally {
       setBusy(false);
     }
-  }, [busy, dueDateDraft, invoice.id, refresh, t]);
+  }, [busy, dueDateDraft, dueDateInBooks, invoice.id, refresh, t]);
 
   // Voiding releases time and parts, never the period of a contract: only the
   // reissue in the same dialog bills that again.
-  const madeByContract = detail.lines.some((l) => l.sourceType === 'contract');
+  const madeByContract = source?.billsPeriod ?? detail.lines.some((l) => l.sourceType === 'contract');
 
   // Client-side mirror of the server's OVERPAYMENT check (kept server-side too):
   // compare in whole cents so 0.1 + 0.2 style float noise can't misfire.
@@ -665,6 +670,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                       onChange={(e) => setDueDateDraft(e.target.value)}
                       disabled={busy}
                       aria-label={t('invoiceDetail.dueDate.aria')}
+                      aria-describedby={dueDateInBooks ? 'invoice-due-date-books' : undefined}
                       data-testid="invoice-due-date-input"
                       className="h-7 rounded-md border bg-background px-1.5 text-xs focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
                     />
@@ -697,6 +703,22 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 <span className="text-xs text-muted-foreground">{t('invoiceDetail.dueDate.display', { date: formatDate(invoice.dueDate) })}</span>
               )}
             </div>
+            {canEditDueDate && dueDateEditing && dueDateInBooks && (
+              <p id="invoice-due-date-books" className="mb-3 text-xs text-muted-foreground" data-testid="invoice-due-date-books">
+                {t('invoiceDetail.dueDate.books', { provider: dueDateInBooks })}
+              </p>
+            )}
+            {(source?.replaces || source?.replacedBy) && (
+              <p className="mb-3 flex min-w-0 flex-wrap gap-x-3 text-sm" data-testid="invoice-detail-reissue">
+                {source.replaces && (
+                  <EntityLink kind="invoice" id={source.replaces.id} tone="muted" name={t('invoiceDetail.reissue.replaces', { number: source.replaces.invoiceNumber ?? '—' })} />
+                )}
+                {source.replacedBy && (
+                  <EntityLink kind="invoice" id={source.replacedBy.id} tone="muted" name={source.replacedBy.invoiceNumber
+                    ? t('invoiceDetail.reissue.replacedBy', { number: source.replacedBy.invoiceNumber }) : t('invoiceDetail.reissue.replacedByDraft')} />
+                )}
+              </p>
+            )}
             <dl className="space-y-1 text-sm tabular-nums">
               <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceDetail.summary.subtotal')}</dt><dd>{formatMoney(invoice.subtotal, currency)}</dd></div>
               {showTax && (
@@ -1129,7 +1151,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             <p className="mt-1 text-sm text-muted-foreground">
               {madeByContract
                 ? t('invoiceDetail.void.contractDescription', { reissue: t('invoiceDetail.void.reissue') })
-                : t('invoiceDetail.void.description')}
+                : source?.fromQuote || source?.quote
+                  ? t('invoiceDetail.void.quoteDescription', { reissue: t('invoiceDetail.void.reissue') })
+                  : t('invoiceDetail.void.description')}
             </p>
           </div>
           <label className="flex flex-col gap-1 text-sm">

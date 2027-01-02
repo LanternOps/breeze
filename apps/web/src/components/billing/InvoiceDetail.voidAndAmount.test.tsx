@@ -81,6 +81,14 @@ describe('InvoiceDetail: what the void dialog promises', () => {
     expect(dialog).not.toHaveTextContent('releases billed work so it can be re-invoiced');
   });
 
+  it('says of a quote invoice that only Reissue brings its lines back', async () => {
+    render(<InvoiceDetail detail={{ ...issued, source: { contracts: [], quote: null, fromQuote: true } }} onChanged={vi.fn()} />);
+    const dialog = await openVoid();
+    expect(dialog).toHaveTextContent('came from an accepted quote');
+    expect(dialog).toHaveTextContent('choose "Reissue as a new draft" below');
+    expect(dialog).not.toHaveTextContent('releases billed work so it can be re-invoiced');
+  });
+
   it('keeps the words for an invoice without contract lines', async () => {
     render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
     const dialog = await openVoid();

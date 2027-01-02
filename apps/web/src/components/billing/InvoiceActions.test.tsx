@@ -531,7 +531,7 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
     fireEvent.click(screen.getByTestId('invoice-issue'));
     fireEvent.click(await screen.findByTestId('invoice-time-changes-take'));
     await waitFor(() => expect(screen.getByTestId('invoice-time-change-line-2')).toHaveTextContent('3 h'));
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'A time entry changed again. These are the hours now.' }));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Time or parts changed again. Check what is different now.' }));
     expect(screen.queryByTestId('invoice-issue-question')).toBeNull();
   });
 
@@ -556,6 +556,137 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/^Could not check/) }));
   });
 
+  describe('with everything that differs', () => {
+    const partLine = { ...visibleLine, id: 'line-4', sourceType: 'part' as const, description: 'Toner', quantity: '1.00', unitPrice: '300.00', lineTotal: '300.00', ticketId: 'ticket-1', ticketNumber: 'T-1', ticketSubject: 'Printer' };
+    const amounts = { lineQuantity: '1.50', lineUnitPrice: '100.00', lineTotal: '150.00', sourceQuantity: '1.50', sourceUnitPrice: '50.00', sourceTotal: '75.00' };
+    const off = { sourceQuantity: null, sourceUnitPrice: null, sourceTotal: null };
+    const rate = { lineId: 'line-2', sourceType: 'time_entry', kind: 'changed', keepable: true, description: 'Replaced toner', workDate: '2026-09-16', ...amounts };
+    const writtenOff = { ...rate, kind: 'not_billable', ...off };
+    const gone = { lineId: 'line-4', sourceType: 'part', kind: 'gone', keepable: false, description: 'Toner', workDate: null, lineQuantity: '1.00', lineUnitPrice: '300.00', lineTotal: '300.00', ...off };
+    const shown = ({ sourceType: _s, keepable: _k, description: _d, workDate: _w, ...rest }: typeof rate | typeof gone | typeof writtenOff) => rest;
+    const bodyOf = (path: string, n = 0) => JSON.parse(String((posted(path)[n]![1] as RequestInit).body));
+    const changes = (...of: object[]) => json({ data: { lines: [], changes: of } });
+    const issueNow = async () => fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
+
+    it('names a lower rate with both prices, and sends what was kept with the issue', async () => {
+      answer(() => changes(rate));
+      render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      const row = await screen.findByTestId('invoice-time-change-line-2');
+      expect(row).toHaveTextContent('1.5 h ($150.00)Price: $100.00');
+      expect(row).toHaveTextContent('1.5 h ($75.00)Price: $50.00');
+      fireEvent.click(screen.getByTestId('invoice-time-changes-keep'));
+      await issueNow();
+      await waitFor(() => expect(posted('/invoices/inv-1/issue')).toHaveLength(1));
+      expect(bodyOf('/invoices/inv-1/issue')).toEqual({ sourceChanges: { kept: [shown(rate)], taken: [] } });
+      expect(posted('/invoices/inv-1/time-changes')).toEqual([]);
+    });
+
+    it('a deleted part has to come off: no way to keep it, and its tick says why', async () => {
+      answer(() => changes(writtenOff, gone));
+      render(<InvoiceActions detail={detail([timeLine, partLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      const row = await screen.findByTestId('invoice-time-change-line-4');
+      expect(row).toHaveTextContent('Deleted, or moved to another organization');
+      const tick = within(row).getByRole('checkbox');
+      expect(tick).toBeChecked();
+      expect(tick).toBeDisabled();
+      expect(tick).toHaveAccessibleDescription(/cannot be issued with it/);
+      expect(screen.queryByTestId('invoice-time-changes-keep')).toBeNull();
+      // The written-off hour stays when the person says so.
+      fireEvent.click(within(screen.getByTestId('invoice-time-change-line-2')).getByRole('checkbox'));
+      fireEvent.click(screen.getByTestId('invoice-time-changes-take'));
+      await issueNow();
+      await waitFor(() => expect(posted('/invoices/inv-1/issue')).toHaveLength(1));
+      expect(bodyOf('/invoices/inv-1/time-changes')).toEqual({ changes: [shown(gone)] });
+      expect(bodyOf('/invoices/inv-1/issue')).toEqual({ sourceChanges: { kept: [shown(writtenOff)], taken: [shown(gone)] } });
+    });
+
+    it('someone who may not edit is told who can remove the line', async () => {
+      state.permissions = [{ resource: 'invoices', action: 'send' }, { resource: 'invoices', action: 'read' }];
+      answer(() => changes(gone));
+      render(<InvoiceActions detail={detail([partLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      expect(await screen.findByTestId('invoice-time-changes-no-edit')).toHaveTextContent('Someone who may edit invoices');
+      expect(screen.queryByTestId('invoice-time-changes-keep')).toBeNull();
+      expect(screen.queryByTestId('invoice-time-changes-take')).toBeNull();
+    });
+
+    it('says so when nothing would be left, and keeps the question open', async () => {
+      answer(() => changes(gone), () => json({ error: 'raw', code: 'NO_VISIBLE_LINES' }, false, 409));
+      render(<InvoiceActions detail={detail([partLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      fireEvent.click(await screen.findByTestId('invoice-time-changes-take'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Nothing would be left on this invoice. Delete the draft instead.' })));
+      expect(screen.getByTestId('invoice-time-changes')).toBeInTheDocument();
+    });
+
+    it.each(['invoice-issue', 'invoice-issue-send'])('%s: something changed after the question, so it is asked again', async (button) => {
+      let reads = 0;
+      const path = button === 'invoice-issue' ? '/invoices/inv-1/issue' : '/invoices/inv-1/send';
+      fetchMock.mockImplementation(async (input: string) => {
+        if (input === '/invoices/inv-1/time-changes') return ++reads === 1 ? changes() : changes(rate);
+        if (input === path) return json({ error: 'raw server text', code: 'TIME_ENTRY_CHANGED' }, false, 409);
+        if (input === '/orgs/partners/me') return json({ invoiceDeviceAppendix: false });
+        return json({ data: {} });
+      });
+      render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId(button));
+      if (button === 'invoice-issue') await issueNow();
+      else {
+        fireEvent.change(await screen.findByTestId('invoice-send-to'), { target: { value: 'billing@example.com' } });
+        fireEvent.click(screen.getByTestId('invoice-issue-send-confirm'));
+      }
+      expect(await screen.findByTestId('invoice-time-change-line-2')).toBeInTheDocument();
+      expect(bodyOf(path).sourceChanges).toEqual({ kept: [], taken: [] });
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Time or parts changed again. Check what is different now.' }));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'raw server text' }));
+    });
+
+    it('a failed check after that refusal does not go on to the confirmation', async () => {
+      let reads = 0;
+      fetchMock.mockImplementation(async (input: string) => {
+        if (input === '/invoices/inv-1/time-changes') return ++reads === 1 ? changes() : json({}, false, 500);
+        if (input === '/invoices/inv-1/issue') return json({ error: 'raw', code: 'TIME_ENTRY_CHANGED' }, false, 409);
+        return json({ data: {} });
+      });
+      render(<InvoiceActions detail={detail([timeLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      await issueNow();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+      await waitFor(() => expect(screen.getByTestId('invoice-issue')).toBeEnabled());
+      expect(screen.queryByTestId('invoice-issue-confirm')).toBeNull();
+      expect(posted('/invoices/inv-1/issue')).toHaveLength(1);
+    });
+
+    it.each([['SOURCE_ALREADY_BILLED', /already billed on another invoice/], ['SOURCE_NOT_FOUND', /was deleted or moved/]])('%s names the line and links its ticket for who may open it', async (code, words) => {
+      const refuse = () => fetchMock.mockImplementation(async (input: string) => {
+        if (input === '/invoices/inv-1/time-changes') return changes();
+        if (input === '/invoices/inv-1/issue') return json({ error: 'Parts: raw', code, details: { lineIds: ['line-4'] } }, false, 409);
+        return json({ data: {} });
+      });
+      refuse();
+      const { unmount } = render(<InvoiceActions detail={detail([timeLine, partLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      await issueNow();
+      const dialog = await screen.findByTestId('invoice-refused-lines');
+      expect(dialog).toHaveTextContent(words);
+      expect(dialog).toHaveTextContent('Toner');
+      expect(dialog).not.toHaveTextContent('Replaced toner');
+      expect(within(dialog).getByRole('link', { name: 'T-1 · Printer' })).toHaveAttribute('href', '/tickets/ticket-1');
+      expect(showToast).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('invoice-refused-lines-close'));
+      expect(screen.queryByTestId('invoice-refused-lines')).toBeNull();
+      unmount();
+
+      state.permissions = [{ resource: 'invoices', action: 'send' }, { resource: 'invoices', action: 'read' }];
+      render(<InvoiceActions detail={detail([timeLine, partLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      await issueNow();
+      expect(within(await screen.findByTestId('invoice-refused-lines')).queryByRole('link')).toBeNull();
+    });
+  });
+
   it('offers only the hours of the invoice without the right to edit', async () => {
     state.permissions = [{ resource: 'invoices', action: 'send' }, { resource: 'invoices', action: 'read' }];
     answer(() => json({ data: { lines: [change] } }));
@@ -564,5 +695,23 @@ describe('InvoiceActions: time entries corrected after the draft was created (#1
     expect(await screen.findByTestId('invoice-time-changes-keep')).toBeInTheDocument();
     expect(screen.queryByTestId('invoice-time-changes-take')).toBeNull();
     expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('deleting the draft of a contract says that its period is not billed again', () => {
+    const contractLine = { ...visibleLine, id: 'line-c', sourceType: 'contract' as const };
+    const { unmount } = render(<InvoiceActions detail={detail([visibleLine, contractLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).toHaveTextContent("the contract's billing period stays billed and no new invoice is made for it");
+    unmount();
+    // A contract line that was added by hand claims no period: the next run still bills it.
+    const byHand = { contracts: [], quote: null, billsPeriod: false };
+    const second = render(<InvoiceActions detail={{ ...detail([visibleLine, contractLine]), source: byHand }} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('billing period');
+    second.unmount();
+    render(<InvoiceActions detail={detail([visibleLine])} variant="header" />);
+    fireEvent.click(screen.getByTestId('invoice-delete-open'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('This permanently deletes the draft invoice. This cannot be undone.');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('billing period');
   });
 });
