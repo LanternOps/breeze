@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { apiLogout, apiPrepareCfTerminalLogout, beginSessionReconnect, bootstrapFromCfAccessRedirect, mintBearerForSignOut, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore } from '../../stores/auth';
+import { apiLogout, apiPrepareCfTerminalLogout, beginSessionReconnect, bootstrapFromCfAccessRedirect, mintBearerForSignOut, bootstrapFromSsoCode, ensureSessionPermissions, markSsoExchangeFailed, restoreAccessTokenFromCookieDetailed, retrySessionReconnectNow, setThrottleMaskMounted, settleSsoLoginGate, SSO_EXCHANGE_FAILED_LOGIN_PATH, useAuthStore, type UnconfirmedSignOut } from '../../stores/auth';
 import { verdictOfRefreshOutcome } from '../../lib/refreshVerdict';
 import { useFeaturesStore, usePartnerPreviewsForSession } from '../../stores/featuresStore';
 import { Loader2 } from 'lucide-react';
+import { SignedOutScreen, SigningOutScreen } from './SignedOutScreen';
+import { useMaskFocusAndInertPage } from './useMaskFocusAndInertPage';
 import { navigateTo } from '../../lib/navigation';
 import * as Sentry from '@sentry/astro';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -118,7 +120,7 @@ async function redirectToSsoExchangeFailed(): Promise<void> {
   }
 }
 
-type MaskSignOutResult = { kind: 'complete' } | { kind: 'navigating' } | { kind: 'partial'; message: string };
+type MaskSignOutResult = { kind: 'complete' } | { kind: 'navigating' } | { kind: 'partial'; unconfirmed: UnconfirmedSignOut };
 
 /**
  * "Sign out" on a waiting mask: the same server sign-out the header menu uses
@@ -135,10 +137,10 @@ async function signOutFromMask(): Promise<MaskSignOutResult> {
       window.location.assign(outcome.navigationUrl);
       return { kind: 'navigating' };
     }
-    return { kind: 'partial', message: outcome.message };
+    return { kind: 'partial', unconfirmed: outcome.unconfirmed };
   }
   const outcome = await apiLogout('user_request', bearer);
-  return outcome.kind === 'complete' ? { kind: 'complete' } : { kind: 'partial', message: outcome.message };
+  return outcome.kind === 'complete' ? { kind: 'complete' } : { kind: 'partial', unconfirmed: outcome.unconfirmed };
 }
 
 export default function AuthOverlay() {
@@ -155,7 +157,7 @@ export default function AuthOverlay() {
   // A sign-out started from a waiting mask. While set, this component owns the
   // navigation: the redirect branch and the safety net stay dormant so a
   // partial sign-out's message is not replaced by a bare /login.
-  const [maskSignOut, setMaskSignOut] = useState<null | { phase: 'pending' } | { phase: 'partial'; message: string }>(null);
+  const [maskSignOut, setMaskSignOut] = useState<null | { phase: 'pending' } | { phase: 'partial'; unconfirmed: UnconfirmedSignOut }>(null);
   const maskSignOutRef = useRef(false);
 
   const handleMaskSignOut = () => {
@@ -165,13 +167,13 @@ export default function AuthOverlay() {
     void signOutFromMask()
       .catch((): MaskSignOutResult => ({
         kind: 'partial',
-        message: 'Your local session was cleared, but server sign-out could not be confirmed.',
+        unconfirmed: 'server',
       }))
       .then((result) => {
         if (result.kind === 'complete') {
           void navigateTo('/login', { replace: true });
         } else if (result.kind === 'partial') {
-          setMaskSignOut({ phase: 'partial', message: result.message });
+          setMaskSignOut({ phase: 'partial', unconfirmed: result.unconfirmed });
         }
       });
   };
@@ -407,44 +409,18 @@ export default function AuthOverlay() {
   // words the header uses for a partial sign-out.
   if (maskSignOut?.phase === 'partial') {
     return (
-      <section
-        data-testid="mask-signout-partial"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-background px-4"
-        aria-live="polite"
-      >
-        <div className="w-full max-w-md rounded-lg border bg-card p-6 text-center shadow-lg">
-          <h1 className="text-lg font-semibold">Signed out on this device</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{maskSignOut.message}</p>
-          <div className="mt-4 flex items-center justify-center gap-4">
-            <button
-              type="button"
-              data-testid="mask-signout-retry"
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-              onClick={handleMaskSignOut}
-            >
-              Retry server sign-out
-            </button>
-            <button
-              type="button"
-              data-testid="mask-signout-continue"
-              className="text-sm text-muted-foreground underline underline-offset-4"
-              onClick={() => void navigateTo('/login', { replace: true })}
-            >
-              {t('common.goToSignIn', { defaultValue: 'Go to sign in' })}
-            </button>
-          </div>
-        </div>
-      </section>
+      <SignedOutScreen
+        unconfirmed={maskSignOut.unconfirmed}
+        testId="mask-signout-partial"
+        retryTestId="mask-signout-retry"
+        onRetry={handleMaskSignOut}
+        continueTestId="mask-signout-continue"
+        onContinue={() => void navigateTo('/login', { replace: true })}
+      />
     );
   }
 
-  if (maskSignOut?.phase === 'pending') {
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden="true" />
-      </div>
-    );
-  }
+  if (maskSignOut?.phase === 'pending') return <SigningOutScreen />;
 
   if (sessionExpiredReason) {
     return (
@@ -549,35 +525,6 @@ function redirectToLogin() {
  * handles `AuthThrottledError` without ever mounting this mask (e.g.
  * `ForcedMfaSetupPage`) never gets a reload it didn't ask for.
  */
-/**
- * While a full-page mask is up, the page underneath is out of reach: every
- * sibling of the mask's ancestors up to <body> becomes `inert` (no focus, no
- * clicks, hidden from assistive tech), and focus moves to the mask's first
- * action. Attributes this hook did not add are left alone on cleanup.
- */
-function useMaskFocusAndInertPage(
-  maskRef: RefObject<HTMLElement | null>,
-  focusRef: RefObject<HTMLElement | null>,
-) {
-  useEffect(() => {
-    const mask = maskRef.current;
-    if (!mask) return;
-    const madeInert: Element[] = [];
-    for (let node: Element = mask; node.parentElement && node !== document.body; node = node.parentElement) {
-      for (const sibling of Array.from(node.parentElement.children)) {
-        if (sibling === node || sibling.hasAttribute('inert')) continue;
-        if (sibling.tagName === 'SCRIPT' || sibling.tagName === 'STYLE') continue;
-        sibling.setAttribute('inert', '');
-        madeInert.push(sibling);
-      }
-    }
-    focusRef.current?.focus();
-    return () => {
-      for (const el of madeInert) el.removeAttribute('inert');
-    };
-  }, [maskRef, focusRef]);
-}
-
 function AuthThrottledMask({ retryAt, onSignOut }: { retryAt: number; onSignOut: () => void }) {
   const { t } = useTranslation('auth');
   const [secondsLeft, setSecondsLeft] = useState(() =>

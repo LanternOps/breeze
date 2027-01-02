@@ -34,7 +34,9 @@ import {
   apiLogout,
   apiPrepareCfTerminalLogout,
   fetchWithAuth,
+  type UnconfirmedSignOut,
 } from '../../stores/auth';
+import { SignedOutScreen } from '../auth/SignedOutScreen';
 import { useAiStore } from '../../stores/aiStore';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -87,7 +89,7 @@ export default function Header() {
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [billingLoading, setBillingLoading] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [logoutFailure, setLogoutFailure] = useState<{ message: string } | null>(null);
+  const [logoutFailure, setLogoutFailure] = useState<{ unconfirmed: UnconfirmedSignOut } | null>(null);
   const features = useFeaturesStore((s) => s.features);
   // The billing portal opens for partner and system sessions only (the route
   // refuses organization scope), so the menu offers it to those alone.
@@ -341,7 +343,7 @@ export default function Header() {
           await routeToSafeReauthentication();
           return;
         }
-        setLogoutFailure({ message: outcome.message });
+        setLogoutFailure({ unconfirmed: outcome.unconfirmed });
         setIsLoggingOut(false);
         return;
       }
@@ -356,16 +358,14 @@ export default function Header() {
         await routeToSafeReauthentication();
         return;
       }
-      setLogoutFailure({ message: outcome.message });
+      setLogoutFailure({ unconfirmed: outcome.unconfirmed });
     } catch {
       console.error('[logout] Unexpected terminal logout failure');
       if (bearer.attempts >= LOGOUT_MAX_ATTEMPTS) {
         await routeToSafeReauthentication();
         return;
       }
-      setLogoutFailure({
-        message: 'Your local session was cleared, but server sign-out could not be confirmed.',
-      });
+      setLogoutFailure({ unconfirmed: 'server' });
     }
     setIsLoggingOut(false);
   };
@@ -394,25 +394,12 @@ export default function Header() {
 
   if (logoutFailure) {
     return (
-      <section
-        data-testid="logout-failure"
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-background px-4"
-        aria-live="polite"
-      >
-        <div className="w-full max-w-md rounded-lg border bg-card p-6 text-center shadow-lg">
-          <h1 className="text-lg font-semibold">Signed out on this device</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{logoutFailure.message}</p>
-          <button
-            data-testid="logout-retry"
-            type="button"
-            disabled={isLoggingOut}
-            onClick={() => void handleSignOut()}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-          >
-            {isLoggingOut ? 'Retrying…' : 'Retry server sign-out'}
-          </button>
-        </div>
-      </section>
+      <SignedOutScreen
+        unconfirmed={logoutFailure.unconfirmed}
+        testId="logout-failure"
+        retryTestId="logout-retry"
+        onRetry={() => void handleSignOut()}
+      />
     );
   }
 
