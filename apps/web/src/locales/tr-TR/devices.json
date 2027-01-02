@@ -3860,6 +3860,7 @@
       "navLabel": "Varlık ayarları bölümleri",
       "unsavedChanges": "Kaydedilmemiş değişiklikler",
       "discardMessage": "Bu bölümde girdikleriniz kaydedilmedi. Devam ederseniz kaybolur.",
+      "saveOrDiscardFirst": "Önce değişikliklerinizi kaydedin veya iptal edin.",
       "refreshFailed": "Kaydedildi, ancak sayfa yenilenemedi. Değişikliği görmek için sayfayı yeniden yükleyin.",
       "sections": {
         "identity": "Kimlik",

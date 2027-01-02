@@ -3860,6 +3860,7 @@
       "navLabel": "Sections des paramètres de l’actif",
       "unsavedChanges": "Modifications non enregistrées",
       "discardMessage": "Vos saisies dans cette section ne sont pas enregistrées. Si vous continuez, elles seront perdues.",
+      "saveOrDiscardFirst": "Enregistrez ou annulez d’abord vos modifications.",
       "refreshFailed": "Enregistré, mais la page n’a pas pu être actualisée. Rechargez-la pour voir la modification.",
       "sections": {
         "identity": "Identité",

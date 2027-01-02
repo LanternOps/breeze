@@ -3860,6 +3860,7 @@
       "navLabel": "Seções de configurações do ativo",
       "unsavedChanges": "Alterações não salvas",
       "discardMessage": "O que você inseriu nesta seção não foi salvo. Se continuar, isso será perdido.",
+      "saveOrDiscardFirst": "Primeiro salve ou descarte suas alterações.",
       "refreshFailed": "Salvo, mas não foi possível atualizar a página. Recarregue-a para ver a alteração.",
       "sections": {
         "identity": "Identidade",

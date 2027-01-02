@@ -151,7 +151,8 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
   const snmp = detail?.snmpDevice;
   const baseline = useMemo(() => draftFrom(snmp), [snmp]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
-  useUnsavedForm(unlocked && dirty && draft !== savedDraft);
+  const unsaved = unlocked && dirty && draft !== savedDraft;
+  useUnsavedForm(unsaved);
   const blocked = loading || saving || Boolean(detailError);
   const hasStoredCommunity = Boolean(snmp?.community);
 
@@ -278,16 +279,21 @@ export function MonitoringSection({ assetId, onSaved, onAnnounce }: {
             <p data-testid="network-settings-monitoring-status" className="text-xs text-muted-foreground">
               {t(/* i18n-dynamic */ `networkDeviceDetailPage.settings.monitoring.collectionStatus.${collectionStatus}`)} · SNMP {age(snmp.lastPolled)}
             </p>
-            {mayChange && <button type="button" className={buttonClass} disabled={blocked}
+            {mayChange && <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={`${buttonClass} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} disabled={blocked}
+              aria-disabled={unsaved || undefined} aria-describedby={unsaved ? 'network-settings-snmp-toggle-off' : undefined}
               data-testid={snmp.isActive ? 'network-settings-snmp-pause' : 'network-settings-snmp-resume'}
-              onClick={() => void perform(async () => {
+              // The setup is read again after it, which would take what was typed.
+              onClick={() => void (unsaved ? undefined : perform(async () => {
                 await countRequest(patchSnmp(assetId, { isActive: !snmp.isActive }));
                 await refresh();
                 await notifySaved();
                 onAnnounce(snmp.isActive ? t('networkDeviceDetailPage.settings.toasts.pollingPaused') : t('networkDeviceDetailPage.settings.toasts.pollingResumed'));
-              }, t('networkDeviceDetailPage.settings.toasts.snmpSaveFailed'))}>
+              }, t('networkDeviceDetailPage.settings.toasts.snmpSaveFailed')))}>
               {snmp.isActive ? t('networkDeviceDetailPage.settings.monitoring.pause') : t('networkDeviceDetailPage.settings.monitoring.resume')}
-            </button>}
+            </button>
+            {unsaved && <span id="network-settings-snmp-toggle-off" className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.settings.saveOrDiscardFirst')}</span>}
+            </div>}
           </>
         )}
         <div className="space-y-3 border-t pt-4">

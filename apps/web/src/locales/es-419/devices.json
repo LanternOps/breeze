@@ -3860,6 +3860,7 @@
       "navLabel": "Secciones de configuración del activo",
       "unsavedChanges": "Cambios sin guardar",
       "discardMessage": "Lo que ingresó en esta sección no se ha guardado. Si continúa, se pierde.",
+      "saveOrDiscardFirst": "Primero guarde o descarte sus cambios.",
       "refreshFailed": "Se guardó, pero no se pudo actualizar la página. Vuelve a cargarla para ver el cambio.",
       "sections": {
         "identity": "Identidad",

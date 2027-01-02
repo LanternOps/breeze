@@ -172,10 +172,29 @@ describe('IdentitySection', () => {
     expect(screen.getByTestId('network-settings-identity-type-reset')).toBeInTheDocument();
   });
 
-  it('Reset PATCHes resetTypeToAuto and discards any pending type edit', async () => {
+  it('Reset is off while something is typed, can be reached, and says why', async () => {
+    render(<IdentitySection {...props} asset={{ ...asset, typeSource: 'manual', detectedType: 'router' }} />);
+    const reset = screen.getByTestId('network-settings-identity-type-reset');
+    expect(reset).not.toHaveAttribute('aria-disabled');
+    expect(reset).not.toHaveAccessibleDescription();
+
+    fireEvent.change(screen.getByTestId('network-settings-identity-name'), { target: { value: 'Core Switch' } });
+    expect(reset).toBeEnabled();
+    expect(reset).toHaveAttribute('aria-disabled', 'true');
+    expect(reset).toHaveAccessibleDescription('Save or discard your changes first.');
+    fireEvent.click(reset);
+    await Promise.resolve();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('network-settings-identity-name')).toHaveValue('Core Switch');
+
+    fireEvent.click(screen.getByTestId('network-settings-identity-cancel'));
+    expect(reset).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByText('Save or discard your changes first.')).not.toBeInTheDocument();
+  });
+
+  it('Reset PATCHes resetTypeToAuto', async () => {
     render(<IdentitySection {...props} asset={{ ...asset, typeSource: 'manual', detectedType: 'router' }} />);
 
-    fireEvent.change(screen.getByTestId('network-settings-identity-type'), { target: { value: 'printer' } });
     fireEvent.click(screen.getByTestId('network-settings-identity-type-reset'));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());

@@ -117,6 +117,27 @@ describe('MonitoringSection — SNMP configuration', () => {
     expect(lastWriteBody()).toEqual({ isActive: false });
   });
 
+  it.each([[true, 'pause'], [false, 'resume']])('with polling %s, %s is off while something is typed, and says why', async (isActive, name) => {
+    wire({ snmpDevice: { id: 'snmp-1', snmpVersion: 'v2c', community: '********', templateId: null, pollingInterval: 300, port: 161, isActive, lastPolled: null, lastStatus: 'online' } });
+    render(<MonitoringSection {...props} />);
+    const button = await screen.findByTestId(`network-settings-snmp-${name}`);
+    const interval = screen.getByTestId('network-settings-snmp-interval');
+
+    fireEvent.change(interval, { target: { value: '600' } });
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription('Save or discard your changes first.');
+    fireEvent.click(button);
+    await Promise.resolve();
+    expect(writeCalls()).toHaveLength(0);
+    expect(interval).toHaveValue(600);
+
+    fireEvent.click(screen.getByTestId('network-settings-monitoring-cancel'));
+    expect(button).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(button);
+    await waitFor(() => expect(writeCalls()).toHaveLength(1));
+  });
+
   it('omits templateId from the PATCH body when the template selection is untouched (#6099)', async () => {
     wire({ snmpDevice: { id: 'snmp-1', snmpVersion: 'v2c', community: '********', templateId: null, pollingInterval: 300, port: 161, isActive: true, lastPolled: null, lastStatus: 'online' } });
     render(<MonitoringSection {...props} />);
