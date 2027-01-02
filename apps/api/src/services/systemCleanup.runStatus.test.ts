@@ -262,6 +262,8 @@ describe('resolveSystemCleanupRunStatus', () => {
       expect((await cancelled({ status: 'failed', executedAt: null }, early))?.cancellation).toBe('before_start');
       // Not queued yet: it can still go out, so nothing is known.
       expect((await cancelled(null, early))?.cancellation).toBe('waiting');
+      // Still none when the time is over: it was never queued, so no device ran anything.
+      expect((await cancelled(null, past))?.cancellation).toBe('before_start');
     });
 
     it('hands over what the device still did, apart from the outcome of the run', async () => {

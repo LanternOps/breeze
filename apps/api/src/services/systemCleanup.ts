@@ -700,7 +700,9 @@ export async function resolveSystemCleanupRunStatus(args: {
     if (lateResult) cancellation = 'answered';
     else if (late) cancellation = late.commandStatus === 'completed' ? 'unreadable' : 'failed';
     else if (commandStatus === 'cancelled' || neverDelivered) cancellation = 'before_start';
-    else cancellation = Number.isFinite(deadlineAt) && Date.now() <= deadlineAt ? 'waiting' : 'no_answer';
+    else if (Number.isFinite(deadlineAt) && Date.now() <= deadlineAt) cancellation = 'waiting';
+    // No command although the time is over: it was never queued, so no device had it.
+    else cancellation = cancelledEarly && commandStatus === null ? 'before_start' : 'no_answer';
   }
   return {
     ok: true,
