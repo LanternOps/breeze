@@ -39,6 +39,7 @@ import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from
 import { useMappingMove, type MappedThing } from "./useMappingMove";
 import { MappingOrgField, useMappingDrafts } from "./MappingOrgField";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
+import { useUnsavedForm } from "../settings/unsavedForms";
 
 type Integration = {
   id: string;
@@ -245,6 +246,11 @@ export default function HuntressIntegration() {
   const [showApiKey, setShowApiKey] = useState(false);
   const [showApiSecret, setShowApiSecret] = useState(false);
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
+  // What the form was filled with or last saved as: only a difference from it is unsaved text.
+  const [kept, setKept] = useState({ name: "", accountId: "" });
+  useUnsavedForm(
+    name !== kept.name || accountId !== kept.accountId || [apiKey, apiSecret, accountKey, webhookSecret].some((secret) => secret !== ""),
+  );
   // Set when Breeze generates a webhook secret for the user: copy-once banner
   // stays until the user saves (which clears webhookSecret) or dismisses it.
   const [generatedSecretNotice, setGeneratedSecretNotice] = useState(false);
@@ -399,6 +405,7 @@ export default function HuntressIntegration() {
     setMappedForOrg(mapped);
     setIntegration(data);
     if (data && fill) {
+      setKept({ name: data.name, accountId: data.accountId ?? "" });
       setName(data.name);
       setAccountId(data.accountId ?? "");
     }
@@ -546,6 +553,7 @@ export default function HuntressIntegration() {
           (json as { syncWarning?: string }).syncWarning ??
           t("huntressIntegration.integrationSaved"),
       });
+      setKept({ name, accountId });
       emptySecrets();
       // Connected just now, and not read since: the form to connect would be untrue.
       if (!(await load(true)) && !integration) setRead(false);
@@ -573,6 +581,7 @@ export default function HuntressIntegration() {
         successMessage: t("huntressIntegration.integrationDisconnected"),
       });
       setDisconnectOpen(false);
+      setKept({ name: "", accountId: "" });
       setName("");
       setAccountId("");
       emptySecrets();

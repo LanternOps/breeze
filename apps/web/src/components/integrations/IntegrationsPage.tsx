@@ -54,6 +54,7 @@ import {
   type AccountingProvidersResponse,
 } from "../../lib/accountingProviders";
 import { OrgName } from "../settings/OrgName";
+import { UnsavedFormsContext, useUnsavedForms } from "../settings/unsavedForms";
 
 type TabId =
   | "overview"
@@ -226,6 +227,21 @@ function parseHashValue(hash: string, fallbackTab: TabId): ParsedHash {
   if (nestedAccountingSub)
     return { tab: "accounting", accountingSub: nestedAccountingSub };
   return { tab: fallbackTab };
+}
+
+/** The active connection's provider if it is visible, else the first visible one, else none. */
+function pickAccountingProvider(
+  providers: AccountingProvidersResponse | null | undefined,
+): AccountingProviderId | undefined {
+  if (!providers) return undefined;
+  const active = providers.activeConnection;
+  const activeVisible = active
+    && providers.data.find(
+      (p) => p.id === active.provider && isAccountingProviderVisible(p, active),
+    );
+  return activeVisible
+    ? active.provider
+    : providers.data.find((p) => isAccountingProviderVisible(p, active))?.id;
 }
 
 // One entry per destination in the page's navigation. Tabs with sub-tabs list
@@ -536,9 +552,13 @@ export default function IntegrationsPage({
   // shareable and survives a reload. State is set directly too: re-selecting
   // the current hash fires no hashchange.
   const selectNavItem = (item: NavItem) => {
-    if (typeof window !== "undefined") window.location.hash = item.hash;
-    linkRef.current = { names: "entry", tab: item.tab };
-    openNavItem(item);
+    const select = () => {
+      if (typeof window !== "undefined") window.location.hash = item.hash;
+      linkRef.current = { names: "entry", tab: item.tab };
+      openNavItem(item);
+    };
+    if (item.hash === activeNavHash && viewOf(item.hash) === view) select();
+    else leaveView(select);
   };
   const openNavItem = (item: NavItem) => {
     setActiveTab(item.tab);
@@ -564,6 +584,23 @@ export default function IntegrationsPage({
     accounting: accountingSubTab === "stripe" ? "stripe" : "accounting",
   };
   const activeNavHash = activeSubTab[activeTab] ?? activeTab;
+
+  /** The provider that a bare `#accounting` opens, as the auto-pick effect below reads it. */
+  const accountingPick = pickAccountingProvider(accountingProviders);
+  // The panel on screen, and the one that another hash would put there: with the
+  // panel goes what was typed in it. Lists and callback results stay in theirs.
+  const panelOf = ({ tab, ...subs }: ParsedHash) => `${tab}/${({
+    security: subs.securitySub ?? securitySubTab,
+    "cloud-tenants": subs.cloudTenantsSub ?? cloudTenantsSubTab,
+    distributors: subs.distributorSub ?? distributorSubTab,
+    accounting: subs.accountingSub ?? accountingSubTab,
+  } as Partial<Record<TabId, string>>)[tab] ?? ""}`;
+  const view = panelOf({ tab: activeTab });
+  const viewOf = (hash: string) => {
+    const parsed = parseHashValue(hash, initialTab);
+    return panelOf(parsed.tab === "accounting" ? { ...parsed, accountingSub: parsed.accountingSub ?? accountingPick } : parsed);
+  };
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view, viewOf });
   // The first render does not know the address yet: the default's panel must not read.
   const activePanel = linkRead ? panelState(activeNavHash) : "waiting";
   // The stored permissions can be older than the role: ask once before the refusal stands.
@@ -649,9 +686,13 @@ export default function IntegrationsPage({
         && isAccountingProviderVisible(p, accountingProviders.activeConnection),
     );
   const selectAccountingSubTab = (id: AccountingSubTab) => {
-    accountingSubTabExplicitRef.current = true;
-    if (typeof window !== "undefined") window.location.hash = id;
-    setAccountingSubTab(id);
+    const select = () => {
+      accountingSubTabExplicitRef.current = true;
+      if (typeof window !== "undefined") window.location.hash = id;
+      setAccountingSubTab(id);
+    };
+    if (id === accountingSubTab) select();
+    else leaveView(select);
   };
   // Auto-pick a provider for a bare `#accounting` hash once the provider list
   // loads: the active connection's provider if it's visible, else the first
@@ -666,15 +707,7 @@ export default function IntegrationsPage({
   // (e.g. after a connect/disconnect bumps `accountingProvidersRefreshKey`).
   useEffect(() => {
     if (accountingSubTabExplicitRef.current) return;
-    if (!accountingProviders) return;
-    const active = accountingProviders.activeConnection;
-    const activeVisible = active
-      && accountingProviders.data.find(
-        (p) => p.id === active.provider && isAccountingProviderVisible(p, active),
-      );
-    const pick = activeVisible
-      ? active.provider
-      : accountingProviders.data.find((p) => isAccountingProviderVisible(p, active))?.id;
+    const pick = pickAccountingProvider(accountingProviders);
     if (pick) setAccountingSubTab(pick);
   }, [accountingProviders, accountingAutoPickTrigger]);
   const visibleCustomerGraphReadResult = callbackOrgId !== null
@@ -713,6 +746,7 @@ export default function IntegrationsPage({
   const scope = tabScope[activeTab];
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <PageHeader
         title={t("integrationsPage.integrations")}
@@ -990,6 +1024,8 @@ export default function IntegrationsPage({
           </>)}
         </div>
       </div>
+      {leaveViewDialog}
     </div>
+    </UnsavedFormsContext.Provider>
   );
 }

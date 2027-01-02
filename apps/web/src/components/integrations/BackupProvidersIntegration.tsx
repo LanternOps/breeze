@@ -20,6 +20,7 @@ import { useRead } from "../shared/states/useRead";
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import "@/lib/i18n";
 import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import { CHIP_TONE } from "../shared/chipTones";
 
 const emptyForm = { provider: "cove", name: "", baseUrl: "", showInPortal: false, values: {} as Record<string, string> };
@@ -43,6 +44,10 @@ export default function BackupProvidersIntegration() {
   const providerForm = getBackupProviderForm(form.provider);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  useUnsavedForm(
+    adding && (form.provider !== emptyForm.provider || form.name !== "" || form.baseUrl !== "" || form.showInPortal
+      || Object.values(form.values).some((value) => value !== "")),
+  );
 
   const customerSeq = useRef<Record<string, number>>({});
 

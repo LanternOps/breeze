@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import type { MappedThing } from "./useMappingMove";
 
 /**
@@ -39,6 +40,8 @@ export function useMappingDrafts<T>(rows: readonly T[], asThing: (row: T) => Map
   }, [rows, organizations]);
 
   useUnsavedGuard(drafts.size > 0, t("mappingDraft.leave"));
+  // And the page asks before another entry takes the list away.
+  useUnsavedForm(drafts.size > 0);
 
   return { of: (thing: MappedThing) => drafts.get(thing.id), choose, drop };
 }

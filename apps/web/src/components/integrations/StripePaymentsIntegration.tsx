@@ -5,6 +5,7 @@ import { runAction, handleActionError } from "../../lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { useListFocus } from "../shared/list/useListFocus";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 
@@ -62,6 +63,7 @@ export default function StripePaymentsIntegration() {
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<ConnectState>({ status: "disconnected" });
   const [apiKey, setApiKey] = useState("");
+  useUnsavedForm(apiKey !== "");
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
 
   // The form and the connection take each other's place: the button that did it goes with them.

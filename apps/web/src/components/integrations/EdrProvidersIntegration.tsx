@@ -24,6 +24,7 @@ import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState, StateRegion, loadErrorFromThrown, type LoadError } from "../shared/states";
 import "@/lib/i18n";
 import { useMayChange } from "../settings/PermissionFieldset";
+import { useUnsavedForm } from "../settings/unsavedForms";
 import { CHIP_TONE } from "../shared/chipTones";
 
 /**
@@ -99,6 +100,10 @@ export default function EdrProvidersIntegration() {
   }, [load]);
 
   const selected = providers.find((p) => p.key === form.provider) ?? providers[0];
+  useUnsavedForm(
+    canManage && adding && (selected?.key !== providers[0]?.key
+      || [form.name, form.baseUrl, form.detectionInterval, form.inventoryInterval, ...Object.values(form.creds)].some((typed) => typed !== "")),
+  );
   const fields = selected?.credentialFields ?? [];
   const policy = selected?.baseUrlPolicy ?? null;
   const detection = parseInterval(form.detectionInterval);
