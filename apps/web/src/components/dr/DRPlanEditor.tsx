@@ -7,6 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { fetchWithAuth } from '../../stores/auth';
 import { useScrollToError } from '../../lib/scrollToError';
 import { ActionError, runAction } from '../../lib/runAction';
@@ -259,6 +260,16 @@ function createEmptyGroup(): DRGroupForm {
   };
 }
 
+type FormValues = { name: string; description: string; rpo: string; rto: string; status: PlanStatus; groups: DRGroupForm[] };
+
+/** All that can be entered, to compare with what the form was filled with. A group is told by its place: a new one has a new id each time. */
+function enteredValues({ groups, ...fields }: FormValues): string {
+  const place = (localId: string | null) => groups.findIndex((group) => group.localId === localId);
+  return JSON.stringify([fields, groups.map((group) => ({
+    ...group, localId: null, dependsOnGroupKey: group.dependsOnGroupKey && place(group.dependsOnGroupKey),
+  }))]);
+}
+
 export default function DRPlanEditor({
   open,
   planId,
@@ -287,6 +298,7 @@ export default function DRPlanEditor({
   // Which plan the form holds. The form and Save exist only while it is the plan
   // being edited, so one plan's values are never shown or saved under another.
   const [formFor, setFormFor] = useState<string | null>(null);
+  const [opened, setOpened] = useState('');
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -324,8 +336,10 @@ export default function DRPlanEditor({
       setStatus('draft');
       setRpoTargetMinutes('60');
       setRtoTargetMinutes('240');
-      setGroups([createEmptyGroup()]);
+      const first = [createEmptyGroup()];
+      setGroups(first);
       setOriginalGroups([]);
+      setOpened(enteredValues({ name: '', description: '', rpo: '60', rto: '240', status: 'draft', groups: first }));
       setFormFor(NEW_PLAN);
       return;
     }
@@ -334,13 +348,22 @@ export default function DRPlanEditor({
       try {
         const { plan, groups: nextGroups } = await readStoredPlan(planId);
         if (cancelled) return;
-        setName(plan.name ?? '');
-        setDescription(plan.description ?? '');
+        const start: FormValues = {
+          name: plan.name ?? '',
+          description: plan.description ?? '',
+          rpo: plan.rpoTargetMinutes ? `${plan.rpoTargetMinutes}` : '',
+          rto: plan.rtoTargetMinutes ? `${plan.rtoTargetMinutes}` : '',
+          status: (plan.status as PlanStatus) ?? 'draft',
+          groups: nextGroups.length > 0 ? nextGroups : [createEmptyGroup()],
+        };
+        setName(start.name);
+        setDescription(start.description);
         setStoredStatus(plan.status);
-        setStatus((plan.status as PlanStatus) ?? 'draft');
-        setRpoTargetMinutes(plan.rpoTargetMinutes ? `${plan.rpoTargetMinutes}` : '');
-        setRtoTargetMinutes(plan.rtoTargetMinutes ? `${plan.rtoTargetMinutes}` : '');
-        setGroups(nextGroups.length > 0 ? nextGroups : [createEmptyGroup()]);
+        setStatus(start.status);
+        setRpoTargetMinutes(start.rpo);
+        setRtoTargetMinutes(start.rto);
+        setGroups(start.groups);
+        setOpened(enteredValues(start));
         setOriginalGroups(nextGroups);
         setFormFor(planId);
       } catch (err) {
@@ -751,14 +774,18 @@ export default function DRPlanEditor({
 
   // A save goes on after the dialog is gone, and its outcome would then land on
   // whichever plan is opened next.
-  const close = () => {
-    if (!saving) onClose();
-  };
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: formReady
+      && enteredValues({ name, description, rpo: rpoTargetMinutes, rto: rtoTargetMinutes, status, groups }) !== opened,
+    busy: saving,
+    onClose,
+  });
 
   return (
+    <>
     <Dialog
       open={open}
-      onClose={close}
+      onClose={requestClose}
       title={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
       maxWidth="5xl"
       alignTop
@@ -774,7 +801,7 @@ export default function DRPlanEditor({
         </div>
         <button
           type="button"
-          onClick={close}
+          onClick={requestClose}
           disabled={saving}
           aria-label={t('common:actions.close')}
           className="rounded-md p-1 hover:bg-muted disabled:opacity-50"
@@ -947,7 +974,7 @@ export default function DRPlanEditor({
         <div className="flex gap-3">
           <button
             type="button"
-            onClick={close}
+            onClick={requestClose}
             disabled={saving}
             className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
@@ -963,5 +990,7 @@ export default function DRPlanEditor({
         </div>
       </div>
     </Dialog>
+    {discardDialog}
+    </>
   );
 }
