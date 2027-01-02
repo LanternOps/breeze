@@ -14,7 +14,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 export const DEVICE_LIST_EXPORT_MAX_ROWS = 10_000;
 
 /** Columns the server does not write: Disk usage depends on this browser's volume-scope setting. */
-const NOT_EXPORTED: ReadonlySet<string> = new Set(['diskUsage']);
+const NOT_EXPORTED: ReadonlyMap<string, () => string> = new Map([['diskUsage', () => i18n.t('devices:deviceList.diskUsage')]]);
 const COLUMN_IDS: ReadonlySet<string> = new Set(DEVICE_LIST_COLUMN_IDS);
 
 /** The visible columns the export writes, in order (custom-field columns included; the server reads their values). */
@@ -36,7 +36,8 @@ type PlannedColumn = { id: string; label: string; exportProjection?: { projectio
  * What the file holds for the columns the user sees: the standard device
  * columns, then the page's own columns that name a projection value, each under
  * the header the page shows. A page column with neither is `omitted` (by label),
- * so the export can say so instead of dropping it silently. So is one above the
+ * so the export can say so instead of dropping it silently. So is a standard
+ * column the server does not write. So is one above the
  * most page columns the server takes, and one whose projection the query, given
  * by `limits.projections`, does not read: the server would refuse the file.
  */
@@ -49,6 +50,8 @@ export function exportPlan(
   const projectionColumns: ExportProjectionColumn[] = [];
   const omitted: string[] = [];
   for (const id of visible) {
+    const notExported = NOT_EXPORTED.get(id);
+    if (notExported) omitted.push(notExported());
     const col = own.get(id);
     if (!col) continue;
     const read = col.exportProjection && (limits.projections?.has(col.exportProjection.projection) ?? true);

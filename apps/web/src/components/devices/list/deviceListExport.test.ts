@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import '../../../lib/i18n';
 import { exportColumns, exportPlan } from './deviceListExport';
 
 describe('exportColumns', () => {
@@ -8,6 +9,14 @@ describe('exportColumns', () => {
 });
 
 describe('exportPlan', () => {
+  it('names Disk usage, a standard column the file cannot have, in the order of the list', () => {
+    const own = [{ id: 'pageOnly', label: 'Page only' }];
+    expect(exportPlan(['hostname', 'diskUsage', 'status', 'pageOnly'], own)).toEqual({
+      columns: ['hostname', 'status'], projectionColumns: [], omitted: ['Disk Usage', 'Page only'],
+    });
+    expect(exportPlan(['hostname', 'status'], undefined).omitted).toEqual([]);
+  });
+
   const cols = ['a', 'b', 'c'].map((id) => ({ id, label: id.toUpperCase(), exportProjection: { projection: id === 'c' ? 'other' : 'securityStatus', field: id } }));
 
   it('columns above the limit are left out and named', () => {
