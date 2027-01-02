@@ -5,6 +5,8 @@ import { RefreshCw, Sparkles } from 'lucide-react';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { useAuthStore } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
 import { readJsonBody } from '@/lib/readJsonBody';
 import ReadFailed from '../shared/ReadFailed';
@@ -65,7 +67,9 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
   const [approvalStatuses, setApprovalStatuses] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<EditDraft | null>(null);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
   const [votingId, setVotingId] = useState<string | null>(null);
   const [markingDoneId, setMarkingDoneId] = useState<string | null>(null);
   const [memory, setMemory] = useState<{ proven: TrackRecordLite[]; similar: TrackRecordLite[] }>({ proven: [], similar: [] });
@@ -99,7 +103,7 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
       if (!includeList) return;
       const params = new URLSearchParams({ sourceType, sourceId, limit: '5' });
       const response = await fetchWithAuth(`/remediation-suggestions?${params.toString()}`);
-      if (!response.ok) throw new Error(t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
+      throwIfNotOk(response);
       const json = await readJsonBody<{ data?: RemediationSuggestion[] }>(response);
       if (read !== listRead.current) return;
       setSuggestions(Array.isArray(json.data) ? json.data : []);
@@ -107,7 +111,7 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
       setError(undefined);
     } catch (err) {
       if (read !== listRead.current) return;
-      setError(err instanceof Error ? err.message : t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
+      setError(err);
     } finally {
       const [mem, researchLoaded] = await Promise.all([loadMemory, loadResearch]);
       setMemory({

@@ -87,14 +87,14 @@ export default function PatchAdvisoriesAdmin() {
         throw { kind: 'forbidden', message: '', retryable: false };
       }
       const failure = loadErrorFromThrown(err);
-      throw failure && { ...failure, message: t('patchAdvisories.loadFailed') };
+      throw failure && { ...failure, message: undefined };
     } finally {
       if (afterChange && !wasReplaced(signal)) {
         rowsAreOld.current = false;
         setBusy(false);
       }
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     mounted.current = true;

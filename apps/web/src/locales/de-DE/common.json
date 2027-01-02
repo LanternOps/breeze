@@ -1028,6 +1028,7 @@
       "pinSaveFailed": "Die angehefteten Seiten konnten nicht gespeichert werden",
       "containsCurrentPage": "Enthält die aktuelle Seite",
       "pinHint": "Zeigen Sie unten auf eine Seite, um sie anzuheften.",
+      "apiUnavailable": "API nicht erreichbar",
       "approvalsUnknown": "Genehmigungen konnten nicht geprüft werden",
       "alertsUnknown": "Warnungen konnten nicht geprüft werden",
       "ticketsUnknown": "Tickets konnten nicht geprüft werden"
@@ -3847,7 +3848,8 @@
     "forbidden": "Sie sind nicht berechtigt, diese Daten anzuzeigen.",
     "tooManyRequests": "Zu viele Anfragen – bitte warten Sie einen Moment und versuchen Sie es erneut.",
     "server": "Serverfehler – bitte versuchen Sie es später erneut.",
-    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten."
+    "invalidResponse": "Vom Server wurde eine ungültige Antwort erhalten.",
+    "timeout": "Innerhalb der Zeitgrenze kam keine Antwort. Versuchen Sie es erneut."
   },
   "aiToolNames": {
     "operator_plan": "KI-Aufgabenplan",

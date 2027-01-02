@@ -2,6 +2,8 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { UserLink } from '../remote/UserLink';
 import { EmptyState } from '../shared/EmptyState';
@@ -90,9 +92,9 @@ type Status =
   | { kind: 'loading' }
   | { kind: 'unauthenticated' }
   | { kind: 'disabled' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; cause: unknown }
   /** `error`: the list could not be read again; `apps` is what was read before. */
-  | { kind: 'ready'; apps: ConnectedApp[]; error?: string };
+  | { kind: 'ready'; apps: ConnectedApp[]; error?: unknown };
 
 const NONE: ConnectedApp[] = [];
 const COLUMNS = ['app', 'people', 'registered', 'used'];
@@ -121,8 +123,8 @@ export default function ConnectedAppsList() {
   const readRef = useRef(0);
   const load = useCallback(async () => {
     const read = ++readRef.current;
-    const fail = (message: string) =>
-      setStatus((current) => (current.kind === 'ready' ? { ...current, error: message } : { kind: 'error', message }));
+    const fail = (cause: unknown) =>
+      setStatus((current) => (current.kind === 'ready' ? { ...current, error: cause } : { kind: 'error', cause }));
     // The list stays on screen while it is read again after a revoke.
     setStatus((current) => (current.kind === 'ready' ? current : { kind: 'loading' }));
     try {
@@ -141,14 +143,14 @@ export default function ConnectedAppsList() {
       }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        fail(body?.message ?? t('connectedAppsList.requestFailed', { status: res.status }));
+        fail(body?.message ?? new HttpError(res.status, res.statusText));
         return;
       }
       const body = await readJsonBody<{ clients: ConnectedApp[] }>(res);
       if (read !== readRef.current) return;
       setStatus({ kind: 'ready', apps: body.clients ?? [] });
     } catch (err) {
-      if (read === readRef.current) fail(err instanceof Error ? err.message : t('connectedAppsList.networkError'));
+      if (read === readRef.current) fail(err);
     }
   }, []);
 
@@ -234,11 +236,11 @@ export default function ConnectedAppsList() {
   // The card with the server address, above this list, says that the server has no OAuth.
   if (status.kind === 'disabled') return null;
 
-  const failure = (message: string) => <ErrorState message={message} onRetry={() => void load()} testId="connected-apps-error" retryTestId="connected-apps-retry" />;
+  const failure = (cause: unknown) => <ErrorState message={friendlyFetchError(cause)} onRetry={() => void load()} testId="connected-apps-error" retryTestId="connected-apps-retry" />;
 
-  if (status.kind === 'error') return failure(status.message);
+  if (status.kind === 'error') return failure(status.cause);
 
-  if (status.apps.length === 0 && status.error) return failure(status.error);
+  if (status.apps.length === 0 && status.error !== undefined) return failure(status.error);
 
   const namesPeople = status.apps.some((app) => peopleOf(app) !== null);
   const columns: ListColumn<ConnectedApp>[] = [
@@ -307,7 +309,7 @@ export default function ConnectedAppsList() {
 
   return (
     <>
-    {status.error && <div className="mb-4">{failure(status.error)}</div>}
+    {status.error !== undefined && <div className="mb-4">{failure(status.error)}</div>}
     <ObjectList<ConnectedApp, never>
       listId="settings.connected-apps"
       label={t('connectedAppsList.listLabel')}

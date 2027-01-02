@@ -1028,6 +1028,7 @@
       "pinSaveFailed": "Could not save your pinned pages",
       "containsCurrentPage": "Contains the current page",
       "pinHint": "Point to a page below to pin it.",
+      "apiUnavailable": "API unavailable",
       "approvalsUnknown": "Could not check for approvals",
       "alertsUnknown": "Could not check for alerts",
       "ticketsUnknown": "Could not check for tickets"
@@ -3847,7 +3848,8 @@
     "forbidden": "You do not have permission to view this data.",
     "tooManyRequests": "Too many requests — please wait a moment and retry.",
     "server": "Server error — please try again later.",
-    "invalidResponse": "Received an invalid response from the server."
+    "invalidResponse": "Received an invalid response from the server.",
+    "timeout": "No answer came within the time limit. Try again."
   },
   "aiToolNames": {
     "operator_plan": "AI Task Plan",

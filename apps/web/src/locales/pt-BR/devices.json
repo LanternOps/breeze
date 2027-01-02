@@ -2510,6 +2510,7 @@
     "installPatchUserScopeTitle": "{{name}} está instalado no perfil do usuário conectado. Apps por usuário ainda não podem ser corrigidos a partir do contexto do sistema.",
     "installPatchTitle": "Instalar {{name}}",
     "loading": "Carregando o status dos patches...",
+    "loadFailed": "Não foi possível carregar o status dos patches.",
     "notDownloadedTitle": "Ainda não foi baixado — a instalação demorará mais",
     "notices": {
       "installCommandEnded": "O comando de instalação terminou ({{status}}) antes que o dispositivo informasse um resultado. Verifique o histórico de comandos do dispositivo para mais detalhes.",

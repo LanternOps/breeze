@@ -1,11 +1,12 @@
 import { useState, useMemo, useEffect } from "react";
 import { X, Search, FileCode, Loader2 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, friendlyFetchError } from "@/lib/utils";
 import { Dialog } from "@/components/shared/Dialog";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
 import { fetchAllScripts } from '@/lib/scriptsFetch';
+import { HttpError } from '@/lib/httpError';
 export type ScriptLanguage = "powershell" | "bash" | "python" | "cmd";
 export type OSType = "windows" | "macos" | "linux";
 export type SelectedScript = {
@@ -60,7 +61,9 @@ export default function RemediationScriptPicker({
   const [loading, setLoading] = useState(true);
   // How many were read, when there are more than the walk goes through.
   const [readOnlyFirst, setReadOnlyFirst] = useState<number | null>(null);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, i18n.t("policies:configurationPolicies.featureTabs.remediationScriptPicker.failedToFetchScripts"));
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   useEffect(() => {
@@ -93,15 +96,7 @@ export default function RemediationScriptPicker({
       setScripts(transformedScripts);
     } catch (err) {
       // fetchAllScripts throws the failed Response, not an Error.
-      if (err instanceof Response) {
-        setError(
-          i18n.t(
-            "policies:configurationPolicies.featureTabs.remediationScriptPicker.failedToFetchScripts",
-          ),
-        );
-        return;
-      }
-      setError(err instanceof Error ? err.message : i18n.t("policies:configurationPolicies.featureTabs.remediationScriptPicker.failedToFetchScripts"));
+      setError(err instanceof Response ? new HttpError(err.status, err.statusText) : err);
     } finally {
       setLoading(false);
     }

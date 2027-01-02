@@ -52,6 +52,8 @@ import OrgAuditRetentionSettings from './OrgAuditRetentionSettings';
 import OrgRemoteAccessSettings from './OrgRemoteAccessSettings';
 import { useOrgStore } from '../../stores/orgStore';
 import { fetchWithAuth, waitForPendingRefresh } from '../../stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { statusLabelKeys } from '@/lib/orgStatus';
 import { useJwtClaims } from '@/lib/authScope';
@@ -329,7 +331,9 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // than guessing at a source in that case.
   const [aiApprovalTimeout, setAiApprovalTimeout] = useState<ResolvedAiApprovalTimeout | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('orgSettingsPage.errors.fetchDetails'));
   // The organization whose settings were refused.
   const [deniedOrgId, setDeniedOrgId] = useState<string | null>(null);
   const [copiedOrgId, setCopiedOrgId] = useState(false);
@@ -466,7 +470,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           if (shownOrgId.current === effectiveOrgId) setDeniedOrgId(effectiveOrgId);
           return;
         }
-        throw new Error(stableT('orgSettingsPage.errors.fetchDetails'));
+        throw new HttpError(response.status, response.statusText);
       }
       const data = (await response.json()) as OrgDetails;
       setOrgDetails(data);
@@ -537,7 +541,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           setPinnableVersions(null);
         });
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('orgSettingsPage.errors.generic'));
+      setError(err);
     } finally {
       // Refused, timed out or unreadable: whatever ended the read, it was not read.
       setPartnerSettingsRead(known => known ?? false);

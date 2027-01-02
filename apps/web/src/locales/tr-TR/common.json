@@ -1028,6 +1028,7 @@
       "pinSaveFailed": "Sabitlenen sayfalar kaydedilemedi",
       "containsCurrentPage": "Geçerli sayfayı içerir",
       "pinHint": "Sabitlemek için aşağıdaki bir sayfanın üzerine gelin.",
+      "apiUnavailable": "API kullanılamıyor",
       "approvalsUnknown": "Onaylar kontrol edilemedi",
       "alertsUnknown": "Uyarılar kontrol edilemedi",
       "ticketsUnknown": "Biletler kontrol edilemedi"
@@ -3847,7 +3848,8 @@
     "forbidden": "Bu verileri görüntüleme izniniz yok.",
     "tooManyRequests": "Çok fazla istek — lütfen biraz bekleyip tekrar deneyin.",
     "server": "Sunucu hatası — lütfen daha sonra tekrar deneyin.",
-    "invalidResponse": "Sunucudan geçersiz bir yanıt alındı."
+    "invalidResponse": "Sunucudan geçersiz bir yanıt alındı.",
+    "timeout": "Süre sınırı içinde yanıt gelmedi. Tekrar deneyin."
   },
   "aiToolNames": {
     "operator_plan": "Yapay Zekâ Görev Planı",

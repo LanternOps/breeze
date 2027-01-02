@@ -28,6 +28,7 @@ import MonitoringPolicyPanel from './MonitoringPolicyPanel';
 import RecentChangesPanel from './RecentChangesPanel';
 import { randomUuid } from '@/lib/randomUuid';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { friendlyFetchError } from '@/lib/utils';
 
 const sameBoxes = (a: LayoutBox[], b: LayoutBox[]) => a.length === b.length && a.every((box, index) => {
   const other = b[index]!;
@@ -58,7 +59,8 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const [navigation, setNavigation] = useHashState<TopologyNavigation>({ siteId, view: 'overview', search: '' }, (hash) => {
     const value = parseTopologyHash(hash); return value && (!value.siteId || value.siteId === siteId) ? value : undefined;
   });
-  const [searchFocus, setSearchFocus] = useState<string>(), [searchNodes, setSearchNodes] = useState<GraphNode[]>([]), [searchError, setSearchError] = useState<string>();
+  const [searchFocus, setSearchFocus] = useState<string>(), [searchNodes, setSearchNodes] = useState<GraphNode[]>([]), [searchFailure, setSearchFailure] = useState<unknown>();
+  const searchError = searchFailure === undefined ? undefined : friendlyFetchError(searchFailure, t('loadFailed'));
   const [showAllNetworks, setShowAllNetworks] = useState(false);
   const [fullSite, setFullSite] = useState(false), [list, setList] = useState(false), [diagnostic, setDiagnostic] = useState<TopologySelection>(), [configuration, setConfiguration] = useState(false);
   const view = navigation.view === 'physical' && !settings.capabilities.physical.available ? 'overview' : navigation.view;
@@ -124,12 +126,12 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const nodes = useMemo(() => render?.nodes ?? [], [measurementKey, graph?.view]);
   useEffect(() => {
     if (!navigation.search.trim()) { setSearchNodes([]); return; }
-    const abort = new AbortController(); setSearchError(undefined);
+    const abort = new AbortController(); setSearchFailure(undefined);
     const timer = setTimeout(() => {
       const query = new URLSearchParams({ q: navigation.search, limit: '200' });
       void topologyRead(`/topology/sites/${siteId}/nodes?${query}`, topologyNodeListSchema, abort.signal).then((result) => {
         if (!abort.signal.aborted) setSearchNodes(result.nodes);
-      }).catch((cause) => { if (!abort.signal.aborted) { setSearchNodes([]); setSearchError(cause instanceof Error ? cause.message : t('loadFailed')); } });
+      }).catch((cause) => { if (!abort.signal.aborted) { setSearchNodes([]); setSearchFailure(cause); } });
     }, 200);
     return () => { abort.abort(); clearTimeout(timer); };
   }, [navigation.search, siteId]);

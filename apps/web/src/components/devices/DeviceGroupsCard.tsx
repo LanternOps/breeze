@@ -7,6 +7,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { DeviceGroupStanding, DeviceGroupStandings } from '@breeze/shared';
 import '@/lib/i18n';
+import { withRequestLimit } from '@/hooks/requestLimit';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { EmptyState } from '../shared/EmptyState';
@@ -75,15 +76,14 @@ function useDeviceGroupStandings(deviceId: string): { load: Load; reload: () => 
     void (async () => {
       let next: Load;
       try {
-        const res = await fetchWithAuth(`/devices/${deviceId}/groups`, { signal: controller.signal });
-        if (res.status === 403) {
-          next = { kind: 'forbidden' };
-        } else {
+        next = await withRequestLimit(controller.signal, async (signal): Promise<Load> => {
+          const res = await fetchWithAuth(`/devices/${deviceId}/groups`, { signal });
+          if (res.status === 403) return { kind: 'forbidden' };
           const body: unknown = res.ok ? await res.json() : null;
-          next = isStandings(body)
+          return isStandings(body)
             ? { kind: 'ready', groups: inOrder(body.data), siteLimited: body.siteLimited === true }
             : { kind: 'error' };
-        }
+        });
       } catch {
         next = { kind: 'error' };
       }

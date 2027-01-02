@@ -194,7 +194,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const [stats, setStats] = useState<{ open: number; unassigned: number; mine: number; breached: number; atRisk?: number } | null>(null);
   const [loading, setLoading] = useState(true);
   // `title`: what could not be read; under a refused site, that it is the site.
-  const [error, setError] = useState<LoadError & { title: string }>();
+  const [error, setError] = useState<LoadError & { titleKey: 'ticketsPage.loadFailed' | 'common:shared.siteScope.forbidden' | 'common:shared.siteScope.notFound' }>();
   // A site in the hash holds every read until it resolves under its own
   // organization; an unreadable site holds them until the user removes it.
   // The page's own hash naming a site the hook has not taken up yet (Back to a
@@ -345,7 +345,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         setTickets([]);
         setTotal(null);
         setLoadedQuery(null);
-        setError(ticketsRead === 'refused' ? { kind: 'forbidden', retryable: false, title: stableT('ticketsPage.loadFailed') } : undefined);
+        setError(ticketsRead === 'refused' ? { kind: 'forbidden', retryable: false, titleKey: 'ticketsPage.loadFailed' } : undefined);
         setLoading(ticketsRead === 'wait');
         return;
       }
@@ -384,8 +384,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       const ofSite = refused && new URLSearchParams(ticketQuery).has('siteId');
       setError({
         ...failure,
-        title: stableT(!ofSite ? 'ticketsPage.loadFailed'
-          : failure.kind === 'forbidden' ? 'common:shared.siteScope.forbidden' : 'common:shared.siteScope.notFound'),
+        titleKey: !ofSite ? 'ticketsPage.loadFailed'
+          : failure.kind === 'forbidden' ? 'common:shared.siteScope.forbidden' : 'common:shared.siteScope.notFound',
       });
     } finally {
       if (seq === fetchSeq.current) {
@@ -1104,8 +1104,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     return count > 0 ? ` ${t('ticketsPage.someNotOnPage', { count })}` : '';
   };
   const listError = (testId: string) => error && (error.kind === 'forbidden' && siteFilter
-    ? <AccessDenied message={error.title} testId={testId} />
-    : <LoadErrorState error={error} title={error.title} onRetry={() => void fetchTickets()} testId={testId} />);
+    ? <AccessDenied message={t(/* i18n-dynamic */ error.titleKey)} testId={testId} />
+    : <LoadErrorState error={error} title={t(/* i18n-dynamic */ error.titleKey)} onRetry={() => void fetchTickets()} testId={testId} />);
   const pager = (
     <ListPager
       page={page}

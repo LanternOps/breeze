@@ -1028,6 +1028,7 @@
       "pinSaveFailed": "Não foi possível salvar as páginas fixadas",
       "containsCurrentPage": "Contém a página atual",
       "pinHint": "Aponte para uma página abaixo para fixá-la.",
+      "apiUnavailable": "API indisponível",
       "approvalsUnknown": "Não foi possível verificar as aprovações",
       "alertsUnknown": "Não foi possível verificar os alertas",
       "ticketsUnknown": "Não foi possível verificar os chamados"
@@ -3847,7 +3848,8 @@
     "forbidden": "Você não tem permissão para visualizar estes dados.",
     "tooManyRequests": "Muitas solicitações — aguarde um momento e tente novamente.",
     "server": "Erro do servidor — tente novamente mais tarde.",
-    "invalidResponse": "Foi recebida uma resposta inválida do servidor."
+    "invalidResponse": "Foi recebida uma resposta inválida do servidor.",
+    "timeout": "Nenhuma resposta chegou dentro do tempo limite. Tente novamente."
   },
   "aiToolNames": {
     "operator_plan": "Plano de tarefa de IA",

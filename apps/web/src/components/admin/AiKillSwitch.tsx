@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Power, PowerOff, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '@/stores/auth';
+import { HttpError } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { runAction } from '@/lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { CHIP_TONE } from '../shared/chipTones';
@@ -53,7 +55,9 @@ export default function AiKillSwitch() {
   const [row, setRow] = useState<AiKillStateRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [requiresPlatformAdmin, setRequiresPlatformAdmin] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('admin.aiKillSwitch.errors.load'));
   /** The open question, with the switch as it was when it was asked: a later read does not turn it round. */
   const [asked, setAsked] = useState<{ killed: boolean } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -76,14 +80,14 @@ export default function AiKillSwitch() {
           setRow(null);
           return;
         }
-        throw new Error(stableT('admin.aiKillSwitch.errors.load'));
+        throw new HttpError(response.status, response.statusText);
       }
       const body = await response.json();
       if (!isLatest()) return;
       setRequiresPlatformAdmin(false);
       setRow(body.data as AiKillStateRow);
     } catch (err) {
-      if (isLatest()) setError(err instanceof Error ? err.message : stableT('admin.aiKillSwitch.errors.generic'));
+      if (isLatest()) setError(err);
     } finally {
       if (isLatest()) setLoading(false);
     }

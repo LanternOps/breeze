@@ -2510,6 +2510,7 @@
     "installPatchUserScopeTitle": "{{name}}, oturum açmış kullanıcının profilinde yüklü. Kullanıcı başına uygulamalar henüz sistem bağlamından yamalanamaz.",
     "installPatchTitle": "{{name}} yükleyin",
     "loading": "Yama durumu yükleniyor...",
+    "loadFailed": "Yama durumu yüklenemedi.",
     "notDownloadedTitle": "Henüz indirilmedi; yükleme işlemi daha uzun sürecektir",
     "notices": {
       "installCommandEnded": "Yükleme komutu, cihaz bir sonuç bildirmeden önce sona erdi ({{status}}). Ayrıntılar için cihazın komut geçmişine bakın.",

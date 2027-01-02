@@ -1028,6 +1028,7 @@
       "pinSaveFailed": "Impossible d’enregistrer vos pages épinglées",
       "containsCurrentPage": "Contient la page actuelle",
       "pinHint": "Pointez sur une page ci-dessous pour l’épingler.",
+      "apiUnavailable": "API non disponible",
       "approvalsUnknown": "Impossible de vérifier les approbations",
       "alertsUnknown": "Impossible de vérifier les alertes",
       "ticketsUnknown": "Impossible de vérifier les tickets"
@@ -3847,7 +3848,8 @@
     "forbidden": "Vous n’avez pas l’autorisation de consulter ces données.",
     "tooManyRequests": "Trop de requêtes — patientez un instant et réessayez.",
     "server": "Erreur du serveur — veuillez réessayer plus tard.",
-    "invalidResponse": "Le serveur a envoyé une réponse non valide."
+    "invalidResponse": "Le serveur a envoyé une réponse non valide.",
+    "timeout": "Aucune réponse n’est arrivée dans le délai imparti. Réessayez."
   },
   "aiToolNames": {
     "operator_plan": "Plan de tâche IA",

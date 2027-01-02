@@ -29,7 +29,7 @@ import type { OSType } from './deviceTypes';
 import PatchInstallHistory from '../patches/PatchInstallHistory';
 import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
 import BrokenInstallBanner from './BrokenInstallBanner';
-import { widthPercentClass } from '@/lib/utils';
+import { widthPercentClass, friendlyFetchError } from '@/lib/utils';
 import { isDateOnly, parseDateOnly } from '@/lib/dateOnly';
 import { formatDate as formatDateCentral, formatDateTime as formatDateTimeCentral } from '@/lib/dateTimeFormat';
 import { runAction, ActionError } from '@/lib/runAction';
@@ -52,6 +52,7 @@ import {
 } from './patchInstallPolling';
 import { STICKY_TABLE_HEAD } from '@/components/shared/stickyTableHead';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
+import { throwIfNotOk } from '@/lib/httpError';
 
 type PatchItem = {
   id?: string;
@@ -975,7 +976,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
   const [recentLinuxInstalls, setRecentLinuxInstalls] = useState<PatchItem[]>([]);
   const [hideExcluded, setHideExcluded] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('devicePatchStatusTab.loadFailed'));
   const [siteTimezone, setSiteTimezone] = useState<string | undefined>(timezone);
   const [controlAction, setControlAction] = useState<
     'install-native' | 'scan-native' | 'scan-third-party' | 'install-third-party' | null
@@ -1030,7 +1033,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
     try {
       const url = skipApprovalView ? `/devices/${deviceId}/patches?approvalView=0` : `/devices/${deviceId}/patches`;
       const response = await fetchWithAuth(url);
-      if (!response.ok) throw new Error('Failed to fetch patch status');
+      throwIfNotOk(response);
       const json = await response.json();
       const data = json?.data ?? json;
       if (skipApprovalView) {
@@ -1044,7 +1047,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType, offli
       return data as PatchPayload;
     } catch (err) {
       if (!silent) {
-        setError(err instanceof Error ? err.message : 'Failed to fetch patch status');
+        setError(err);
       }
       return null;
     } finally {

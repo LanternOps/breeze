@@ -8,6 +8,8 @@ import PsaTicketList from './PsaTicketList';
 import PsaCompanyImport from './PsaCompanyImport';
 import PsaAlertTicketingCard from './PsaAlertTicketingCard';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useDialogReturnFocus } from '@/hooks/useDialogReturnFocus';
 import { useOrgStore } from '../../stores/orgStore';
@@ -214,7 +216,9 @@ function PsaConnections({ embedded = false }: PsaConnectionsPageProps) {
   // Goes up after an action: the tickets and the alert ticketing cards are read again.
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('longTail.psa.PsaConnectionsPage.errors.fetchConnections'));
   // The server refused the list: reading it again would be refused again.
   const [denied, setDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -275,16 +279,14 @@ function PsaConnections({ embedded = false }: PsaConnectionsPageProps) {
         if (request === listRequestRef.current) setDenied(true);
         return;
       }
-      if (!response.ok) {
-        throw new Error(stableT('longTail.psa.PsaConnectionsPage.errors.fetchConnections'));
-      }
+      throwIfNotOk(response);
       const data = await response.json();
       if (request !== listRequestRef.current) return;
       setConnections(data.data ?? []);
       setConnectionTotal(isCount(data.pagination?.total) ? data.pagination.total : undefined);
     } catch (err) {
       if (request !== listRequestRef.current) return;
-      setError(err instanceof Error ? err.message : stableT('longTail.psa.PsaConnectionsPage.errors.generic'));
+      setError(err);
     } finally {
       if (request === listRequestRef.current) setLoading(false);
     }

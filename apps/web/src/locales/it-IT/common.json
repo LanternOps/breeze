@@ -1028,6 +1028,7 @@
       "pinSaveFailed": "Impossibile salvare le pagine fissate",
       "containsCurrentPage": "Contiene la pagina corrente",
       "pinHint": "Punta una pagina qui sotto per fissarla.",
+      "apiUnavailable": "API non disponibile",
       "approvalsUnknown": "Impossibile verificare le approvazioni",
       "alertsUnknown": "Impossibile verificare gli avvisi",
       "ticketsUnknown": "Impossibile verificare i ticket"
@@ -3847,7 +3848,8 @@
     "forbidden": "Non hai il permesso per visualizzare questi dati.",
     "tooManyRequests": "Troppe richieste: attendi un momento e riprova.",
     "server": "Errore del server: riprova più tardi.",
-    "invalidResponse": "Ricevuta una risposta non valida dal server."
+    "invalidResponse": "Ricevuta una risposta non valida dal server.",
+    "timeout": "Nessuna risposta è arrivata entro il tempo limite. Riprova."
   },
   "aiToolNames": {
     "operator_plan": "Piano di attività IA",

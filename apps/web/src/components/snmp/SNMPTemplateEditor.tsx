@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Loader2, PlusCircle, Trash2, CheckCircle2, Layers, Search, Copy, AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '@/lib/httpError';
+import { friendlyFetchError } from '@/lib/utils';
 import { asList } from '@/lib/asList';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
@@ -172,7 +174,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [failure, setError] = useState<unknown>();
+  const error = failure === undefined ? undefined : friendlyFetchError(failure, t('longTail.snmp.SNMPTemplateEditor.errors.fetchTemplates'));
   const [templateId, setTemplateId] = useState<string>('');
   const [templates, setTemplates] = useState<Template[]>([]);
 
@@ -185,7 +189,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   const [oidSearchResults, setOidSearchResults] = useState<OidLookupResult[]>([]);
   const [oidSearchTotal, setOidSearchTotal] = useState(0);
   const [oidSearchLoading, setOidSearchLoading] = useState(false);
-  const [oidSearchError, setOidSearchError] = useState<string>();
+  // The error itself: its sentence is made when it is drawn, in the language of that moment.
+  const [oidSearchFailure, setOidSearchError] = useState<unknown>();
+  const oidSearchError = oidSearchFailure === undefined ? undefined : friendlyFetchError(oidSearchFailure, t('longTail.snmp.SNMPTemplateEditor.errors.loadOidBrowser'));
   const [validating, setValidating] = useState(false);
   const [oidValidationResults, setOidValidationResults] = useState<OidValidationResult[]>([]);
 
@@ -260,9 +266,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
 
       const response = await fetchWithAuth('/snmp/templates');
 
-      if (!response.ok) {
-        throw new Error(stableT('longTail.snmp.SNMPTemplateEditor.errors.fetchTemplates'));
-      }
+      throwIfNotOk(response);
 
       const payload = await response.json();
       if (seq !== readSeq.current) return;
@@ -295,7 +299,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
     } catch (err) {
       if (seq !== readSeq.current) return;
       setReadFailed(true);
-      setError(err instanceof Error ? err.message : stableT('longTail.snmp.SNMPTemplateEditor.errors.loadTemplates'));
+      setError(err);
     } finally {
       if (seq === readSeq.current) {
         readEnded.current = true;
@@ -349,9 +353,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       params.set('limit', String(OID_PAGE));
 
       const response = await fetchWithAuth(`/snmp/oids/browse?${params.toString()}`);
-      if (!response.ok) {
-        throw new Error(stableT('longTail.snmp.SNMPTemplateEditor.errors.loadOidBrowser'));
-      }
+      throwIfNotOk(response);
 
       const payload = await response.json();
       if (seq !== oidSeq.current) return;
@@ -361,7 +363,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
     } catch (err) {
       if (seq !== oidSeq.current) return;
       setOidSearchResults([]);
-      setOidSearchError(err instanceof Error ? err.message : stableT('longTail.snmp.SNMPTemplateEditor.errors.loadOidBrowser'));
+      setOidSearchError(err);
     } finally {
       if (seq === oidSeq.current) setOidSearchLoading(false);
     }

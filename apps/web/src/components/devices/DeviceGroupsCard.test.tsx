@@ -214,3 +214,20 @@ describe('DeviceGroupsCard states', () => {
     expect(screen.getByTestId('device-group-row-g-second')).toBeInTheDocument();
   });
 });
+
+it('ends as a failure when the read never answers, and reads again on Retry', async () => {
+  vi.useFakeTimers();
+  try {
+    fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+    }));
+    show();
+    await act(() => vi.advanceTimersByTimeAsync(29_000));
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
+    expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});

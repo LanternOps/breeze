@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { i18n } from '@/lib/i18n';
 import ToastContainer, { showToast, _resetToastQueueForTests } from './Toast';
 import { Dialog } from './Dialog';
 import { Drawer } from './Drawer';
@@ -606,4 +607,15 @@ describe('ToastContainer live regions', () => {
     const warning = screen.getAllByTestId('toast-action').find((button) => button.closest('[role="status"]'))!;
     expect(warning).toHaveClass('text-primary');
   });
+});
+
+it('makes the message again in the language that arrives later', async () => {
+  _resetToastQueueForTests();
+  render(<ToastContainer />);
+  act(() => showToast({ type: 'error', message: 'No answer came within the time limit. Try again.', messageNow: () => i18n.t('common:loadErrors.timeout') }));
+  expect(screen.getByTestId('toast')).toHaveTextContent('No answer came within the time limit. Try again.');
+  i18n.addResourceBundle('de-DE', 'common', { loadErrors: { timeout: 'Keine Antwort' } });
+  await act(async () => { await i18n.changeLanguage('de-DE'); });
+  expect(screen.getByTestId('toast')).toHaveTextContent('Keine Antwort');
+  await act(async () => { await i18n.changeLanguage('en'); });
 });
