@@ -1,9 +1,12 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, configure, fireEvent, render } from '@testing-library/react';
 import { vi, type Mock } from 'vitest';
 import type { ComponentProps } from 'react';
 import type DesktopViewerType from '../components/DesktopViewer';
 import type { ConnectionInput } from '../connectionInput';
 import type { RemoteDesktopHost } from '../host';
+
+// The state is also in a hidden region for screen readers; `getByText` means what is seen.
+configure({ defaultIgnore: 'script, style, [data-testid="viewer-state"]' });
 
 type WebRTCCallbacks = Parameters<typeof import('../transports/webrtc').connectWebRTC>[1];
 
@@ -147,3 +150,29 @@ export const release = (el: Element, key: string) => fireEvent.keyUp(el, { key, 
 
 /** The input events that reached the remote. */
 export const inputTypes = (peer: FakePeer) => peer.input.sent.map((m) => m.type);
+
+/**
+ * Keys as a person types them: to whatever has the focus at that moment, and
+ * with what a browser does with a key that nobody took (Tab goes on, Enter and
+ * Space press a button). Enough for "does a key for the remote press something here".
+ */
+export async function typeKeys(...keys: string[]) {
+  for (const key of keys) {
+    await act(async () => {
+      const target = document.activeElement ?? document.body;
+      const isOurs = fireEvent.keyDown(target, { key, code: { ' ': 'Space' }[key] ?? (key.length === 1 ? `Key${key.toUpperCase()}` : key) });
+      if (isOurs && key === 'Tab') {
+        const stops = [...document.querySelectorAll<HTMLElement>('button, select, input, textarea, [tabindex="0"]')]
+          .filter((el) => !(el as HTMLButtonElement).disabled && !el.classList.contains('hidden'));
+        // From a place that is no stop itself, the next one in the document.
+        const next = stops.find((el) => target !== document.body && target !== el
+          && (target.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) ?? stops[0];
+        next?.focus();
+      }
+      if (isOurs && (key === 'Enter' || key === ' ') && target instanceof HTMLButtonElement) fireEvent.click(target);
+      fireEvent.keyUp(document.activeElement ?? document.body, { key });
+    });
+  }
+}
+/** A name, Tab, a password, Enter, and the other keys that press or close something. */
+export const SIGN_IN_KEYS = ['m', 'a', 'x', 'Tab', 's', 'e', 'c', 'Enter', 'Tab', ' ', 'Tab', 'Enter', 'Escape'];

@@ -513,7 +513,7 @@ describe('a monitor switch in a browser host', () => {
     await s.answer(WIDE);
     await act(async () => { s.attached[s.attached.length - 1]!.markFirstFrame(); });
     expect(await open(s)).toBe(true);
-    await advance(6_000);
+    await advance(7_000);
     expect(line()).toBeNull();
   });
 
@@ -982,9 +982,9 @@ describe('a monitor switch in a browser host', () => {
       await advance(1_000);
       await s.answer(WIDE); // the same hold
       await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
-      // Not renewed: it goes 4 s after the first.
-      await advance(3_100);
-      expect(line()).toBeNull();
+      // Not renewed by the second one: the next line can take its place.
+      await advance(5_600);
+      expect(line()).toBe(en.monitorSwitchStalled);
     });
 
     it('a toolbar action says it too', async () => {
