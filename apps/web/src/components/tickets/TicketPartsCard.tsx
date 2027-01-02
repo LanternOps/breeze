@@ -11,6 +11,7 @@ import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import { CHIP_TONE } from '../shared/chipTones';
+import { useReadOnReturn } from './useReadOnReturn';
 import ReadFailed from '../shared/ReadFailed';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
@@ -109,15 +110,16 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   // The picker searches the whole catalog, so a pick need not be in `catalog`.
   const [pickedItem, setPickedItem] = useState<CatalogItem | null>(null);
 
-  const refresh = useCallback(async () => {
+  /** `quiet`: nobody asked for the read, so a failure changes nothing and a later read goes before it. */
+  const refresh = useCallback(async (quiet = false) => {
     // A mutation started on an earlier ticket asks for that ticket's list.
     if (orgScope || ticketId !== latestTicketId.current) return;
-    const seq = ++loadSeq.current;
+    const seq = quiet ? loadSeq.current : ++loadSeq.current;
     const res = await fetchWithAuth(`/tickets/${ticketId}/parts`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (seq !== loadSeq.current || ticketId !== latestTicketId.current) return;
-    if (!Array.isArray(res?.data)) { setLoadFailed(true); return; }
+    if (!Array.isArray(res?.data)) { if (!quiet) setLoadFailed(true); return; }
     setParts(res.data as PartRow[]);
     setPartsLoaded(true);
     setLoadFailed(false);
@@ -126,6 +128,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  useReadOnReturn(() => refresh(true));
 
   // The items the picker offers before a search. The link is optional, so a
   // failed read is said in the form and leaves parts free-text.

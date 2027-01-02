@@ -19,7 +19,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { usePermissions } from '../../lib/permissions';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
+import { useReadOnReturn } from './useReadOnReturn';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -395,14 +395,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Join live: the same background reload every mutation uses (the composer
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
-  // Somebody else may have changed the ticket while this window was away. The
-  // browser can say "back" twice (visible, then focused): that is one read.
-  const returnReadRef = useRef(false);
-  useOnWindowReturn(() => {
-    if (!hasTicketRef.current || returnReadRef.current) return;
-    returnReadRef.current = true;
-    void reloadLiveFeed().finally(() => { returnReadRef.current = false; });
-  });
+  // The cards beside it (time, parts, checklist, related tickets) do the same for themselves.
+  useReadOnReturn(async () => { if (hasTicketRef.current) await reloadLiveFeed(); });
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
   useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
   useEffect(() => {

@@ -26,6 +26,7 @@ import { sourceBadgeLabelKey } from '../time/timeEntrySource';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import TicketQuickTimeEntry from './TicketQuickTimeEntry';
+import { useReadOnReturn } from './useReadOnReturn';
 import { Trash2 } from 'lucide-react';
 import { billedLaborMinutes, laborHours } from '@breeze/shared';
 import { laborBreakdown } from '../time/laborBreakdown';
@@ -255,11 +256,12 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   latestTicketId.current = ticketId;
 
   const loadSeq = useRef(0);
-  const refresh = useCallback(async () => {
+  /** `quiet`: nobody asked for the read, so only a full answer changes anything and a later read goes before it. */
+  const refresh = useCallback(async (quiet = false) => {
     const requested = ticketId;
     // A mutation started on an earlier ticket asks for that ticket's totals.
     if (orgScope || requested !== latestTicketId.current) return;
-    const seq = ++loadSeq.current;
+    const seq = quiet ? loadSeq.current : ++loadSeq.current;
     const load = (url: string) =>
       fetchWithAuth(url)
         .then(async (r) => ({ forbidden: r.status === 403, body: r.ok ? await r.json() : null }))
@@ -288,6 +290,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     // Applying it would prefill the rate box with another org's number under
     // another org's currency (#5321 review) — drop it instead.
     if (seq !== loadSeq.current || requested !== latestTicketId.current) return;
+    if (quiet && (!sumRes.body?.data || listRes.rows === null)) return;
     const denied = sumRes.forbidden || listRes.forbidden;
     setTimeAccessDenied(denied);
     if (denied) {
@@ -311,6 +314,8 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     const unsubBilling = onBillingChanged(() => void refresh());
     return () => { unsubTimer(); unsubBilling(); };
   }, [refresh]);
+
+  useReadOnReturn(() => refresh(true));
 
   // The same timer as in the header. It can be stopped or started in another
   // tab or on the phone: the rows of this ticket are then read again.
