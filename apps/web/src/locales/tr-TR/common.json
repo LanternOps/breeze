@@ -3183,7 +3183,7 @@
             "notProvisioned": "Yapay zekâ araştırması bu kurulum için henüz ayarlanmadı."
           }
         },
-        "runBuiltin": "{{action}} çalıştır",
+        "runBuiltin": "Çalıştır: {{action}}",
         "draftScript": "Betik taslağı hazırla",
         "emptyHint": "Oluştur önce kanıtlanmış düzeltmelere bakar, ardından yapay zekâya sorar.",
         "reviewed": {

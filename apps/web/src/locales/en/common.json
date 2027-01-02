@@ -3183,7 +3183,7 @@
             "notProvisioned": "AI research is not set up for this installation yet."
           }
         },
-        "runBuiltin": "Run {{action}}",
+        "runBuiltin": "Run: {{action}}",
         "draftScript": "Draft a script",
         "emptyHint": "Generate checks proven fixes first, then asks AI.",
         "reviewed": {

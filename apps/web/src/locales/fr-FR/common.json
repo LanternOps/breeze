@@ -3183,7 +3183,7 @@
             "notProvisioned": "La recherche IA n’est pas encore configurée pour cette installation."
           }
         },
-        "runBuiltin": "Exécuter {{action}}",
+        "runBuiltin": "Exécuter : {{action}}",
         "draftScript": "Rédiger un script",
         "emptyHint": "Générer vérifie d’abord les correctifs éprouvés, puis interroge l’IA.",
         "reviewed": {

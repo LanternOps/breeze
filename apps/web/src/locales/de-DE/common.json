@@ -3183,7 +3183,7 @@
             "notProvisioned": "Die KI-Recherche ist für diese Installation noch nicht eingerichtet."
           }
         },
-        "runBuiltin": "{{action}} ausführen",
+        "runBuiltin": "Ausführen: {{action}}",
         "draftScript": "Skript entwerfen",
         "emptyHint": "„Generieren“ prüft zuerst bewährte Lösungen und fragt dann die KI.",
         "reviewed": {
