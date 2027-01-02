@@ -496,7 +496,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           type="button"
           onClick={(event) => { if (startingTimer) return; if (runsHere) askToStopTimer(event.currentTarget); else void startTimer(); }}
           // Enter held down in the window of the header would go on here, as Start.
-          onKeyDown={(event) => { if (event.repeat) event.preventDefault(); }}
+          onKeyDown={(event) => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault(); }}
           disabled={readOnly}
           // Not `disabled` while it starts: the focus would go from it.
           aria-disabled={startingTimer || undefined}
