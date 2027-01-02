@@ -12,7 +12,6 @@ import { preAssignmentPath } from '../../lib/preAssignmentPath';
 import AssignParkedDeviceDialog, { type ParkedDeviceSummary } from './AssignParkedDeviceDialog';
 import { useHashState } from '../../lib/useHashState';
 import { usePageHistory } from '../../lib/usePageHistory';
-import { useStableT } from '../../lib/i18n/useStableT';
 import { PageHeader } from '../shared/PageHeader';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -117,12 +116,14 @@ export default function UnassignedDevicesPage() {
 
 function UnassignedDevicesContent() {
   const { t } = useTranslation('devices');
-  const stableT = useStableT(t); // #3632: a saved language comes after the page, and is no reason to read again
   usePageHistory();
   // The rows with the partner they were read for: rows of another partner are never shown.
   const [loaded, setLoaded] = useState<{ partnerId: string | null; rows: ParkedDeviceRow[] } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // What the server said, or '' for a failure without words. Put into words here and not by the read: a saved
+  // language comes after the page (#3632), and is no reason to read again.
+  const [failure, setFailure] = useState<string | null>(null);
+  const loadError = failure === null ? null : failure || t('unassignedDevices.loadFailed');
   const [activeId, setActiveId] = useHashState<string | null>(null, parseHashDeviceId);
   // The batch chosen in the shared list.
   const [batchIds, setBatchIds] = useHashState<string[] | null>(null, (hash) => parseHashGrammar(hash, []).params[BATCH_HASH_KEY] ?? null);
@@ -171,7 +172,7 @@ function UnassignedDevicesContent() {
     if (partner.status !== 'ready') return;
     const current = () => seq === loadSeq.current;
     setLoading(true);
-    setLoadError(null);
+    setFailure(null);
     try {
       const response = await fetchWithAuth(preAssignmentPath('/pre-assignment/devices', partner.partnerId));
       if (!current()) return;
@@ -183,7 +184,7 @@ function UnassignedDevicesContent() {
       setDenial(null);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        throw new Error(typeof body?.error === 'string' ? body.error : stableT('unassignedDevices.loadFailed'));
+        throw new Error(typeof body?.error === 'string' ? body.error : '');
       }
       const body = await response.json();
       if (!current()) return;
@@ -192,11 +193,11 @@ function UnassignedDevicesContent() {
       setFullAdmin(body?.access ? body.access.fullAdmin === true : true);
       setLoaded({ partnerId: partner.partnerId, rows: list });
     } catch (err) {
-      if (current()) setLoadError(err instanceof Error ? err.message : stableT('unassignedDevices.loadFailed'));
+      if (current()) setFailure(err instanceof Error ? err.message : '');
     } finally {
       if (current()) setLoading(false);
     }
-  }, [partner, stableT]);
+  }, [partner]);
 
   useEffect(() => { void load(); }, [load]);
 

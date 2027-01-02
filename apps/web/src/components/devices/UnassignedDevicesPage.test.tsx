@@ -41,6 +41,8 @@ vi.mock('./deployKeys/DeployKeysPanel', () => ({
 }));
 
 import { applyLocale } from '@/lib/i18n';
+import de from '../../locales/de-DE/devices.json';
+import en from '../../locales/en/devices.json';
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import UnassignedDevicesPage from './UnassignedDevicesPage';
@@ -104,6 +106,17 @@ it('reads the devices once, also when the language of the person comes after the
     await findRow('d1');
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/pre-assignment/devices']);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Nicht zugewiesene Geräte');
+  } finally { await act(() => applyLocale('en')); }
+});
+
+it('says in the language of the person that the read failed, also when the language comes later', async () => {
+  fetchMock.mockImplementation(async () => new Response('{}', { status: 500 }));
+  render(<UnassignedDevicesPage />);
+  expect((await screen.findAllByText(new RegExp(en.unassignedDevices.loadFailed))).length).toBeGreaterThan(0);
+  try {
+    await act(() => applyLocale('de-DE'));
+    expect(screen.getAllByText(new RegExp(de.unassignedDevices.loadFailed)).length).toBeGreaterThan(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   } finally { await act(() => applyLocale('en')); }
 });
 

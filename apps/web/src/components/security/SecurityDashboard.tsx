@@ -594,7 +594,7 @@ function DeviceCountsCard<K extends string>({ testId, title, caption, icon: Icon
             </div>
           </>
         ) : (
-          <CountsMissing read={read} />
+          <CountsMissing read={read} title={title} />
         )}
       </StateRegion>
       <div className="mt-4 flex items-center justify-between text-xs">

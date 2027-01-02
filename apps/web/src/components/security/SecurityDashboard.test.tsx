@@ -387,7 +387,7 @@ describe('SecurityDashboard', () => {
         down = 'encryptionStatus';
         render(<SecurityDashboard />);
         const encryption = await card('encryption');
-        expect(await within(encryption).findByRole('alert')).toHaveTextContent('Data unavailable');
+        expect(await within(encryption).findByRole('alert')).toHaveTextContent('Encryption Status: Data unavailable');
         expect(encryption).not.toHaveTextContent('0');
         expect(await within(await card('antivirus')).findByRole('link', { name: 'Protected 6 (75%)' })).toBeInTheDocument();
         expect(await within(await card('firewall')).findByRole('link', { name: 'On 4 (50%)' })).toBeInTheDocument();

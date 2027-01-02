@@ -31,7 +31,7 @@ const NOTHING = { currentOrgId: null, allOrgs: false, organizations: [], organiz
 
 let root: Root | undefined;
 let host: HTMLDivElement;
-/** Each request with the organization that `fetchWithAuth` would have added to it. */
+/** Each request with the organization it is for: that of its body, or the one `fetchWithAuth` would have added. */
 let asked: string[];
 const settle = () => act(() => new Promise<void>((done) => { setTimeout(done, 20); }));
 const timesAsked = (path: string) => asked.filter((entry) => entry.split(/[ ?]/)[0] === path);
@@ -41,7 +41,10 @@ beforeEach(() => {
   useOrgStore.setState(NOTHING);
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url, init) => {
-    asked.push(`${url} ${useOrgStore.getState().currentOrgId ?? 'all'} ${init?.body ?? ''}`);
+    const scope = (init as { skipOrgIdInjection?: boolean } | undefined)?.skipOrgIdInjection
+      ? (JSON.parse(String(init?.body)) as { query: { scope: { orgIds?: string[] } } }).query.scope.orgIds?.join()
+      : useOrgStore.getState().currentOrgId;
+    asked.push(`${url} ${scope ?? 'all'}`);
     const body = String(url).includes('/conversion/pending') ? { data: { rows: 0, policies: 0, unconvertible: [] } } : { data: [], items: [], pagination: { total: 0 } };
     return { ok: true, status: 200, json: async () => body } as unknown as Response;
   });
@@ -107,6 +110,8 @@ function Totals({ lockedOrgId }: { lockedOrgId?: string }) {
 }
 
 const PAGES: Array<{ name: string; page: ReactElement; reads: string[]; times?: number }> = [
+  // Two, as SecurityDashboard.test.tsx says.
+  { name: 'the counts of the security overview', page: <SecurityDashboard />, reads: ['/devices/query/counts'], times: 2 },
   { name: 'a part of the dashboard', page: <DashboardPart />, reads: ['/devices/stats'] },
   { name: 'the monitors', page: <MonitorsListPage />, reads: ['/monitor-definitions', '/alerts/rules'] },
   { name: 'alert delivery', page: <DeliveryPage />, reads: ['/alerts/delivery/rails'], times: 3 },

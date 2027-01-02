@@ -39,11 +39,11 @@ export function useEncryptionCounts(): Read<Counts> {
   }, { keepOnFailure: () => true });
 }
 
-/** A card without its counts: they are on their way, or their read failed, which Retry makes again unless it was refused. */
-export function CountsMissing({ read }: { read: Read<unknown> }) {
+/** A card without its counts: they are on their way, or their read failed, which Retry makes again unless it was refused. Read out with the name of its card: several can fail at once. */
+export function CountsMissing({ read, title }: { read: Read<unknown>; title: string }) {
   const { t } = useTranslation("security");
   if (!read.loading && read.error?.retryable) {
-    return <ReadFailed message={t("securitySecurityDashboard.dataUnavailable")} onRetry={read.reload} />;
+    return <ReadFailed message={<><span className="sr-only">{title}: </span>{t("securitySecurityDashboard.dataUnavailable")}</>} onRetry={read.reload} />;
   }
   return (
     <p className="text-xs text-muted-foreground" data-state-loading={read.loading ? "" : undefined}>
@@ -110,7 +110,7 @@ export default function EncryptionOverviewCard({ read }: { read: Read<Counts> })
             </div>
           </>
         ) : (
-          <CountsMissing read={read} />
+          <CountsMissing read={read} title={t("securitySecurityDashboard.encryptionStatus")} />
         )}
       </StateRegion>
       <div className="mt-4 flex items-center justify-between text-xs">

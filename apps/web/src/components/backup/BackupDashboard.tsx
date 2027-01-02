@@ -237,7 +237,6 @@ function BackupDashboardInner() {
     try {
       if (!shown.current) setLoading(true);
       setError(undefined);
-      setUsageHistoryError(undefined);
       const response = await overviewRead;
       if (mine === latest.current) setDenied(response.status === 403);
       if (!response.ok) {

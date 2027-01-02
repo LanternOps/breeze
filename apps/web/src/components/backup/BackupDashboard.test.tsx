@@ -106,6 +106,8 @@ describe('BackupDashboard usage history chart', () => {
       waiting = [];
       fetchWithAuthMock.mockImplementation((input) => {
         const url = String(input);
+        if (url === '/backup/jobs/run-all/preview') return Promise.resolve(makeJsonResponse({ data: { deviceCount: 2, alreadyRunning: 0, offline: 0 } }));
+        if (url === '/backup/jobs/run-all') return Promise.resolve(makeJsonResponse({ data: { created: 2, notStarted: [] } }, true, 201));
         if (url !== '/backup/dashboard' && url !== '/backup/usage-history?days=14') return Promise.resolve(makeJsonResponse({ data: [] }));
         return new Promise((resolve) => { waiting.push({ url, answer: (response) => act(async () => { resolve(response); }) }); });
       });
@@ -157,6 +159,23 @@ describe('BackupDashboard usage history chart', () => {
       await usage(1).answer(makeJsonResponse({ data: { points: [] } }));
       expect(chart()).toBeNull();
       expect(screen.getByText(WILL_APPEAR)).toBeInTheDocument();
+    });
+
+    it('that failed says so until the next answer', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<BackupDashboard />);
+      await overview().answer(makeJsonResponse(OVERVIEW));
+      await usage().answer(makeJsonResponse({}, false));
+      const failed = screen.getByText('Usage history is currently unavailable.');
+      // A run of all devices that was confirmed reads the page again.
+      fireEvent.click(screen.getByRole('button', { name: /Run all backups/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Run backups/i }));
+      await waitFor(() => expect(waiting).toHaveLength(4));
+      expect(failed).toBeInTheDocument();
+      await overview(1).answer(makeJsonResponse(OVERVIEW));
+      await usage(1).answer(makeJsonResponse(DAYS));
+      expect(failed).not.toBeInTheDocument();
+      expect(chart()).toBeInTheDocument();
     });
 
     it('of a failed overview is not drawn without it', async () => {
