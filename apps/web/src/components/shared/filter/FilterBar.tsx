@@ -44,6 +44,7 @@ export function FilterBar({
   describe,
   valueFooter,
   filterFooter,
+  onFieldsOpen,
   end,
   foldEnd,
   testId,
@@ -83,6 +84,12 @@ export function FilterBar({
   const draft = started?.on === filterKey ? started.condition : null;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Opened from four places: the button, a chip, a group's rule and a link that cannot be read.
+  const fieldsOpen = useRef(onFieldsOpen);
+  fieldsOpen.current = onFieldsOpen;
+  useEffect(() => {
+    if (advancedOpen) fieldsOpen.current?.();
+  }, [advancedOpen]);
   const addRef = useRef<HTMLButtonElement>(null);
   const filtersRef = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<number | FilterCondition | null>(null);
@@ -159,6 +166,7 @@ export function FilterBar({
     <AddFilter
       fields={addable}
       onSelect={startAdding}
+      onOpen={onFieldsOpen}
       triggerRef={addRef}
       inline={narrow}
       create={create && { ...create, onSelect: closingDrawer(create.onSelect) }}

@@ -134,6 +134,8 @@ export interface FilterBarProps {
   valueFooter?: (field: FilterFieldDefinition, condition: FilterCondition) => ReactNode;
   /** Drawn under the rows of Advanced, for the whole filter. */
   filterFooter?: (filter: FilterConditionGroup | null) => ReactNode;
+  /** Called when Add filter or Advanced opens: a page that reads names for the fields only then reads them now. */
+  onFieldsOpen?(): void;
   /** Controls of the page's own at the end of the bar. */
   end?: ReactNode;
   /** In a narrow window `end` is in the drawer with the filters, not in the bar. `on`: how many of its controls are on, for the number on the Filters button. */
