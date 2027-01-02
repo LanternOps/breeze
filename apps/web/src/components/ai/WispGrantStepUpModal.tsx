@@ -349,7 +349,7 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
                 {t('wisp.modal.scopePartner')}
               </label>
             )}
-            {missingOrg && <p className="text-xs text-amber-600 dark:text-amber-400">{t('wisp.modal.noOrg')}</p>}
+            {missingOrg && <p className="text-xs text-warning-ink">{t('wisp.modal.noOrg')}</p>}
           </fieldset>
         )}
 

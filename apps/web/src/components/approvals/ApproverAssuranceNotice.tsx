@@ -44,16 +44,16 @@ export function ApproverAssuranceDefaultNotice({
       role="status"
       data-testid="approver-assurance-default-notice"
       data-state={effective.defaultNotice}
-      className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm"
+      className="flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
     >
-      <Fingerprint className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+      <Fingerprint className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" aria-hidden="true" />
       <div className="min-w-0 space-y-1">
         <p className="font-medium">
           {active
             ? t('assuranceDefaultNotice.activeTitle')
             : t('assuranceDefaultNotice.upcomingTitle', { date })}
         </p>
-        <p className="text-muted-foreground">
+        <p className="text-foreground/70 dark:text-muted-foreground">
           {active
             ? t('assuranceDefaultNotice.activeBody', { date })
             : t('assuranceDefaultNotice.upcomingBody', { date })}

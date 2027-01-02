@@ -127,7 +127,7 @@ function BoolFlag({
       {unknown ? (
         <HelpCircle className="h-4 w-4 text-muted-foreground/60" />
       ) : value ? (
-        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+        <CheckCircle2 className="h-4 w-4 text-success-ink" />
       ) : (
         <span className="h-4 w-4 rounded-full border-2 border-muted-foreground/30" />
       )}

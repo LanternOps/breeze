@@ -1919,9 +1919,9 @@ export default function ApprovalsInbox() {
             <p className="mt-1 text-sm text-muted-foreground">
               {approval.origin === 'ai_agent' ? (
                 <>
-                  {/* Purple Bot badge matches NotificationCenter's `ai` typeConfig. */}
+                  {/* Neutral Bot badge matches NotificationCenter's `ai` typeConfig. */}
                   <span
-                    className="mr-1.5 inline-flex items-center rounded-full bg-purple-100 px-1.5 py-0.5 align-middle text-purple-700 dark:bg-purple-900/40 dark:text-purple-200"
+                    className="mr-1.5 inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 align-middle text-foreground/70 dark:text-muted-foreground"
                     data-testid={`approval-agent-badge-${approval.id}`}
                   >
                     <Bot className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1947,7 +1947,7 @@ export default function ApprovalsInbox() {
               // generic to any agent-proposed intent rather than claiming a
               // specific mode.
               <p
-                className="mt-1 text-sm font-medium text-warning-strong"
+                className="mt-1 text-sm font-medium text-warning-ink"
                 data-testid={`approval-agent-execute-notice-${approval.id}`}
               >
                 {t('proposedByAgentExecuteNotice')}
@@ -2014,7 +2014,7 @@ export default function ApprovalsInbox() {
                   data-testid={`approval-script-review-toggle-${approval.id}`}
                   aria-expanded={reviewOpenId === approval.id}
                   onClick={() => setReviewOpenId((cur) => (cur === approval.id ? null : approval.id))}
-                  className="text-xs font-medium text-blue-500 underline hover:text-blue-400"
+                  className="text-xs font-medium text-primary-ink underline hover:no-underline"
                 >
                   {t(/* i18n-dynamic */ 'ai:scriptProposal.title')}
                 </button>
@@ -2117,7 +2117,7 @@ export default function ApprovalsInbox() {
             )}
             {rowError && (
               <div
-                className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
                 id={rowErrorId}
                 data-testid={`approval-error-${approval.id}`}
               >
@@ -2197,10 +2197,7 @@ export default function ApprovalsInbox() {
                 aria-busy={isDeciding}
                 aria-label={t('approveNamed', { title })}
                 aria-describedby={deviceMissingId ?? rowErrorId}
-                // emerald-600 + white text is only ~3.8:1 (fails AA); emerald-700
-                // clears 4.5:1 in both themes (this button carries no dark:
-                // override — it is a solid fill, unaffected by page theme).
-                className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid={`approval-approve-${approval.id}`}
               >
                 {isDeciding ? (
@@ -2219,7 +2216,7 @@ export default function ApprovalsInbox() {
                   }}
                   aria-disabled={approveDisabled}
                   aria-label={t('alwaysAllow.buttonNamed', { title })}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-600 px-3 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
+                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-primary/40 px-3 text-sm font-medium text-primary-ink transition-colors hover:bg-primary/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   data-testid={`approval-always-allow-${approval.id}`}
                 >
                   <CheckCheck className="h-4 w-4" aria-hidden="true" />
@@ -2519,7 +2516,7 @@ export default function ApprovalsInbox() {
           </div>
         ) : loadError ? (
           <div
-            className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-5 py-4 text-destructive"
+            className="flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-5 py-4 text-destructive-ink"
             data-testid="approvals-error"
             role="alert"
           >
@@ -2674,9 +2671,7 @@ export default function ApprovalsInbox() {
                           aria-busy={groupIsDeciding(section.group)}
                           aria-label={t('batch.approveAllNamed', { count: section.group.members.length, title: groupTitle(section.group) })}
                           aria-describedby={groupErrorId(section.group)}
-                          // See the single-card Approve button above: emerald-600 +
-                          // white fails AA (~3.8:1); emerald-700 clears 4.5:1.
-                          className="inline-flex h-9 items-center gap-2 rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white transition-colors hover:bg-emerald-800 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                          className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                           data-testid={`approval-group-approve-${section.group.testKey}`}
                         >
                           {groupIsDeciding(section.group) ? (
@@ -2764,7 +2759,7 @@ export default function ApprovalsInbox() {
 
                     {groupErrors[section.group.identity] && (
                       <div
-                        className="border-b bg-destructive/10 px-5 py-2 text-sm text-destructive"
+                        className="border-b bg-destructive/10 px-5 py-2 text-sm text-destructive-ink"
                         id={groupErrorId(section.group)}
                         data-testid={`approval-group-error-${section.group.testKey}`}
                       >

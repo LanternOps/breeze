@@ -3,6 +3,7 @@ import '@/lib/i18n';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
 import type { ToolSourceDto } from './api';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /** The source's discovery status. `error` carries the reason in its title so
  *  the failure is inspectable from the list, not only the detail page. */
@@ -16,10 +17,10 @@ export function StatusChip({
   const { t } = useTranslation('toolSources');
   const tone =
     status === 'active'
-      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+      ? CHIP_TONE.success
       : status === 'error'
-      ? 'bg-destructive/10 text-destructive'
-      : 'bg-muted text-muted-foreground';
+      ? CHIP_TONE.danger
+      : CHIP_TONE.neutral;
   return (
     <span
       data-testid={`tool-source-status-${status}`}

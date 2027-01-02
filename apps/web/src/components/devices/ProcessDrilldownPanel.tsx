@@ -152,7 +152,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
           <button type="button" onClick={() => setSortKey('ramMb')} aria-pressed={sortKey === 'ramMb'} className={sortKey === 'ramMb' ? 'font-semibold' : ''}>RAM</button>
         </div>
 
-        {error && <p className="mt-3 text-sm text-red-500">{error}</p>}
+        {error && <p className="mt-3 text-sm text-destructive-ink">{error}</p>}
         {loading && <p className="mt-3 text-sm text-muted-foreground">{t('common:states.loading')}</p>}
 
         <table className="mt-3 w-full text-sm">

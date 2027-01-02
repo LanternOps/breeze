@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-/** Toggle switch matching the app-wide pattern (PatchTab, backup primitives). */
+/** Toggle switch. On is `primary`, like every selected toggle (DESIGN.md). */
 export function Switch({
   checked,
   onToggle,
@@ -37,7 +37,7 @@ export function Switch({
       {...(testId ? { 'data-testid': testId } : {})}
       className={cn(
         'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition',
-        checked ? 'bg-emerald-500/80' : 'bg-muted',
+        checked ? 'bg-primary' : 'bg-muted',
         (disabled || ariaDisabled) && 'cursor-not-allowed opacity-50',
       )}
     >

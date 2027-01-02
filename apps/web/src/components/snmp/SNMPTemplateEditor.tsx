@@ -598,7 +598,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       </div>
 
       {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
           {error}
           {readFailed && (
             <button type="button" onClick={() => void fetchTemplates()} className="ml-3 underline underline-offset-2">
@@ -768,9 +768,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                   </div>
                   <div className="mt-3 flex items-center justify-between">
                     {validation ? (
-                      <div className={`flex items-center gap-2 text-xs ${validation.valid ? 'text-green-700' : 'text-destructive'}`}>
+                      <div className={`flex items-center gap-2 text-xs ${validation.valid ? 'text-success-ink' : 'text-destructive'}`}>
                         {validation.valid ? (
-                          <CheckCircle2 className="h-3 w-3 text-green-600" />
+                          <CheckCircle2 className="h-3 w-3 text-success-ink" />
                         ) : (
                           <AlertCircle className="h-3 w-3" />
                         )}
@@ -788,7 +788,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                       <button
                         type="button"
                         onClick={() => removeOid(row.id)}
-                        className="inline-flex items-center gap-1 text-xs text-red-600"
+                        className="inline-flex items-center gap-1 text-xs text-destructive-ink"
                       >
                         <Trash2 className="h-3 w-3" />
                         {t('common:actions.remove')}
@@ -831,7 +831,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           </div>
         </div>
         {oidSearchError && (
-          <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive-ink">
             {oidSearchError}
           </div>
         )}

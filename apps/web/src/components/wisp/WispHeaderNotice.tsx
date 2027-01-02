@@ -47,10 +47,10 @@ export function pickWispHeaderNotice({ wisp, wideningAvailable, showRefreshHint,
 }
 
 const TONE: Record<WispHeaderNoticeKind, string> = {
-  systemPaused: 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
-  userPaused: 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
-  budget: 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
-  credits: 'bg-amber-500/10 text-amber-800 dark:text-amber-300',
+  systemPaused: 'bg-warning/10 text-warning-ink',
+  userPaused: 'bg-warning/10 text-warning-ink',
+  budget: 'bg-warning/10 text-warning-ink',
+  credits: 'bg-warning/10 text-warning-ink',
   widening: 'bg-primary/5 text-foreground',
   refreshHint: 'bg-primary/5 text-foreground',
 };
@@ -122,7 +122,7 @@ export default function WispHeaderNotice(props: WispHeaderNoticeProps) {
               type="button"
               data-testid="wisp-refresh-new-conversation"
               onClick={props.onStartNewConversation}
-              className="shrink-0 font-medium text-primary hover:underline"
+              className="shrink-0 font-medium text-primary-ink hover:underline"
             >
               {t('wisp.header.startNewConversation')}
             </button>

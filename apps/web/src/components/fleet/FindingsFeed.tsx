@@ -245,7 +245,7 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision, ref
           <NoMatchState object={t('fleetFindingFilters.object')} onClearFilters={clearFilters} variant="plain" testId="findings-no-match" />
         ) : (
           <EmptyState
-            icon={<Sparkles className="h-7 w-7 text-green-600 dark:text-green-400" />}
+            icon={<Sparkles className="h-7 w-7 text-success-ink" />}
             title={cleanTitle}
             description={t('longTail.fleet.FindingsFeed.empty.bodyClean')}
             variant="plain"
@@ -355,7 +355,7 @@ export default function FindingsFeed({ onRemediate, onOpenRun, runsRevision, ref
                 retryTestId="findings-refresh-failed-retry"
               />
             ) : (
-              <p role="alert" data-testid="findings-refresh-failed" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning">
+              <p role="alert" data-testid="findings-refresh-failed" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
                 {t('stateParts.error.refreshFailed')} {list.error.message}
               </p>
             )}
@@ -436,11 +436,11 @@ function FindingRow({ finding, onSelect, box }: {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 wrap-break-word text-sm font-medium">{finding.title}</span>
-              <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+              <span className="rounded-full border px-2 py-0.5 text-xs text-foreground/70 dark:text-muted-foreground">
                 {t(/* i18n-dynamic */ KIND_LABEL_KEYS[finding.kind])}
               </span>
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground/70 dark:text-muted-foreground">
               {finding.orgName && (
                 <EntityLink kind="org" id={finding.orgId} name={finding.orgName} tone="muted" className="pointer-events-auto" />
               )}

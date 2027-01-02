@@ -6,6 +6,7 @@ import { fetchDeviceOneDriveState, type OneDriveDeviceState } from '../../lib/ap
 import { formatTimeAgo } from '../../lib/formatTime';
 import { ReadRegion } from '../shared/states/ReadRegion';
 import { useRead } from '../shared/states/useRead';
+import { CHIP_TONE } from '../shared/chipTones';
 
 type DeviceOneDriveTabProps = {
   deviceId: string;
@@ -16,9 +17,9 @@ type DeviceOneDriveTabProps = {
 const KFM_FOLDERS = ['Desktop', 'Documents', 'Pictures'] as const;
 
 const KFM_BADGES: Record<string, { className: string }> = {
-  redirected: { className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' },
-  not_redirected: { className: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
-  unknown: { className: 'bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300' },
+  redirected: { className: CHIP_TONE.success },
+  not_redirected: { className: CHIP_TONE.warning },
+  unknown: { className: CHIP_TONE.neutral },
 };
 
 /**
@@ -117,14 +118,14 @@ function OneDriveState({ state }: { state: OneDriveDeviceState }) {
             testId="device-onedrive-signedin"
             icon={<Cloud className="h-3.5 w-3.5" />}
             label={t('devices:recordWords.onedrive.signedIn')}
-            className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+            className={CHIP_TONE.success}
           />
         ) : (
           <StatusChip
             testId="device-onedrive-signedin"
             icon={<CloudOff className="h-3.5 w-3.5" />}
             label={t('devices:recordWords.onedrive.notSignedIn')}
-            className="bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"
+            className={CHIP_TONE.neutral}
           />
         )}
         <StatusChip
@@ -133,21 +134,21 @@ function OneDriveState({ state }: { state: OneDriveDeviceState }) {
           label={t('devices:recordWords.onedrive.filesOnDemand', { state: state.filesOnDemandOn ? t('devices:recordWords.onedrive.on') : t('devices:recordWords.onedrive.off') })}
           className={
             state.filesOnDemandOn
-              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-              : 'bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300'
+              ? CHIP_TONE.success
+              : CHIP_TONE.neutral
           }
         />
         <StatusChip
           testId="device-onedrive-version"
           icon={<Cloud className="h-3.5 w-3.5" />}
           label={`OneDrive ${state.oneDriveVersion ?? t('devices:recordWords.onedrive.kfm.unknown')}`}
-          className="bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"
+          className={CHIP_TONE.neutral}
         />
         <StatusChip
           testId="device-onedrive-lastreported"
           icon={<Clock className="h-3.5 w-3.5" />}
           label={t('devices:recordWords.onedrive.reported', { time: lastReportedLabel })}
-          className="bg-slate-100 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"
+          className={CHIP_TONE.neutral}
         />
       </div>
 
@@ -235,7 +236,7 @@ function OneDriveState({ state }: { state: OneDriveDeviceState }) {
               <div
                 key={entry.libraryId}
                 data-testid={`onedrive-drift-${idx}`}
-                className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-300"
+                className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>

@@ -22,8 +22,8 @@ const tabShellClassName = (isActive: boolean) =>
   cn(
     "group relative flex min-w-0 max-w-[200px] items-center gap-1.5 rounded-t-lg border border-b-0 px-3 py-2 text-sm font-medium transition-colors",
     isActive
-      ? "border-gray-300 bg-gray-50 text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
-      : "border-transparent bg-gray-50/50 text-gray-500 hover:bg-gray-100/50 hover:text-gray-700 dark:bg-gray-900/50 dark:text-gray-400 dark:hover:bg-gray-800/50 dark:hover:text-gray-300",
+      ? "border-border bg-muted text-foreground"
+      : "border-transparent bg-muted/30 text-muted-foreground hover:bg-muted/50 hover:text-foreground",
   );
 
 export default function WorkspaceTab({
@@ -74,7 +74,7 @@ export default function WorkspaceTab({
     return (
       <div className={tabShellClassName(isActive)} data-testid="workspace-tab-editing">
         {isStreaming && (
-          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-purple-400" />
+          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
         )}
         <input
           ref={inputRef}
@@ -94,7 +94,7 @@ export default function WorkspaceTab({
           maxLength={255}
           aria-label={t("workspaceTab.renameLabel")}
           data-testid="workspace-tab-rename-input"
-          className="min-w-0 max-w-[150px] rounded border border-purple-400 bg-white px-1 py-0.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-purple-500 dark:border-purple-500 dark:bg-gray-800 dark:text-gray-100"
+          className="min-w-0 max-w-[150px] rounded border border-primary bg-background px-1 py-0.5 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
         />
       </div>
     );
@@ -129,7 +129,7 @@ export default function WorkspaceTab({
       >
         {/* Streaming indicator */}
         {isStreaming && (
-          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-purple-400" />
+          <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
         )}
 
         <span
@@ -146,7 +146,7 @@ export default function WorkspaceTab({
 
         {/* Unread badge */}
         {unreadCount > 0 && !isActive && (
-          <span className="flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-purple-600 px-1 text-[10px] font-bold text-white">
+          <span className="flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -154,7 +154,7 @@ export default function WorkspaceTab({
         {/* Approval pending dot */}
         {hasApprovalPending && !isActive && (
           <span
-            className="h-2 w-2 shrink-0 rounded-full bg-amber-500"
+            className="h-2 w-2 shrink-0 rounded-full bg-warning-strong"
             title={t("workspaceTab.approvalPending")}
           />
         )}
@@ -166,10 +166,10 @@ export default function WorkspaceTab({
         testId="workspace-tab-menu"
         triggerTabIndex={isActive ? 0 : -1}
         triggerClassName={cn(
-          "shrink-0 rounded p-0.5 transition-colors hover:bg-gray-200 dark:hover:bg-gray-600",
+          "shrink-0 rounded p-0.5 transition-colors hover:bg-muted-foreground/20",
           isActive
-            ? "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200"
-            : "text-gray-400 opacity-0 focus-visible:opacity-100 group-hover:opacity-100 dark:text-gray-600",
+            ? "text-muted-foreground hover:text-foreground"
+            : "text-muted-foreground opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
         )}
       />
 
@@ -181,10 +181,10 @@ export default function WorkspaceTab({
         aria-label={t("common:actions.close")}
         data-testid="workspace-tab-close"
         className={cn(
-          "shrink-0 rounded p-0.5 transition-colors hover:bg-gray-200 dark:hover:bg-gray-600",
+          "shrink-0 rounded p-0.5 transition-colors hover:bg-muted-foreground/20",
           isActive
-            ? "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200"
-            : "text-gray-400 opacity-0 group-hover:opacity-100 dark:text-gray-600",
+            ? "text-muted-foreground hover:text-foreground"
+            : "text-muted-foreground opacity-0 group-hover:opacity-100",
         )}
       >
         <X className="h-3 w-3" />

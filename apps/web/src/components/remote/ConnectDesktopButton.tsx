@@ -970,21 +970,21 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // viewer connected and the device has not yet confirmed the teardown.
   // Deliberately not the connected/idle state and not the denied card.
   const endingContent = status === 'ending' ? (
-    <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
+    <ConnectCard className="border-warning/40 bg-card bg-linear-to-r from-warning/10 to-warning/10">
       <div className="flex items-start gap-2.5">
-        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" />
         <div className="flex-1">
-          <p className="font-medium text-amber-800 dark:text-amber-300">
+          <p className="font-medium text-warning-ink">
             {t('connectDesktopButton.ending.title')}
           </p>
-          <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+          <p className="mt-1 text-xs text-warning-ink">
             {t('connectDesktopButton.ending.description')}
           </p>
           <div className="mt-2.5">
             <button
               type="button"
               onClick={handleDismissEnding}
-              className="text-xs text-muted-foreground transition hover:text-foreground"
+              className="text-xs text-foreground/70 transition hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
             >
               {t('connectDesktopButton.dismiss')}
             </button>
@@ -994,9 +994,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           type="button"
           onClick={handleDismissEnding}
           aria-label={t('connectDesktopButton.dismiss')}
-          className="flex h-5 w-5 items-center justify-center rounded hover:bg-amber-200 dark:hover:bg-amber-800"
+          className="flex h-5 w-5 items-center justify-center rounded hover:bg-warning/20"
         >
-          <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+          <X className="h-3 w-3 text-warning-ink" />
         </button>
       </div>
     </ConnectCard>
@@ -1009,23 +1009,23 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // when the device policy allows it, otherwise how to enable it.
   const vncRelayAllowed = remoteAccessPolicy?.vncRelay === true;
   const loginWindowContent = status === 'loginWindow' || status === 'unavailable' ? (
-    <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
+    <ConnectCard className="border-warning/40 bg-card bg-linear-to-r from-warning/10 to-warning/10">
       <div className="flex items-start gap-2.5">
-        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" />
         <div className="flex-1">
-          <p className="font-medium text-amber-800 dark:text-amber-300">
+          <p className="font-medium text-warning-ink">
             {status === 'loginWindow'
               ? t('connectDesktopButton.loginWindow.title')
               : t('connectDesktopButton.loginWindow.unavailableTitle')}
             {status === 'loginWindow' && <MaturityBadge feature="remote_prelogin" className="ml-2 align-middle" />}
           </p>
-          <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+          <p className="mt-1 text-xs text-warning-ink">
             {status === 'loginWindow'
               ? t('connectDesktopButton.loginWindow.description')
               : unavailableMessage}
           </p>
           {status === 'loginWindow' && (
-            <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+            <p className="mt-1 text-xs text-warning-ink">
               {vncRelayAllowed
                 ? t('connectDesktopButton.loginWindow.useVncRelay')
                 : t('connectDesktopButton.loginWindow.enableVncRelay')}
@@ -1036,7 +1036,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
               <button
                 type="button"
                 onClick={() => { void handleConnectVncFromLoginWindow(); }}
-                className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700"
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90"
               >
                 <Monitor className="h-3.5 w-3.5" />
                 {t('connectDesktopButton.loginWindow.connectVnc')}
@@ -1045,7 +1045,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <button
               type="button"
               onClick={handleDismissLoginWindow}
-              className="text-xs text-muted-foreground transition hover:text-foreground"
+              className="text-xs text-foreground/70 transition hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
             >
               {t('connectDesktopButton.dismiss')}
             </button>
@@ -1055,9 +1055,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           type="button"
           onClick={handleDismissLoginWindow}
           aria-label={t('connectDesktopButton.dismiss')}
-          className="flex h-5 w-5 items-center justify-center rounded hover:bg-amber-200 dark:hover:bg-amber-800"
+          className="flex h-5 w-5 items-center justify-center rounded hover:bg-warning/20"
         >
-          <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+          <X className="h-3 w-3 text-warning-ink" />
         </button>
       </div>
     </ConnectCard>
@@ -1067,21 +1067,21 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // The button stays enabled (status is neither creating nor launching), so the
   // technician can retry straight away.
   const startFailedContent = status === 'startFailed' ? (
-    <ConnectCard role="alert" className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
+    <ConnectCard role="alert" className="border-destructive/40 bg-card bg-linear-to-r from-destructive/10 to-destructive/10">
       <div className="flex items-start gap-2.5">
-        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-destructive-ink" />
         <div className="flex-1">
-          <p className="font-medium text-red-800 dark:text-red-300">
+          <p className="font-medium text-destructive-ink">
             {t('connectDesktopButton.startFailed.title')}
           </p>
-          <p className="mt-1 break-words text-xs text-red-700 dark:text-red-400">
+          <p className="mt-1 break-words text-xs text-destructive-ink">
             {startFailedReason ?? t('connectDesktopButton.startFailed.description')}
           </p>
           <div className="mt-2.5">
             <button
               type="button"
               onClick={handleDismissStartFailed}
-              className="text-xs text-muted-foreground transition hover:text-foreground"
+              className="text-xs text-foreground/70 transition hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
             >
               {t('connectDesktopButton.dismiss')}
             </button>
@@ -1091,9 +1091,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           type="button"
           onClick={handleDismissStartFailed}
           aria-label={t('connectDesktopButton.dismiss')}
-          className="flex h-5 w-5 items-center justify-center rounded hover:bg-red-200 dark:hover:bg-red-800"
+          className="flex h-5 w-5 items-center justify-center rounded hover:bg-destructive/20"
         >
-          <X className="h-3 w-3 text-red-600 dark:text-red-400" />
+          <X className="h-3 w-3 text-destructive-ink" />
         </button>
       </div>
     </ConnectCard>
@@ -1101,21 +1101,21 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
 
   // Shown when the end user on the managed device denied the consent prompt.
   const deniedContent = status === 'denied' ? (
-    <ConnectCard className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
+    <ConnectCard className="border-destructive/40 bg-card bg-linear-to-r from-destructive/10 to-destructive/10">
       <div className="flex items-start gap-2.5">
-        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-destructive-ink" />
         <div className="flex-1">
-          <p className="font-medium text-red-800 dark:text-red-300">
+          <p className="font-medium text-destructive-ink">
             {t('connectDesktopButton.denied.title')}
           </p>
-          <p className="mt-1 text-xs text-red-700 dark:text-red-400">
+          <p className="mt-1 text-xs text-destructive-ink">
             {t('connectDesktopButton.denied.description')}
           </p>
           <div className="mt-2.5">
             <button
               type="button"
               onClick={handleDismissDenied}
-              className="text-xs text-muted-foreground transition hover:text-foreground"
+              className="text-xs text-foreground/70 transition hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
             >
               {t('connectDesktopButton.dismiss')}
             </button>
@@ -1124,9 +1124,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         <button
           type="button"
           onClick={handleDismissDenied}
-          className="flex h-5 w-5 items-center justify-center rounded hover:bg-red-200 dark:hover:bg-red-800"
+          className="flex h-5 w-5 items-center justify-center rounded hover:bg-destructive/20"
         >
-          <X className="h-3 w-3 text-red-600 dark:text-red-400" />
+          <X className="h-3 w-3 text-destructive-ink" />
         </button>
       </div>
     </ConnectCard>
@@ -1145,21 +1145,21 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     ? revokedReason
     : 'default';
   const revokedContent = status === 'revoked' ? (
-    <ConnectCard className="border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950">
+    <ConnectCard className="border-destructive/40 bg-card bg-linear-to-r from-destructive/10 to-destructive/10">
       <div className="flex items-start gap-2.5">
-        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+        <MonitorOff className="mt-0.5 h-4 w-4 shrink-0 text-destructive-ink" />
         <div className="flex-1">
-          <p className="font-medium text-red-800 dark:text-red-300">
+          <p className="font-medium text-destructive-ink">
             {t('connectDesktopButton.revoked.title')}
           </p>
-          <p className="mt-1 text-xs text-red-700 dark:text-red-400">
+          <p className="mt-1 text-xs text-destructive-ink">
             {t(/* i18n-dynamic */ `connectDesktopButton.revoked.reasons.${revokedReasonKey}`)}
           </p>
           {revokedReasonKey === 'mfa_required' && (
             <div className="mt-2.5">
               <a
                 href="/auth/mfa/setup"
-                className="inline-flex items-center rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-red-700"
+                className="inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90"
               >
                 {t('connectDesktopButton.revoked.setUpMfa')}
               </a>
@@ -1169,7 +1169,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <button
               type="button"
               onClick={handleDismissRevoked}
-              className="text-xs text-muted-foreground transition hover:text-foreground"
+              className="text-xs text-foreground/70 transition hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
             >
               {t('connectDesktopButton.dismiss')}
             </button>
@@ -1179,9 +1179,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           type="button"
           onClick={handleDismissRevoked}
           aria-label={t('connectDesktopButton.dismiss')}
-          className="flex h-5 w-5 items-center justify-center rounded hover:bg-red-200 dark:hover:bg-red-800"
+          className="flex h-5 w-5 items-center justify-center rounded hover:bg-destructive/20"
         >
-          <X className="h-3 w-3 text-red-600 dark:text-red-400" />
+          <X className="h-3 w-3 text-destructive-ink" />
         </button>
       </div>
     </ConnectCard>
@@ -1195,21 +1195,21 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const fallbackContent = status === 'fallback' ? (
     vncFallback ? (
       // VNC path timed out — viewer didn't pick up the deep link
-      <ConnectCard className="border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950">
+      <ConnectCard className="border-primary/40 bg-card bg-linear-to-r from-primary/10 to-primary/10">
         <div className="flex items-start gap-2.5">
-          <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+          <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-primary-ink" />
           <div className="flex-1">
-            <p className="font-medium text-blue-800 dark:text-blue-300">
+            <p className="font-medium text-primary-ink">
               {t('connectDesktopButton.fallback.title')}
             </p>
-            <p className="mt-1 text-xs text-blue-700 dark:text-blue-400">
+            <p className="mt-1 text-xs text-primary-ink">
               {t('connectDesktopButton.fallback.vncDescription')}
             </p>
             <div className="mt-2.5 flex items-center gap-3">
               <button
                 type="button"
                 onClick={handleOpenInBrowser}
-                className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700"
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90"
               >
                 <Globe className="h-3.5 w-3.5" />
                 {t('connectDesktopButton.openInBrowser')}
@@ -1217,7 +1217,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
               <button
                 type="button"
                 onClick={handleCancelVnc}
-                className="text-xs text-muted-foreground transition hover:text-foreground"
+                className="text-xs text-foreground/70 transition hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
               >
                 {t('common:actions.cancel')}
               </button>
@@ -1226,22 +1226,22 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           <button
             type="button"
             onClick={handleDismiss}
-            className="flex h-5 w-5 items-center justify-center rounded hover:bg-blue-200 dark:hover:bg-blue-800"
+            className="flex h-5 w-5 items-center justify-center rounded hover:bg-primary/20"
           >
-            <X className="h-3 w-3 text-blue-600 dark:text-blue-400" />
+            <X className="h-3 w-3 text-primary-ink" />
           </button>
         </div>
       </ConnectCard>
     ) : (
       // WebRTC path timed out — viewer didn't pick up the deep link
-      <ConnectCard className="border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950">
+      <ConnectCard className="border-warning/40 bg-card bg-linear-to-r from-warning/10 to-warning/10">
         <div className="flex items-start gap-2.5">
-          <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" />
           <div className="flex-1">
-            <p role="alert" className="font-medium text-amber-800 dark:text-amber-300">
+            <p role="alert" className="font-medium text-warning-ink">
               {t('connectDesktopButton.fallback.title')}
             </p>
-            <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+            <p className="mt-1 text-xs text-warning-ink">
               {t('connectDesktopButton.fallback.viewerDescription')}
             </p>
             {browserItem && !browserItem.disabled && (
@@ -1249,7 +1249,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
                 type="button"
                 data-testid="connect-desktop-fallback-browser"
                 onClick={() => openDesktopTab(handOffTargetRef.current)}
-                className="mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900"
+                className="mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-warning/40 px-3 py-1.5 text-xs font-medium text-warning-ink transition hover:bg-warning/20"
               >
                 <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('connectDesktopButton.fallback.openInBrowser')}
@@ -1318,7 +1318,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <button
               type="button"
               onClick={handleDismiss}
-              className="mt-2.5 text-xs text-muted-foreground transition hover:text-foreground"
+              className="mt-2.5 text-xs text-foreground/70 transition hover:text-foreground dark:text-muted-foreground dark:hover:text-foreground"
             >
               {t('connectDesktopButton.dismiss')}
             </button>
@@ -1327,9 +1327,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             type="button"
             onClick={handleDismiss}
             aria-label={t('connectDesktopButton.dismiss')}
-            className="flex h-5 w-5 items-center justify-center rounded hover:bg-amber-200 dark:hover:bg-amber-800"
+            className="flex h-5 w-5 items-center justify-center rounded hover:bg-warning/20"
           >
-            <X className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+            <X className="h-3 w-3 text-warning-ink" />
           </button>
         </div>
       </ConnectCard>
@@ -1469,7 +1469,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           onClick={handleClick}
           disabled={disabled || status === 'creating' || status === 'launching'}
           title={error || (disabled ? disabledTitle : undefined) || browserTitle || t('connectDesktopButton.connectDesktop')}
-          className={`flex h-8 w-8 items-center justify-center rounded-md transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${error ? 'text-red-500' : ''}`}
+          className={`flex h-8 w-8 items-center justify-center rounded-md transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${error ? 'text-destructive-ink' : ''}`}
         >
           {status === 'creating' || status === 'launching' ? (
             <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -1502,7 +1502,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           onClick={handleClick}
           aria-disabled={disabled || status === 'creating' || status === 'launching' ? true : undefined}
           title={error || (disabled ? disabledTitle : undefined) || browserTitle}
-          className={`flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${error ? 'text-red-500' : ''}`}
+          className={`flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${error ? 'text-destructive-ink' : ''}`}
         >
           <Monitor className="h-4 w-4" />
           {error ? t('connectDesktopButton.errors.connectionFailed') :
@@ -1552,7 +1552,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
         aria-disabled={disabled || undefined}
         title={error || (disabled ? disabledTitle : undefined) || primaryTitle}
         aria-describedby={disabled && disabledTitle ? reasonId : undefined}
-        className={`flex h-9 items-center gap-2 border px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground ${showToolMenu ? 'rounded-l-md' : 'rounded-md'} ${error ? 'border-red-300 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-800 dark:bg-red-950 dark:text-red-400 dark:hover:bg-red-900' : 'bg-background hover:bg-muted aria-disabled:hover:bg-background'}`}
+        className={`flex h-9 items-center gap-2 border px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground ${showToolMenu ? 'rounded-l-md' : 'rounded-md'} ${error ? 'border-destructive/40 bg-destructive/15 text-destructive-ink hover:bg-destructive/20' : 'bg-background hover:bg-muted aria-disabled:hover:bg-background'}`}
       >
         <Monitor className="h-4 w-4" />
         {error ? t('connectDesktopButton.errors.connectionFailed') :

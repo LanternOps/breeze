@@ -102,13 +102,13 @@ describe('SnapshotPanels', () => {
     expect(screen.getByRole('status')).toHaveTextContent('max entries reached');
   });
 
-  it('gives the partial-scan banner dark-mode text/background variants (#6496)', () => {
+  it('gives the partial-scan banner colours that follow the theme (#6496)', () => {
     render(
       <SnapshotPanels snapshot={snapshot({ partial: true, reason: 'max entries reached' })} thresholdEvents={[]} />,
     );
     const banner = screen.getByRole('status');
-    expect(banner.className).toMatch(/dark:text-amber-\d{3}/);
-    expect(banner.className).toMatch(/dark:bg-amber-\d{3}/);
+    expect(banner.className).toContain('text-warning-ink');
+    expect(banner.className).toContain('bg-warning/10');
   });
 
   it('gives every path that can be cut short its full text as a title', () => {

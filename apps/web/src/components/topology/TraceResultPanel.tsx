@@ -29,7 +29,7 @@ export default function TraceResultPanel({ run }: { run: TopologyDiagnosticRun }
     <p className="text-xs text-muted-foreground">{t('operations.trace.explanation')}</p>
     <p data-testid="topology-trace-outcome">{trace.destinationReached ? t('operations.trace.reached') : t('operations.trace.notReached')}
       {step.attribution.resolvedIp ? ` · ${step.attribution.resolvedIp}` : ''}</p>
-    {step.attribution.routeChanged && <p className="text-amber-700 dark:text-amber-400">{t('operations.trace.routeChanged')}</p>}
+    {step.attribution.routeChanged && <p className="text-warning-ink">{t('operations.trace.routeChanged')}</p>}
     <ol data-testid="topology-trace-hops" className="space-y-1">{groupTraceHops(trace.hops).map((group) => <li key={group.ttl} data-testid="topology-trace-hop" className="break-words">
       <span className="font-medium">{t('operations.trace.hop', { ttl: group.ttl })}: </span>
       {group.replies.map((hop) => <span key={`${hop.attempt}`} className="mr-2">{hop.address}

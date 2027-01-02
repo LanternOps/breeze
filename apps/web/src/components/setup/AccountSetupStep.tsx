@@ -258,19 +258,19 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
         </div>
 
         {error && (
-          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {error}
           </div>
         )}
 
         {success && (
-          <div className="rounded-md border border-green-500/50 bg-green-500/10 px-3 py-2 text-sm text-green-700 dark:text-green-400">
+          <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
             {success}
           </div>
         )}
 
         {emailConfirmationSentTo && (
-          <div role="status" className="rounded-md border border-green-500/50 bg-green-500/10 px-3 py-2 text-sm text-green-700 dark:text-green-400">
+          <div role="status" className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
             {t('setup.account.emailConfirmationSent', { email: emailConfirmationSentTo })}
           </div>
         )}

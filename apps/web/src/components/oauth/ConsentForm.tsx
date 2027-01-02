@@ -233,7 +233,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
         </p>
         <a
           href={loginRedirectTarget(uid)}
-          className="inline-flex h-10 items-center justify-center rounded-md bg-emerald-600 px-4 text-sm font-medium text-white transition hover:bg-emerald-700"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
         >
           {t('longTail.oauth.ConsentForm.signInAction')}
         </a>
@@ -335,7 +335,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
         <div
           data-testid="oauth-localhost-warning"
           role="alert"
-          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300"
+          className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink"
         >
           {t('longTail.oauth.ConsentForm.localhostRedirectWarning')}
         </div>
@@ -377,7 +377,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
       {details.decision_requires_mfa ? (
         <div
           role="alert"
-          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300"
+          className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-ink"
         >
           <p>{t('errors:MFA_REQUIRED')}</p>
           <p className="mt-1">
@@ -394,7 +394,7 @@ export default function ConsentForm({ uid }: ConsentFormProps) {
           onClick={() => submit(true)}
           aria-disabled={submitting || undefined}
           disabled={!partnerId || !isMcpDomainSelectionValid(mcpDomains)}
-          className="inline-flex h-10 flex-1 items-center justify-center rounded-md bg-emerald-600 px-4 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          className="inline-flex h-10 flex-1 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {submitting ? t('longTail.oauth.ConsentForm.approving') : t('longTail.oauth.ConsentForm.approve')}
         </button>
@@ -443,7 +443,7 @@ function ConsentShell({
         <p className="mt-1 font-mono text-xs text-muted-foreground break-all">{subtitle}</p>
       )}
       {/* In the page from the first state on: a region that comes with its text is not read everywhere. */}
-      <div role="alert" className="text-sm text-red-600 not-empty:mt-4">{error}</div>
+      <div role="alert" className="text-sm text-destructive-ink not-empty:mt-4">{error}</div>
       {children && <div className={`mt-4 space-y-4 ${title ? '' : 'mt-0'}`}>{children}</div>}
     </div>
   );
@@ -456,11 +456,11 @@ function ConsentShell({
 function UnverifiedNotice() {
   const { t } = useTranslation('common');
   return (
-    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 dark:border-amber-700/60 dark:bg-amber-950/40">
-      <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+    <div className="rounded-md border border-warning/40 bg-warning/10 p-3">
+      <p className="text-sm font-semibold text-warning-ink">
         {t('longTail.oauth.ConsentForm.unverifiedLabel')}
       </p>
-      <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+      <p className="mt-1 text-xs text-warning-ink">
         {t('longTail.oauth.ConsentForm.unverifiedDescription')}
       </p>
     </div>
@@ -505,10 +505,10 @@ function ScopeList({ scopes }: { scopes: string[] }) {
             <span
               aria-hidden="true"
               className={`mt-1 inline-block h-1.5 w-1.5 shrink-0 rounded-full ${
-                isHighRiskScope(scope) ? 'bg-red-500' : 'bg-emerald-500'
+                isHighRiskScope(scope) ? 'bg-destructive' : 'bg-success'
               }`}
             />
-            <span className={isHighRiskScope(scope) ? 'font-medium text-red-700' : undefined}>
+            <span className={isHighRiskScope(scope) ? 'font-medium text-destructive-ink' : undefined}>
               {scopeLabels[scope] ?? scope}
             </span>
           </li>

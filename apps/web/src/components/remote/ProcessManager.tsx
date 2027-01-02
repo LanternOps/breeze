@@ -290,8 +290,8 @@ export default function ProcessManager({
           an offline device is the exact misread #4935 is about. */}
       <div className="grid gap-4 border-b px-4 py-3 sm:grid-cols-3" data-testid="processes-tiles">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500/10">
-            <Activity className="h-5 w-5 text-blue-500" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+            <Activity className="h-5 w-5 text-muted-foreground" />
           </div>
           <div>
             <p className="text-sm text-muted-foreground">{t('processManager.processes')}</p>
@@ -303,8 +303,8 @@ export default function ProcessManager({
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-500/10">
-            <Cpu className="h-5 w-5 text-green-500" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+            <Cpu className="h-5 w-5 text-muted-foreground" />
           </div>
           <div>
             <p className="text-sm text-muted-foreground">{cut ? t('processManager.listedCpu') : t('processManager.totalCpu')}</p>
@@ -314,8 +314,8 @@ export default function ProcessManager({
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-purple-500/10">
-            <HardDrive className="h-5 w-5 text-purple-500" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+            <HardDrive className="h-5 w-5 text-muted-foreground" />
           </div>
           <div>
             <p className="text-sm text-muted-foreground">{cut ? t('processManager.listedMemory') : t('processManager.processMemory')}</p>
@@ -405,10 +405,10 @@ export default function ProcessManager({
                               className={cn(
                                 'h-full rounded-full transition-all',
                                 proc.cpuPercent > 80
-                                  ? 'bg-red-500'
+                                  ? 'bg-destructive'
                                   : proc.cpuPercent > 50
-                                  ? 'bg-yellow-500'
-                                  : 'bg-green-500',
+                                  ? 'bg-warning'
+                                  : 'bg-success',
                                 widthPercentClass(Math.min(proc.cpuPercent, 100))
                               )}
                             />
@@ -439,7 +439,7 @@ export default function ProcessManager({
                             e.stopPropagation();
                             askKill(proc);
                           }}
-                          className="flex h-8 w-8 items-center justify-center rounded-md text-red-500 hover:bg-red-500/10"
+                          className="flex h-8 w-8 items-center justify-center rounded-md text-destructive-ink hover:bg-destructive/10"
                           title={t('processManager.killProcess')}
                           aria-label={t('rowAction', { action: t('processManager.killProcess'), name: `${proc.name} (PID ${proc.pid})` })}
                         >

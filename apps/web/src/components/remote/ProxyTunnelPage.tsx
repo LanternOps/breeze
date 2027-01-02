@@ -532,11 +532,11 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // "Connected" would be about the session; the person asked for the page.
   const shownStatus = askingAgain && status === 'active' ? 'connecting' : status;
 
-  const statusColor = isUnread ? 'text-amber-500' : {
-    connecting: 'text-amber-500',
-    active: 'text-green-500',
-    disconnected: 'text-gray-500',
-    failed: 'text-red-500',
+  const statusColor = isUnread ? 'text-warning-ink' : {
+    connecting: 'text-warning-ink',
+    active: 'text-success-ink',
+    disconnected: 'text-muted-foreground',
+    failed: 'text-destructive-ink',
   }[shownStatus];
 
   const statusLabel = isUnread ? t('proxyTunnelPage.status.unread') : {
@@ -624,7 +624,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
                   <dd className="font-mono text-xs text-muted-foreground">{tunnelId}</dd>
                 </div>
               </dl>
-              <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-400">
+              <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
                 {t('proxyTunnelPage.errors.tlsUntrusted')}
               </div>
               <button
@@ -637,7 +637,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
                 {t('proxyTunnelPage.reconnectSelfSigned')}
               </button>
               {reconnectError && (
-                <p className="mt-2 text-sm text-red-600 dark:text-red-400">{reconnectError}</p>
+                <p className="mt-2 text-sm text-destructive-ink">{reconnectError}</p>
               )}
             </div>
           </div>
@@ -729,7 +729,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
             data-testid="proxy-cookie-blocked-notice"
             data-reason={blockedReason}
             role="alert"
-            className="absolute inset-x-0 top-0 z-10 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            className="absolute inset-x-0 top-0 z-10 border-b border-warning/40 bg-card bg-linear-to-r from-warning/10 to-warning/10 px-4 py-2 text-sm text-warning-ink"
           >
             <strong>{t('proxyTunnelPage.cookieBlocked.title')}</strong>{' '}
             {blockedReason === 'storage'
@@ -769,7 +769,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
               </button>
               {/* The panel with a failed re-mint stands behind this overlay. */}
               {(reconnectError ?? error) && (
-                <p className="mt-2 text-sm text-red-600 dark:text-red-400">{reconnectError ?? error}</p>
+                <p className="mt-2 text-sm text-destructive-ink">{reconnectError ?? error}</p>
               )}
             </div>
           </div>

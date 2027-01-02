@@ -166,16 +166,16 @@ export default function MobileDevicesPage() {
                         <Smartphone className="h-4 w-4 text-muted-foreground" aria-hidden />
                         <span className="font-medium">{titleOf(device)}</span>
                         {device.isCurrent && (
-                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-ink">
                             {t('account.devices.thisDevice')}
                           </span>
                         )}
                         {isActive ? (
-                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-medium text-success-ink">
                             {t('states.active')}
                           </span>
                         ) : (
-                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/70 dark:text-muted-foreground">
                             {t('account.devices.blocked')}
                           </span>
                         )}

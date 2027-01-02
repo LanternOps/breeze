@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import type { LiveSession } from '@/services/deviceActions';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /**
  * The shared "run as System / logged-in user" control and its read-only twin
@@ -270,14 +271,14 @@ export function RunContextChip({
         unknown
           ? 'border-border bg-muted/40 text-muted-foreground'
           : runAs === 'elevated'
-            ? 'border-red-500/40 bg-red-500/15 text-red-700 dark:text-red-400'
+            ? CHIP_TONE.danger
             : runAs === 'system'
-              ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-400'
-              : 'border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-400',
+              ? CHIP_TONE.warning
+              : CHIP_TONE.info,
         className,
       )}
     >
-      {withLabel && <span className="font-normal opacity-70">{t('runContext.effectiveLabel')}</span>}
+      {withLabel && <span className="font-normal">{t('runContext.effectiveLabel')}</span>}
       {label}
     </span>
   );

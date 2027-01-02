@@ -214,7 +214,7 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
       currentUnread={currentUnread}
       needsYouCount={needsYouCount ?? 0}
       banners={stale && (
-        <div className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300" data-testid="wisp-thread-stale" role="status">
+        <div className="flex flex-wrap items-center gap-2 rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink" data-testid="wisp-thread-stale" role="status">
           <span>{t('wisp.thread.stale')}</span>
           <button type="button" data-testid="wisp-thread-stale-retry" onClick={() => void load(true)} className="font-medium underline underline-offset-2">
             {t('wisp.thread.retry')}

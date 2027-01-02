@@ -490,11 +490,11 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
     <div
       ref={cardRef}
       data-testid="ai-run-card"
-      className="my-1 rounded-md border border-gray-200 bg-gray-50/50 p-3 dark:border-gray-700 dark:bg-gray-800/50"
+      className="my-1 rounded-md border border-border bg-muted/30 p-3"
     >
       <div className="flex items-center gap-2 text-xs font-medium">
         <StatusIcon
-          className={`h-3.5 w-3.5 ${status === 'failed' ? 'text-red-600' : status === 'completed' ? 'text-green-600' : spinning ? 'animate-spin text-gray-500' : 'text-gray-500'}`}
+          className={`h-3.5 w-3.5 ${status === 'failed' ? 'text-destructive-ink' : status === 'completed' ? 'text-success-ink' : spinning ? 'animate-spin text-muted-foreground' : 'text-muted-foreground'}`}
         />
         <span>{cardTitle}</span>
         <MaturityBadge feature="ai_analysis_runs" />
@@ -551,12 +551,12 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
             <li
               key={intent.id}
               data-testid="ai-run-card-step-approval"
-              className="rounded border border-amber-200 bg-amber-50/50 p-2 dark:border-amber-900 dark:bg-amber-950/20"
+              className="rounded border border-warning/40 bg-warning/10 p-2"
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="font-medium">{intent.actionLabel ?? intent.actionName}</span>
                 {polled?.wisp?.grantorName && (
-                  <span className="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] dark:bg-gray-700">
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">
                     {t('aiRunCard.stepApprovals.wispFor', { name: polled.wisp.grantorName })}
                   </span>
                 )}
@@ -600,16 +600,16 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
                     data-testid={`ai-run-card-step-deny-${intent.id}`}
                     aria-disabled={decidingIds.has(intent.id) || undefined}
                     onClick={({ currentTarget }) => void decide(intent, 'deny', currentTarget)}
-                    className="rounded border border-gray-300 px-2 py-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:border-gray-600"
+                    className="rounded border border-border px-2 py-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                   >
                     {t('aiRunCard.stepApprovals.deny')}
                   </button>
                 </div>
               ) : (
-                <p className="mt-1 text-muted-foreground">{t('aiRunCard.stepApprovals.waitingForApprover')}</p>
+                <p className="mt-1 text-foreground/70 dark:text-muted-foreground">{t('aiRunCard.stepApprovals.waitingForApprover')}</p>
               )}
               {stepErrors[intent.id] && (canConfirm || stepErrors[intent.id] !== reauth.message('reauthRequired')) && (
-                <p role="alert" data-testid={`ai-run-card-step-error-${intent.id}`} className="mt-1 text-red-600 dark:text-red-400">
+                <p role="alert" data-testid={`ai-run-card-step-error-${intent.id}`} className="mt-1 text-destructive-ink">
                   {stepErrors[intent.id]}
                 </p>
               )}
@@ -634,7 +634,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
               href={a.downloadPath}
               download={a.name}
               onClick={downloadArtifact}
-              className="inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-2 py-1 text-xs hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:hover:bg-gray-800"
+              className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 text-xs hover:bg-muted"
             >
               <Download className="h-3 w-3" />
               <span>{a.name}</span>
@@ -665,7 +665,7 @@ export default function AiRunCard({ runId, initialStatus, run, onContinue, pollP
           type="button"
           data-testid="ai-run-card-continue"
           onClick={() => onContinue?.(runId)}
-          className="mt-2 mr-3 rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-800"
+          className="mt-2 mr-3 rounded border border-border px-2 py-1 text-xs hover:bg-muted"
         >
           {t('aiRunCard.continue')}
         </button>

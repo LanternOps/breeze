@@ -109,7 +109,7 @@ describe('DeviceManagementTab identity card', () => {
     const flag = screen.getByTestId('identity-flag-azureAdJoined');
     expect(flag.textContent).toContain('Unknown');
     // No confirmed-join styling on a value that was never checked.
-    expect(flag.querySelector('.text-emerald-600')).toBeNull();
+    expect(flag.querySelector('.text-success-ink')).toBeNull();
   });
 
   it('falls back to the raw join type when the agent reports an unknown one', async () => {

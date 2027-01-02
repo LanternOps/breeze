@@ -83,7 +83,7 @@ function HistoryBody({ history }: { history: TopologyInterfaceHistoryResponse })
   };
   return <div className="space-y-3">
     <p data-testid="topology-history-coverage" className="text-sm">{t(/* i18n-dynamic */ `operations.coverage.${history.coverage}`)} · {t('operations.history.resolution', { resolution: history.resolution, seconds: history.interval.bucketSeconds })}</p>
-    {generations.size > 1 && <p data-testid="topology-history-generation-break" role="note" className="rounded border border-amber-500/50 p-2 text-sm">{t('operations.history.generationBreak', { count: generations.size })}</p>}
+    {generations.size > 1 && <p data-testid="topology-history-generation-break" role="note" className="rounded border border-warning/40 p-2 text-sm">{t('operations.history.generationBreak', { count: generations.size })}</p>}
     {!history.series.length && <p data-testid="topology-history-empty" className="text-sm text-muted-foreground">{t('notMeasured')}</p>}
     {history.series.map((series) => <div key={seriesKey(series)} data-testid="topology-history-series" data-series={series.name} data-epoch={series.interfaceEpoch} className="space-y-1">
       <p className="text-sm font-medium">{t(/* i18n-dynamic */ `operations.history.series.${series.name}`)} <span className="font-normal text-muted-foreground">({t(/* i18n-dynamic */ `operations.history.units.${series.unit}`)})</span></p>

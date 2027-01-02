@@ -46,9 +46,9 @@ export default function AiCostIndicator({
 
   const barColor =
     percentage > 90
-      ? "bg-red-500"
+      ? "bg-destructive"
       : percentage > 70
-        ? "bg-yellow-500"
+        ? "bg-warning"
         : "bg-primary";
 
   return (

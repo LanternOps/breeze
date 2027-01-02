@@ -379,8 +379,8 @@ export default function FleetOrchestrationPage() {
 
       {/* Partial failure warning */}
       {warnings.length > 0 && (
-        <div className="rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-4">
-          <div className="flex items-center gap-2 text-yellow-700 dark:text-yellow-400">
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
+          <div className="flex items-center gap-2 text-warning-ink">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span className="text-sm">
               {t('longTail.fleet.FleetOrchestrationPage.partialWarning', { endpoints: failedParts.join(', ') })}
@@ -393,7 +393,7 @@ export default function FleetOrchestrationPage() {
           below is unaffected and still renders. */}
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4" data-testid="fleet-stats-error">
-          <div className="flex items-center gap-2 text-destructive">
+          <div className="flex items-center gap-2 text-destructive-ink">
             <XCircle className="h-4 w-4 shrink-0" />
             <span className="text-sm font-medium">{error}</span>
           </div>
@@ -543,10 +543,10 @@ export default function FleetOrchestrationPage() {
             {t('longTail.fleet.FleetOrchestrationPage.deploymentStatus')}
           </h3>
           <div className="space-y-3">
-            <StatusBar label={t('common:states.active')} value={s.deployments.active} total={s.deployments.total} color="bg-blue-500" />
-            <StatusBar label={t('common:states.pending')} value={s.deployments.pending} total={s.deployments.total} color="bg-yellow-500" />
-            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.status.completed')} value={s.deployments.completed} total={s.deployments.total} color="bg-green-500" />
-            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.status.failed')} value={s.deployments.failed} total={s.deployments.total} color="bg-red-500" />
+            <StatusBar label={t('common:states.active')} value={s.deployments.active} total={s.deployments.total} color="bg-primary" />
+            <StatusBar label={t('common:states.pending')} value={s.deployments.pending} total={s.deployments.total} color="bg-warning" />
+            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.status.completed')} value={s.deployments.completed} total={s.deployments.total} color="bg-success" />
+            <StatusBar label={t('longTail.fleet.FleetOrchestrationPage.status.failed')} value={s.deployments.failed} total={s.deployments.total} color="bg-destructive" />
           </div>
         </div>
 
@@ -576,19 +576,19 @@ export default function FleetOrchestrationPage() {
               label={t('common:states.pending')}
               value={s.patches.pendingPatches}
               icon={AlertTriangle}
-              color="text-yellow-500"
+              color="text-warning-ink"
             />
             <MiniStat
               label={t('longTail.fleet.FleetOrchestrationPage.installed')}
               value={s.patches.installedPatches}
               icon={CheckCircle2}
-              color="text-green-500"
+              color="text-success-ink"
             />
             <MiniStat
               label={t('longTail.fleet.FleetOrchestrationPage.status.failed')}
               value={s.patches.failedPatches}
               icon={XCircle}
-              color={some(s.patches.failedPatches) ? 'text-red-500' : 'text-green-500'}
+              color={some(s.patches.failedPatches) ? 'text-destructive-ink' : 'text-success-ink'}
             />
           </div>
           <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
@@ -616,7 +616,7 @@ export default function FleetOrchestrationPage() {
               label={t('longTail.fleet.FleetOrchestrationPage.cards.policies')}
               value={s.policies.total}
               icon={Shield}
-              color="text-blue-500"
+              color="text-primary-ink"
               href={POLICIES_HREF}
               testId="fleet-policies-total"
             />
@@ -624,7 +624,7 @@ export default function FleetOrchestrationPage() {
               label={t('common:states.active')}
               value={s.policies.active}
               icon={CheckCircle2}
-              color="text-green-500"
+              color="text-success-ink"
               href={ACTIVE_POLICIES_HREF}
               testId="fleet-policies-active"
             />
@@ -632,7 +632,7 @@ export default function FleetOrchestrationPage() {
               label={t('longTail.fleet.FleetOrchestrationPage.nonCompliant')}
               value={s.policies.nonCompliantDevices}
               icon={AlertTriangle}
-              color={some(s.policies.nonCompliantDevices) ? 'text-red-500' : 'text-green-500'}
+              color={some(s.policies.nonCompliantDevices) ? 'text-destructive-ink' : 'text-success-ink'}
             />
           </div>
         </div>
@@ -645,11 +645,11 @@ export default function FleetOrchestrationPage() {
 // ─── Sub-components ──────────────────────────────────────────────────────
 
 const accentColors = {
-  blue: 'text-blue-500',
-  green: 'text-green-500',
-  yellow: 'text-yellow-500',
-  red: 'text-red-500',
-  purple: 'text-purple-500',
+  blue: 'text-primary-ink',
+  green: 'text-success-ink',
+  yellow: 'text-warning-ink',
+  red: 'text-destructive-ink',
+  purple: 'text-muted-foreground',
   gray: 'text-muted-foreground',
 } as const;
 
@@ -700,7 +700,7 @@ function StatChip({
         </>
       )}
       {badge && (
-        <span className="ml-auto shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400">
+        <span className="ml-auto shrink-0 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive-ink">
           {badge}
         </span>
       )}

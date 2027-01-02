@@ -46,13 +46,13 @@ export default function PreAssignmentDenied({ denial, testId }: { denial: PreAss
 
   return (
     <div
-      className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-8 text-center"
+      className="rounded-lg border border-warning/40 bg-warning/10 p-8 text-center"
       data-testid={`${testId}-mfa`}
       role="alert"
     >
-      <ShieldAlert className="mx-auto h-10 w-10 text-amber-600" aria-hidden="true" />
+      <ShieldAlert className="mx-auto h-10 w-10 text-warning-ink" aria-hidden="true" />
       <h2 className="mt-4 text-base font-semibold">{t('unassignedDevices.mfaRequired.title')}</h2>
-      <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+      <p className="mx-auto mt-1 max-w-md text-sm text-foreground/70 dark:text-muted-foreground">
         {isSsoOnlyAccount ? t('unassignedDevices.mfaRequired.sso')
           : mfaEnabled ? t('unassignedDevices.mfaRequired.signInAgain')
             : (

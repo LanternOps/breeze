@@ -185,14 +185,14 @@ export function RunContextRow({ ctx }: { ctx: AiScriptRunContext }) {
       className={cn(
         "mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-2.5 py-1.5 text-xs",
         overriddenDefault
-          ? "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-          : "border-border bg-muted/40 text-gray-700 dark:text-gray-300",
+          ? "border-warning/40 bg-warning/10 text-warning-ink"
+          : "border-border bg-muted/40 text-foreground",
       )}
     >
       <ShieldAlert className="h-3.5 w-3.5 shrink-0 opacity-70" />
-      <span className="opacity-70">{t("aiApprovalDialog.runContextLabel")}</span>
+      <span>{t("aiApprovalDialog.runContextLabel")}</span>
       <span className="font-semibold">{label}</span>
-      <span className="opacity-70">
+      <span>
         {overriddenDefault
           ? t("aiApprovalDialog.runContextOverrides", {
               context: runContextLabel(overriddenDefault),
@@ -239,11 +239,11 @@ function UserSessionBadge({ session }: { session: ActiveSessionInfo }) {
       : null;
 
   const stateColors: Record<string, string> = {
-    active: "text-green-400",
-    idle: "text-yellow-400",
-    locked: "text-amber-400",
-    away: "text-gray-400",
-    disconnected: "text-gray-500",
+    active: "text-success-ink",
+    idle: "text-warning-ink",
+    locked: "text-warning-ink",
+    away: "text-foreground/70 dark:text-muted-foreground",
+    disconnected: "text-foreground/70 dark:text-muted-foreground",
   };
 
   const stateLabel =
@@ -252,13 +252,13 @@ function UserSessionBadge({ session }: { session: ActiveSessionInfo }) {
 
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
-      <span className="text-gray-300">{session.username}</span>
+      <span className="text-foreground">{session.username}</span>
       {session.sessionType !== "console" && (
-        <span className="text-gray-600 uppercase text-[10px]">
+        <span className="text-foreground/70 dark:text-muted-foreground uppercase text-[10px]">
           {session.sessionType}
         </span>
       )}
-      <span className={stateColors[state] ?? "text-gray-500"}>
+      <span className={stateColors[state] ?? "text-foreground/70 dark:text-muted-foreground"}>
         {stateLabel}
       </span>
     </span>
@@ -273,14 +273,14 @@ function DeviceBadge({ ctx }: { ctx: DeviceContext }) {
   const deviceIdleText = !isOnline ? formatDeviceIdle(ctx.lastSeenAt) : null;
 
   return (
-    <div className="mt-2 rounded-md bg-gray-100/60 px-2.5 py-1.5 text-xs dark:bg-gray-800/60">
+    <div className="mt-2 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs">
       <div className="flex items-center gap-2">
-        <Monitor className="h-3.5 w-3.5 text-gray-400 shrink-0" />
-        <span className="font-medium text-gray-900 truncate dark:text-gray-200">
+        <Monitor className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+        <span className="font-medium text-foreground truncate">
           {name}
         </span>
-        <span className="text-gray-600">&middot;</span>
-        <span className={isOnline ? "text-green-400" : "text-gray-500"}>
+        <span className="text-foreground/70 dark:text-muted-foreground">&middot;</span>
+        <span className={isOnline ? "text-success-ink" : "text-foreground/70 dark:text-muted-foreground"}>
           {isOnline
             ? t("common:states.online")
             : deviceIdleText
@@ -628,7 +628,7 @@ export default function AiApprovalDialog({
       ref={cardRef}
       role="alertdialog"
       aria-label={t("aiApprovalDialog.ariaLabel", { toolName })}
-      className="my-2 rounded-lg border border-amber-600/50 bg-amber-100/30 p-3 dark:bg-amber-950/30"
+      className="my-2 rounded-lg border border-warning/40 bg-warning/10 p-3"
     >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -636,11 +636,11 @@ export default function AiApprovalDialog({
               viewer is the sole eligible approver the card is actionable, so
               it must not read "waiting" above the user's own buttons. */}
           {intentBacked && !canSelfDecide ? (
-            <Hourglass className="h-4 w-4 text-amber-400" />
+            <Hourglass className="h-4 w-4 text-warning-ink" />
           ) : (
-            <ShieldAlert className="h-4 w-4 text-amber-400" />
+            <ShieldAlert className="h-4 w-4 text-warning-ink" />
           )}
-          <span className="text-sm font-medium text-amber-700 dark:text-amber-300">
+          <span className="text-sm font-medium text-warning-ink">
             {canSelfDecide
               ? t("aiApprovalDialog.selfApproveTitle")
               : intentBacked
@@ -650,7 +650,7 @@ export default function AiApprovalDialog({
         </div>
         {showCountdown && (
           <div
-            className="flex items-center gap-1.5 text-xs text-gray-500"
+            className="flex items-center gap-1.5 text-xs text-foreground/70 dark:text-muted-foreground"
             role="timer"
             aria-label={t("aiApprovalDialog.timeRemaining", { minutes, seconds })}
           >
@@ -668,7 +668,7 @@ export default function AiApprovalDialog({
       {/* Countdown progress bar */}
       {showCountdown && (
         <div
-          className="mt-2 h-0.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800"
+          className="mt-2 h-0.5 w-full overflow-hidden rounded-full bg-muted"
           role="progressbar"
           aria-valuenow={Math.round(progressPct)}
           aria-valuemin={0}
@@ -677,7 +677,7 @@ export default function AiApprovalDialog({
         >
           <div
             className={cn(
-              "h-full rounded-full bg-amber-500/60 transition-all duration-1000 ease-linear",
+              "h-full rounded-full bg-warning/60 transition-all duration-1000 ease-linear",
               widthPercentClass(progressPct),
             )}
           />
@@ -688,19 +688,19 @@ export default function AiApprovalDialog({
         <div
           role="alert"
           data-testid="approval-standing-instruction-banner"
-          className="mt-2 rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive"
+          className="mt-2 rounded-md border border-destructive/50 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive-ink"
         >
           {t("wisp.instruction.conflictBanner", { text: standingInstructionConflict.text })}
         </div>
       )}
 
-      <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">
+      <p className="mt-2 text-sm text-foreground">
         {description}
       </p>
       <ApprovalAskReason reason={askReason} testId={`${testIdPrefix}-ask-reason`} />
 
       {intentBacked && !canSelfDecide && !resolution && (
-        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-xs text-foreground/70 dark:text-muted-foreground">
           {t("aiApprovalDialog.pendingApproverDescription")}
         </p>
       )}
@@ -713,12 +713,12 @@ export default function AiApprovalDialog({
         <p
           role="status"
           data-testid={`${testIdPrefix}-resolved`}
-          className="mt-2 flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-200"
+          className="mt-2 flex items-center gap-1.5 text-xs font-medium text-foreground"
         >
           {resolution === "approved" ? (
-            <Check className="h-3.5 w-3.5 text-green-500" />
+            <Check className="h-3.5 w-3.5 text-success-ink" />
           ) : (
-            <X className="h-3.5 w-3.5 text-gray-500" />
+            <X className="h-3.5 w-3.5 text-muted-foreground" />
           )}
           {resolution === "approved"
             ? t("aiApprovalDialog.resolvedApproved")
@@ -734,7 +734,7 @@ export default function AiApprovalDialog({
         <div
           role="alert"
           data-testid={`${testIdPrefix}-policy-refused`}
-          className="mt-2 rounded-md border border-amber-500/50 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+          className="mt-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-ink"
         >
           <p>{t("aiApprovalDialog.policyRefused")}</p>
           <a
@@ -786,7 +786,7 @@ export default function AiApprovalDialog({
             type="button"
             onClick={onApprove}
             disabled={Boolean(resolution)}
-            className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Check className="h-3.5 w-3.5" />
             {t("aiApprovalDialog.approve")}
@@ -795,7 +795,7 @@ export default function AiApprovalDialog({
             type="button"
             onClick={onReject}
             disabled={Boolean(resolution)}
-            className="flex items-center gap-1.5 rounded-md bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+            className="flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X className="h-3.5 w-3.5" />
             {t("aiApprovalDialog.reject")}
@@ -853,7 +853,7 @@ export default function AiApprovalDialog({
                 (selfApprovalRequestId !== undefined && !reauth.ready(selfApprovalRequestId))
               }
               onClick={() => handleIntentDecision("approve")}
-              className="flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-green-500 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
               {verifiesOnApprove ? (
                 <Fingerprint className="h-3.5 w-3.5" />
@@ -874,7 +874,7 @@ export default function AiApprovalDialog({
             data-testid={`${testIdPrefix}-deny`}
             disabled={intentDecideState === "deciding"}
             onClick={() => handleIntentDecision("deny")}
-            className="flex items-center gap-1.5 rounded-md bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-300 disabled:opacity-50 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+            className="flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
           >
             <X className="h-3.5 w-3.5" />
             {t("aiApprovalDialog.deny")}
@@ -888,12 +888,12 @@ export default function AiApprovalDialog({
       {canSelfDecide && intentDecideState === "decided" && (
         <p
           role="status"
-          className="mt-3 flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300"
+          className="mt-3 flex items-center gap-1.5 text-xs text-foreground/70 dark:text-muted-foreground"
         >
           {decidedAs === "deny" ? (
-            <X className="h-3.5 w-3.5 text-gray-500" />
+            <X className="h-3.5 w-3.5 text-muted-foreground" />
           ) : (
-            <Check className="h-3.5 w-3.5 text-green-500" />
+            <Check className="h-3.5 w-3.5 text-success-ink" />
           )}
           {decidedAs === "deny"
             ? t("aiApprovalDialog.deniedToast")
@@ -902,18 +902,18 @@ export default function AiApprovalDialog({
       )}
 
       {canSelfDecide && intentError && (canConfirm || intentError !== reauth.message("reauthRequired")) && (
-        <p role="alert" data-testid={`${testIdPrefix}-error`} className="mt-2 text-xs text-red-500">
+        <p role="alert" data-testid={`${testIdPrefix}-error`} className="mt-2 text-xs text-destructive-ink">
           {intentError}
         </p>
       )}
 
       {canSelfDecide && intentDecideState === "needs_device" && (
-        <div className="mt-3 rounded-md bg-gray-100/60 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800/60 dark:text-gray-300">
+        <div className="mt-3 rounded-md bg-muted/50 px-3 py-2 text-xs text-foreground/70 dark:text-muted-foreground">
           {t("aiApprovalDialog.noApproverDevice")}{" "}
           <button
             type="button"
             onClick={() => navigateTo("/settings/profile")}
-            className="font-medium text-blue-500 underline hover:text-blue-400"
+            className="font-medium text-primary-ink underline hover:no-underline"
           >
             {t("aiApprovalDialog.registerDevice")}
           </button>

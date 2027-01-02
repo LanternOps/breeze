@@ -40,7 +40,7 @@ export default function WorkspaceTabBar({
   const full = tabs.length >= MAX_TABS;
   const offerPlain = wispGrantActive && !!onNewPlainTab;
   return (
-    <div className="flex items-end gap-0.5 border-b border-gray-200 bg-white px-2 pt-2 dark:border-gray-700 dark:bg-gray-900">
+    <div className="flex items-end gap-0.5 border-b border-border bg-card px-2 pt-2">
       <div role="tablist" className="contents">
       {tabs.map((tab) => (
         <WorkspaceTab
@@ -63,7 +63,7 @@ export default function WorkspaceTabBar({
         <ActionMenu
           label={t("workspaceTabBar.newTabShortcut", { keys: keys("Shift+N") })}
           testId="workspace-new-tab-menu"
-          triggerClassName="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+          triggerClassName="flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           trigger={
             <>
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />

@@ -120,60 +120,60 @@ export default function AiToolCallCard({
       : undefined;
 
   const StatusIcon = isApprovedFailed
-    ? () => <XCircle className="h-3.5 w-3.5 text-red-400" />
+    ? () => <XCircle className="h-3.5 w-3.5 text-destructive-ink" />
     : isApprovedExecuting
-      ? () => <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+      ? () => <ShieldCheck className="h-3.5 w-3.5 text-warning-ink" />
       : isApprovedCompleted
-        ? () => <ShieldCheck className="h-3.5 w-3.5 text-green-400" />
+        ? () => <ShieldCheck className="h-3.5 w-3.5 text-success-ink" />
         : isExecuting
-          ? () => <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
+          ? () => <Loader2 className="h-3.5 w-3.5 animate-spin text-primary-ink" />
           : isUnknownTool
-            ? () => <Wrench className="h-3.5 w-3.5 text-gray-400" />
+            ? () => <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
             : isError
-              ? () => <XCircle className="h-3.5 w-3.5 text-red-400" />
+              ? () => <XCircle className="h-3.5 w-3.5 text-destructive-ink" />
               : output !== undefined
-                ? () => <CheckCircle className="h-3.5 w-3.5 text-green-400" />
-                : () => <Wrench className="h-3.5 w-3.5 text-gray-400" />;
+                ? () => <CheckCircle className="h-3.5 w-3.5 text-success-ink" />
+                : () => <Wrench className="h-3.5 w-3.5 text-muted-foreground" />;
 
   return (
-    <div className="my-1 rounded-md border border-gray-200 bg-gray-50/50 dark:border-gray-700 dark:bg-gray-800/50">
+    <div className="my-1 rounded-md border border-border bg-muted/30">
       <button
         onClick={() => setExpanded(!expanded)}
         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs"
       >
         {expanded ? (
-          <ChevronDown className="h-3 w-3 text-gray-500" />
+          <ChevronDown className="h-3 w-3 text-muted-foreground" />
         ) : (
-          <ChevronRight className="h-3 w-3 text-gray-500" />
+          <ChevronRight className="h-3 w-3 text-muted-foreground" />
         )}
         <StatusIcon />
         {isUnknownTool ? (
-          <code className="font-mono text-gray-600 dark:text-gray-400">{toolName}</code>
+          <code className="font-mono text-muted-foreground">{toolName}</code>
         ) : (
-          <span className="font-medium text-gray-700 dark:text-gray-300">
+          <span className="font-medium text-foreground">
             {aiToolLabel(toolName, isExecuting ? "running" : "completed", input)}
           </span>
         )}
         {isUnknownTool ? (
-          <span className="text-gray-500 dark:text-gray-400" data-testid="ai-tool-unknown">
+          <span className="text-muted-foreground" data-testid="ai-tool-unknown">
             {t("aiToolCallCard.unknownTool")}
           </span>
         ) : isApprovedFailed ? (
-          <span className="text-red-400" data-testid="ai-tool-approved-failed">
+          <span className="text-destructive-ink" data-testid="ai-tool-approved-failed">
             {t("aiToolCallCard.approvedFailed")}
           </span>
         ) : isApprovedCompleted ? (
-          <span className="text-green-400" data-testid="ai-tool-approved-completed">
+          <span className="text-success-ink" data-testid="ai-tool-approved-completed">
             {t("aiToolCallCard.approvedCompleted")}
           </span>
         ) : isApprovedExecuting ? (
-          <span className="text-amber-400" data-testid="ai-tool-approved-running">
+          <span className="text-warning-ink" data-testid="ai-tool-approved-running">
             {t("aiToolCallCard.approvedRunning")}
           </span>
         ) : isExecuting ? (
-          <span className="text-gray-500">{t("aiToolCallCard.running")}</span>
+          <span className="text-muted-foreground">{t("aiToolCallCard.running")}</span>
         ) : plainErrorMessage ? (
-          <span className="text-red-400" data-testid="ai-tool-failed">
+          <span className="text-destructive-ink" data-testid="ai-tool-failed">
             {t("aiToolCallCard.failed")}
           </span>
         ) : null}
@@ -182,7 +182,7 @@ export default function AiToolCallCard({
       {/* #6022: a refusal the operator must not have to expand to find. */}
       {isApprovedFailed && handoffMessage ? (
         <p
-          className="border-t border-red-200 px-3 py-1.5 text-xs text-red-500 dark:border-red-900/50 dark:text-red-400"
+          className="border-t border-destructive/40 px-3 py-1.5 text-xs text-destructive-ink"
           data-testid="ai-tool-approved-failed-reason"
         >
           {handoffMessage}
@@ -192,7 +192,7 @@ export default function AiToolCallCard({
       {/* #6500: same rule for a plain (non-handoff) server refusal. */}
       {plainErrorMessage ? (
         <p
-          className="border-t border-red-200 px-3 py-1.5 text-xs text-red-500 dark:border-red-900/50 dark:text-red-400"
+          className="border-t border-destructive/40 px-3 py-1.5 text-xs text-destructive-ink"
           data-testid="ai-tool-failed-reason"
         >
           {plainErrorMessage}
@@ -200,13 +200,13 @@ export default function AiToolCallCard({
       ) : null}
 
       {expanded && (
-        <div className="border-t border-gray-200 px-3 py-2 text-xs dark:border-gray-700">
+        <div className="border-t border-border px-3 py-2 text-xs">
           {input && (
             <div className="mb-2">
-              <span className="font-medium text-gray-500 dark:text-gray-400">
+              <span className="font-medium text-muted-foreground">
                 {t("aiToolCallCard.input")}
               </span>
-              <pre className="mt-1 max-h-32 overflow-auto rounded bg-gray-100 p-2 text-gray-700 dark:bg-gray-900 dark:text-gray-300">
+              <pre className="mt-1 max-h-32 overflow-auto rounded bg-muted p-2 text-foreground">
                 {inputPreview}
               </pre>
             </div>
@@ -214,7 +214,7 @@ export default function AiToolCallCard({
           {output !== undefined && (
             <div>
               <span
-                className={`font-medium ${isError && !isUnknownTool ? "text-red-400" : "text-gray-500 dark:text-gray-400"}`}
+                className={`font-medium ${isError && !isUnknownTool ? "text-destructive-ink" : "text-muted-foreground"}`}
               >
                 {isError
                   ? t("aiToolCallCard.error")
@@ -222,13 +222,13 @@ export default function AiToolCallCard({
               </span>
               {outputExpired ? (
                 <p
-                  className="mt-1 text-xs italic text-gray-500 dark:text-gray-400"
+                  className="mt-1 text-xs italic text-muted-foreground"
                   data-testid="ai-tool-output-expired"
                 >
                   {t("aiToolCallCard.outputExpired")}
                 </p>
               ) : (
-                <pre className="mt-1 max-h-40 overflow-auto rounded bg-gray-100 p-2 text-gray-700 dark:bg-gray-900 dark:text-gray-300">
+                <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 text-foreground">
                   {outputPreview}
                 </pre>
               )}

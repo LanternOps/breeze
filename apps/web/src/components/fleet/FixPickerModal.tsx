@@ -336,7 +336,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
                 {kind === 'reboot' && (
                   <div
                     data-testid="fix-picker-reboot-warning"
-                    className="ml-8 flex items-start gap-2 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3 text-xs text-yellow-800 dark:text-yellow-400"
+                    className="ml-8 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink"
                   >
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{t('longTail.fleet.FixPicker.rebootWarning')}</span>
@@ -369,7 +369,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
                 {osIncompatibility.deviceIds.size > 0 && (
                   <p
                     data-testid="fix-picker-os-incompatible-notice"
-                    className="flex items-start gap-2 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3 text-xs text-yellow-800 dark:text-yellow-400"
+                    className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-ink"
                   >
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>
@@ -450,7 +450,7 @@ export default function FixPickerModal({ finding, onClose, onRunStarted }: FixPi
                 {kind === 'reboot' && (
                   <div
                     data-testid="fix-picker-confirm-reboot"
-                    className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-destructive"
+                    className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-destructive-ink"
                   >
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>

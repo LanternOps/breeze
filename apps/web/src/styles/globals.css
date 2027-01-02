@@ -33325,7 +33325,9 @@
        label both clear WCAG AA 4.5:1 (~5.6:1 / ~5.7:1). */
     --destructive: 4 76% 44%;
     --destructive-foreground: 0 0% 100%;
-    --success: 152 56% 37%;
+    /* White on this fill clears 4.5:1 (~4.7:1; 37% had 3.85:1), and it is further
+       from --chart-neutral than before (globals.successContrast.test.ts). */
+    --success: 152 56% 33%;
     --success-foreground: 0 0% 100%;
     --warning: 36 88% 50%;
     --warning-foreground: 28 60% 16%;
