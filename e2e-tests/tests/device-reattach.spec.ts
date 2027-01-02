@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 /**
  * Reattach a reinstalled machine (#8318 wave 2-3): the device page's
  * possible-replacement banner → the reattach dialog → confirm → pending, and
@@ -84,7 +85,11 @@ function side(hostname: string, extra: Record<string, unknown> = {}) {
 test.describe.configure({ mode: 'serial' });
 test.beforeEach(clearRefreshState);
 
-test('possible-replacement banner → reattach dialog → confirm → pending', async ({ authedPage: page }) => {
+/** Opens the reattach dialog of a seeded device with one candidate and ticks what Reattach asks for, then runs `then`. */
+async function withFilledDialog(
+  page: Page,
+  then: (dialog: { reattach: DeviceReattachPage; expected: Record<string, unknown>; requested: () => Record<string, unknown> | null }) => Promise<void>,
+): Promise<void> {
   const sourceId = randomUUID();
   const targetId = randomUUID();
   const oldName = `E2E-REATTACH-OLD-${targetId.slice(0, 8)}`;
@@ -143,32 +148,52 @@ test('possible-replacement banner → reattach dialog → confirm → pending', 
     await expect(reattach.evidenceNotice()).toHaveText('Hardware identifiers reported by the device. Not verified.');
     await expect(reattach.consequences()).toContainText('Queued work, grants and sessions of the old install are cancelled');
 
-    // From here on, so that a fault before it still turns this red. Take it out when the page is right.
-    test.fail(true, 'The dialog is higher than a 720 px window and does not scroll: its buttons cannot be reached.');
     await expect(reattach.submit()).toBeDisabled();
     await reattach.possession().check();
     await reattach.confirmName().fill(oldName.toLowerCase());
     await expect(reattach.submit()).toBeEnabled();
+    await then({
+      reattach,
+      requested: () => requested,
+      expected: {
+        targetDeviceId: targetId,
+        targetVersion,
+        possessionConfirmed: true,
+        confirmTargetName: oldName.toLowerCase(),
+        restoreDecommissioned: false,
+        acknowledgeOsChange: false,
+        // The level the person was shown.
+        expectedEvidenceLevel: 'hint',
+      },
+    });
+  } finally {
+    cleanup([sourceId, targetId]);
+  }
+}
+
+test('possible-replacement banner → reattach dialog → confirm → pending', async ({ authedPage: page }) => {
+  // High enough for the whole dialog; the next test is about a laptop's window.
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await withFilledDialog(page, async ({ reattach, expected, requested }) => {
     await reattach.submit().click();
 
     await expect(reattach.pending()).toBeVisible();
-    expect(requested).toEqual({
-      targetDeviceId: targetId,
-      targetVersion,
-      possessionConfirmed: true,
-      confirmTargetName: oldName.toLowerCase(),
-      restoreDecommissioned: false,
-      acknowledgeOsChange: false,
-      // The level the person was shown.
-      expectedEvidenceLevel: 'hint',
-    });
+    expect(requested()).toEqual(expected);
     await reattach.done().click();
     await expect(reattach.dialog()).toHaveCount(0);
     await expect(reattach.bannerPending()).toBeVisible();
     await expect(reattach.reattachButton()).toHaveCount(0);
-  } finally {
-    cleanup([sourceId, targetId]);
-  }
+  });
+});
+
+test('the dialog can be sent in a window 720 px high', async ({ authedPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await withFilledDialog(page, async ({ reattach }) => {
+    // Only from here on, so that a fault before it still turns this red. Take it out when the page is right.
+    test.fail(true, 'The dialog is higher than the window and does not scroll: its buttons cannot be reached.');
+    await reattach.submit().click();
+    await expect(reattach.pending()).toBeVisible();
+  });
 });
 
 test('a reattached record shows the Reinstalled badge', async ({ authedPage: page }) => {

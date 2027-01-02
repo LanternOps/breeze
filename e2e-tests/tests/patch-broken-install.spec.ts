@@ -23,7 +23,6 @@ function pgContainer(): string {
 
 test.describe.configure({ mode: 'serial' });
 
-
 test.describe('Broken install (app missing after update)', () => {
   test.beforeAll(() => {
     execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {

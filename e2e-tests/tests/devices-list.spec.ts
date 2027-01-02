@@ -50,7 +50,6 @@ const SEEDED = `#q=${SEED_PREFIX}&size=10`;
 
 test.describe.configure({ mode: 'serial' });
 
-
 test.describe('Devices list', () => {
   test.beforeAll(() => {
     seed();

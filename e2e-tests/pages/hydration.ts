@@ -7,10 +7,8 @@ import { expect, type Page } from '@playwright/test';
  * Astro SSRs the initial React tree into static HTML, so a `data-testid`
  * element can be visible and "actionable" per Playwright's checks well before
  * hydration. A click that lands in that window is silently swallowed (a plain
- * `<button>` has no native action). This is the same race documented inline in
- * `tests/quote-contract-proposal.spec.ts` (and, for the login form, in
- * tickets.spec.ts / pam.spec.ts) — lifted here so every Page Object can key off
- * whatever root testid its page renders first instead of re-copying it.
+ * `<button>` has no native action). Key it off whatever root testid the page
+ * renders first. For the login form there is `waitForLoginFormReady`.
  */
 export async function waitForHydration(page: Page, testId: string): Promise<void> {
   await page.waitForFunction(

@@ -94,7 +94,6 @@ const INVENTORY: Row[] = [
 ];
 
 test.describe('Dashboard click-through', () => {
-
   test('link inventory: every registry link keeps its destination', async ({ authedPage }) => {
     const dashboard = new DashboardPage(authedPage);
     await dashboard.goto();

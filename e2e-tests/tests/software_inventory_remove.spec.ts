@@ -168,7 +168,6 @@ function latestRun(): { id: string; targets: number; byStatus: string } {
   return { id, targets: Number(targets), byStatus };
 }
 
-
 test.describe('Software Inventory: remove an application from its devices', () => {
   test.describe.configure({ mode: 'serial' });
 

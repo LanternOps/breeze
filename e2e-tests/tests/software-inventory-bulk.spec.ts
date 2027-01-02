@@ -88,7 +88,6 @@ async function showHundredPerPage(page: Page) {
   await page.getByTestId('software-titles-pager-size').selectOption('100');
 }
 
-
 test.describe('Software Inventory bulk approve', () => {
   test.beforeAll(() => {
     psql(`

@@ -118,7 +118,6 @@ async function createSavedFlow(page: Page, editor: FlowEditorPage): Promise<stri
   return id!;
 }
 
-
 test.describe('Flows editor', () => {
   // An enabled flow would run its script on every device at its next time: none stays, also after a failure.
   let enabledFlowId: string | null = null;

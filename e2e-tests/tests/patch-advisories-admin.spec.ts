@@ -25,13 +25,12 @@ test.describe('Patch advisories (platform admin)', () => {
   const row = (id: string) => page.getByTestId(`patch-advisories-table-row-${id}`);
   const state = (id: string) => row(id).getByTestId(`patch-advisory-state-${id}`);
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     test.setTimeout(PLATFORM_ADMIN_HOOK_MS);
     releasePlatformAdmin = await claimPlatformAdmin();
     fx = seedPatchAdvisories();
-    ctx = await browser.newContext({ storageState: workerStorageState });
+    ctx = await openWorkerContext();
     page = await ctx.newPage();
-    await skipProductTour(page);
   });
   test.afterAll(async ({ workerStorageState }) => {
     try {

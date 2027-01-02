@@ -169,7 +169,8 @@ test('a provider failure yields the deterministic fallback, no raw text, and Dia
 
     await topology.explain().click();
     // The server's own fallback: an answer that holds no model statement and says so.
-    await expect(topology.partial()).toBeVisible({ timeout: 60_000 });
+    // The same element also tells that the evidence has changed.
+    await expect(topology.partial()).toContainText('Partial answer', { timeout: 60_000 });
     await expect(topology.missingData()).toBeVisible();
     await expect(topology.finding()).toHaveCount(0);
     await expect(topology.hypothesis()).toHaveCount(0);

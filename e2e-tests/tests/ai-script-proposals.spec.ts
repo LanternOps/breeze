@@ -97,10 +97,9 @@ test.describe('AI script proposals', () => {
   // the card's own proposal fetch can each take several seconds.
   test.setTimeout(120_000);
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     seed = seedProposals();
-    ctx = await browser.newContext({ storageState: workerStorageState });
-    await skipProductTour(ctx);
+    ctx = await openWorkerContext();
     authedPage = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {

@@ -2,7 +2,6 @@ import { test, expect } from '../fixtures';
 import { LoginPage } from '../pages/LoginPage';
 
 test.describe('Login', () => {
-
   test('login page renders with form fields', async ({ cleanPage }) => {
     const login = new LoginPage(cleanPage);
     await login.goto();

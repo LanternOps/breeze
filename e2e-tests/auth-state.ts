@@ -60,6 +60,8 @@ export type RefreshTracker = {
   readonly failures: string[];
 };
 
+const trackers = new WeakMap<object, RefreshTracker>();
+
 /** Attach listeners that follow every POST /auth/refresh a page or context makes. */
 export function trackRefreshes(page: RefreshEvents): RefreshTracker {
   const isRefresh = (r: RefreshRequest) =>
@@ -86,13 +88,15 @@ export function trackRefreshes(page: RefreshEvents): RefreshTracker {
     const status = res.status();
     if (status < 200 || status >= 300) failures.push(`HTTP ${status}`);
   });
-  return {
+  const tracker: RefreshTracker = {
     get starts() { return starts; },
     get completed() { return completed; },
     get inflight() { return inflight.size; },
     pending: inflight,
     failures,
   };
+  trackers.set(page, tracker);
+  return tracker;
 }
 
 /**
@@ -271,7 +275,7 @@ const CSRF_HEADER_NAME = 'x-breeze-csrf';
  *
  * `persistStorageState` cannot save every session: a page load that cuts off a POST /auth/refresh can lose the
  * cookie the server has already rotated to (#9476). The worker's next test would then start signed out, for
- * what the test before it did.
+ * what the test before it did. The statuses are those `apps/web/src/lib/refreshVerdict.ts` takes as final.
  */
 export async function renewSession(ctx: Pick<BrowserContext, 'cookies' | 'request'>, baseURL: string): Promise<boolean> {
   const csrf = (await ctx.cookies()).find((c) => c.name === CSRF_COOKIE_NAME)?.value;
@@ -279,7 +283,7 @@ export async function renewSession(ctx: Pick<BrowserContext, 'cookies' | 'reques
     headers: { origin: new URL(baseURL).origin, ...(csrf ? { [CSRF_HEADER_NAME]: decodeURIComponent(csrf) } : {}) },
   });
   // Any other answer (a rate limit, a server fault) says nothing about the cookie: the test itself meets it.
-  return res.status() !== 401;
+  return ![401, 403, 409].includes(res.status());
 }
 
 /**
@@ -293,7 +297,7 @@ export async function renewSession(ctx: Pick<BrowserContext, 'cookies' | 'reques
  * view, the language and the like are the choices of one test, and the next
  * one would start in them.
  *
- * With a `tracker` (from `trackRefreshes(ctx)`), the context must be closed
+ * With a `tracker` (the one `trackRefreshes(ctx)` made), the context must be closed
  * right after: every new POST /auth/refresh is held so it never reaches the
  * API, and the save waits out any already on the wire. A test that ends on a
  * full page load would otherwise save the cookie the server is rotating past
@@ -302,7 +306,7 @@ export async function renewSession(ctx: Pick<BrowserContext, 'cookies' | 'reques
 export async function persistStorageState(
   ctx: Pick<BrowserContext, 'route' | 'storageState'>,
   statePath: string,
-  tracker?: RefreshTracker,
+  tracker: RefreshTracker | undefined = trackers.get(ctx),
   deadlineMs = 15_000
 ): Promise<boolean> {
   if (tracker) {

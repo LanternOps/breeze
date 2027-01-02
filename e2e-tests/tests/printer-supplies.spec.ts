@@ -33,7 +33,6 @@ function write(statement: string): void {
 
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
-
 test.describe('Printers page', () => {
   const assetId = randomUUID();
   const snmpId = randomUUID();

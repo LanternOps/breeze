@@ -44,7 +44,6 @@ async function openDevices(page: Page, hash = ''): Promise<void> {
 
 test.describe.configure({ mode: 'serial' });
 
-
 test.describe('Devices list v2', () => {
   test.beforeAll(() => {
     seed();

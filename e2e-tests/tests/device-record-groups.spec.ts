@@ -35,7 +35,6 @@ function cleanup(): void {
   `);
 }
 
-
 test.describe('Device groups on the device record', () => {
   test.beforeAll(seed);
   test.afterAll(cleanup);

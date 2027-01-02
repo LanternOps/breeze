@@ -22,7 +22,6 @@ function pgContainer(): string {
 
 test.describe.configure({ mode: 'serial' });
 
-
 test.describe('Held versions and ring outcome switches', () => {
   test.beforeAll(() => {
     execFileSync('docker', ['exec', '-i', pgContainer(), 'psql', '-U', 'breeze', '-d', 'breeze', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {

@@ -41,11 +41,10 @@ test.describe('Partner sending domains', () => {
   let ctx: BrowserContext;
   let authedPage: Page;
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     // 5 new domains a day for one partner.
     clearUsedLimit('rl:sending-domains:*');
-    ctx = await browser.newContext({ storageState: workerStorageState });
-    await skipProductTour(ctx);
+    ctx = await openWorkerContext();
     authedPage = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {

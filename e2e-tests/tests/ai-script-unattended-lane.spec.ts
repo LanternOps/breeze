@@ -93,10 +93,9 @@ test.describe('AI script authoring — unattended lane', () => {
   let authedPage: Page;
   test.setTimeout(120_000);
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     seed = seedLane();
-    ctx = await browser.newContext({ storageState: workerStorageState });
-    await skipProductTour(ctx);
+    ctx = await openWorkerContext();
     authedPage = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {

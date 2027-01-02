@@ -48,7 +48,9 @@ describe('renewSession', () => {
   });
 
   it('reports a cookie the API refuses, and only that', async () => {
-    await expect(renewSession(context(401).ctx, 'http://x.test')).resolves.toBe(false);
+    for (const status of [401, 403, 409]) {
+      await expect(renewSession(context(status).ctx, 'http://x.test')).resolves.toBe(false);
+    }
     await expect(renewSession(context(503).ctx, 'http://x.test')).resolves.toBe(true);
   });
 });
@@ -240,6 +242,13 @@ describe('persistStorageState (#12618)', () => {
     const p = statePath();
     expect(await persistStorageState(ctx as never, p, tracker)).toBe(true);
     expect(saved(p)).toBe('post-rotation');
+  });
+
+  it('finds the tracker of the context by itself', async () => {
+    const ctx = fakeContext();
+    trackRefreshes(ctx);
+    ctx.emit('request', refreshReq());
+    expect(await persistStorageState(ctx as never, statePath(), undefined, 50)).toBe(false);
   });
 
   it('holds a refresh that starts after teardown begins instead of waiting on it', async () => {

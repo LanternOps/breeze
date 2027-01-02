@@ -2,7 +2,6 @@ import { test, expect } from '../fixtures';
 import { DashboardPage } from '../pages/DashboardPage';
 
 test.describe('Dashboard', () => {
-
   test('loads with heading and four stat cards', async ({ authedPage }) => {
     const dashboard = new DashboardPage(authedPage);
     await dashboard.goto();

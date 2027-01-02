@@ -291,7 +291,6 @@ class FakeImportApi {
 }
 
 test.describe('ticket import wizard', () => {
-
   test('connect, preflight, map, dry run, window, bulk, delta and close (#8313)', async ({ authedPage: page }) => {
     test.setTimeout(240_000);
     const fake = new FakeImportApi(page);

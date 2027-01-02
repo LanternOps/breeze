@@ -70,11 +70,10 @@ test.describe('BYO OpenAI-compatible connection', () => {
   let previousChatDefault = '';
   let releaseModels: (() => void) | undefined;
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     test.setTimeout(SPEC_LOCK_HOOK_MS);
     releaseModels = await claimSpecLock(AI_MODELS_LOCK);
-    ctx = await browser.newContext({ storageState: workerStorageState });
-    await skipProductTour(ctx);
+    ctx = await openWorkerContext();
     page = await ctx.newPage();
     models = new PartnerAiModelsPage(page);
     mock = new MockLlm(mockUrl!);

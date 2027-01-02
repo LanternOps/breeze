@@ -46,7 +46,6 @@ function watch(page: Page): string[] {
   return urls;
 }
 
-
 test('flag off: says so and asks for no session', async ({ authedPage: page }) => {
   const urls = watch(page);
   await setFlag(page, false);

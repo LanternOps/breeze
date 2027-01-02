@@ -60,11 +60,10 @@ test.describe('AI suggested fixes', () => {
   let page: Page;
   test.setTimeout(90_000);
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     // Fresh ids every run, so a serial retry never trips over leftover rows.
     seed = seedFromFile<Seed>('seed-fix-memory.sql', ['ALERT_ID', 'MEMORY_SUGGESTION_ID', 'BUILTIN_ID', 'STEPS_ID', 'DRAFT_ID', 'MEMORY_ID']);
-    ctx = await browser.newContext({ storageState: workerStorageState });
-    await skipProductTour(ctx);
+    ctx = await openWorkerContext();
     page = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {

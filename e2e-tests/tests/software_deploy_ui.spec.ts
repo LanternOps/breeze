@@ -1,6 +1,5 @@
 import { test, expect } from '../fixtures';
 
-
 // Live verification of the single-step Add Package modal + installer URL
 // variables (PR: ToddHebebrand/software-deploy-UI). Kept as ONE test in a single
 // session — the shared storageState auth rotates, so a second test in the same

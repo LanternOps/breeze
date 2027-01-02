@@ -54,9 +54,8 @@ test.describe('Partner settings save model', () => {
   let ctx: BrowserContext;
   let page: Page;
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
-    ctx = await browser.newContext({ storageState: workerStorageState });
-    await skipProductTour(ctx);
+  test.beforeAll(async ({ openWorkerContext }) => {
+    ctx = await openWorkerContext();
     page = await ctx.newPage();
   });
   test.afterAll(async ({ workerStorageState }) => {

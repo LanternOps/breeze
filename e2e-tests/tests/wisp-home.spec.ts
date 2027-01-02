@@ -17,7 +17,6 @@ import { waitForAppReady } from '../pages/hydration';
  * SELECTORS: data-testid only.
  */
 
-
 test.describe('Breeze AI (/ai/chat)', () => {
   // The first load of the chat page compiles it on a fresh stack; a test has 30 s otherwise.
   test.describe.configure({ timeout: 90_000 });

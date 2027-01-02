@@ -129,10 +129,10 @@ import { test, expect } from '../fixtures';
 // and logs the whole run out — #6447.)
 test('something authed', async ({ authedPage }) => { ... });
 
-// One context for a whole serial file: take the worker state in beforeAll and
-// persist it in afterAll so the next file on this worker continues the chain.
-test.beforeAll(async ({ browser, workerStorageState }) => {
-  ctx = await browser.newContext({ storageState: workerStorageState });
+// One context for a whole serial file: open it in beforeAll, hand the session on
+// in afterAll so the next file on this worker continues the chain.
+test.beforeAll(async ({ openWorkerContext }) => {
+  ctx = await openWorkerContext();
 });
 test.afterAll(async ({ workerStorageState }) => {
   await persistStorageState(ctx, workerStorageState); // from '../auth-state'
@@ -143,7 +143,7 @@ test.afterAll(async ({ workerStorageState }) => {
 test('login round-trip', async ({ cleanPage }) => { ... });
 ```
 
-Both fixtures mark the product tour as seen. A spec that opens its own context calls `skipProductTour(ctx)`
+All three mark the product tour as seen. A spec that signs in a user of its own calls `skipProductTour(ctx)`
 (`helpers/skipProductTour.ts`) before its first page, otherwise the tour covers the page under test.
 
 ### Specs share one stack

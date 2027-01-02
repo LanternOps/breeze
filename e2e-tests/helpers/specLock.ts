@@ -2,7 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { AUTH_DIR } from '../auth-state';
 
-const WAIT_MS = 120_000;
+/** A holder keeps it for its whole file, which takes minutes when its tests need their time. */
+const WAIT_MS = 600_000;
 /** Time for a hook that claims a lock: longer than the wait, so that the wait ends first and says why. */
 export const SPEC_LOCK_HOOK_MS = WAIT_MS + 30_000;
 

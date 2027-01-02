@@ -57,7 +57,6 @@ type ScriptAdmissionResult = {
   targets: Array<{ requestedDeviceId: string; admission: string; executionId?: string }>;
 };
 
-
 test.describe('Stop a running script execution (#4767)', () => {
   // There is no fake/live agent in the e2e stack (only postgres + redis are
   // driven by docker compose here — see global-setup.ts), so the command

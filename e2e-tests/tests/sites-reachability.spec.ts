@@ -256,11 +256,10 @@ test.describe('Sites reachability', () => {
     let ctx: BrowserContext;
     let page: Page;
 
-    test.beforeAll(async ({ browser, workerStorageState }) => {
-      ctx = await browser.newContext({ storageState: workerStorageState });
+    test.beforeAll(async ({ openWorkerContext }) => {
+      ctx = await openWorkerContext();
       // Otherwise the lists show the Default Organization only.
       await startInAllOrganizations(ctx);
-      await skipProductTour(ctx);
       page = await ctx.newPage();
     });
     test.afterAll(async ({ workerStorageState }) => {

@@ -202,8 +202,7 @@ test.describe('document renderer — screenshot matrix (W4)', () => {
                   for (const r of Object.values(roots)) await pin(r, vp.pin);
                   for (const density of DENSITIES) {
                     await authedPage.evaluate((d) => document.documentElement.setAttribute('data-density', d), density);
-                    // The web onboarding tour pops a fixed card + dimmer in after load and again on a
-                    // viewport change; it is host chrome, so sweep it out right before every capture.
+                    // Fixed page chrome can come in after load and on a viewport change: sweep it out before every capture.
                     for (const p of [authedPage, cleanPage, portalPage]) { await isolate(p); await settled(p); }
                     const shot = {
                       preview: await roots.preview.screenshot(),

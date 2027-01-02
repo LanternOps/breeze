@@ -60,11 +60,10 @@ test.describe('AI Providers & Models', () => {
   let models: PartnerAiModelsPage;
   let releaseModels: (() => void) | undefined;
 
-  test.beforeAll(async ({ browser, workerStorageState }) => {
+  test.beforeAll(async ({ openWorkerContext }) => {
     test.setTimeout(SPEC_LOCK_HOOK_MS);
     releaseModels = await claimSpecLock(AI_MODELS_LOCK);
-    ctx = await browser.newContext({ storageState: workerStorageState });
-    await skipProductTour(ctx);
+    ctx = await openWorkerContext();
     authedPage = await ctx.newPage();
     models = new PartnerAiModelsPage(authedPage);
   });
