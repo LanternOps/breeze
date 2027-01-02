@@ -162,6 +162,29 @@ describe('AiRunCard — critical re-auth on a step approval (#13279)', () => {
     expect(again.defaultPrevented).toBe(true);
   });
 
+  it('a decided step takes its buttons with it: the focus goes to the card, not to Approve of the next step', async () => {
+    await renderCard();
+    const button = screen.getByTestId('ai-run-card-step-approve-a');
+    button.focus();
+    fetchWithAuth.mockResolvedValue(awaiting([intent('b'), intent('a', { status: 'approved' })]));
+    fireEvent.click(button);
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('ai-run-card')).toHaveFocus());
+    expect(screen.getByRole('group', { name: 'Analysis run' })).toHaveFocus();
+  });
+
+  it('leaves the focus where the person went while the step was decided', async () => {
+    await renderCard();
+    const button = screen.getByTestId('ai-run-card-step-approve-a');
+    button.focus();
+    fetchWithAuth.mockResolvedValue(awaiting([intent('b'), intent('a', { status: 'approved' })]));
+    fireEvent.click(button);
+    const other = screen.getByTestId('ai-run-card-step-deny-b');
+    act(() => other.focus());
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(other).toHaveFocus();
+  });
+
   it('an Approve that asks for the password keeps the focus, and says why when it is pressed without one', async () => {
     await renderCard();
     screen.getByTestId('ai-run-card-step-approve-a').focus();
