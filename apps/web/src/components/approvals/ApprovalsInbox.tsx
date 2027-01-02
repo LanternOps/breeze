@@ -33,6 +33,7 @@ import {
   isTargetRemovedRefusal,
   type BatchRowResult,
 } from '@/lib/intentApprovals';
+import { announceApprovalsChanged } from '@/lib/approvalsChanged';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
@@ -655,6 +656,8 @@ export default function ApprovalsInbox() {
         const countBody = (await countRes.json()) as { count?: unknown };
         if (typeof countBody.count === 'number' && version === countVersionRef.current) {
           setTotalCount(countBody.count);
+          // With the number: the menu beside the page does not read it again.
+          announceApprovalsChanged(countBody.count);
         }
       }
     } catch {
@@ -744,6 +747,11 @@ export default function ApprovalsInbox() {
       if (version !== listVersionRef.current) return;
       const loaded = inPages();
       linkedExtraIdRef.current = extraId;
+      // This read brings no number, but other requests than before: the menu reads its own.
+      const has = (list: readonly PendingApproval[], row: PendingApproval) => list.some((other) => other.id === row.id);
+      const othersWait = rows.some((row) => row.id !== extraId && !has(loaded, row))
+        || (loaded.length <= refreshLimit && loaded.some((row) => !has(rows, row)));
+      if (!withCount && othersWait) announceApprovalsChanged();
       if (loaded.length > refreshLimit) {
         // More is loaded than this fetch asked for: past the server's page
         // maximum (`refreshLimit` was clamped), or by a "Load more" that
@@ -1445,6 +1453,8 @@ export default function ApprovalsInbox() {
       // At once, so that the focus goes on and a read that fails does not leave
       // a decided request with its buttons; the list is read behind it.
       removeApprovals(new Set([approval.id]));
+      // A count asked for before the decision no longer counts.
+      countVersionRef.current += 1;
       await loadApprovals({ silent: true, withCount: true });
     } catch (err) {
       if (secret && !codeSent) restoreCode(approval.id, secret.value);

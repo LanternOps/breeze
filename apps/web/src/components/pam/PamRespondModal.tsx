@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getApprovalAssertion } from '../../stores/authenticator';
+import { announcingDecision } from '../../lib/approvalsChanged';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { deviceLabelWithHostname } from '../../lib/deviceDisplayLabel';
@@ -225,7 +226,7 @@ export default function PamRespondModal({
     }
 
     try {
-      const result = await runAction<unknown>({
+      const result = await announcingDecision(runAction<unknown>({
         request: () =>
           fetchWithAuth(`/pam/elevation-requests/${request.id}/respond`, {
             method: 'POST',
@@ -280,7 +281,7 @@ export default function PamRespondModal({
               return undefined;
           }
         },
-      });
+      }));
       const refusal = outcomeRefusal(decision, result);
       if (refusal !== null) {
         const message = refusal

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -23,6 +23,7 @@ vi.mock('./BrandHeader', () => ({ default: () => null }));
 import Sidebar from './Sidebar';
 import { useOrgStore } from '../../stores/orgStore';
 import { i18n } from '../../lib/i18n';
+import { announceApprovalsChanged } from '../../lib/approvalsChanged';
 
 const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 /** jsdom has no layout, so the space a browser puts before the count is missing here. */
@@ -170,5 +171,51 @@ describe('the count on Approvals in a hidden tab', () => {
     expect(approvalCalls()).toBe(2);
     await wait(30_000);
     expect(approvalCalls()).toBe(3);
+  });
+});
+
+describe('the count on Approvals after a decision', () => {
+  const approvalCalls = () => h.fetchWithAuth.mock.calls.filter(([url]) => url === '/approvals/pending/count').length;
+  const shown = (count: string) => waitFor(() => expect(document.querySelector('a[href="/approvals"]')).toHaveTextContent(new RegExp(`${count}$`)));
+  let count: () => Promise<Response>;
+  beforeEach(() => {
+    count = async () => answer({ count: 3 });
+    h.fetchWithAuth.mockImplementation(async (url: string) => (url === '/approvals/pending/count' ? count() : answer({}, 404)));
+  });
+
+  it('is read again at once', async () => {
+    await show();
+    await shown('3');
+    count = async () => answer({ count: 2 });
+    await act(async () => { announceApprovalsChanged(); });
+    await shown('2');
+    expect(approvalCalls()).toBe(2);
+  });
+
+  it('takes the number that the page has just read, without a read of its own', async () => {
+    await show();
+    await shown('3');
+    await act(async () => { announceApprovalsChanged(1); });
+    await shown('1');
+    expect(approvalCalls()).toBe(1);
+  });
+
+  it('is not put back by a read from before the decision that answers later', async () => {
+    let late: (response: Response) => void = () => {};
+    count = () => new Promise((resolve) => { late = resolve; });
+    await show();
+    count = async () => answer({ count: 2 });
+    await act(async () => { announceApprovalsChanged(); });
+    await shown('2');
+    await act(async () => { late(answer({ count: 3 })); });
+    await shown('2');
+  });
+
+  it('keeps the number on screen when the new read fails', async () => {
+    await show();
+    await shown('3');
+    count = async () => answer({}, 500);
+    await act(async () => { announceApprovalsChanged(); });
+    await shown('3');
   });
 });

@@ -9,6 +9,7 @@ import {
   getApprovalAssertion,
   getBatchApprovalAssertion,
 } from '../stores/authenticator';
+import { announcingDecision } from './approvalsChanged';
 import { i18n } from './i18n';
 import { ActionError, runAction } from './runAction';
 import { showToast } from '../components/shared/Toast';
@@ -665,7 +666,7 @@ export async function decideIntentApproval(
   }
 
   try {
-    const data = await runAction<DecideResponse>({
+    const data = await announcingDecision(runAction<DecideResponse>({
       // Kept inline rather than hoisted: the no-silent-mutations guard walks
       // parents for an enclosing runAction call, so a hoisted thunk reads as an
       // unwrapped mutation even when passed straight in. `settledResponse` is
@@ -714,7 +715,7 @@ export async function decideIntentApproval(
           : decision === 'approve'
             ? i18n.t('ai:aiApprovalDialog.approvedToast')
             : i18n.t('ai:aiApprovalDialog.deniedToast'),
-    });
+    }));
     if (isRefusedDecision(data)) {
       const reason = typeof data?.reason === 'string' && data.reason.trim() ? data.reason.trim() : undefined;
       showToast({
@@ -858,7 +859,7 @@ export async function decideIntentApprovalBatch(
   }
 
   try {
-    const data = await runAction<{ results?: BatchRowResult[] } | null>({
+    const data = await announcingDecision(runAction<{ results?: BatchRowResult[] } | null>({
       // Inline, not hoisted: the no-silent-mutations guard walks parents for an
       // enclosing runAction call, so a hoisted thunk reads as an unwrapped
       // mutation even when passed straight in.
@@ -892,7 +893,7 @@ export async function decideIntentApprovalBatch(
           ? i18n.t('ai:aiApprovalDialog.approvedToast', { count: rows.length })
           : i18n.t('ai:aiApprovalDialog.deniedToast', { count: rows.length });
       },
-    });
+    }));
     return {
       outcome: 'decided',
       results: Array.isArray(data?.results) ? data.results : [],
