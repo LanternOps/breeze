@@ -43,6 +43,7 @@ const toScriptTarget = (row: DeviceRow): ScriptTarget => ({
   os: (row.os ?? '') as ScriptTarget['os'],
   orgId: row.orgId,
   siteId: row.siteId,
+  status: row.status as ScriptTarget['status'],
 });
 
 /** How often the drawer re-reads the removal progress while a removal or an automatic uninstall of the title is under way. */

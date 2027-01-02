@@ -87,6 +87,22 @@ describe('ApplicationDevicesDrawer: Run script', () => {
     ]);
   });
 
+  it.each([
+    ['one of two', [row(1), row(2, { status: 'offline' })], '1 device is offline'],
+    ['two', [row(1, { status: 'offline' }), row(2, { status: 'offline' })], '2 devices are offline'],
+  ])('says in the question that %s ticked devices are offline', async (_what, rows, text) => {
+    shownRows = rows;
+    render(drawer());
+    await askFor(1, 2);
+    expect(screen.getByTestId('confirm-script-offline')).toHaveTextContent(text);
+  });
+
+  it('says nothing about offline devices when none is', async () => {
+    render(drawer());
+    await askFor(1, 2);
+    expect(screen.queryByTestId('confirm-script-offline')).toBeNull();
+  });
+
   it('runs on the device of the row whose menu was used', async () => {
     render(drawer());
     await screen.findAllByText('host-1');
