@@ -387,8 +387,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
                   >
                     {o.detail ? (
                       <>
-                        <span className="block">{o.name}</span>{' '}
-                        <span className="block text-xs text-muted-foreground">{o.detail}</span>
+                        <span className="block wrap-anywhere">{o.name}</span>{' '}
+                        <span className="block text-xs text-muted-foreground wrap-anywhere">{o.detail}</span>
                       </>
                     ) : o.name}
                   </button>

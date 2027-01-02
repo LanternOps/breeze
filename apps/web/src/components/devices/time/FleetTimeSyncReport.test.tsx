@@ -1260,7 +1260,7 @@ describe('the organization', () => {
     fireEvent.click(await screen.findByTestId('time-filter-site-trigger'));
     expect(screen.getByRole('combobox', { name: 'Search by site or organization…' })).toHaveFocus();
     fireEvent.change(screen.getByTestId('time-filter-site-search'), { target: { value: 'archive other' } });
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Archive Other customer']);
+    expect(within(screen.getByTestId('time-filter-site-list')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Archive Other customer']);
     fireEvent.click(screen.getByTestId('time-filter-site-option-wanted'));
     await waitFor(() => expect(window.location.hash).toContain('siteId=wanted'));
     expect(screen.getByTestId('time-filter-site-trigger')).toHaveTextContent('Archive (Other customer)');

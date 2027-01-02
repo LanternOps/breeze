@@ -5,7 +5,7 @@ import type { NewRecordOrg } from '../../hooks/useNewRecordOrg';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { NewRecordOrgField } from './NewRecordOrgField';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<object>()), fetchWithAuth: vi.fn() }));
 
 const MANY = Array.from({ length: 200 }, (_, i) => ({ id: `org-${i}`, name: `Customer ${String(i).padStart(3, '0')}`, partnerId: 'p', status: 'active' }) as Organization);
 const before = useOrgStore.getState();
