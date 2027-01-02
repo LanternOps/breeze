@@ -6,13 +6,13 @@ import { organizationAnswers } from '../answers/organizations';
 import { serviceAnswers } from '../answers/service';
 import { shellAnswers } from '../answers/shell';
 export const base: Record<string, any> = { ...shellAnswers, ...deviceAnswers, ...organizationAnswers, ...serviceAnswers, ...operationAnswers };
-const at = (k: string) => { const a = base[k]; return typeof a === 'function' ? a(new URL('http://x/')) : a; };
-const row0 = (k: string) => { const a = at(k); return (Array.isArray(a) ? a : a.data ?? a.flows ?? a.entries)[0]; };
-const gid = (p: number, n: number) => `${p}0000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
-const ago = (min: number) => new Date(Date.parse(NOW) - min * 60000).toISOString();
-const pick = <T,>(a: readonly T[], n: number) => a[((n % a.length) + a.length) % a.length];
+export const at = (k: string) => { const a = base[k]; return typeof a === 'function' ? a(new URL('http://x/')) : a; };
+export const row0 = (k: string) => { const a = at(k); return (Array.isArray(a) ? a : a.data ?? a.flows ?? a.entries)[0]; };
+export const gid = (p: number, n: number) => `${p}0000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+export const ago = (min: number) => new Date(Date.parse(NOW) - min * 60000).toISOString();
+export const pick = <T,>(a: readonly T[], n: number) => a[((n % a.length) + a.length) % a.length];
 // A fixed shuffle, so that neighbours are not alike.
-const mix = (n: number) => (Math.imul(n + 7, 2654435761) >>> 0);
+export const mix = (n: number) => (Math.imul(n + 7, 2654435761) >>> 0);
 
 const A = ['Harbour', 'Northwind', 'Lakeside', 'Riverside', 'Summit', 'Oakfield', 'Granite', 'Bluewater', 'Maple', 'Cedar', 'Ironbridge', 'Silverline', 'Westgate', 'Eastgate', 'Highland', 'Meadow', 'Stonebridge', 'Clearview', 'Redwood', 'Fairmont'];
 const B = ['Dental Group', 'Legal Partners', 'Accounting', 'Logistics', 'Veterinary Clinic', 'Architects', 'Insurance', 'Property Management', 'Manufacturing', 'Primary School'];
@@ -40,15 +40,16 @@ export const SITES = ORGS.flatMap((o, i) => Array.from({ length: i < 2 ? 15 : 1 
 const sitesOf = new Map<string, typeof SITES>(); for (const s of SITES) sitesOf.set(s.orgId, [...(sitesOf.get(s.orgId) ?? []), s]);
 
 const OSS = [['windows', 'Windows 11 Pro 24H2', 'workstation'], ['windows', 'Windows Server 2022 Standard', 'server'], ['macos', 'macOS 15.1', 'workstation'], ['linux', 'Ubuntu 24.04 LTS', 'server']] as const;
+const FIRST_DEVICES = +(process.env.FIRST_ORG_DEVICES ?? 640);
 const KIND = ['WS', 'LAPTOP', 'SRV', 'KIOSK'];
 const q0 = (at('POST /devices/query') as any).data[0];
 export const DEVICES = Array.from({ length: 5000 }, (_, i) => {
-  // The first customer has 640 devices, the rest share the others.
-  const org = i < 640 ? ORGS[0] : ORGS[1 + (i % 199)]; const ss = sitesOf.get(org.id)!; const site = pick(ss, mix(i));
+  // The first customer has 640 devices (or as many as FIRST_ORG_DEVICES says), the rest share the others.
+  const org = i < FIRST_DEVICES ? ORGS[0] : ORGS[1 + (i % 199)]; const ss = sitesOf.get(org.id)!; const site = pick(ss, mix(i));
   const os = OSS[[0, 0, 0, 0, 1, 1, 2, 3][mix(i) % 8]!]!; const st = mix(i) % 11 < 8 ? 'online' : 'offline';
   const id = i === 0 ? ID.device : gid(5, i);
   // Every customer names its front desk alike: 200 devices share one name.
-  const hostname = i === 0 ? 'NWH-SRV-0001' : i >= 640 && i < 840 ? 'FRONTDESK-01' : `${org.name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'SEV'}-${pick(KIND, mix(i))}-${String(i).padStart(4, '0')}`;
+  const hostname = i === 0 ? 'NWH-SRV-0001' : i >= FIRST_DEVICES && i < FIRST_DEVICES + 200 ? 'FRONTDESK-01' : `${org.name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'SEV'}-${pick(KIND, mix(i))}-${String(i).padStart(4, '0')}`;
   const common = { id, hostname, displayName: null, orgId: org.id, orgName: org.name, siteId: site.id, siteName: site.name, status: st, lastSeenAt: st === 'online' ? NOW : ago(600 + i), agentVersion: '0.135.0', tags: i % 7 ? [] : ['server'] };
   return { common, legacy: { ...row0('GET /devices'), ...common, osType: os[0], osVersion: os[1], deviceRole: os[2] },
     list: { ...q0, ...common, rowId: `agent:${id}`, agentId: id, os: os[0], osVersion: os[1], deviceRole: os[2], serialNumber: `SN${100000 + i}`, cpuModel: 'Example CPU 8', hardwareModel: 'Example Model 5', productSku: 'EX-5', agentServerUrl: 'https://rmm.example.com', lastUser: 'j.doe', activeVpns: [] } };
@@ -96,7 +97,7 @@ const SUMS = (rows: any[], k: string, keys: string[]) => Object.fromEntries(keys
 
 const LC = (v: unknown) => String(v ?? '').toLowerCase();
 type Paging = { def?: number; max?: number; mode?: 'page' | 'offset' | 'none'; total?: 'pagination' | 'top' | 'topIfAsked' };
-function list(rows: any[], url: URL, searchIn: string[], p: Paging = {}, filters: Record<string, string> = {}) {
+export function list(rows: any[], url: URL, searchIn: string[], p: Paging = {}, filters: Record<string, string> = {}) {
   const q = url.searchParams; let r = rows;
   const org = q.get('orgId') ?? q.get('organizationId'); if (org && 'orgId' in (rows[0] ?? {})) r = r.filter((x) => x.orgId === org || (x.orgId === null));
   const s = LC(q.get('search') ?? q.get('q')).trim(); if (s) r = r.filter((x) => searchIn.some((k) => LC(x[k]).includes(s)));

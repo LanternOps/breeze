@@ -1,6 +1,12 @@
 // Puts the large answers under a page, as ../stage.ts does for the small ones.
 import type { Page } from 'playwright';
-import { base, big } from './answers';
+import { base, big as first } from './answers';
+import { more1 } from './more1';
+import { more2 } from './more2';
+import { more3 } from './more3';
+import { more4 } from './more4';
+import { more5 } from './more5';
+const big: typeof first = { ...first, ...more1, ...more2, ...more3, ...more4, ...more5 };
 import { user } from '../answers/shell';
 import { ID, NOW } from '../names';
 export const BASE = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:14399';

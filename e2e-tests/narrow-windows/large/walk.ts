@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import { BASE, BROWSER, settled, stage } from './stage';
 import { writeFileSync, mkdirSync } from 'node:fs';
 const [, , set, scope = 'all', widths = '1280,360'] = process.argv;
-const { SETS } = await import('./paths'); const [nm, part] = set!.split('.'); const full: string[] = SETS[nm!] ?? set!.split(','); const paths = part ? full.slice(+part * 11, (+part + 1) * 11) : full;
+const { SETS } = await import('./paths'); const [nm, part] = set!.startsWith('/') ? [set!] : set!.split('.'); const full: string[] = SETS[nm!] ?? set!.split(','); const paths = part ? full.slice(+part * 11, (+part + 1) * 11) : full;
 const out = `${import.meta.dirname}/../../test-results/large`; mkdirSync(out, { recursive: true });
 const b = await chromium.launch(BROWSER); const res: any[] = [];
 const say = (r: any) => { if (r.failed) console.log('FAILED', r.p, r.w, r.failed); else { console.log(`${r.p} ${r.w}${r.ok ? '' : ' NOT SETTLED'}${r.at !== r.p.split(/[#?]/)[0] ? ' ->' + r.at : ''} dom=${r.dom} rows=${r.rows} li=${r.lis} wide=${r.wide} h=${r.mainH}${r.errors.length ? ' ERR ' + r.errors.join('|') : ''}`); if (r.selects.length) console.log('   SEL', r.selects.join(' ; ')); if (r.w !== 360) { console.log('   CNT', r.counts.join(' ¦ ')); if (r.unanswered.length) console.log('   UNANS', r.unanswered.join(' ')); } } };

@@ -177,3 +177,183 @@ A, B and C first. The numbers of 12 in quotes (`W/billing/quotes/QuotesPage.tsx`
 - Charts were opened, but not examined with large series. Maps were not examined.
 - "All 5,000 matching" was pressed in devices, but no action was started with it.
 - Languages other than English, the dark theme, and a screen reader.
+
+## Second look
+
+Read on `origin/fix/shared-parts-joined-65` (`feb4df610b`), same stage, same words: "seen", "read", "tried". No product file is changed. Three repairs were built, seen to work, and taken out again: 1, 2 and 10. With them the 269 tests of `InvoiceEditor*`, `DeploymentWizard*` and `AccessReviewList*` were run: two failed only because the test browser has no `scrollIntoView`; with `scrollIntoView?.(…)` the file of these two passes. No type check was run on them.
+
+The times here are on a CPU that is **not** slowed down, from the address to a quiet page, single runs.
+
+**In general this half holds too.** No page opened here was wider than its window at 1280 or 360 px. One organization with 1,500 devices, 40 sites and 300 people (`FIRST_ORG_DEVICES=1500`) is the best part: devices, sites, contacts and people have pages and true totals.
+
+### S1. A draft invoice with many time entries hardly opens (seen, tried)
+
+A customer with 2,000 time entries gets a draft with 2,000 lines, one per entry. That draft opens in the editor.
+
+| Lines | 100 | 400 | 1,000 | 2,000 |
+|---|---|---|---|---|
+| Time | 1.3 s | 2.2 s | 13 s | **64 s** |
+
+- `W/billing/InvoiceEditor.tsx:1204-1209`: every row sets the height of its description box and reads it back, one after the other. So the browser lays out the whole page once per row. In the profile of 600 lines this one function takes most of the time.
+
+**Smallest repair:** collect the boxes of all rows and measure them together: first all to `auto`, then read all heights, then write all. **Tried: 2,000 lines open in 3.3 s.** It is about ten lines. The page is then still 266,000 px long; pages of 50 or 100 lines are the next step, not tried.
+
+A quote has the same pattern (`W/billing/quotes/QuoteLineRows.tsx:908-915`, and `:276`). 300 lines opened in 3.4 s; an earlier run with them was not quiet after 20 s. Give it the same repair.
+
+### S2. In the software wizard "Next" seems to do nothing (seen, tried)
+
+One organization with 640 devices: open "Deploy", go to "Select Targets", tick the whole list and "Select all 640 matching", press "Next". Nothing changes on the screen, however often one presses.
+
+- The reason is written, but below the list: 3,256 px down in a window of 800 px (`W/software/DeploymentWizard.tsx:1843-1854`). The comment there says it stands beside "Next", but "Next" stays at the bottom of the window and the text does not.
+- The text says: choose "Add to deployment". That button is off, because it takes up to 500 devices.
+
+**Smallest repair:** bring the text into view when it appears. **Tried:** it stands in the middle of the window after the press. Better: put it into the bar with "Next". And when "Add to deployment" is off, give its reason instead of the advice (not tried).
+
+### S3. After a part was refused, nobody can see which devices, and cannot go on with only those (seen)
+
+Search `frontdesk`, select all 200, "Reboot". The made-up answer refuses 20. The answer is one message in the corner: "Reboot sent to 131 devices; 20 failed: 7 removed; 7 not found or access denied; 6 need a newer agent version. Reboot queued for 49 devices. …"
+
+- **Which ones: no.** Only counts per reason (`L/services/deviceActions.ts:81`, `W/devices/DevicesPage.tsx:1487-1552`). The message is also the only place; when it goes, it is gone.
+- **Go on with those only: no.** All 200 stay selected. A second press on "Reboot" asks for all 200 again, also for those that are restarting now.
+- At 360 px the message covers the bar with the actions.
+- "Move to site" is better: "Moved 27 of 30 devices to Archive. Not moved: NOR-KIOSK-0040 (its site changed …); …". It gives each name with its reason, three per reason and then "more" (`W/devices/DevicesPage.tsx:1178-1201`). But the selection is empty afterwards, so the rest must be found by hand.
+
+**Smallest repair:** after an answer with refused devices, select exactly those. The list then shows them, and the next press is for them only. Use the sentence of "Move to site" for the commands too. Not tried.
+
+### S4. The answer of a script run hides the refused devices between the others (seen)
+
+Run a script on 111 devices, 11 refused. The window lists all 111 in the order of sending: "FRONTDESK-01 Queued, FRONTDESK-01 Queued, … FRONTDESK-01 Refused …". There is no "only refused", no customer, and "Review result" cannot be pressed. To repeat for the 11, one closes the window and ticks them again by hand.
+
+- `W/scripts/ScriptExecutionModal.tsx:1300-1340`.
+
+**Smallest repair:** the refused ones first, the queued ones as one line with their number, and a button "Select the refused devices". Name the customer as in finding 1. Not tried.
+
+### S5. "Select all 5,000 matching" leads to a bar where nearly everything is off (seen)
+
+Every action says "… takes up to 500; 5,000 are eligible. Narrow the filter." (100 for "Move to site"). That is honest. But nothing helps to go on: a person must think of filters that cut 5,000 devices into ten parts, and keep in mind which parts are done. The same with one organization of 640 devices, where no filter is obvious.
+
+- The limits: `packages/shared/src/constants/deviceBulkActions.ts`. The text: `common.json:3545`.
+- At 360 px the open menu takes most of the window, and each of its 16 lines repeats the sentence.
+
+**Smallest repair:** in the menu, say the limit once at the top when all actions have the same reason. **Better, and larger:** "Take the first 500", and after the answer "Next 500". Not tried.
+
+So the schedule of a script for 5,000 devices cannot be reached: the run window gets at most 500, and "Schedule…" is off when the devices belong to several customers; the reason is written above the list. With devices of one customer the way is good: it opens a new flow with the script, the devices and the customer filled in (seen with two devices).
+
+### S6. Rows and questions that do not name the customer (seen where noted)
+
+With "All organizations" these look the same for several customers:
+
+| Where | What is missing | File | |
+|---|---|---|---|
+| Security Response | the customer of every row; a row without a device says nothing at all | `W/incidents/IncidentsPage.tsx:214`, `A/routes/incidents.helpers.ts:530` | seen |
+| New sensitive data scan, devices | 200 rows "FRONTDESK-01, Windows, Online" | `W/sensitiveData/CreateScanModal.tsx:190` | seen |
+| New scan, policy | "Personal data" many times | `W/sensitiveData/CreateScanModal.tsx:159` | seen |
+| Scan policies, list and delete question | "Personal data" many times | `W/sensitiveData/policyColumns.tsx:59`, `PoliciesTab.tsx:519` | list seen |
+| Violations of software policies | device name only | `W/software/RecentViolations.tsx:395` (`showOrg={false}`), `A/routes/softwarePolicies.ts:632` | read |
+| Delete question of a report | name only; the route sends the customer | `W/reports/reportActions.tsx:147` | read |
+| Saved report cards | the customer | `W/reports/ReportTemplates.tsx:1459`, `A/routes/reports/core.ts:500` | read |
+| Delete question of a DNS integration, a DNS domain; switch question of a peripheral policy | the customer | `W/dnsSecurity/DnsSecurityIntegrationsTab.tsx:515`, `DnsSecurityPoliciesTab.tsx:327`, `W/peripherals/PeripheralPoliciesList.tsx:303` | read |
+| DNS events, choice of the integration | the customer | `W/dnsSecurity/DnsEventFilterBar.tsx:61` | read |
+| AI runs, choice of the agent | the customer | `W/aiAgents/RunFilterBar.tsx:83` | read |
+| Scan profiles and scan jobs of one customer | the site; the route sends it | `W/discovery/DiscoveryProfileList.tsx:58`, `DiscoveryJobList.tsx:181` | read |
+| Device comparison (hidden page) | four times "FRONTDESK-01" in the choice and the chart | `W/devices/DeviceCompare.tsx:1108` | seen |
+
+**Smallest repair:** where the answer has the customer, show it. The first place for a question that deletes: it cannot be taken back. Not tried.
+
+### S7. A contract with 300 lines: the form for a new line is 21,000 px down (seen)
+
+The editor of a draft shows all lines and then "Add line" (`W/contracts/ContractEditor.tsx:1552`, `:1981`). No number of lines, no search. Every added line makes the way longer. The page itself opens in 1.5 s.
+
+**Smallest repair:** a link "Add line" with the number of lines above the table. Better: the form above the lines. Not tried.
+
+### S8. The fleet posture report begins with 857 lines that cannot be closed (seen)
+
+With 200 customers the box "Remote-access agents found" has one line per product, customer and state. The tables follow after it: one per customer, all drawn, not in the order of the names, without a search. The page is 104,000 px long, at 360 px 202,000.
+
+- `W/devices/FleetPostureReport.tsx:475` (box), `:491` (tables), `:262` (CSV, same order); `A/services/managementPostureReport.ts:179`.
+
+**Smallest repair:** one line per product with its number of devices and customers, to be opened; the tables in the order of the names, with a search. Not tried.
+
+### S9. Alert groups: a chosen customer does not count (read; the 50 were seen)
+
+The page shows the 50 most recent groups and says so. The list sends no customer and the route reads none (`W/alerts/CorrelatedAlertGroups.tsx:56`, `:212`; `A/routes/alerts/correlations.ts:373`, `:1091`). So with one customer chosen, older groups of that customer cannot be reached, and the numbers above are those of all. An open group also draws all its members (`:749`).
+
+**Smallest repair:** the route filters by the chosen customer before it takes 50. Not tried.
+
+### S10. Access reviews (seen)
+
+- **The oldest come first.** With 80 reviews the first page is "Completed" from top to bottom; the open and overdue ones are on page 2 (`W/settings/AccessReviewList.tsx:212`). **Repair: sort by "Created", newest first. Tried:** the open and overdue ones are at the top.
+- **"Select all" takes 50 of 300 people.** The text says "50 selected" and beside it "Showing 300 of 300 users", so one may think that all are decided (`W/settings/AccessReviewPage.tsx:712`, `:953`, `:1011`). There is no search for a person. **Repair:** "50 of 300 selected (this page)" and a search. Not tried.
+
+### S11. Choices that end silently or belong to one page (read)
+
+- New manual asset, contact: asks for 200, gets at most 100, and the search looks only in those. With 300 contacts 200 cannot be chosen, and nothing says so (`W/devices/ManualAssetModal.tsx:199`, `:222`). It is also in package E of the first look.
+- New scan: the route takes at most 200 devices, the window does not say so before (`W/sensitiveData/CreateScanModal.tsx:196`, `A/routes/sensitiveData.ts:217`).
+- Software for all customers: the step says "at most 500 devices" and shows the size of each group, but a group of 5,000 can be ticked; the refusal comes two steps later, in "Review" (the way seen, the refusal read: `A/services/fleetDeploymentTargets.ts:223`). Repair: say it at the group.
+- Network map: the search shows 200 hits and does not say that there are more (`W/topology/TopologyExplorer.tsx:129`).
+- Scan agent of a discovery profile: the first 500 devices of a site (`W/discovery/DiscoveryPage.tsx:485`).
+
+### S12. Numbers that do not fit together
+
+- Network map with 800 devices: the title says "4 networks · 492 devices", the four cards say 200 each (seen). "More devices (308)" does not add them, it replaces the map: then "308 devices", no connections, "No Breeze agents" on every card (seen; `W/topology/useTopologyGraph.ts:93`, `TopologyExplorer.tsx:299`, `:344`). Repair: "492 of 800 devices", and "Show the other 308".
+- SentinelOne: under "active threats" the number of high and critical ones also counts solved threats, so it can be larger than the number above it (read; `A/routes/sentinelOne.ts:761`, `W/security/EdrSummaryPanel.tsx:183`).
+- AI usage by organization with exactly 200 customers: "only the 200 most expensive rows", although none is missing, and the search goes away (read; `W/settings/aiModels/AiUsageBreakdown.tsx:22`, `A/services/aiModels/usageQueries.ts:80`).
+- Removing imported contacts: the question counts the loaded ones only, the press removes up to 500; a second sentence says that there are more (read; `W/ticketImport/CreatedContactsPanel.tsx:95`).
+- CIS baseline: "N devices" per failed check counts the 100 lowest results only; the drawer says that it is a part (read; `W/cisHardening/CisBaselineDrawer.tsx:24`).
+- AI sessions shorten the model to two words, so two versions look the same (read; `W/settings/AiUsageSessions.tsx:148`).
+
+### S13. Long work without a way to narrow it
+
+- **Ticket import, customers:** 180 choices with 200 customers each are drawn at once, 38,000 elements. Long names are cut on both sides of the row. "120 of 180 mapped", but no way to see the 60 others (seen; `W/ticketImport/MappingsStep.tsx:308-335`). Repair: "only not mapped", and the choice from package E.
+- **Chart with 30 lines** (interfaces of one network device, 30 days): six colours for 30 lines, also in the legend, so no line can be followed (seen; `W/analytics/ChartWidget.tsx:59`, `W/devices/networkDevice/MetricHistoryCharts.tsx:77`). Repair: the six busiest, the others by choice.
+- **DNS policies and integrations:** 240 cards (26,000 px) and 150 rows, no search, no "failed only" (seen; `W/dnsSecurity/DnsSecurityPoliciesTab.tsx:214`, `DnsSecurityIntegrationsTab.tsx:376`). In the integrations the column "Last sync" is cut at 1280 px.
+- **Security Response:** 800 rows on 32 pages, only the kind can be chosen; no search, no severity, no status (seen; `W/incidents/IncidentsPage.tsx:122`). At 360 px it stays a table that is moved sideways; most other lists become cards.
+- **Peripheral policies:** 500 of 620 shown; the page says that the search looks only at these (seen; `W/peripherals/PeripheralPoliciesList.tsx:31`).
+- **Sensitive data scans:** the newest 200 of 450; the page says so, but there is no way to the others (seen; `W/sensitiveData/ScansTab.tsx:29`).
+- **Software policies:** violations and agent coverage end at a fixed number without a next page; the page says so for the violations (partly seen; `W/software/RecentViolations.tsx:177`, `ComplianceDashboard.tsx:300`, `:1046`).
+- **Printers, page counts:** all rows at once, 27,000 px (seen; `W/monitoring/printers/PrinterUsageTable.tsx:122`).
+- **Saved reports:** the search looks only at the loaded rows, and the page says so; recent runs come 20 at a time (read; `W/reports/ReportsList.tsx:644`, `:404`). At 1280 px the column "Schedule" is cut (seen).
+- **Time entries without a rate after a new invoice:** 140 rows in a box of 192 px. A row names text, person, day and hours, but no ticket (seen; `W/billing/shared/MissingRateList.tsx:121`).
+
+More choices without a search, for package E: `software/RecentViolations:337`, `cisHardening/CisComplianceTab:67` (260 baselines), `security/edr/EdrFilterBar:55`, `dnsSecurity/DnsEventFilterBar:61` (150), `filters/ValueInput:120`, `logs/` (120 saved queries), and the customer in the new invoice, quote and contract, where two long names with the same beginning are cut to the same text.
+
+### What is good and should stay (second look)
+
+- "All 200 matching selected", "149 of 200 selected will be skipped", and the reason under every action that is off.
+- The new quote and contract work with 200 customers; a new invoice says at once which hours are not on it, and why.
+- User risk, CIS results, findings, EDR lists, logs and printers: pages, true totals or an honest "about", and the customer in the row.
+- Security trends with 90 days: readable, four lines on at first.
+- Nearly every list that is cut says so.
+
+### Packages of the second look (no file is in two of them)
+
+| | What | Files | Findings |
+|---|---|---|---|
+| **H** | Long documents | `W/billing/InvoiceEditor.tsx`, `W/billing/quotes/QuoteLineRows.tsx`, `W/billing/shared/MissingRateList.tsx`, `W/contracts/ContractEditor.tsx`, `W/contracts/ContractDetail.tsx` | S1, S7 |
+| **I** | Software wizard | `W/software/DeploymentWizard.tsx`, `W/software/fleetDeployment/*`, `W/software/deploymentWizard/*` | S2, the groups in S11 |
+| **J** | After an answer with refused devices | `W/devices/DevicesPage.tsx`, `W/devices/bulkSiteMove.ts`, `L/services/deviceActions.ts`, `packages/shared/src/constants/deviceBulkActions.ts` | S3, S5 |
+| **K** | Script run answer | `W/scripts/ScriptExecutionModal.tsx` | S4 |
+| **L** | Security Response and alert groups | `W/incidents/*`, `A/routes/incidents.*`, `W/alerts/CorrelatedAlertGroups.tsx`, `A/routes/alerts/correlations.ts` | S6, S9, S13 |
+| **M** | Sensitive data, DNS, peripherals, EDR, CIS | `W/sensitiveData/*`, `W/dnsSecurity/*`, `W/peripherals/*`, `W/cisHardening/*`, `W/security/EdrSummaryPanel.tsx`, `W/security/edr/*` and their routes | S6, S11, S12, S13 |
+| **N** | Software policies | `W/software/RecentViolations.tsx`, `W/software/ComplianceDashboard.tsx`, `A/routes/softwarePolicies.ts` | S6, S13 |
+| **O** | Reports and AI | `W/reports/*`, `A/routes/reports/*`, `W/aiAgents/*`, `W/settings/aiModels/*`, `W/settings/AiUsageSessions.tsx`, `A/services/aiModels/usageQueries.ts` | S6, S12, S13 |
+| **P** | Posture, network, printers | `W/devices/FleetPostureReport.tsx`, `A/services/managementPostureReport.ts`, `W/topology/*`, `W/discovery/*`, `W/monitoring/printers/*`, `W/analytics/ChartWidget.tsx`, `W/devices/networkDevice/MetricHistoryCharts.tsx` | S8, S11, S12, S13 |
+| **Q** | Access reviews and ticket import | `W/settings/AccessReviewList.tsx`, `W/settings/AccessReviewPage.tsx`, `W/ticketImport/*` | S10, S12, S13 |
+
+H, I and J first; S1, S2 and the order in S10 are a few lines each.
+
+**Files shared with the first look:** K is the file of package A, so K comes after A. `ManualAssetModal` stays in E. `AddDnsIntegrationModal` and `PeripheralPolicyForm` are in E; M leaves them alone. `DeviceCompare` belongs to A (same picker). S5's list of actions may touch `W/devices/list/*` of package F.
+
+### What was not reached (second look)
+
+- **The refusal in the last step of the software wizard for all customers** was read, not seen: the made-up answers do not have it. For one organization the steps after the devices were not opened, because 640 devices cannot be added (S2).
+- **`/c2c`**: a hidden page, seen only empty. It says itself that syncs do not run yet. `/devices/compare` is hidden too; both were opened with the switch for hidden pages on.
+- **30 lines over 90 days**: no page draws that. Network history has up to 64 lines but 30 days at most; the trends have 90 days but 9 lines at most.
+- **Editing in the draft with 2,000 lines** (a change saves and reads the document again) was not timed.
+- **The run window for scripts at 360 px** could not be opened by the script; it was seen only at 1280.
+- Windows at 360 px: reboot, run script, choose a script, new invoice and its answer, new quote and the software wizard were opened and are usable. Other windows of these pages were not.
+- Real servers: everything here is made up; how the routes behave with this much data was not looked at.
+
+## Private
+
+Nothing to note from the second look.
