@@ -109,6 +109,7 @@ export function PathList({
         <button
           type="button"
           onClick={handleAdd}
+          aria-label={inputLabel ? `${i18n.t("common:actions.add")}: ${inputLabel}` : undefined}
           className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
         >
           <Plus className="h-3.5 w-3.5" />

@@ -188,7 +188,9 @@ function ContractRecord({ contractId, onDone }: PageProps) {
   useEffect(() => {
     if (status !== 'ready' || !isSignedAgreementsAnchor(window.location.hash)) return;
     const section = document.getElementById('signed-agreements');
-    if (section) scrollWithinNearest(section, { block: 'start' });
+    if (!section) return;
+    scrollWithinNearest(section, { block: 'start' });
+    section.focus({ preventScroll: true });
   }, [status]);
 
   // Spec §6 reciprocal link: name the agreement this contract sits under.

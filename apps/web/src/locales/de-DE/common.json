@@ -1024,7 +1024,7 @@
     "orgRequired": {
       "title": "Organisation auswählen",
       "description": "Diese Seite zeigt jeweils eine Organisation.",
-      "moreHint": "Eine andere Organisation? Nutzen Sie den Umschalter oben (⌘O)."
+      "moreHint": "Eine andere Organisation? Nutzen Sie den Umschalter oben ({{shortcut}})."
     },
     "orgLoadFailed": {
       "title": "Organisationen konnten nicht geladen werden",

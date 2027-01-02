@@ -1024,7 +1024,7 @@
     "orgRequired": {
       "title": "Bir kuruluş seçin",
       "description": "Bu sayfada aynı anda tek bir kuruluş gösterilmektedir.",
-      "moreHint": "Başka bir kuruluş mu arıyorsunuz? Yukarıdaki değiştiriciyi kullanın (⌘O)."
+      "moreHint": "Başka bir kuruluş mu arıyorsunuz? Yukarıdaki değiştiriciyi kullanın ({{shortcut}})."
     },
     "orgLoadFailed": {
       "title": "Kuruluşlarınız yüklenemedi",

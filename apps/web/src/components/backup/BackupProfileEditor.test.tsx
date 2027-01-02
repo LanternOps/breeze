@@ -105,4 +105,12 @@ describe('BackupProfileEditor: leaving', () => {
     expect(question).toHaveTextContent('Leave this page and discard them?');
     expect(question).not.toHaveTextContent(/window/);
   });
+
+  it('names what each Add button adds', () => {
+    open();
+    for (const name of ['Paths', 'Exclusion patterns', 'Exclude databases', 'Exclude VMs']) {
+      expect(screen.getByRole('button', { name: `Add: ${name}` })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
+  });
 });

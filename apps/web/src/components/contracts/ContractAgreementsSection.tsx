@@ -11,7 +11,7 @@ import SignedAgreementsPage, { type StatusView } from '../agreements/SignedAgree
 export default function ContractAgreementsSection({ contractId, view }: { contractId: string; view?: StatusView }) {
   const { t } = useTranslation('billing');
   return (
-    <section id="signed-agreements" data-testid="contract-documents-section" className="rounded-lg border bg-card shadow-xs">
+    <section id="signed-agreements" tabIndex={-1} data-testid="contract-documents-section" className="rounded-lg border bg-card shadow-xs">
       <h3 className="border-b px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {t('contracts.contractDetail.documents.title')}
       </h3>

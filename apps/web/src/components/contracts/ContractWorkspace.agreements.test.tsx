@@ -149,6 +149,7 @@ describe.each(['active', 'draft'])('the address of a %s contract', (status) => {
     expect(scrolledTo).not.toHaveBeenCalled();
     const section = await screen.findByTestId('contract-documents-section');
     await waitFor(() => expect(scrolledTo).toHaveBeenCalledWith(section, { block: 'start' }));
+    expect(section).toHaveFocus();
     // The page reads the contract again after a recording: nobody is moved by that.
     fireEvent.click(screen.getByTestId('contract-send-agreement-open'));
     fireEvent.click(await screen.findByTestId('stub-sent'));

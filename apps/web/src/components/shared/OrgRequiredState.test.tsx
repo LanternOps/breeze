@@ -60,4 +60,12 @@ describe('OrgRequiredState', () => {
     expect(screen.queryByText('Org 6')).toBeNull();
     expect(screen.getByText(/switcher above/)).toBeInTheDocument();
   });
+
+  it.each([['Win32', '(Ctrl+O)'], ['MacIntel', '(⌘O)']])('names the keys of this computer: %s', (platform, keys) => {
+    const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    mockStoreRef.current = { organizations: orgs(10) };
+    render(<OrgRequiredState />);
+    expect(screen.getByText(/switcher above/)).toHaveTextContent(keys);
+    spy.mockRestore();
+  });
 });
