@@ -83,7 +83,7 @@
       },
       "empty": {
         "title": "No hay solicitudes con el estado «{{status}}»",
-        "description": "Estáis todos atrapados."
+        "description": "Todo está al día."
       },
       "table": {
         "user": "Usuario",

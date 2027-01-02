@@ -127,6 +127,14 @@ describe('TrustQueue', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith('/admin/trust/queue?limit=50&card=1');
   });
 
+  it('leaves the line of the ASN out when there is no number', async () => {
+    fetchWithAuth.mockResolvedValue(queueResponse([{ ...row, signupIpAsn: null as never }]));
+    render(<TrustQueue />);
+    await adminRow('Acme MSP');
+    expect(inTable().getByText('datacenter')).toBeTruthy();
+    expect(screen.queryByText(/ASN/)).toBeNull();
+  });
+
   it('expands the preloaded evidence card inline', async () => {
     fetchWithAuth.mockResolvedValue(queueResponse());
     render(<TrustQueue />);
