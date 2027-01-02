@@ -779,7 +779,9 @@ export function scanControlNames(sources: ReadonlyMap<string, string>, only?: re
     if (isHidden(opening)) return;
     scan.checked++;
 
-    const report = (kind: PlaceKind) => scan.places.push(place(kind));
+    const report = (kind: PlaceKind): void => {
+      scan.places.push(place(kind));
+    };
     const leave = (reason: UndecidedReason) => {
       const { line } = place('field');
       scan.undecided.push({ rel, line, reason });
