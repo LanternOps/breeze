@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, LayoutTemplate } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import DeliverableForm from '@/components/deliverables/DeliverableForm';
@@ -7,10 +7,10 @@ import OccurrenceDrawer from '@/components/deliverables/OccurrenceDrawer';
 import ApplyTemplateModal from '@/components/deliverables/ApplyTemplateModal';
 import { listDeliverables, unwrapData, type Deliverable } from '@/lib/api/serviceDeliverables';
 import { formatDate } from '@/components/billing/shared/format';
-import { ActionError } from '@/lib/runAction';
-import { useLatest, type OrgFetch } from './orgRecordFetch';
+import { useRead } from '@/components/shared/states';
+import type { OrgFetch } from './orgRecordFetch';
+import { readFailure } from './readFailure';
 import { usePermissions } from '@/lib/permissions';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useHashParam } from '@/lib/useHashParam';
 
@@ -24,12 +24,6 @@ interface ContractOption {
   startDate?: string | null;
 }
 
-/** A failed load keeps the server's message so the tab can say WHY. */
-interface LoadFailure {
-  failed: true;
-  message: string;
-}
-
 /** The contract list a new deliverable can be filed under: still loading, the
  *  options, or a failure the form must refuse to save through. */
 type ContractsState = 'loading' | 'failed' | ContractOption[];
@@ -37,11 +31,6 @@ type ContractsState = 'loading' | 'failed' | ContractOption[];
 /** `listContractsQuerySchema` caps `limit` at 100; the org is appended by the
  *  record's `orgFetch` (`orgIdOverride`, orgRecordFetch.ts). */
 const CONTRACTS_PATH = '/contracts?limit=100&includeTotal=true';
-
-function failureFrom(err: unknown, fallback: string): LoadFailure {
-  const message = err instanceof ActionError && err.message ? err.message : fallback;
-  return { failed: true, message };
-}
 
 /** Today as ISO `YYYY-MM-DD` in local time — `nextDue` is a date, not an instant. */
 function todayIso(): string {
@@ -77,30 +66,23 @@ export function upcomingWithin(rows: Deliverable[], today: string, days: number)
  */
 export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('deliverables');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [rows, setRows] = useState<Deliverable[] | LoadFailure | null>(null);
+  // One read for both parts: a Retry in the table repairs the list above it as well.
+  const read = useRead<Deliverable[]>(orgId, async (_key, signal) => {
+    try {
+      const rows = await listDeliverables((path, init) => orgFetch(path, { ...init, signal }), orgId);
+      if (!Array.isArray(rows)) throw new Error('deliverables: the answer has no list');
+      return rows;
+    } catch (err) {
+      console.error('[OrgServiceTab] failed to load deliverables', err);
+      throw readFailure(err);
+    }
+  }, { keepOnFailure: (kept) => kept.length > 0 });
+  const rows = read.data;
   const [contracts, setContracts] = useState<ContractsState>('loading');
   const [contractsTotal, setContractsTotal] = useState<number | undefined>(undefined);
   const [adding, setAdding] = useState(false);
   const [applyingTemplate, setApplyingTemplate] = useState(false);
   const [selected, setSelected] = useState<Deliverable | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const latest = useLatest<Deliverable[] | LoadFailure>();
-
-  const load = useCallback(async () => {
-    const result = await latest.run(
-      listDeliverables(orgFetch, orgId).catch((err: unknown): LoadFailure => {
-        console.error('[OrgServiceTab] failed to load deliverables', err);
-        return failureFrom(err, stableT('errors.loadFailed'));
-      }),
-    );
-    if (result === undefined) return;
-    setRows(result);
-  }, [latest, orgFetch, orgId, stableT]);
-
-  useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
 
   // Contract options for the add form's picker, loaded once per org. A failed
   // load is NOT an empty list: the form keeps the picker, shows the failure and
@@ -130,7 +112,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
   }, [orgFetch, orgId]);
 
   const upcoming = useMemo(
-    () => (Array.isArray(rows) ? upcomingWithin(rows, todayIso(), UPCOMING_WINDOW_DAYS) : []),
+    () => (rows ? upcomingWithin(rows, todayIso(), UPCOMING_WINDOW_DAYS) : []),
     [rows],
   );
 
@@ -150,7 +132,6 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
   }, [showAll]);
 
   const { can } = usePermissions();
-  const bump = () => setRefreshKey((k) => k + 1);
 
   return (
     <div data-testid="org-service-tab" className="space-y-6">
@@ -188,7 +169,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
             contractsState={Array.isArray(contracts) ? undefined : contracts}
             onSaved={() => {
               setAdding(false);
-              bump();
+              read.reload();
             }}
             onCancel={() => setAdding(false)}
           />
@@ -201,7 +182,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
           orgId={orgId}
           onApplied={() => {
             setApplyingTemplate(false);
-            bump();
+            read.reload();
           }}
           onClose={() => setApplyingTemplate(false)}
         />
@@ -211,13 +192,16 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
         <header className="border-b px-4 py-2.5">
           <h3 className="text-sm font-semibold">{t('upcoming.title')}</h3>
         </header>
-        {rows === null ? (
+        {!rows && read.error ? (
+          // Without a Retry of its own: the one in the table reads for both.
+          <p className="px-4 py-4 text-sm text-muted-foreground" data-testid="org-service-error">
+            {read.error.message ?? t('errors.loadFailed')}
+          </p>
+        ) : !rows ? (
           <div className="space-y-2 px-4 py-3">
             <div className="h-3 w-3/4 animate-pulse rounded bg-muted" />
             <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
           </div>
-        ) : !Array.isArray(rows) ? (
-          <p className="px-4 py-4 text-sm text-destructive" data-testid="org-service-error">{rows.message}</p>
         ) : upcoming.length === 0 ? (
           <p className="px-4 py-4 text-sm text-muted-foreground">{t('upcoming.empty')}</p>
         ) : (
@@ -268,7 +252,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
         groupByContract
         selectable
         onSelect={setSelected}
-        refreshKey={refreshKey}
+        read={read}
       />
 
       {selected && (
@@ -277,7 +261,7 @@ export default function OrgServiceTab({ orgId, orgFetch }: { orgId: string; orgF
           orgId={orgId}
           deliverable={selected}
           onClose={() => setSelected(null)}
-          onChanged={bump}
+          onChanged={read.reload}
         />
       )}
     </div>

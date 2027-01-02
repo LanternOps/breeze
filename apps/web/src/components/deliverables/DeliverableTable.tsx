@@ -22,7 +22,7 @@ import { EntityLink } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import ReadFailed from '../shared/ReadFailed';
-import { EmptyState, MissingValue, StateRegion, useRead } from '../shared/states';
+import { EmptyState, MissingValue, StateRegion, useRead, type Read } from '../shared/states';
 import DeliverableForm from './DeliverableForm';
 import { MoveToContractDialog } from './MoveDeliverablesDialogs';
 import { MAX_RESCHEDULE, RescheduleDeliverablesDialog } from './RescheduleDeliverablesDialog';
@@ -40,6 +40,8 @@ export interface DeliverableTableProps {
   groupByContract?: boolean;
   /** Bump to force a reload (e.g. after the parent's Add form saved). */
   refreshKey?: number;
+  /** The read of these deliverables, when the parent shows them elsewhere too; else the table reads them itself. */
+  read?: Read<Deliverable[]>;
   /** Rows can be ticked, to reschedule them or to move them to a contract (#9302), by people who may change them. */
   selectable?: boolean;
 }
@@ -193,15 +195,17 @@ export default function DeliverableTable({
   onSelect,
   groupByContract = false,
   refreshKey = 0,
+  read: given,
   selectable = false,
 }: DeliverableTableProps) {
   const { t } = useTranslation(['deliverables', 'common']);
   const scope = JSON.stringify([orgId, contractId ?? null]);
-  const read = useRead<Deliverable[]>(scope, async () => {
+  const own = useRead<Deliverable[]>(given ? null : scope, async () => {
     const data = await listDeliverables(fetcher, orgId, contractId ? { contractId } : {});
     if (!Array.isArray(data)) throw new Error('deliverables: the answer has no list');
     return data;
   }, { keepOnFailure: (kept) => kept.length > 0 });
+  const read = given ?? own;
   const { reload } = read;
   const firstRefresh = useRef(refreshKey);
   useEffect(() => {
