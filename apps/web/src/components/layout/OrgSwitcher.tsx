@@ -46,6 +46,7 @@ export default function OrgSwitcher() {
   // silently freezes. This island is `transition:persist`, so it survives the
   // switch and must clear the flag itself.
   const [switching, setSwitching] = useState(false);
+  const switchingRef = useRef(false);
   const [query, setQuery] = useState('');
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -179,10 +180,12 @@ export default function OrgSwitcher() {
           paneItems[next]?.focus();
           return;
         }
-        // From the search input, ArrowDown enters the list at the top and
-        // ArrowUp at the bottom; within the list, wrap at both ends.
+        // From the search input, ArrowDown enters the list at the first match
+        // (at the top while nothing is typed) and ArrowUp at the bottom; within
+        // the list, wrap at both ends.
         if (active === searchRef.current) {
-          (e.key === 'ArrowDown' ? items[0] : items[items.length - 1])?.focus();
+          const firstMatch = searchRef.current?.value.trim() ? items.find((b) => b.dataset.orgId) : undefined;
+          (e.key === 'ArrowDown' ? (firstMatch ?? items[0]) : items[items.length - 1])?.focus();
           return;
         }
         const current = items.indexOf(active as HTMLButtonElement);
@@ -232,6 +235,8 @@ export default function OrgSwitcher() {
   // subscribe); registered detail routes (see getOrgSwitchRedirect) redirect up
   // to their list first so the new org doesn't 404 on the old org's record.
   const applyContext = async (orgId: string | null, destination?: string) => {
+    // The shortcut opens the list also while a switch is under way.
+    if (switchingRef.current) return;
     setIsOpen(false);
     const changed = orgId ? orgId !== currentOrgId : !isFleet;
     if (!changed) {
@@ -247,6 +252,7 @@ export default function OrgSwitcher() {
       }
       return;
     }
+    switchingRef.current = true;
     setSwitching(true);
     const message = orgId
       ? t('layout.org.toast.switched', {
@@ -256,9 +262,17 @@ export default function OrgSwitcher() {
     try {
       await applyOrgSwitch(orgId, message, destination);
     } finally {
+      switchingRef.current = false;
       setSwitching(false);
     }
   };
+
+  // #9027: from a record page, choosing an organization by its name switches and stays put.
+  const enterOrg = (orgId: string) =>
+    void applyContext(
+      orgId,
+      orgId === currentOrgId ? undefined : recordStayDestination(window.location.pathname, window.location.search),
+    );
 
   // One org row, used by both the Recent group and the main list. Hover and
   // keyboard focus both move the highlight, so the pane (and its lazy summary
@@ -276,13 +290,7 @@ export default function OrgSwitcher() {
         data-highlighted={highlighted ? 'true' : undefined}
         tabIndex={highlighted && !isRecent ? 0 : -1}
         aria-current={isSelected ? 'true' : undefined}
-        // #9027: from a record page, a name click switches and stays put.
-        onClick={() =>
-          void applyContext(
-            org.id,
-            isSelected ? undefined : recordStayDestination(window.location.pathname, window.location.search),
-          )
-        }
+        onClick={() => enterOrg(org.id)}
         onMouseEnter={() => setHighlightedOrgId(org.id)}
         onFocus={() => setHighlightedOrgId(org.id)}
         className={cn(
@@ -399,7 +407,16 @@ export default function OrgSwitcher() {
                     data-testid="org-switcher-search"
                     type="text"
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      // The mark goes to the first match: that is the one Enter enters.
+                      setHighlightedOrgId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing || !normalizedQuery || !visibleOrgs[0]) return;
+                      e.preventDefault();
+                      enterOrg(visibleOrgs[0].id);
+                    }}
                     placeholder={t('layout.org.searchOrganizations')}
                     aria-label={t('layout.org.searchOrganizations')}
                     className="w-full rounded-md border bg-transparent py-1.5 pl-8 pr-2 text-sm outline-none placeholder:text-muted-foreground focus:border-primary"

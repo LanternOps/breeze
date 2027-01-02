@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import '../../lib/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { guardUnsavedWork } from '@/lib/unsavedWork';
 import OrgSwitcher, { getOrgSwitchRedirect } from './OrgSwitcher';
 
 const {
@@ -428,6 +429,112 @@ describe('OrgSwitcher (unified control)', () => {
     expect(screen.queryByText('Org B')).not.toBeInTheDocument();
     // The fleet row stays pinned regardless of the filter.
     expect(screen.getByTestId('org-option-all')).toBeInTheDocument();
+  });
+
+  describe('the search field and the keyboard', () => {
+    const openWithSearch = (query: string) => {
+      mockStoreState.organizations = makeOrgs(8);
+      mockStoreRef.current = mockStoreState;
+      render(<OrgSwitcher />);
+      openDropdown();
+      const search = screen.getByTestId('org-switcher-search');
+      search.focus();
+      if (query) fireEvent.change(search, { target: { value: query } });
+      return search;
+    };
+
+    it('Enter enters the first match', async () => {
+      stubLocation('/alerts');
+      fireEvent.keyDown(openWithSearch('org h'), { key: 'Enter' });
+      await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/alerts', { replace: true }));
+      expect(selectOrganizationMock).toHaveBeenCalledWith('org-h');
+      expect(screen.queryByTestId('org-switcher-panel')).toBeNull();
+    });
+
+    it('Enter on a record page stays on the record, as a click on the row does', async () => {
+      stubLocation('/devices/abc123');
+      fireEvent.keyDown(openWithSearch('Org H'), { key: 'Enter' });
+      await waitFor(() => expect(navigateToMock).toHaveBeenCalledWith('/devices/abc123', { replace: false }));
+    });
+
+    it('Enter on the organization that is chosen already only closes the list', () => {
+      stubLocation('/devices/abc123');
+      fireEvent.keyDown(openWithSearch('Org A'), { key: 'Enter' });
+      expect(screen.queryByTestId('org-switcher-panel')).toBeNull();
+      expect(selectOrganizationMock).not.toHaveBeenCalled();
+      expect(navigateToMock).not.toHaveBeenCalled();
+    });
+
+    it.each([['no text', ''], ['only spaces', '  '], ['no match', 'zzz']])('Enter with %s does nothing', (_what, query) => {
+      stubLocation('/alerts');
+      fireEvent.keyDown(openWithSearch(query), { key: 'Enter' });
+      expect(screen.getByTestId('org-switcher-panel')).toBeInTheDocument();
+      expect(selectOrganizationMock).not.toHaveBeenCalled();
+      expect(selectAllOrgsMock).not.toHaveBeenCalled();
+    });
+
+    it('Enter that only ends an input method composition does nothing', () => {
+      stubLocation('/alerts');
+      fireEvent.keyDown(openWithSearch('Org H'), { key: 'Enter', isComposing: true });
+      expect(selectOrganizationMock).not.toHaveBeenCalled();
+    });
+
+    it('a second Enter while it switches does nothing', async () => {
+      stubLocation('/alerts');
+      let settle: () => void = () => {};
+      navigateToMock.mockImplementationOnce(() => new Promise<'soft'>((resolve) => { settle = () => resolve('soft'); }));
+      fireEvent.keyDown(openWithSearch('Org H'), { key: 'Enter' });
+      await waitFor(() => expect(navigateToMock).toHaveBeenCalledTimes(1));
+
+      // The shortcut still opens the list while the trigger is disabled.
+      fireEvent.keyDown(document, { key: 'o', metaKey: true });
+      const again = screen.getByTestId('org-switcher-search');
+      fireEvent.change(again, { target: { value: 'Org G' } });
+      fireEvent.keyDown(again, { key: 'Enter' });
+      expect(selectOrganizationMock).toHaveBeenCalledTimes(1);
+
+      await act(async () => { settle(); });
+      fireEvent.keyDown(again, { key: 'Enter' });
+      await waitFor(() => expect(selectOrganizationMock).toHaveBeenLastCalledWith('org-g'));
+    });
+
+    it('asks before typed text is lost, and Stay keeps the organization', async () => {
+      stubLocation('/alerts');
+      const release = guardUnsavedWork({ dirty: () => true, question: () => 'Leave?' });
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      try {
+        fireEvent.keyDown(openWithSearch('Org H'), { key: 'Enter' });
+        await waitFor(() => expect(ask).toHaveBeenCalledWith('Leave?'));
+        expect(selectOrganizationMock).not.toHaveBeenCalled();
+        expect(navigateToMock).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.getByTestId('org-switcher-trigger')).toBeEnabled());
+      } finally {
+        ask.mockRestore();
+        release();
+      }
+    });
+
+    it('ArrowDown goes to the first match, not to "All organizations"', () => {
+      stubLocation('/alerts');
+      openWithSearch('Org H');
+      fireEvent.keyDown(document, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByTestId('org-option-org-h'));
+    });
+
+    it('ArrowDown without text still starts at "All organizations"', () => {
+      stubLocation('/alerts');
+      openWithSearch('');
+      fireEvent.keyDown(document, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByTestId('org-option-all'));
+    });
+
+    it('marks the match that Enter enters, also when the chosen organization matches too', () => {
+      stubLocation('/alerts');
+      mockStoreState.currentOrgId = 'org-c';
+      openWithSearch('Org');
+      expect(screen.getByTestId('org-option-org-a').getAttribute('data-highlighted')).toBe('true');
+      expect(screen.getByTestId('org-option-org-c').getAttribute('data-highlighted')).toBeNull();
+    });
   });
 
   it('shows an empty-filter message when nothing matches', () => {
