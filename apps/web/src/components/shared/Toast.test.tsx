@@ -477,6 +477,11 @@ describe('ToastContainer over overlays (#11821)', () => {
     expect(overlays).toHaveLength(2);
     overlays.forEach((overlay) => expect(toastZ).toBeGreaterThan(z(overlay)));
   });
+
+  it('lies under an open menu, so a message that stays does not cover its entries (#14905)', () => {
+    render(<ToastContainer />);
+    expect(screen.getByTestId('toast-container')).toHaveClass('[body:has([role=menu])_&]:z-10');
+  });
 });
 
 it('announces info politely with a neutral message icon', () => {
