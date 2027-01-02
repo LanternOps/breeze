@@ -23,6 +23,8 @@ import { useHashParam } from '@/lib/useHashParam';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { asList } from '@/lib/asList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
+import { SNAPSHOT_TIME } from './snapshotCards';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError } from '@/lib/runAction';
 import { readCheckpointTime, type VmAction, type VmActionKey, type VmActionRequest } from '@/lib/unansweredActions';
@@ -578,7 +580,7 @@ function VmStateNow({ vm, refreshing, running }: { vm: VmListRow; refreshing: bo
         {refreshing
           ? t('hypervDashboard.refreshingState')
           : vm.lastDiscoveredAt
-            ? t('hypervDashboard.stateFrom', { time: formatDateTime(vm.lastDiscoveredAt) })
+            ? t('hypervDashboard.stateFrom', { time: formatDateTime(vm.lastDiscoveredAt, SNAPSHOT_TIME) })
             : t('hypervDashboard.stateTimeUnknown')}
       </p>
       {running && (
@@ -626,7 +628,7 @@ function vmColumns({ t, isRefreshing, pendingAction }: {
     { id: 'gen', label: t('hypervDashboard.gen'), sortKey: 'gen', card: 'field', cell: (vm) => plain(vm.generation), exportValue: (vm) => vm.generation ?? null },
     {
       id: 'memory', label: t('hypervDashboard.memory'), sortKey: 'memory', card: 'field',
-      cell: (vm) => plain(vm.memoryMb != null ? `${vm.memoryMb} MB` : null),
+      cell: (vm) => plain(vm.memoryMb != null ? `${formatNumber(vm.memoryMb)} MB` : null),
       exportValue: (vm) => vm.memoryMb ?? null,
     },
     { id: 'cpu', label: t('hypervDashboard.cpu'), sortKey: 'cpu', card: 'field', cell: (vm) => plain(cpus(vm)), exportValue: cpus },

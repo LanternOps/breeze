@@ -25,6 +25,7 @@ import { ScriptProposalsPanel } from "./ScriptProposalsPanel";
 import type { ScriptProposalsMetrics } from "./ScriptProposalsPanel";
 import { ToolDiscoveryPanel } from "./ToolDiscoveryPanel";
 import { useConversations } from "./useConversations";
+import { useTempPasswordReveal } from "./TempPasswordWindow";
 import { parseHashGrammar } from "@/lib/hashParams";
 import { useHashState } from "@/lib/useHashState";
 import { formatTime } from "@/lib/dateTimeFormat";
@@ -324,6 +325,9 @@ export default function AiRiskDashboard() {
     TAB_IDS,
   );
 
+  // A password that is shown once: it stays when Back changes the tab.
+  const tempPassword = useTempPasswordReveal();
+
   const executionSource = (execution: Read<ToolExecData>, testId: string): TabSource => ({
     read: execution,
     errorTitle: t("aiRiskAiRiskDashboard.failedToLoadToolExecutions"),
@@ -435,7 +439,7 @@ export default function AiRiskDashboard() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Time range — only show on data-driven tabs */}
           {needsData && (
             <div className="flex rounded-lg border bg-card">
@@ -541,6 +545,7 @@ export default function AiRiskDashboard() {
                 conversationOf={conversationOf}
                 linkedIntentId={wantedIntent.current}
                 onLinkedOpened={setOpenedIntentId}
+                tempPassword={tempPassword}
               />
             ),
           )}
@@ -583,6 +588,7 @@ export default function AiRiskDashboard() {
       {activeTab === "discovery" && <ToolDiscoveryPanel since={since} />}
       </div>
       {drawer}
+      {tempPassword.window}
     </div>
   );
 }

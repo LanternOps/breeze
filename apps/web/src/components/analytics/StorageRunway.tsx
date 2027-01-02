@@ -326,7 +326,7 @@ export default function StorageRunway({ refreshToken }: { refreshToken: number }
     const cards = data.map((row) => (
       <DataCard key={row.volumeId} className="space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-medium">{renderDevice(row)}</span>
+          <span className="min-w-0 font-medium">{renderDevice(row)}</span>
           <span className="whitespace-nowrap font-mono text-muted-foreground">{row.mountPoint}</span>
         </div>
         {renderOrganization(row)}

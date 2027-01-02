@@ -28,6 +28,7 @@ import {
 import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../shared/useSecondFactorStepUp';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { SNAPSHOT_TIME } from './snapshotCards';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { ErrorState } from '../shared/states/ErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -1316,7 +1317,7 @@ function RecoveryBootstrap() {
                         {recoveryOptionLabel(t, snapshot, [
                           snapshot.deviceName,
                           snapshot.label ?? snapshot.id,
-                          snapshot.timestamp ? formatDateTime(snapshot.timestamp) : null,
+                          snapshot.timestamp ? formatDateTime(snapshot.timestamp, SNAPSHOT_TIME) : null,
                         ].filter(Boolean).join(' — '))}
                       </option>
                     ))}

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { SNAPSHOT_TIME } from './snapshotCards';
 import VMRestoreWizard from './VMRestoreWizard';
 import { fetchWithAuth } from '../../stores/auth';
 import { clearUnansweredActions } from '../../lib/unansweredActions';
@@ -252,7 +253,7 @@ describe('VMRestoreWizard', () => {
       fireEvent.click((await screen.findAllByTestId('vm-restore-snapshot'))[1]!);
       fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
       const review = screen.getByTestId('vm-restore-review-snapshot');
-      expect(review).toHaveTextContent(formatDateTime(many[1]!.createdAt));
+      expect(review).toHaveTextContent(formatDateTime(many[1]!.createdAt, SNAPSHOT_TIME));
       expect(review).toHaveTextContent('SRV-A');
       expect(review).not.toHaveTextContent('None selected');
     });
@@ -263,7 +264,7 @@ describe('VMRestoreWizard', () => {
       fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
       unmount();
       render(<VMRestoreWizard orgId="org-1" />);
-      expect(await screen.findByTestId('vm-restore-review-snapshot')).toHaveTextContent(formatDateTime(many[1]!.createdAt));
+      expect(await screen.findByTestId('vm-restore-review-snapshot')).toHaveTextContent(formatDateTime(many[1]!.createdAt, SNAPSHOT_TIME));
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     });
 

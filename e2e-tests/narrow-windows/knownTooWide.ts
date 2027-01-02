@@ -30,7 +30,7 @@ export const KNOWN_TOO_WIDE: readonly Known[] = [
     [`/billing/invoices/${ID.invoice}`]: 139,
     [`/billing/quotes/${ID.quote}`]: 311,
     '/configuration-policies': 135,
-    [`/configuration-policies/${ID.policy}`]: 292,
+    [`/configuration-policies/${ID.policy}`]: 108,
     [`/devices/${ID.device}#activities`]: 21,
     [`/devices/${ID.device}#details`]: 160,
     [`/devices/${ID.device}#hardware`]: 148,

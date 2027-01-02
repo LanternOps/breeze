@@ -97,7 +97,7 @@ export function SeriesRecipientsSection({
   const noRule = !recipientRule.primaryContact && recipientRule.roles.length === 0;
 
   return (
-    <fieldset data-testid="series-recipients" className="space-y-4 rounded-md border p-4">
+    <fieldset data-testid="series-recipients" className="min-w-0 space-y-4 rounded-md border p-4">
       <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">{t('reports.series.recipients.legend')}</legend>
 
       <label className="flex items-center gap-2 text-sm">

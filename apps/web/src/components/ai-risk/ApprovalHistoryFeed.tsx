@@ -159,17 +159,19 @@ interface ApprovalHistoryFeedProps {
   /** The action request whose entry a link opens; null once it was. */
   linkedIntentId?: string | null;
   onLinkedOpened?: (intentId: string) => void;
+  /** Held by a page that outlives this list, which then draws the window. Absent: the list does both. */
+  tempPassword?: TempPasswordReveal;
 }
 /**
  * Actions that need approval, as the server chose them: tool calls
  * (`needsApproval=true`) and the action requests that none of them stands for.
  */
 export function ApprovalHistoryFeed(props: ApprovalHistoryFeedProps) {
-  const tempPassword = useTempPasswordReveal();
+  const own = useTempPasswordReveal();
   return (
     <>
-      <ApprovalList {...props} tempPassword={tempPassword} />
-      {tempPassword.window}
+      <ApprovalList {...props} tempPassword={props.tempPassword ?? own} />
+      {own.window}
     </>
   );
 }
