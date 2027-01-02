@@ -24,6 +24,7 @@ interface Props {
   canWriteOrg: boolean;
   mergedInto: MergedIntoState;
   categories: Array<{ id: string; name: string }>;
+  onReadCategoriesAgain?: () => unknown;
   currencyCode?: string;
   callerRevision: number;
   /** Deep-link for caller verification, only where the page does not own the hash. */
@@ -53,7 +54,7 @@ interface Props {
  * the work still to do, then the record (Details) one click away.
  */
 export default function TicketSituationColumn({
-  ticket, merged, canEdit, canWrite, canWriteOrg, mergedInto, categories, currencyCode, callerRevision, verificationHash, onCallerChanged,
+  ticket, merged, canEdit, canWrite, canWriteOrg, mergedInto, categories, onReadCategoriesAgain, currencyCode, callerRevision, verificationHash, onCallerChanged,
   onFieldSave, onTypeChange, onCategoryChange, onChecklistCounts, canSavePartnerWideChecklist, endpoint,
   onConfirmDevice, onContactConfirmed, onAlertLinksChange,
 }: Props) {
@@ -158,6 +159,7 @@ export default function TicketSituationColumn({
         canEdit={canEdit}
         canWrite={canWrite}
         categories={categories}
+        onReadCategoriesAgain={onReadCategoriesAgain}
         currencyCode={currencyCode}
         onTypeChange={onTypeChange}
         onCategoryChange={onCategoryChange}

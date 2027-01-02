@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { AiAgentRunTicketProposalDto, TicketReplyHoldCode } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError } from '../../lib/runAction';
@@ -18,6 +18,12 @@ export type AiSendOutcome =
   | { kind: 'hold'; code: TicketReplyHoldCode }
   | { kind: 'needs_device' }
   | { kind: 'failed' };
+
+/** The three reads behind the cards. */
+type AiRead = 'triage' | 'drafts' | 'proposal';
+
+/** A refusal is no failure: that help is then not for this person. */
+const countsAsFailed = (res: Response) => !res.ok && ![401, 403, 404].includes(res.status);
 
 interface Args {
   ticket: TicketDetail | null;
@@ -39,6 +45,13 @@ interface Args {
 export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveDraftId, runAction, messageText, t }: Args) {
   const [triageSuggestion, setTriageSuggestion] = useState<TicketTriageSuggestion | null>(null);
   const [triageLoading, setTriageLoading] = useState(false);
+  const [failedReads, setFailedReads] = useState<ReadonlySet<AiRead>>(new Set());
+  const markRead = useCallback((read: AiRead, failed: boolean) => setFailedReads((prev) => {
+    if (prev.has(read) === failed) return prev;
+    const next = new Set(prev);
+    if (failed) next.add(read); else next.delete(read);
+    return next;
+  }), []);
   // What is under way, by ticket: an answer changes only the state of its own.
   const [underWay, setUnderWay] = useState<ReadonlySet<string>>(new Set());
   const mark = useCallback((action: 'apply' | 'reject' | 'post', on: boolean) => setUnderWay((prev) => {
@@ -73,27 +86,34 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
   // there is no window in which the DOM shows the draft but the ref lacks it.
   useLayoutEffect(() => { aiDraftsRef.current = aiDrafts; }, [aiDrafts]);
 
+  const triageRead = useRef(0);
+  const refetchTriage = useCallback(async (forTicketId: string) => {
+    const mine = ++triageRead.current;
+    setTriageLoading(true);
+    let suggestion: TicketTriageSuggestion | null = null;
+    let failed = false;
+    try {
+      const res = await fetchWithAuth(`/tickets/${forTicketId}/triage-suggestion`);
+      const body = res.ok ? await res.json() : null;
+      suggestion = body?.enabled ? (body.suggestion ?? null) : null;
+      failed = countsAsFailed(res);
+    } catch {
+      failed = true;
+    }
+    if (mine !== triageRead.current) return;
+    setTriageSuggestion(suggestion);
+    markRead('triage', failed);
+    setTriageLoading(false);
+  }, [markRead]);
+
   useEffect(() => {
     if (!ticket || ticket.mergedIntoTicketId) {
       setTriageSuggestion(null);
       return;
     }
-    let cancelled = false;
-    setTriageLoading(true);
-    void fetchWithAuth(`/tickets/${ticketId}/triage-suggestion`)
-      .then(async (res) => (res.ok ? res.json() : null))
-      .then((body) => {
-        if (cancelled) return;
-        setTriageSuggestion(body?.enabled ? (body.suggestion ?? null) : null);
-      })
-      .catch(() => {
-        if (!cancelled) setTriageSuggestion(null);
-      })
-      .finally(() => {
-        if (!cancelled) setTriageLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [ticket, ticketId]);
+    void refetchTriage(ticketId);
+    return () => { triageRead.current += 1; };
+  }, [ticket, ticketId, refetchTriage]);
 
   // Loads the (fresh) active-draft list for `forTicketId` from the server —
   // the shared loader behind both the mount/ticket-change effect below AND
@@ -107,9 +127,10 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
   const refetchAiDrafts = useCallback(async (forTicketId: string) => {
     try {
       const res = await fetchWithAuth(`/tickets/${forTicketId}/ai-drafts`);
-      if (!res.ok) return;
-      const body = await res.json();
+      const body = res.ok ? await res.json() : null;
       if (ticketIdRef.current !== forTicketId) return; // ticket switched mid-flight
+      markRead('drafts', countsAsFailed(res));
+      if (!res.ok) return;
       const drafts: TicketAiDraft[] = Array.isArray(body?.data) ? body.data : [];
       setAiDrafts(drafts);
       setDraftContent((prev) => {
@@ -122,8 +143,9 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
     } catch {
       // Best-effort — leave the existing (possibly stale) list rather than
       // clearing it out from under an in-progress edit on a network blip.
+      if (ticketIdRef.current === forTicketId) markRead('drafts', true);
     }
-  }, []);
+  }, [markRead]);
 
   // P2-4 (#4191), Task 11 — active AI drafts, fetched alongside the triage
   // suggestion above. A draft the API stops returning (sent/discarded/
@@ -151,16 +173,28 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
     try {
       const res = await fetchWithAuth(`/tickets/${forTicketId}/ai-proposal`);
       if (ticketIdRef.current !== forTicketId) return; // ticket switched mid-flight
-      if (!res.ok) return;
+      if (!res.ok) {
+        markRead('proposal', countsAsFailed(res));
+        return;
+      }
       const body = await res.json();
       if (ticketIdRef.current !== forTicketId) return; // switched while awaiting .json()
+      markRead('proposal', false);
       setAiProposal(body?.data ?? null);
     } catch {
       // Best-effort — leave the existing (possibly stale) card rather than
       // clearing it out from under an in-progress "post as note" action on
       // a network blip.
+      if (ticketIdRef.current === forTicketId) markRead('proposal', true);
     }
-  }, []);
+  }, [markRead]);
+
+  /** Given while one of the three could not be read: reads those again. */
+  const readFailedAgain = useMemo(() => (failedReads.size === 0 ? undefined : () => Promise.all([
+    failedReads.has('triage') && refetchTriage(ticketId),
+    failedReads.has('drafts') && refetchAiDrafts(ticketId),
+    failedReads.has('proposal') && refetchAiProposal(ticketId),
+  ])), [failedReads, refetchTriage, refetchAiDrafts, refetchAiProposal, ticketId]);
 
   useEffect(() => {
     if (!ticket || ticket.mergedIntoTicketId) {
@@ -181,6 +215,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
     setDraftContent({});
     setAiSendOutcome({});
     setAiProposal(null);
+    setFailedReads(new Set());
   }, [ticketId]);
 
   // #4211 (W01) — "Post as private note": posts aiProposal's summary as an
@@ -426,6 +461,7 @@ export function useTicketAiAssist({ ticket, ticketId, afterMutation, setResolveD
   return {
     triageSuggestion,
     triageLoading,
+    readFailedAgain,
     applyingTriage,
     rejectingTriage,
     applyTriageSuggestion,

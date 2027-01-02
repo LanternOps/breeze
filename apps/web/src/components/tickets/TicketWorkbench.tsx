@@ -40,6 +40,7 @@ import TicketWorkPanel from './TicketWorkPanel';
 import TicketMoveOrgDialog from './TicketMoveOrgDialog';
 import TicketEndpointLine from './TicketEndpointLine';
 import { useTicketEndpoint } from './useTicketEndpoint';
+import { useOptionList } from './useOptionList';
 import { useTicketAiAssist } from './useTicketAiAssist';
 import { useAssistLive } from './useAssistLive';
 import { keptAnotherNote, readResolver, useResolveOutcome, type ResolveConflict } from './useResolveOutcome';
@@ -90,6 +91,8 @@ interface Props {
   // self-fetch.
   assignees?: UserOption[] | null;
   categories?: Array<{ id: string; name: string }>;
+  /** Of the lists the host supplies, those that could not be read: reads each again. */
+  readListAgain?: { assignees?: () => Promise<void>; categories?: () => Promise<void> };
   /** Toast "Ticket resolved" on resolve. The queue host passes a function,
    *  asked once the resolve has landed: false when its next-ticket offer will
    *  say so instead. */
@@ -118,7 +121,7 @@ function sameTicket(a: TicketDetail, b: TicketDetail): boolean {
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
 }
 
-export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, onTicketPatched, onDeleted, onMerged, onReady, expanded, namesPage, resolveRequestToken, composeRequest, refreshToken, assignees: assigneesProp, categories = [], resolveToast = true, activeTab, onTabChange }: Props) {
+export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, onTicketPatched, onDeleted, onMerged, onReady, expanded, namesPage, resolveRequestToken, composeRequest, refreshToken, assignees: assigneesProp, categories = [], readListAgain, resolveToast = true, activeTab, onTabChange }: Props) {
   const { t } = useTranslation('tickets');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
@@ -240,9 +243,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
 
   // null = picker hidden (no USERS_READ etc.); degrade to a label, with Unassign in More.
-  const [fetchedAssignees, setFetchedAssignees] = useState<UserOption[] | null>(null);
+  // Read here only when the host does not supply them.
   const assigneesProvided = assigneesProp !== undefined;
-  const assignees = assigneesProvided ? assigneesProp : fetchedAssignees;
+  const ownAssignees = useOptionList<UserOption>(assigneesProvided ? null : '/users');
+  const assignees = assigneesProvided ? assigneesProp : ownAssignees.rows;
 
   // `background: true` reconciles after a mutation without the loading flag — no
   // skeleton, no aria-busy, and a failed reconcile is swallowed so it can't wipe
@@ -571,23 +575,6 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     setFocusTab('conversation');
     setComposerFocus({ mode: composeMode, token: composeToken });
   }, [composeToken, composeMode, setFocusTab]);
-
-  // Fetch assignees once; degrade gracefully if the endpoint is unavailable.
-  // Skipped entirely when the host already supplies the list via the prop.
-  useEffect(() => {
-    if (assigneesProvided) return;
-    let cancelled = false;
-    void fetchWithAuth('/users')
-      .then(async (r) => (r.ok ? r.json() : null))
-      .then((body) => {
-        if (cancelled || !body) return;
-        const rows = Array.isArray(body) ? body : (body as { data?: unknown }).data;
-        if (Array.isArray(rows))
-          setFetchedAssignees((rows as UserOption[]).filter((u) => u.id));
-      })
-      .catch(() => { /* degraded mode keeps the label and Unassign in More */ });
-    return () => { cancelled = true; };
-  }, [assigneesProvided]);
 
   // The organizations are read each time the move window opens, and for the
   // currency of a ticket whose organization the switcher's list does not have.
@@ -1103,6 +1090,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
                 ticket={ticket}
                 config={config}
                 assignees={assignees}
+                onReadAssigneesAgain={assigneesProvided ? readListAgain?.assignees : ownAssignees.readAgain}
                 merged={merged}
                 canWrite={canWrite}
                 statusValue={statusValue}
@@ -1237,6 +1225,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             canWriteOrg={canWriteOrg}
             mergedInto={mergedInto}
             categories={categories}
+            onReadCategoriesAgain={readListAgain?.categories}
             currencyCode={ticketOrg?.currencyCode}
             callerRevision={callerRevision}
             // Deep-linkable on the standalone page only: in the queue host the

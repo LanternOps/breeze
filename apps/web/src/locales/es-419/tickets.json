@@ -677,9 +677,12 @@
     "openFullPage": "Abrir página completa",
     "priorityLabel": "Prioridad",
     "categoryLabel": "Categoría",
+    "categoriesNotRead": "No se pudieron leer las categorías, así que ahora no se puede cambiar la categoría.",
+    "categoryNameNotRead": "No se pudieron leer las categorías.",
     "noCategory": "Sin categoría",
     "currentCategory": "Categoría actual",
     "assignee": "Responsable",
+    "assigneesNotRead": "No se pudo leer la lista de personas, así que ahora no se puede cambiar el responsable.",
     "unassigned": "No asignado",
     "mspStaff": "personal del MSP",
     "assigneeValue": "Asignado a: {{assignee}}",
@@ -1013,6 +1016,10 @@
         "ticket_continued": "Ya no está en vivo porque la conversación se trasladó a otro ticket.",
         "presence_taken": "{{name}} se unió en vivo. Ya no está en vivo."
       }
+    },
+    "aiCards": {
+      "title": "Sugerencias de la IA",
+      "notRead": "No se pudo leer si la IA tiene un triaje sugerido o un borrador para este ticket."
     }
   },
   "billingOutcome": {
@@ -1335,6 +1342,7 @@
   },
   "ticketWork": {
     "title": "Diagnóstico con IA",
+    "notRead": "No se pudo leer el diagnóstico con IA de este ticket.",
     "diagnose": "Diagnosticar",
     "tryAgain": "Reintentar",
     "limitReached": "Este ticket ya usó sus 3 ejecuciones de diagnóstico.",

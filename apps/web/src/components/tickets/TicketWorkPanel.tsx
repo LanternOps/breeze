@@ -7,6 +7,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ActionError } from '@/lib/runAction';
 import { useTicketAction } from './ticketActionContext';
 import { showToast } from '../shared/Toast';
+import ReadFailedLine from '../shared/ReadFailedLine';
 import AiRunCard from '../ai/AiRunCard';
 
 /** The API caps diagnosis runs per ticket; mirrored here only to disable the button. */
@@ -58,6 +59,7 @@ export default function TicketWorkPanel({ ticketId, canEdit, canDiagnose }: Prop
   const { t } = useTranslation('tickets');
   const runAction = useTicketAction();
   const [runs, setRuns] = useState<TicketWorkRun[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [starting, setStarting] = useState(false);
   const loadSeq = useRef(0);
 
@@ -69,27 +71,33 @@ export default function TicketWorkPanel({ ticketId, canEdit, canDiagnose }: Prop
       if (res.status === 401 || res.status === 403 || res.status === 404) {
         // No read access, or the ticket is gone: the panel is not for this viewer.
         setRuns(null);
+        setFailed(false);
         return;
       }
       if (!res.ok) {
         // A transient failure keeps what is shown (and the refresh running).
         console.error('[TicketWorkPanel] loading diagnosis runs failed', { status: res.status });
+        setFailed(true);
         return;
       }
       const body = (await res.json().catch(() => null)) as { data?: TicketWorkRun[] } | null;
       if (seq !== loadSeq.current) return;
       if (!Array.isArray(body?.data)) {
         console.error('[TicketWorkPanel] diagnosis runs response was not a list');
+        setFailed(true);
         return;
       }
       setRuns(body.data);
+      setFailed(false);
     } catch (err) {
       console.error('[TicketWorkPanel] loading diagnosis runs failed', err);
+      if (seq === loadSeq.current) setFailed(true);
     }
   }, [ticketId]);
 
   useEffect(() => {
     setRuns(null);
+    setFailed(false);
     void load();
     return () => {
       loadSeq.current++;
@@ -131,15 +139,26 @@ export default function TicketWorkPanel({ ticketId, canEdit, canDiagnose }: Prop
     }
   };
 
-  if (runs === null) return null;
+  const notice = (
+    <ReadFailedLine
+      label={t('ticketWork.title')}
+      message={t('ticketWork.notRead')}
+      // With runs on screen the next refresh makes up for one that failed.
+      onReadAgain={failed && runs === null ? load : undefined}
+      className="px-4 [&:not(:empty)]:border-t [&:not(:empty)]:py-4"
+      testId="ticket-work-failed"
+    />
+  );
   const showButton = canEdit && canDiagnose;
-  if (runs.length === 0 && !showButton) return null;
+  if (runs === null || (runs.length === 0 && !showButton)) return <>{notice}{null}</>; // in the same place as below, so that it stays mounted
 
   const atLimit = runs.length >= MAX_RUNS;
   const busy = starting || runs.some(isActive);
   const hasRuns = runs.length > 0;
 
   return (
+    <>
+    {notice}
     <div className="border-t p-4 text-sm" data-testid="ticket-work-panel">
       <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ticketWork.title')}</h3>
       {hasRuns && (
@@ -171,5 +190,6 @@ export default function TicketWorkPanel({ ticketId, canEdit, canDiagnose }: Prop
         </div>
       )}
     </div>
+    </>
   );
 }

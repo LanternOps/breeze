@@ -677,9 +677,12 @@
     "openFullPage": "Tam sayfayı aç",
     "priorityLabel": "Öncelik",
     "categoryLabel": "Kategori",
+    "categoriesNotRead": "Kategoriler okunamadı, bu yüzden kategori şu anda değiştirilemiyor.",
+    "categoryNameNotRead": "Kategoriler okunamadı.",
     "noCategory": "Kategori yok",
     "currentCategory": "Mevcut kategori",
     "assignee": "Vekil",
+    "assigneesNotRead": "Kişi listesi okunamadı, bu yüzden atanan kişi şu anda değiştirilemiyor.",
     "unassigned": "Atanmamış",
     "mspStaff": "MSP personel",
     "assigneeValue": "Atanan: {{assignee}}",
@@ -1013,6 +1016,10 @@
         "ticket_continued": "Görüşme başka bir bilete taşındığı için artık canlı bağlantıda değilsiniz.",
         "presence_taken": "{{name}} canlı bağlantıya katıldı. Artık canlı bağlantıda değilsiniz."
       }
+    },
+    "aiCards": {
+      "title": "Yapay zeka önerileri",
+      "notRead": "Yapay zekanın bu bilet için bir önceliklendirme önerisi veya taslağı olup olmadığı okunamadı."
     }
   },
   "billingOutcome": {
@@ -1335,6 +1342,7 @@
   },
   "ticketWork": {
     "title": "Yapay zekâ tanılaması",
+    "notRead": "Bu biletin yapay zekâ tanılaması okunamadı.",
     "diagnose": "Tanıla",
     "tryAgain": "Yeniden dene",
     "limitReached": "Bu talep 3 tanılama çalıştırma hakkını kullandı.",

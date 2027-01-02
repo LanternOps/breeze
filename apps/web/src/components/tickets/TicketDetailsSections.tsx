@@ -13,6 +13,7 @@ import TicketTagEditor from './TicketTagEditor';
 import TicketInvoiceAction from './TicketInvoiceAction';
 import TicketInvoiceLinks from './TicketInvoiceLinks';
 import { usePermissions } from '../../lib/permissions';
+import ReadFailedLine from '../shared/ReadFailedLine';
 import { MissingValue } from '../shared/states/MissingValue';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { TICKET_TYPE_ORDER, isTicketType, ticketTypeLabelKey, type TicketType } from './ticketType';
@@ -54,6 +55,8 @@ interface Props {
   /** Without tickets:write the fields are text. */
   canWrite: boolean;
   categories: Array<{ id: string; name: string }>;
+  /** Given when the categories could not be read: the row then says so, with a Retry. */
+  onReadCategoriesAgain?: () => unknown;
   currencyCode?: string;
   onTypeChange: (ticketType: TicketType) => void;
   onCategoryChange: (categoryId: string | null) => void;
@@ -140,7 +143,7 @@ function DueDateField({ saved, disabled, onSave }: { saved: string; disabled: bo
  * The ticket's record, one click away: properties, time and billing (with
  * Create invoice), parts, approvals and related tickets.
  */
-export default function TicketDetailsSections({ ticket, merged, canEdit, canWrite, categories, currencyCode, onTypeChange, onCategoryChange, onFieldSave }: Props) {
+export default function TicketDetailsSections({ ticket, merged, canEdit, canWrite, categories, onReadCategoriesAgain, currencyCode, onTypeChange, onCategoryChange, onFieldSave }: Props) {
   const { t } = useTranslation('tickets');
   // Time & billing and parts are partner-only on the API: their sections are
   // hidden outright for an organization-scope token (#13578).
@@ -186,11 +189,11 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, canWrit
               )}
             </dd>
           </div>
-          {categories.length > 0 && (
+          {(categories.length > 0 || onReadCategoriesAgain) && (
             <div>
               <dt className="text-xs text-muted-foreground">{t('ticketWorkbench.categoryLabel')}</dt>
               <dd className="mt-0.5">
-                {canWrite ? <select
+                {canWrite && categories.length > 0 ? <select
                   value={ticket.categoryId ?? ''}
                   onChange={(e) => {
                     const categoryId = e.target.value || null;
@@ -212,6 +215,12 @@ export default function TicketDetailsSections({ ticket, merged, canEdit, canWrit
                     {ticket.categoryId ? categoryName ?? t('ticketWorkbench.currentCategory') : t('ticketWorkbench.noCategory')}
                   </span>
                 )}
+                <ReadFailedLine
+                  label={t('ticketWorkbench.categoryLabel')}
+                  message={canEdit ? t('ticketWorkbench.categoriesNotRead') : t('ticketWorkbench.categoryNameNotRead')}
+                  onReadAgain={categories.length > 0 ? undefined : onReadCategoriesAgain}
+                  testId="ticket-workbench-categories-failed"
+                />
               </dd>
             </div>
           )}
