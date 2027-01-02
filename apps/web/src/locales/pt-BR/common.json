@@ -815,7 +815,7 @@
     },
     "org": {
       "allOrganizations": "Todas as organizações",
-      "selectTitle": "Selecionar organização (Cmd+O)",
+      "selectTitle": "Selecionar organização ({{shortcut}})",
       "switching": "Alternando…",
       "organizations": "Organizações",
       "noneAvailable": "Nenhuma organização disponível",

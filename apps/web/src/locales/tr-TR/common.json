@@ -815,7 +815,7 @@
     },
     "org": {
       "allOrganizations": "Tüm kuruluşlar",
-      "selectTitle": "Kuruluşu Seçin (Cmd+O)",
+      "selectTitle": "Kuruluşu Seçin ({{shortcut}})",
       "switching": "Değiştiriliyor…",
       "organizations": "Kuruluşlar",
       "noneAvailable": "Mevcut kuruluş yok",

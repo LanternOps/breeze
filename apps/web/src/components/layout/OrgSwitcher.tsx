@@ -48,6 +48,11 @@ export default function OrgSwitcher() {
   const [switching, setSwitching] = useState(false);
   const switchingRef = useRef(false);
   const [query, setQuery] = useState('');
+  // After mount: the server does not know the system.
+  const [modifier, setModifier] = useState('Ctrl');
+  useEffect(() => {
+    if (/mac/i.test(navigator.platform)) setModifier('Cmd');
+  }, []);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -333,7 +338,7 @@ export default function OrgSwitcher() {
           'disabled:opacity-70'
         )}
         disabled={isLoading || switching}
-        title={t('layout.org.selectTitle')}
+        title={t('layout.org.selectTitle', { shortcut: `${modifier}+O` })}
       >
         {isLoading || switching ? (
           <Loader2 className="h-4 w-4 shrink-0 animate-spin" />

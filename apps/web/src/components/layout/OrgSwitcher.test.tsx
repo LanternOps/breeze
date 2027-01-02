@@ -431,6 +431,17 @@ describe('OrgSwitcher (unified control)', () => {
     expect(screen.getByTestId('org-option-all')).toBeInTheDocument();
   });
 
+  it.each([['MacIntel', 'Cmd+O'], ['Win32', 'Ctrl+O'], ['Linux x86_64', 'Ctrl+O']])('on %s its title names %s', (platform, shortcut) => {
+    stubLocation('/devices');
+    const system = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+    try {
+      render(<OrgSwitcher />);
+      expect(screen.getByTestId('org-switcher-trigger')).toHaveAttribute('title', `Select Organization (${shortcut})`);
+    } finally {
+      system.mockRestore();
+    }
+  });
+
   describe('the search field and the keyboard', () => {
     const openWithSearch = (query: string) => {
       mockStoreState.organizations = makeOrgs(8);
