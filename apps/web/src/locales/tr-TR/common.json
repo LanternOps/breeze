@@ -3653,7 +3653,8 @@
       "timeoutHint": "Birazdan yeniden deneyin.",
       "retry": "Yeniden dene",
       "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir.",
-      "permissions": "İzinleriniz yüklenemedi"
+      "permissions": "İzinleriniz yüklenemedi",
+      "pageNotRead": "{{page}}. sayfa yüklenemedi. {{shown}}. sayfa gösterilmeye devam ediyor."
     },
     "noMatch": {
       "titleFor": "Eşleşme yok: {{object}}",

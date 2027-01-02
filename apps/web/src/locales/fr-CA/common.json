@@ -3653,7 +3653,8 @@
       "timeoutHint": "Réessayez dans un instant.",
       "retry": "Réessayer",
       "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes.",
-      "permissions": "Impossible de charger vos autorisations"
+      "permissions": "Impossible de charger vos autorisations",
+      "pageNotRead": "Impossible de charger la page {{page}}. La page {{shown}} reste affichée."
     },
     "noMatch": {
       "titleFor": "Aucune correspondance : {{object}}",

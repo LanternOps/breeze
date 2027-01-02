@@ -3653,7 +3653,8 @@
       "timeoutHint": "Versuchen Sie es gleich noch einmal.",
       "retry": "Erneut versuchen",
       "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet.",
-      "permissions": "Ihre Berechtigungen konnten nicht geladen werden"
+      "permissions": "Ihre Berechtigungen konnten nicht geladen werden",
+      "pageNotRead": "Seite {{page}} konnte nicht geladen werden. Angezeigt wird weiterhin Seite {{shown}}."
     },
     "noMatch": {
       "titleFor": "Keine Treffer: {{object}}",

@@ -3653,7 +3653,8 @@
       "timeoutHint": "Vuelva a intentarlo en un momento.",
       "retry": "Reintentar",
       "refreshFailed": "No se pudo actualizar este contenido. Es posible que lo que se muestra esté desactualizado.",
-      "permissions": "No se pudieron cargar sus permisos"
+      "permissions": "No se pudieron cargar sus permisos",
+      "pageNotRead": "No se pudo cargar la página {{page}}. Se sigue mostrando la página {{shown}}."
     },
     "noMatch": {
       "titleFor": "Sin coincidencias: {{object}}",

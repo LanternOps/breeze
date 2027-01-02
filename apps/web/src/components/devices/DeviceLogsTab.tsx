@@ -1,6 +1,8 @@
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { StateRegion } from "../shared/states/StateRegion";
 import { readBody } from "../shared/states/useRead";
+import ReadFailed from "../shared/ReadFailed";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -153,6 +155,8 @@ export default function DeviceLogsTab({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
   const [total, setTotal] = useState(0);
+  /** The list and the page that `logs` are from. */
+  const [rowsOf, setRowsOf] = useState<{ list: string; page: number } | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const [filters, setFilters] = useTabFilters("eventlog", {
@@ -199,10 +203,12 @@ export default function DeviceLogsTab({
 
   // Only the newest read may draw: the first one leaves before the address is read.
   const newestRead = useRef(0);
-  const fetchLogs = useCallback(async () => {
+  const list = [deviceId, levelFilter, categoryFilter, sourceKey, from, to].join("\u0000");
+  /** `again`: a Retry above rows that stay. The notice stays with them until the answer. */
+  const fetchLogs = useCallback(async (again = false) => {
     const read = ++newestRead.current;
     setLoading(true);
-    setError(null);
+    if (!again) setError(null);
     try {
       const params = new URLSearchParams();
       params.set("page", String(page));
@@ -218,6 +224,8 @@ export default function DeviceLogsTab({
       );
       const json = await readBody<{ data?: DeviceLog[]; pagination?: { total?: number } }>(response);
       if (read !== newestRead.current) return;
+      setError(null);
+      setRowsOf({ list, page });
       setLogs(json.data ?? []);
       setTotal(json.pagination?.total ?? 0);
     } catch (err) {
@@ -225,11 +233,17 @@ export default function DeviceLogsTab({
     } finally {
       if (read === newestRead.current) setLoading(false);
     }
-  }, [deviceId, page, levelFilter, categoryFilter, sourceKey, from, to]);
+  }, [deviceId, page, levelFilter, categoryFilter, sourceKey, from, to, list]);
 
   useEffect(() => {
-    fetchLogs();
+    void fetchLogs();
   }, [fetchLogs]);
+
+  // A page that cannot be read leaves the rows of the last one. A refusal leaves nothing.
+  const kept = error?.retryable && rowsOf?.list === list ? rowsOf : null;
+  const shownPage = kept?.page ?? page;
+  // The address names the page that failed already: to go there is to read it again.
+  const goTo = (next: number) => (next === page ? void fetchLogs(true) : setPage(next));
 
   const clearFilters = () =>
     edit({ logLevel: "", logCategory: "", logSource: "", logFrom: "", logTo: "" });
@@ -411,28 +425,28 @@ export default function DeviceLogsTab({
             data-testid="device-logs-count"
             className="text-sm text-muted-foreground"
           >
-            {error ? "" : loading
+            {error && !kept ? "" : loading && !kept
               ? "..."
               : `${total} log${total !== 1 ? t("deviceLogsTab.s") : ""}`}
           </span>
         </div>
-        {!error && (totalPages > 1 || (page > 1 && !loading)) && (
+        {(!error || kept) && (totalPages > 1 || (page > 1 && !loading)) && (
           <div className="flex items-center gap-2">
             <button
               type="button"
               aria-label={t("common:actions.previousPage")}
-              {...pagerButton(page <= 1, () => setPage(Math.min(page - 1, totalPages)))}
+              {...pagerButton(shownPage <= 1 || (kept !== null && loading), () => goTo(Math.min(shownPage - 1, totalPages)))}
               className={`rounded-md border p-1.5 text-muted-foreground hover:text-foreground ${PAGER_BUTTON_OFF}`}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span className="text-sm text-muted-foreground">
-              {page} / {Math.max(totalPages, page)}
+              {shownPage} / {Math.max(totalPages, shownPage)}
             </span>
             <button
               type="button"
               aria-label={t("common:actions.nextPage")}
-              {...pagerButton(page >= totalPages, () => setPage(page + 1))}
+              {...pagerButton(shownPage >= totalPages || (kept !== null && loading), () => goTo(shownPage + 1))}
               className={`rounded-md border p-1.5 text-muted-foreground hover:text-foreground ${PAGER_BUTTON_OFF}`}
             >
               <ChevronRight className="h-4 w-4" />
@@ -442,14 +456,27 @@ export default function DeviceLogsTab({
       </div>
 
       {/* Log entries. The filters stay above an error, so that one the server refuses can be taken back. */}
-      {error ? (
+      <StateRegion label={t("deviceLogsTab.deviceLogs")} className="space-y-4">
+      {kept && (
+        <ReadFailed
+          variant="warning"
+          message={kept.page === page
+            ? t("common:stateParts.error.refreshFailed")
+            : t("common:stateParts.error.pageNotRead", { page, shown: kept.page })}
+          onRetry={() => fetchLogs(true)}
+          retrying={loading}
+          testId="device-logs-page-error"
+          retryTestId="device-logs-page-retry"
+        />
+      )}
+      {error && !kept ? (
         <LoadErrorState
           error={error}
           onRetry={() => void fetchLogs()}
           title={t("deviceLogsTab.failedToFetchDeviceLogs")}
           testId="device-logs-error"
         />
-      ) : loading ? (
+      ) : loading && !kept ? (
         <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
           <div className="text-center">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
@@ -530,6 +557,7 @@ export default function DeviceLogsTab({
           })}
         </div>
       )}
+      </StateRegion>
     </div>
   );
 }
