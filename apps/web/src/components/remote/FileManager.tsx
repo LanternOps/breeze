@@ -1081,7 +1081,7 @@ export default function FileManager({
                 type="button"
                 onClick={() => openDeleteConfirm(selectedEntries)}
                 disabled={operationLoading}
-                className="flex h-8 items-center gap-1.5 rounded-md border border-red-600/30 px-3 text-sm font-medium text-red-400 hover:bg-red-600/10 disabled:opacity-50"
+                className="flex h-8 items-center gap-1.5 rounded-md border border-destructive/30 px-3 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" />
                 {t('common:actions.delete')}
@@ -1392,8 +1392,8 @@ export default function FileManager({
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center">
                     <div className="flex flex-col items-center gap-2">
-                      <AlertCircle className="h-6 w-6 text-red-500" />
-                      <p role="alert" className="text-sm text-red-500">{error.message}</p>
+                      <AlertCircle className="h-6 w-6 text-destructive-ink" />
+                      <p role="alert" className="text-sm text-destructive-ink">{error.message}</p>
                       <button
                         type="button"
                         onClick={() => fetchDirectory(error.path)}
@@ -1539,10 +1539,10 @@ export default function FileManager({
                     <p className={cn(
                       'mt-1 text-xs',
                       transfer.status === 'unverified'
-                        ? 'text-amber-500'
+                        ? 'text-warning-ink'
                         : transfer.status === 'cancelled'
                           ? 'text-muted-foreground'
-                          : 'text-red-500',
+                          : 'text-destructive-ink',
                     )}>
                       {transfer.error}
                     </p>
@@ -1553,10 +1553,10 @@ export default function FileManager({
                     <CheckCircle className="h-4 w-4 text-green-500" />
                   )}
                   {transfer.status === 'failed' && (
-                    <AlertCircle className="h-4 w-4 text-red-500" />
+                    <AlertCircle className="h-4 w-4 text-destructive-ink" />
                   )}
                   {transfer.status === 'unverified' && (
-                    <AlertTriangle className="h-4 w-4 text-amber-500" />
+                    <AlertTriangle className="h-4 w-4 text-warning-ink" />
                   )}
                   {transfer.status === 'cancelled' && (
                     <span className="text-xs text-muted-foreground">

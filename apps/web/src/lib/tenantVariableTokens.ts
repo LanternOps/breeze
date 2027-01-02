@@ -80,7 +80,7 @@ const MAY_NOT_READ: VariablesRead = { entries: [], error: { kind: 'forbidden', r
  * nothing is asked and the error is the one of a refusal; undefined while it is
  * not known, which only waits.
  */
-export function useTenantVariablesRead(allowed: boolean | undefined): VariablesRead & { retry: () => Promise<void> } {
+export function useTenantVariablesRead(allowed: boolean | undefined): VariablesRead & { loading: boolean; retry: () => Promise<void> } {
   const [read, setRead] = useState(NOTHING_READ);
   // The newest request, and none after the right or the page is gone: an older answer is dropped.
   const current = useRef<object | null>(null);
@@ -103,7 +103,7 @@ export function useTenantVariablesRead(allowed: boolean | undefined): VariablesR
       setRead(NOTHING_READ);
     };
   }, [allowed, retry]);
-  return { ...(allowed === false ? MAY_NOT_READ : read), retry };
+  return { ...(allowed === false ? MAY_NOT_READ : read), loading: allowed !== false && read === NOTHING_READ, retry };
 }
 
 /**

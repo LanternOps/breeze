@@ -267,7 +267,7 @@ const CASES: Record<string, Case> = {
     open: async (user) => press(user, screen.getAllByTestId('gmail-disconnect')[0]!),
     submit: () => byId('gmail-disconnect-confirm'), message: /disconnected/i,
     shown: () => expect(screen.queryByText('m1@example.com')).toBeNull(),
-    focus: () => screen.getAllByTestId('gmail-connection')[0]!,
+    focus: () => screen.getByRole('heading', { name: 'Google Workspace support mailbox' }),
   },
   'a variable that is changed': {
     page: <TenantVariablesPage />, list: '/tenant-variables', rows: { data: [variable('v1', 'first'), variable('v2', 'second')] },

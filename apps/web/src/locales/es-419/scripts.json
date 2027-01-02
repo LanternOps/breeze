@@ -755,7 +755,7 @@
     },
     "runAs": {
       "system": "Sistema",
-      "user": "Usuario registrado",
+      "user": "Usuario conectado",
       "systemDescription": "Se ejecuta en el contexto del servicio del agente.",
       "userDescription": "Se ejecuta en el contexto del usuario actualmente conectado cuando se conecta un ayudante de usuario."
     },
@@ -940,7 +940,7 @@
     "overDeviceCap": "Hay {{count}} dispositivos seleccionados, por encima del límite de {{max}} por ejecución. Quita algunos dispositivos o divide la ejecución."
   },
   "secretParameters": {
-    "requiresSystemContext": "Este script usa variables secretas, que solo se entregan en ejecuciones con contexto de sistema y sin sesión de destino. Con \"Usuario registrado\", o al elegir una sesión específica, los dispositivos fallarán con \"no ejecutado\"."
+    "requiresSystemContext": "Este script usa variables secretas, que solo se entregan en ejecuciones con contexto de sistema y sin sesión de destino. Con \"Usuario conectado\", o al elegir una sesión específica, los dispositivos fallarán con \"no ejecutado\"."
   },
   "scriptExecutionsPage": {
     "errors": {

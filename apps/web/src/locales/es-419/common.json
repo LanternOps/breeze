@@ -239,13 +239,13 @@
     "scriptDefault": "Predeterminado del script",
     "scriptDefaultNamed": "Predeterminado del script ({{context}})",
     "system": "Sistema",
-    "user": "Usuario registrado",
+    "user": "Usuario conectado",
     "elevated": "Elevado",
     "unknown": "No registrado",
-    "userInSession": "Usuario registrado (sesión {{session}})",
+    "userInSession": "Usuario conectado (sesión {{session}})",
     "sessionLabel": "Sesión de destino",
     "sessionAny": "Cualquier sesión activa",
-    "sessionForUserScripts": "La sesión se aplica a los scripts guardados para ejecutarse como el usuario registrado.",
+    "sessionForUserScripts": "La sesión se aplica a los scripts guardados para ejecutarse como el usuario conectado.",
     "effectiveLabel": "Contexto de ejecución"
   },
   "shared": {

@@ -97,7 +97,7 @@ function composeProfileSavedToast(
   const siteChanged = input.previousSiteId !== undefined && input.siteId !== undefined && input.siteId !== input.previousSiteId;
   if (!siteChanged) return t('discoveryPage.toasts.profileUpdated', { name: input.name });
 
-  const parts = [t('discoveryPage.toasts.profileMoved', { site: input.siteName ?? input.siteId })];
+  const parts = [t('discoveryPage.toasts.profileMoved', { site: input.siteName ?? t('common:filters.value.unknownSite') })];
   const move = input.assetMove;
   if (move) {
     const clauses: string[] = [];

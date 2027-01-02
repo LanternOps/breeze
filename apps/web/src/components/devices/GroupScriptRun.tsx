@@ -154,7 +154,11 @@ export function useGroupScriptRun({
     if (err instanceof ActionError && err.code === "GROUP_NOT_FOUND" && named.length > 0) {
       return t("deviceGroupsPage.scriptRun.groupsNotFound", { count: named.length, groups: named.join(", ") });
     }
-    const reason = describeScriptExecuteError(err, t, names, fallback);
+    const owners = new Map(groups.flatMap(({ id, orgId }) => {
+      const owner = orgId ? organizationName(orgId) : undefined;
+      return owner ? [[id, owner] as const] : [];
+    }));
+    const reason = describeScriptExecuteError(err, t, names, fallback, owners);
     return err instanceof ActionError && err.code === "PARTNER_GROUP_TARGET_UNSUPPORTED" && named.length > 0
       ? `${named.join(", ")}: ${reason}`
       : reason;

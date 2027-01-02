@@ -544,11 +544,7 @@ export default function ScriptForm({
   const rightsUnread = usePermissionsUnread(permissions === undefined);
   // Without the right the request is always refused. When the rights could not be read, the API decides.
   const mayReadVariables = permissions ? can('variables', 'read') : rightsUnread || undefined;
-  const { entries: tenantVariables, error: variablesError, retry: retryVariables } = useTenantVariablesRead(mayReadVariables);
-  // The read does not say that it is under way, but until an answer comes its list is one and the same
-  // array, and every answer brings a new one.
-  const beforeAnswer = useRef<TenantVariableEntry[] | null>(null);
-  if (beforeAnswer.current === null && !variablesError) beforeAnswer.current = tenantVariables;
+  const { entries: tenantVariables, error: variablesError, loading: variablesLoading, retry: retryVariables } = useTenantVariablesRead(mayReadVariables);
   // The failure stays until the next answer, but while the list is read again the menu says so.
   const [variablesRetrying, setVariablesRetrying] = useState(false);
   const readVariablesAgain = async () => {
@@ -557,7 +553,7 @@ export default function ScriptForm({
   };
   const noVariablesText = variablesError && !variablesRetrying
     ? variablesError.kind === 'forbidden' ? t('scriptForm.variables.forbidden') : t('scriptForm.variables.unread')
-    : variablesRetrying || tenantVariables === beforeAnswer.current ? t('common:states.loading') : undefined;
+    : variablesRetrying || variablesLoading ? t('common:states.loading') : undefined;
   const knownVariableKeys = useMemo(
     () => new Set(tenantVariables.map(v => v.key)),
     [tenantVariables]
