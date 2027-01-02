@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoicesPage from './InvoicesPage';
+import { MissingRateList } from './shared/MissingRateList';
 import { fetchWithAuth } from '../../stores/auth';
 
 type Perm = { resource: string; action: string };
@@ -120,6 +121,12 @@ describe('InvoicesPage — work that the draft left out', () => {
     expect(link).toHaveAccessibleName('Ticket T-2026-0042 (opens in a new tab)');
     expect(screen.queryByTestId('invoices-left-out-ticket-te-3')).toBeNull();
     expect(screen.queryByTestId('invoices-left-out-ticket-te-2')).toBeNull();
+  });
+
+  it('does not link the ticket that the person is on', () => {
+    render(<MissingRateList entries={[{ ...MINE, ticketNumber: 'T-2026-0042' }]} testIdPrefix="x" onTicketId="t-1" />);
+    expect(screen.getByTestId('x-missing-rate-te-1')).toHaveTextContent('Printer repair');
+    expect(screen.queryByRole('link', { name: /T-2026-0042/ })).toBeNull();
   });
 
   it('lists the oldest day first, and entries without a day at the end', async () => {
