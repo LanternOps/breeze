@@ -5,7 +5,6 @@ components/aiOperator/StartRecipeForm.tsx OffboardingStartRecipeForm field 1
 components/aiOperator/StartRecipeOnboardingFields.tsx GoogleLicenseEditor field 2
 components/aiOperator/StartRecipeOnboardingFields.tsx ListEditor field 2
 components/alerts/AlertCorrelationView.tsx AlertCorrelationView field 1
-components/alerts/NotificationChannelList.tsx NotificationChannelList field 1
 components/audit/AuditFilters.tsx AuditFilters field 1
 components/auditBaselines/BaselineFormModal.tsx BaselineFormModal control 1
 components/auth/AuthOverlay.tsx AuthOverlay english 1
@@ -21,12 +20,10 @@ components/billing/quotes/QuoteEditor.tsx QuoteEditor field 5
 components/configurationPolicies/featureTabs/AutomationTab.tsx AutomationTab control 1
 components/configurationPolicies/featureTabs/AutomationTab.tsx AutomationTab field 5
 components/configurationPolicies/featureTabs/BackupDestinationSection.tsx BackupDestinationSection field 8
-components/configurationPolicies/featureTabs/BackupTab.tsx BackupTab field 16
+components/configurationPolicies/featureTabs/BackupTab.tsx BackupTab field 10
 components/configurationPolicies/featureTabs/ComplianceTab.tsx ComplianceTab control 2
 components/configurationPolicies/featureTabs/ComplianceTab.tsx ComplianceTab field 2
 components/configurationPolicies/featureTabs/EventLogTab.tsx EventLogTab field 5
-components/configurationPolicies/featureTabs/HelperTab.tsx HelperTab control 1
-components/configurationPolicies/featureTabs/HelperTab.tsx HelperTab field 2
 components/configurationPolicies/featureTabs/MaintenanceTab.tsx MaintenanceTab field 2
 components/configurationPolicies/featureTabs/MonitorsTab.tsx MonitorsTab control 2
 components/configurationPolicies/featureTabs/OneDriveHelperTab.tsx OneDriveHelperTab field 1
@@ -61,17 +58,8 @@ components/devices/ScriptPickerModal.tsx ScriptPickerModal control 2
 components/devices/ScriptPickerModal.tsx ScriptPickerModal field 2
 components/discovery/NetworkBaselinesPanel.tsx NetworkBaselinesPanel field 3
 components/discovery/NetworkChangeDetailModal.tsx NetworkChangeDetailModal field 1
-components/dr/DRPlanGroupCard.tsx DRPlanGroupCard field 2
 components/filters/ConditionGroup.tsx ConditionGroup control 1
-components/filters/ConditionGroup.tsx ConditionGroup field 1
-components/filters/FilterBuilder.tsx FilterBuilder field 1
-components/filters/ValueInput.tsx DateRangeInput field 2
-components/filters/ValueInput.tsx DurationInput field 2
-components/filters/ValueInput.tsx MultiValueInput control 1
-components/filters/ValueInput.tsx MultiValueInput field 2
-components/filters/ValueInput.tsx ValueInput field 5
 components/integrations/GoogleWorkspaceIntegration.tsx GoogleWorkspaceCard field 3
-components/integrations/HuntressIntegration.tsx SecretInput field 1
 components/integrations/LinkSubscriptionPicker.tsx LinkSubscriptionPicker field 2
 components/integrations/unifi/SiteMappingCard.tsx SiteMappingCard field 2
 components/layout/Header.tsx Header english 1
@@ -85,7 +73,6 @@ components/remote/RemoteDeviceLauncherPage.tsx LegacyLauncherBody field 1
 components/remote/RemoteTerminalPage.tsx RemoteTerminalPage control 1
 components/remote/ScheduledTasks.tsx ScheduledTasks field 1
 components/remote/ServicesManager.tsx ServicesManager field 2
-components/reports/ReportBuilder.tsx ReportBuilder field 1
 components/scripts/GroupTargetPicker.tsx GroupTargetPicker field 1
 components/scripts/ScriptAiInput.tsx ScriptAiInput field 1
 components/scripts/ScriptsPage.tsx ScriptsPage field 2
@@ -96,7 +83,6 @@ components/security/ThreatList.tsx ThreatList field 2
 components/sensitiveData/CreateScanModal.tsx CreateScanModal control 1
 components/sensitiveData/PoliciesTab.tsx PoliciesTab field 4
 components/settings/AccessReviewPage.tsx AccessReviewPage field 2
-components/settings/AiAgentForm.tsx AiAgentForm field 1
 components/settings/ApproverDevicesSection.tsx ApproverDevicesSection field 1
 components/settings/BrandingEditor.tsx BrandingEditor field 5
 components/settings/OrgBrandingEditor.tsx OrgBrandingEditor field 1
@@ -104,8 +90,6 @@ components/settings/OrgNotificationSettings.tsx OrgNotificationSettings field 7
 components/settings/OrgRemoteAccessSettings.tsx OrgRemoteAccessSettings field 4
 components/settings/ProfilePage.tsx ProfilePage field 1
 components/settings/SsoProviderList.tsx SsoProviderList field 1
-components/settings/TdSynnexEcExpressPanel.tsx TdSynnexEcExpressPanel field 1
-components/settings/aiAgents/steps/PurposeStep.tsx PurposeStep field 1
 components/settings/aiAgents/steps/WhatItDoesStep.tsx WhatItDoesStep field 1
 components/setup/EnrollDeviceStep.tsx EnrollDeviceStep field 1
 components/shared/Toast.tsx CopyField field 1
@@ -114,7 +98,6 @@ components/software/DeploymentList.tsx DeploymentList field 4
 components/software/DeploymentWizard.tsx DeploymentWizardSteps field 2
 components/software/DetectionRulesEditor.tsx DetectionRulesEditor field 1
 components/software/PolicyForm.tsx PolicyForm field 6
-components/software/SoftwareVersionManager.tsx SoftwareVersionManager field 3
 components/ticketImport/ConnectStep.tsx NewSource field 1
 components/tickets/InboundReviewQueue.tsx InboundReviewQueue field 1
 components/tickets/TicketAiCards.tsx TicketAiCards field 1
