@@ -24,6 +24,7 @@ import { showToast } from '../../shared/Toast';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { knownTitleRemovalSummary } from '../removal/TitleRemovalStatus';
 import { bulkResultMessage } from '../../shared/list/bulkResultToast';
+import { stillSelected } from '../../shared/list/refusedRows';
 import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import type { SettledRows } from '../../shared/list/useListSelection';
 import { DEFAULT_ALLOWLIST, DEFAULT_BLOCKLIST, softwarePolicyDisplayName } from '../softwarePolicyName';
@@ -181,7 +182,7 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
     SOFTWARE_TITLE_REQUIRED: t('software.softwareInventory.listQuestion.codeRequired'),
     SOFTWARE_MANAGED_BY_POLICY: t('software.softwareInventory.listQuestion.codeManaged'),
   };
-  const { type, message, details: counts } = bulkResultMessage(result, labels);
+  const { type, message, details: counts } = bulkResultMessage(result, labels, { nameOf: (id) => id?.name });
   const details = action === 'approve' ? [] : counts;
   // These codes ride on titles that changed or were already set: they are
   // not skips, so the shared message does not list them.
@@ -214,6 +215,10 @@ function showBulkWriteResult(action: ListWrite, titles: SoftwareTitleKey[], resu
       }),
     );
   }
+  // In another organization by now: its list has none of these ticks.
+  const kept = useOrgStore.getState().currentOrgId === where.orgId ? titles.length - settledTitles(titles, result).length : 0;
+  const ticked = stillSelected(kept, result.skipped + result.failed);
+  if (ticked) details.push(ticked);
   if (action === 'approve') {
     const listMissing = [labels.SOFTWARE_ANSWER_NOT_STORABLE, labels.SOFTWARE_DEFAULT_LIST_OFF];
     const isNotSaved = (line: string) => listMissing.some((label) => line.includes(label));
@@ -244,14 +249,15 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
     showBulkWriteResult(action, titles, result, where, t);
     noteListWrite(action, result);
   });
-  return notRefused(titles, result);
+  return settledTitles(titles, result);
 }
 
-/** The titles of a bulk change that now are as asked, changed or already so; the others were refused. */
-function notRefused(titles: SoftwareTitleKey[], result: BulkWriteResult): SoftwareTitleKey[] {
+/** The titles of a bulk change that are done with: as asked now, changed or already so, or gone. The others were refused and stay ticked. */
+function settledTitles(titles: SoftwareTitleKey[], result: BulkWriteResult): SoftwareTitleKey[] {
   const results = Array.isArray(result?.results) ? result.results : [];
   const refused = new Set(
-    results.flatMap(({ id, outcome }) => (id && (outcome === 'skipped' || outcome === 'failed') ? [titleKeyIdentity(id)] : [])),
+    results.flatMap(({ id, outcome, code }) =>
+      (id && (outcome === 'skipped' || outcome === 'failed') && code !== 'NOT_FOUND' ? [titleKeyIdentity(id)] : [])),
   );
   return titles.filter((title) => !refused.has(titleKeyIdentity(title)));
 }

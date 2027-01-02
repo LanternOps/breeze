@@ -12,7 +12,8 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: fetchMock,
 }));
-vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: toast }));
 vi.mock('./DeviceDrawer', () => ({ default: () => null }));
 
 import SoftwareInventory from './SoftwareInventory';
@@ -29,6 +30,7 @@ type Outcome = 'succeeded' | 'unchanged' | 'skipped' | 'failed';
 
 let status: Record<string, string>;
 let outcomes: Record<string, Outcome>;
+let codes: Record<string, string>;
 let hold: Promise<void> | null;
 let holdList: Promise<void> | null;
 let total: number;
@@ -49,6 +51,8 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/software-inventory#inventory');
   status = {};
   outcomes = {};
+  codes = {};
+  toast.mockReset();
   hold = holdList = null;
   total = NAMES.length;
   writable = true;
@@ -58,12 +62,12 @@ beforeEach(() => {
     if (url === '/software-inventory/bulk') {
       const { titles, action } = JSON.parse(init!.body!);
       if (hold) await hold;
-      const results = titles.map((id: { name: string }) => ({ id, outcome: outcomes[id.name] ?? 'succeeded' }));
+      const results = titles.map((id: { name: string }) => ({ id, outcome: outcomes[id.name] ?? 'succeeded', ...(codes[id.name] ? { code: codes[id.name] } : {}) }));
       for (const r of results) if (r.outcome === 'succeeded') status[r.id.name] = action === 'approve' ? 'allowed' : 'blocked';
       const count = (o: Outcome) => results.filter((r: { outcome: Outcome }) => r.outcome === o).length;
       return json({
         batchId: 'b', total: titles.length, succeeded: count('succeeded'), unchanged: count('unchanged'),
-        skipped: count('skipped'), failed: count('failed'), skippedReasons: {}, results,
+        skipped: count('skipped'), failed: count('failed'), skippedReasons: Object.fromEntries(Object.values(codes).map((code) => [code, Object.values(codes).filter((c) => c === code).length])), results,
       });
     }
     if (url === '/software-inventory/query/targets') {
@@ -123,6 +127,18 @@ describe('ticks after a change', () => {
     await approveTicked();
     await statusShown('Zoom', 'Allowed');
     expect(await ticked()).toEqual(['Slack', 'Teams']);
+  });
+
+  it('names what was refused; a title that is gone loses its tick, and the message says how many stay', async () => {
+    outcomes = { Slack: 'failed', Teams: 'skipped' };
+    codes = { Teams: 'NOT_FOUND' };
+    render(<SoftwareInventory />);
+    await tick(...NAMES);
+    await approveTicked();
+    await statusShown('Zoom', 'Allowed');
+    expect(await ticked()).toEqual(['Slack']);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast.mock.lastCall![0].detail).toMatch(/1 skipped: .+ \(Teams\) · 1 could not be changed \(Slack\) · 1 of the 2 not done is still selected/);
   });
 
   it('unticks everything once all matching titles were changed', async () => {
