@@ -2,7 +2,6 @@ components/auth/AuthOverlay.tsx
 components/auth/IdleWarningDialog.tsx
 components/devices/DeviceEdrPanel.tsx
 components/discovery/NetworkTopologyMap.tsx
-components/layout/CommandPalette.tsx
 components/layout/Header.tsx
 components/layout/Sidebar.tsx
 components/onboarding/OnboardingTour.tsx
