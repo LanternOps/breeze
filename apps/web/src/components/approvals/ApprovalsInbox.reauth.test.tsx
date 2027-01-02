@@ -421,6 +421,8 @@ describe('ApprovalsInbox — a person without an approver device (WA5)', () => {
     fireEvent.click(screen.getByTestId('approval-script-review-toggle-approval-1'));
     fireEvent.click(await screen.findByTestId('script-proposal-approve-button'));
     expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent('Register an approver device');
+    // Said once: as the error, no longer as the note.
+    expect(missing()).toBeNull();
     expect(intentApprovalsMock.decide).not.toHaveBeenCalled();
   });
 

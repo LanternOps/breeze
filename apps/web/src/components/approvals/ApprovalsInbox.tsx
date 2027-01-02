@@ -1799,7 +1799,8 @@ export default function ApprovalsInbox() {
     const reauthEntry = takesReauth(approval);
     // A person without an approver device is told so before a password is asked for.
     const deviceState = needsDeviceFirst(approval) ? approverDevice : 'present';
-    const deviceMissingId = deviceState === 'missing' ? `approval-device-missing-${approval.id}` : undefined;
+    // After a press the same sentence stands there as the error, once.
+    const deviceMissingId = deviceState === 'missing' && rowError !== 'noApproverDevice' ? `approval-device-missing-${approval.id}` : undefined;
     const approveDisabled =
       actionsDisabled ||
       deviceState !== 'present' ||
@@ -2080,8 +2081,7 @@ export default function ApprovalsInbox() {
                 </div>
               </div>
             )}
-            {/* Without a device the same sentence stands below, until there is one. */}
-            {rowError && !(rowError === 'noApproverDevice' && deviceMissingId) && (
+            {rowError && (
               <div
                 className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
                 id={rowErrorId}
