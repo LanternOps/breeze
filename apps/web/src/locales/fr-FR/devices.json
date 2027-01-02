@@ -6549,7 +6549,13 @@
       "folder": "Dossier de démarrage",
       "service": "Service",
       "scheduled_task": "Tâche planifiée",
-      "login_item": "Élément d’ouverture"
+      "login_item": "Élément d’ouverture",
+      "run_key": "Registre",
+      "startup_folder": "Dossier de démarrage",
+      "launch_agent": "Agent de lancement",
+      "launch_daemon": "Démon de lancement",
+      "cron": "Tâche cron",
+      "init_d": "Script init.d"
     },
     "totalBootTime": "Durée totale du démarrage",
     "join": {

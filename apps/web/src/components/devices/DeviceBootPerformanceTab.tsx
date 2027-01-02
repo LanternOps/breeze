@@ -103,8 +103,11 @@ function getImpactBadgeClass(score: number | null): string {
 function formatStartupType(type: string, t: TFunction): string {
   if (type === "launchd") return "launchd";
   if (type === "systemd") return "systemd";
-  return t(/* i18n-dynamic */ `recordWords.startup.${type}`, { defaultValue: type });
+  return t(/* i18n-dynamic */ `recordWords.startup.${type}`, { defaultValue: type.replaceAll("_", " ") });
 }
+
+// The sign beside it has the colour of the line; recharts would write the word in it too, too pale to read.
+const legendWord = (word: string) => <span className="text-muted-foreground">{word}</span>;
 
 export default function DeviceBootPerformanceTab({
   deviceId,
@@ -435,7 +438,7 @@ export default function DeviceBootPerformanceTab({
                     name,
                   ]}
                 />
-                <Legend />
+                <Legend formatter={legendWord} />
                 <Area
                   type="monotone"
                   dataKey="biosSeconds"
@@ -496,7 +499,7 @@ export default function DeviceBootPerformanceTab({
                     t("recordWords.totalBootTime"),
                   ]}
                 />
-                <Legend />
+                <Legend formatter={legendWord} />
                 <Line
                   type="monotone"
                   dataKey="totalBootSeconds"

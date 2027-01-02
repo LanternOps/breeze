@@ -6549,7 +6549,13 @@
       "folder": "Başlangıç klasörü",
       "service": "Hizmet",
       "scheduled_task": "Zamanlanmış görev",
-      "login_item": "Oturum açma öğesi"
+      "login_item": "Oturum açma öğesi",
+      "run_key": "Kayıt defteri",
+      "startup_folder": "Başlangıç klasörü",
+      "launch_agent": "Başlatma aracısı",
+      "launch_daemon": "Başlatma arka plan hizmeti",
+      "cron": "Cron görevi",
+      "init_d": "init.d betiği"
     },
     "totalBootTime": "Toplam açılış süresi",
     "join": {

@@ -6549,7 +6549,13 @@
       "folder": "Cartella di avvio",
       "service": "Servizio",
       "scheduled_task": "Attività pianificata",
-      "login_item": "Elemento login"
+      "login_item": "Elemento login",
+      "run_key": "Registro di sistema",
+      "startup_folder": "Cartella di avvio",
+      "launch_agent": "Agente di avvio",
+      "launch_daemon": "Daemon di avvio",
+      "cron": "Processo cron",
+      "init_d": "Script init.d"
     },
     "totalBootTime": "Tempo totale di avvio",
     "join": {
