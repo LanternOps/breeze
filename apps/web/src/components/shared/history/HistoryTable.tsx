@@ -18,7 +18,7 @@ const SCROLL_BOX = {
 /** As STICKY_TABLE_HEAD: opaque below the band that the head's row draws. */
 const HEAD_STAYS = '[&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_thead]:bg-card';
 /** On a card everything is read whole: a long word breaks, and a name is not cut off. */
-const READ_WHOLE = 'wrap-anywhere [&_.truncate]:whitespace-normal';
+const READ_WHOLE = 'wrap-anywhere [&_.truncate]:line-clamp-none [&_.truncate]:whitespace-normal [&_.truncate]:[word-break:normal]';
 
 /**
  * The rows of a history or a log: a table, and on a phone cards from the same

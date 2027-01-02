@@ -301,7 +301,9 @@ export default function OrgSwitcher() {
         onFocus={() => setHighlightedOrgId(org.id)}
         className={cn(
           'flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted',
-          (isSelected || highlighted) && 'bg-muted'
+          isSelected && 'bg-muted',
+          // Not only the grey, which a resting pointer gives its row too: Enter takes this one.
+          highlighted && 'bg-muted ring-1 ring-inset ring-ring'
         )}
       >
         <div className="flex min-w-0 items-center gap-2">

@@ -48,7 +48,7 @@ const catalogRead = { resource: 'catalog', action: 'read' } as const;
 export const INTEGRATION_GATES = {
   overview: { partnerScopeOnly: true, requiredPermission: orgsRead },
   psa: { requiredPermission: orgsRead },
-  sentinelone: { requiredPermission: devicesRead },
+  sentinelone: { requiredPermission: devicesRead, refusesLimitedPartnerUser: true },
   huntress: { refusesLimitedPartnerUser: true },
   edr: { feature: 'edr_framework', requiredPermission: orgsRead, partnerScopeOnly: true },
   google: { feature: 'google_workspace', requiredPermission: orgsRead },

@@ -2080,7 +2080,8 @@ export default function ApprovalsInbox() {
                 </div>
               </div>
             )}
-            {rowError && (
+            {/* Without a device the same sentence stands below, until there is one. */}
+            {rowError && !(rowError === 'noApproverDevice' && deviceMissingId) && (
               <div
                 className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
                 id={rowErrorId}

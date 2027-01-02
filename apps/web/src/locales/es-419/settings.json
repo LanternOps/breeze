@@ -3025,11 +3025,11 @@
   "aiAgentsPage": {
     "schedules": {
       "title": "Programaciones",
-      "description": "Programaciones cron que ejecutan el barrido de flota de este agente. Los partners definen la línea base; las organizaciones solo pueden restringirla.",
-      "partnerOnly": "Las programaciones de barrido solo se pueden adjuntar a un agente de todo el partner.",
+      "description": "Programaciones cron que inician este agente. Los partners definen la línea base; las organizaciones solo pueden restringirla.",
+      "partnerOnly": "Las programaciones solo se pueden adjuntar a un agente de todo el partner.",
       "loading": "Cargando programaciones…",
-      "loadFailed": "No se pudieron cargar las programaciones de barrido.",
-      "empty": "Aún no hay programaciones de barrido.",
+      "loadFailed": "No se pudieron cargar las programaciones.",
+      "empty": "Aún no hay programaciones.",
       "add": "Agregar programación",
       "edit": "Editar",
       "save": "Guardar programación",

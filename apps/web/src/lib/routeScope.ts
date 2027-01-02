@@ -18,7 +18,8 @@
 //                    line (the record's own header states the org, and flags a
 //                    switcher pointing elsewhere), and a context switch
 //                    navigates away rather than reloading someone else's
-//                    customer under the same URL.
+//                    customer under the same URL. Its settings page differs:
+//                    there a switch reloads, and requests name no org.
 //   catalog          Partner-wide library (scripts, alert templates). The org
 //                    selection never narrows it: fetchWithAuth injects NO
 //                    orgId here, and the scope line states the page is shared.

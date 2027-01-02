@@ -29,7 +29,7 @@ const fits = (account: AdminAccount, issue: AccountsChoice) =>
 function DeviceOfAccount({ device }: { device: AdminDevice }) {
   const severalInView = useShowRowOrganization();
   return (
-    <div className="min-w-32 [overflow-wrap:anywhere] [&_a>span]:whitespace-normal">
+    <div className="min-w-32 [overflow-wrap:anywhere] [&_a>span]:line-clamp-none [&_a>span]:whitespace-normal [&_a>span]:[word-break:normal]">
       <EntityLink kind="device" id={device.deviceId} name={deviceDisplayLabel(device.deviceDisplayName, device.deviceName, device.deviceId)} />
       {severalInView && device.orgId && (
         <div className="text-xs text-muted-foreground" data-testid="admin-account-organization">

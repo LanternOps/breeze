@@ -16,7 +16,7 @@ import { downloadPdf } from '../billing/shared/usePdfDownload';
 import { formatDate } from '../billing/invoiceTypes';
 import { OrgName } from '../scripts/ScriptScope';
 import { Dialog } from '../shared/Dialog';
-import { EntityLink } from '../shared/EntityLink';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromStatus, MissingValue } from '../shared/states';
@@ -167,7 +167,7 @@ export default function SignedAgreementsList({ unlinkedOnly, lockedOrgId, locked
         sortKey: 'template', exportValue: templateLabel,
         cell: (doc) => (
           <div className="min-w-44 max-w-80" data-testid="contract-document-row" data-document-id={doc.id}>
-            <EntityLink kind="agreementTemplate" id={doc.templateId} name={templateLabel(doc)} className="[&>span]:whitespace-normal [&>span]:break-words" />
+            <EntityLink kind="agreementTemplate" id={doc.templateId} name={templateLabel(doc)} className={WHOLE_ENTITY_NAME} />
             <div className="text-xs text-muted-foreground" data-testid="signed-agreement-subtitle">{subtitle(doc)}</div>
           </div>
         ),

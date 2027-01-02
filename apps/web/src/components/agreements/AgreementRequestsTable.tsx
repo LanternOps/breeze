@@ -28,7 +28,7 @@ import { titleWhileCut } from '../shared/titleWhileCut';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { EntityLink } from '../shared/EntityLink';
+import { EntityLink, WHOLE_ENTITY_NAME } from '../shared/EntityLink';
 import { FilterBar } from '../shared/filter';
 import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction } from '../shared/list';
 import { EmptyState, loadErrorFromStatus, MissingValue } from '../shared/states';
@@ -208,7 +208,7 @@ export default function AgreementRequestsTable({
           const reason = closedReason(row);
           return (
             <div className="min-w-44 max-w-80" data-testid="agreement-request-row" data-request-id={row.id}>
-              <EntityLink kind="agreementTemplate" id={row.templateId} name={templateLabel(row)} className="[&>span]:whitespace-normal [&>span]:break-words" />
+              <EntityLink kind="agreementTemplate" id={row.templateId} name={templateLabel(row)} className={WHOLE_ENTITY_NAME} />
               {row.label && <div className="text-xs text-muted-foreground">{row.label}</div>}
               {reason && <div className="text-xs text-muted-foreground" data-testid="agreement-request-reason">{reason}</div>}
             </div>

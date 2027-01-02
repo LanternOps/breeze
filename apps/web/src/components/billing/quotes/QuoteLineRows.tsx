@@ -3,7 +3,7 @@
 // see quoteEditorShared.tsx for the shared save-language plumbing.
 import type { TFunction } from 'i18next';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FocusEvent, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronRight, GripVertical, Loader2, MoreHorizontal, Sparkles } from 'lucide-react';
 import '../../../lib/i18n';
@@ -83,10 +83,16 @@ export function filterMoneyChars(raw: string): string {
   return out;
 }
 
-/** The typed amount, or null when nothing of what was typed belongs to one: over a selected amount, a letter would leave an empty field. */
-function typedAmount(raw: string): string | null {
-  const kept = filterMoneyChars(raw);
-  return kept === '' && raw !== '' ? null : kept;
+/**
+ * The typed amount, or null when nothing of what was typed belongs to one: over a selected
+ * amount, a letter would leave an empty field. The old amount then stays, and stays selected:
+ * React puts it back without the selection, and "$30" over 25 became 2530.
+ */
+function typedAmount({ currentTarget: field }: ChangeEvent<HTMLInputElement>): string | null {
+  const kept = filterMoneyChars(field.value);
+  if (kept !== '' || field.value === '') return kept;
+  queueMicrotask(() => field.select());
+  return null;
 }
 
 /** What is wrong with a typed amount, as the server judges it, or null. */
@@ -588,7 +594,7 @@ export function GhostRow({ blockId, busy, currency, onAdd, colSpan }: {
             type="text" inputMode="decimal"
             value={ghostPriceDisplay}
             onFocus={enterPrice}
-            onChange={(e) => { const typed = typedAmount(e.target.value); if (typed === null) return; setPrice(typed); setRefused(null); }}
+            onChange={(e) => { const typed = typedAmount(e); if (typed === null) return; setPrice(typed); setRefused(null); }}
             onBlur={() => leavePrice()}
             onKeyDown={onKeyDown}
             readOnly={busy}
@@ -1349,7 +1355,7 @@ export function EditableLineRow({
           value={priceDisplay}
           aria-label={t('quotes.editor.line.unitPriceForAria', { item: rowLabelItem })}
           onFocus={enterPrice}
-          onChange={(e) => { const typed = typedAmount(e.target.value); if (typed === null) return; setPrice(typed); priceEdited.current = true; hold('price'); setFieldError('price', null); }}
+          onChange={(e) => { const typed = typedAmount(e); if (typed === null) return; setPrice(typed); priceEdited.current = true; hold('price'); setFieldError('price', null); }}
           onBlur={() => { leavePrice(); commitPrice(); }}
           disabled={fieldBusy('price')}
           aria-invalid={fieldErrors.price ? true : undefined}
@@ -1794,7 +1800,7 @@ export function EditableLineRow({
               type="text" inputMode="decimal"
               value={costDisplay}
               onFocus={enterCost}
-              onChange={(e) => { const typed = typedAmount(e.target.value); if (typed === null) return; setCost(typed); costEdited.current = true; hold('cost'); setFieldError('cost', null); }}
+              onChange={(e) => { const typed = typedAmount(e); if (typed === null) return; setCost(typed); costEdited.current = true; hold('cost'); setFieldError('cost', null); }}
               onBlur={() => { leaveCost(); commitCost(); }}
               disabled={fieldBusy('cost')}
               aria-invalid={fieldErrors.cost ? true : undefined}

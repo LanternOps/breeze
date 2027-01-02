@@ -76,7 +76,7 @@ export function AuditResourceName({ entry }: { entry: AuditLogEntry }) {
 }
 
 /** A link cuts a long name after one line; the details have room for all of it. */
-const WHOLE_LINK = '[&_a>span]:whitespace-normal [&_a>span]:wrap-anywhere';
+const WHOLE_LINK = '[&_a>span]:line-clamp-none [&_a>span]:whitespace-normal [&_a>span]:wrap-anywhere [&_a>span]:[word-break:normal]';
 
 type AuditLogDetailProps = {
   entry: AuditLogEntry;

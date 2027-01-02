@@ -448,7 +448,7 @@ function M365MailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean 
         // The question and the row go at once; the list is read behind them.
         setDisconnecting(null);
         setConnections((shown) => shown.filter((connection) => connection.id !== id));
-        void refresh(true, true);
+        void refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('m365Mailbox.disconnectFailed'));
       } finally {

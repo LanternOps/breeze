@@ -5,7 +5,7 @@ import { usePermissions } from "@/lib/permissions";
 import { useOpensRecords } from "@/hooks/useOpensRecords";
 import { CHIP_TONE } from "../shared/chipTones";
 import { showToast } from "../shared/Toast";
-import { EntityLink } from "../shared/EntityLink";
+import { EntityLink, WHOLE_ENTITY_NAME } from "../shared/EntityLink";
 import ReadFailed from "../shared/ReadFailed";
 import { FilterBar } from "../shared/filter/FilterBar";
 import { ObjectList } from "../shared/list/ObjectList";
@@ -152,7 +152,7 @@ export default function AccountingCustomerImport({ provider, onUnauthorized }: P
       cell: (c) => (
         <span className="break-words">
           {c.organizationId
-            ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} className="[&>span]:whitespace-normal [&>span]:break-words" />
+            ? <EntityLink kind="org" id={opens.org ? c.organizationId : ""} name={c.displayName} className={WHOLE_ENTITY_NAME} />
             : c.displayName}
           {c.active === false && (
             <span

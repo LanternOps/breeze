@@ -9,7 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast }));
 const patchSourceTool = vi.hoisted(() => vi.fn());
-vi.mock('./api', () => ({ patchSourceTool, bulkTools: vi.fn() }));
+const listSourceTools = vi.hoisted(() => vi.fn());
+vi.mock('./api', () => ({ patchSourceTool, listSourceTools, bulkTools: vi.fn() }));
 vi.mock('../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { useState } from 'react';
@@ -23,9 +24,12 @@ const tool = (id: string, overrides: Partial<ToolSourceToolDto> = {}): ToolSourc
 });
 
 let setTools: (tools: ToolSourceToolDto[]) => void;
+let onServer: ToolSourceToolDto[] | null = null;
 function Page({ initial, canChange }: { initial: ToolSourceToolDto[]; canChange: boolean }) {
   const [tools, set] = useState(initial);
   setTools = set;
+  // The server has what the page shows, unless a test says otherwise.
+  listSourceTools.mockImplementation(async () => onServer ?? tools);
   return <DiscoveredToolsTable sourceId="s-1" tools={tools} canChange={canChange} updateTools={set} onChanged={vi.fn()} onTest={vi.fn()} />;
 }
 const show = (tools: ToolSourceToolDto[], canChange = true) => render(<Page initial={tools} canChange={canChange} />);
@@ -44,6 +48,7 @@ function held() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  onServer = null;
   patchSourceTool.mockImplementation(async (_f, _s, id, body) => tool(id, body));
 });
 
@@ -204,6 +209,30 @@ describe('the risk tier of a tool', () => {
       await user.click(confirm('a')!);
       await waitFor(() => expect(confirm('a')).not.toHaveAttribute('aria-disabled'));
       expect(confirm('a')).toHaveFocus();
+    });
+
+    it.each([
+      ['its definition', { revision: 'rev-2' }],
+      ['its tier', { tier: 3 as const }],
+      ['the tool, which is gone', { removedAt: '2026-10-17T00:00:00.000Z' }],
+    ])('sends nothing when somebody changed %s meanwhile, and shows the tool as it is now', async (_what, now) => {
+      const user = userEvent.setup();
+      show([tool('a', { reviewNeeded: true })]);
+      onServer = [tool('a', { reviewNeeded: true, ...now })];
+      await user.click(confirm('a')!);
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'warning', message: 'hudu__a has changed meanwhile, so its risk tier was not saved. Look at it again.' }));
+      expect(patchSourceTool).not.toHaveBeenCalled();
+      expect(tier('a')).toHaveValue(String('tier' in now ? now.tier : 1));
+    });
+
+    it('sends nothing when the tool cannot be read again', async () => {
+      const user = userEvent.setup();
+      show([tool('a', { reviewNeeded: true })]);
+      listSourceTools.mockRejectedValue(new ActionError('no', 500));
+      await user.click(confirm('a')!);
+      await waitFor(() => expect(confirm('a')).not.toHaveAttribute('aria-disabled'));
+      expect(listSourceTools).toHaveBeenCalled();
+      expect(patchSourceTool).not.toHaveBeenCalled();
     });
 
     it('gives way to Save while another tier is chosen', async () => {

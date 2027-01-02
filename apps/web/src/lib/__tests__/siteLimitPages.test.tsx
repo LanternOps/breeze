@@ -256,7 +256,7 @@ const PAGES: PageCase[] = [
   },
   {
     page: 'AI for Office: organizations', draw: <AiForOfficePage />, hash: '#orgs', ready: 'Northwind', notice: 'The AI for Office settings hold',
-    refused: [row('Northwind', 'Unmap')], kept: [row('Northwind', 'Policy'), row('Northwind', 'Manage')],
+    refused: [row('Northwind', 'Unmap'), row('Northwind', 'Edit policy')], kept: [row('Northwind', 'Manage')], limitedOnly: [row('Northwind', 'View policy')],
   },
   {
     page: 'AI for Office: the policy', draw: <AiForOfficePage />, hash: '#policy/org-1', ready: 'Policy for Northwind', notice: 'The AI for Office settings hold',

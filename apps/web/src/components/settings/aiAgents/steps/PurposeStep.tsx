@@ -77,8 +77,14 @@ export default function PurposeStep({
   const kindPatch = (kind: AiAgentKind): Partial<Draft> =>
     kind === 'designer' || kind === 'research' ? { kind, mode: actSupported ? 'act' : 'off' } : { kind };
 
+  /** The designer's statement is another one than that of the agents that work on devices: neither counts for the other. */
+  const forgetOtherAck = (kind: AiAgentKind) => {
+    if ((kind === 'designer') !== (draft.kind === 'designer')) onActAckChange(false);
+  };
+
   const chooseKind = (kind: AiAgentKind) => {
     setReplacedKind(null);
+    forgetOtherAck(kind);
     patch(kindPatch(kind));
   };
 
@@ -87,6 +93,7 @@ export default function PurposeStep({
     const free = freeKinds(agents, ownerScope, orgId);
     const fallback = free.includes(draft.kind) ? undefined : free[0];
     setReplacedKind(fallback ? draft.kind : null);
+    if (fallback) forgetOtherAck(fallback);
     patch({ ownerScope, ...(fallback && kindPatch(fallback)) });
   };
 

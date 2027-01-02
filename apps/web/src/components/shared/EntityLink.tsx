@@ -71,6 +71,9 @@ const NAME_CLASS =
   // At the right edge, as in the cards of a list, the clamp would lose a part of its dots.
   'max-sm:not-in-[td]:text-left';
 
+/** As `className` of a link whose name has to be read whole: it wraps, also on a phone. */
+export const WHOLE_ENTITY_NAME = '[&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>span]:[word-break:normal]';
+
 /** The name in a link with `ENTITY_LINK_CLASS`: one line, with its full text as the title while it is cut. */
 export function EntityName({ name }: { name: string }): JSX.Element {
   const onPointerEnter = (event: PointerEvent<HTMLElement>) => {

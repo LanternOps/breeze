@@ -498,6 +498,26 @@ describe('QuoteLineRows — a number typed after Tab replaces the old one', () =
     expect(updateLineMock).not.toHaveBeenCalled();
   });
 
+  it.each(['$30', ' 30', '€30'])('and "%s" is that amount, not added to the old one', async (keys) => {
+    await open();
+    fireEvent.click(screen.getByTestId('quote-editor-toggle-internal'));
+    fireEvent.click(screen.getByTestId('quote-line-internal-toggle-line-1'));
+    fireEvent.change(screen.getByTestId('quote-ghost-name-blk-1'), { target: { value: 'Switch' } });
+    const ghost = screen.getByTestId('quote-ghost-price-blk-1') as HTMLInputElement;
+    tabInto(ghost);
+    type(ghost, '25');
+    act(() => ghost.blur());
+    for (const id of ['quote-ghost-price-blk-1', 'quote-line-price-line-1', 'quote-line-cost-line-1']) {
+      const field = screen.getByTestId(id) as HTMLInputElement;
+      tabInto(field);
+      for (const key of keys) {
+        type(field, key);
+        await act(async () => {});
+      }
+      expect(field.value, id).toBe('30');
+    }
+  });
+
   it('an emptied price is refused, not saved as 0', async () => {
     await open();
     const price = screen.getByTestId('quote-line-price-line-1') as HTMLInputElement;

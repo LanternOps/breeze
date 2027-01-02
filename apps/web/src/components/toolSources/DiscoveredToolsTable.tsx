@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { useMayChange } from '../settings/PermissionFieldset';
 import { handleActionError } from '../../lib/runAction';
+import { showToast } from '../shared/Toast';
 import { runClientAction } from '../../lib/runClientAction';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { ListPager } from '../shared/list/ListPager';
@@ -15,7 +16,7 @@ import { useSortedPages } from '../settings/useSortedPages';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import { Switch } from '../pam/ui';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { bulkTools, patchSourceTool, type ToolSourceKind, type ToolSourceToolDto, type ToolTier } from './api';
+import { bulkTools, listSourceTools, patchSourceTool, type ToolSourceKind, type ToolSourceToolDto, type ToolTier } from './api';
 import { isUnusable, operationOf } from './toolUsable';
 import { useEnableSelected, withTool, type UpdateTools } from './useEnableSelected';
 
@@ -156,12 +157,23 @@ export function DiscoveredToolsTable({
     );
   };
 
+  /** A tier is saved for the tool as its row shows it: one that changed meanwhile is shown as it is now, for another look. */
+  const isAsShown = async (shown: ToolSourceToolDto): Promise<boolean> => {
+    const now = await listSourceTools(fetchWithAuth, sourceId);
+    const current = now.find((tool) => tool.id === shown.id);
+    if (current && current.revision === shown.revision && current.tier === shown.tier && current.removedAt === shown.removedAt) return true;
+    updateTools?.(() => now);
+    showToast({ type: 'warning', message: t('tools.tierChangedMeanwhile', { name: shown.qualifiedName }) });
+    return false;
+  };
+
   /** `onSaved` runs before the row is drawn with the answer: what it takes away can still hand on the focus. */
   const patch = async (tool: ToolSourceToolDto, body: { tier?: ToolTier; enabled?: boolean }, onSaved?: (saved: ToolSourceToolDto | undefined) => void) => {
     if (savingRef.current.has(tool.id)) return;
     savingRef.current.add(tool.id);
     setSaving(new Set(savingRef.current));
     try {
+      if (body.tier !== undefined && !(await isAsShown(tool))) return;
       const saved = await runClientAction(() => patchSourceTool(fetchWithAuth, sourceId, tool.id, body), {
         errorFallback: t('toasts.toolUpdateFailed'),
         successMessage: t('toasts.toolUpdated'),

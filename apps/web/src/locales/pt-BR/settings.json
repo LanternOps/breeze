@@ -3025,11 +3025,11 @@
   "aiAgentsPage": {
     "schedules": {
       "title": "Agendamentos",
-      "description": "Agendamentos cron que executam a varredura de frota deste agente. Os parceiros definem a linha de base; as organizações só podem restringi-la.",
-      "partnerOnly": "Agendamentos de varredura só podem ser vinculados a um agente de todo o parceiro.",
+      "description": "Agendamentos cron que iniciam este agente. Os parceiros definem a linha de base; as organizações só podem restringi-la.",
+      "partnerOnly": "Agendamentos só podem ser vinculados a um agente de todo o parceiro.",
       "loading": "Carregando agendamentos…",
-      "loadFailed": "Não foi possível carregar os agendamentos de varredura.",
-      "empty": "Ainda não há agendamentos de varredura.",
+      "loadFailed": "Não foi possível carregar os agendamentos.",
+      "empty": "Ainda não há agendamentos.",
       "add": "Adicionar agendamento",
       "edit": "Editar",
       "save": "Salvar agendamento",

@@ -111,7 +111,7 @@ describe("the entries of the Integrations page", () => {
     expect(window.location.hash).toBe(`#${hash}`);
   });
 
-  it.each(["huntress", "unifi", "pax8", "accounting", "stripe"])("%s is closed to a partner user of some organizations", (hash) => {
+  it.each(["sentinelone", "huntress", "unifi", "pax8", "accounting", "stripe"])("%s is closed to a partner user of some organizations", (hash) => {
     signIn(["*:*"], "partner", false);
     open(`#${hash}`);
     expect(entries()).not.toContain(hash);
@@ -178,7 +178,7 @@ describe("while something is not known yet", () => {
   it("does not list or open before the token what it can still close", () => {
     signIn(["*:*"], null);
     open("#pax8");
-    expect(entries()).toEqual(["psa", "sentinelone", "google", "m365", "webhooks"]);
+    expect(entries()).toEqual(["psa", "google", "m365", "webhooks"]);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(h.read).toEqual([]);
 

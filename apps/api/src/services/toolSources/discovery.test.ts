@@ -370,6 +370,23 @@ describe('discoverSource', () => {
     expect(outcome.skipped).toEqual([{ name: 'bad name with spaces', reason: 'name_not_addressable' }]);
   });
 
+  it('a name that the server lists twice counts once, and the run goes on', async () => {
+    mockSourceLookup(makeSourceRow());
+    mockExistingTools([]);
+    const values = vi.fn(async () => undefined);
+    shared.insertMock.mockReturnValue({ values } as any);
+    mockUpdateCapture();
+    const fakeClient = {
+      initialize: vi.fn().mockResolvedValue({}),
+      listTools: vi.fn().mockResolvedValue([{ name: 'get_widget', description: 'first' }, { name: 'get_widget', description: 'second' }, { name: 'get_other' }]),
+    };
+
+    const outcome = await discoverSource(SOURCE_ID, { clientFactory: () => fakeClient as any });
+
+    expect((values.mock.calls as unknown as [{ name: string; description: string }][]).map(([row]) => [row.name, row.description])).toEqual([['get_widget', 'first'], ['get_other', '']]);
+    expect(outcome).toMatchObject({ added: 2, status: 'active' });
+  });
+
   it('a name too long for its columns is left out and named, and the good tool of the same server arrives', async () => {
     mockSourceLookup(makeSourceRow());
     mockExistingTools([]);

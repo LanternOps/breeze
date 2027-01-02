@@ -297,6 +297,8 @@ export async function discoverSource(sourceId: string, deps?: DiscoveryDeps): Pr
     const isOpenApi = source.kind === 'openapi';
 
     for (const tool of remote.listing) {
+      // A server may list a name twice; the first one counts, as a name is stored once for each source.
+      if (seenNames.has(tool.name)) continue;
       seenNames.add(tool.name);
       const description = tool.description ?? '';
       const inputSchema = tool.inputSchema ?? { type: 'object' };
