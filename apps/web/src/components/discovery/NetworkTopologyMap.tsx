@@ -1751,10 +1751,7 @@ export default function NetworkTopologyMap({
         role="img"
         aria-label={
           nodes.length > 0
-            ? t('networkTopologyMap.canvasAriaWithDevices', {
-                count: nodes.length,
-                suffix: nodes.length === 1 ? '' : 's'
-              })
+            ? t('networkTopologyMap.canvasAriaWithDevices', { count: nodes.length })
             : t('networkTopologyMap.canvasAriaEmpty')
         }
         className="relative w-full overflow-hidden rounded-md border bg-muted/30 bg-[radial-gradient(hsl(var(--border))_1px,transparent_0)] bg-size-[22px_22px]"
