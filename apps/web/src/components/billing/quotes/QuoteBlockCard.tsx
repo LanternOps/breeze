@@ -128,6 +128,7 @@ export function BlockCard({
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [mode, setMode] = useState<'catalog' | 'manual' | 'distributor' | 'pax8'>('catalog');
+  const readingCatalog = pickerOpen && mode === 'catalog' && catalogStatus === 'loading';
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [qty, setQty] = useState('1');
@@ -1166,6 +1167,12 @@ export function BlockCard({
                 </div>
               )}
             </div>
+            )}
+            {/* Mounted before it has words, so that they are announced. */}
+            {canWrite && (
+              <p role="status" className={readingCatalog ? 'mt-1 text-xs text-muted-foreground' : 'sr-only'} data-testid={`quote-catalog-reading-${block.id}`}>
+                {readingCatalog ? t('common:states.loading') : null}
+              </p>
             )}
             </div>
             </BlockCollapse>
