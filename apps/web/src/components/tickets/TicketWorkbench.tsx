@@ -621,7 +621,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // reconciles in the background.
   const patchTicket = useCallback((patch: Record<string, unknown>, errorFallback: string) => {
     const text = messageText();
-    void runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
+    return runAction<{ data: Partial<TicketDetail>; requesterContactLinked?: boolean }>({
       request: () => fetchWithAuth(`/tickets/${ticketId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
       errorFallback,
       onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
