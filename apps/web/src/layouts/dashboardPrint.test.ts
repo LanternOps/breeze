@@ -88,6 +88,12 @@ describe('the content of a page on paper', () => {
     expect(printed(row(`<td class="${pinned}" data-target><button role="switch" aria-checked="false"></button></td>`), 'display')).toBeUndefined();
   });
 
+  it('the foot of a table stands once, below the last row, and not at the end of every sheet', () => {
+    const table = '<table><tbody><tr><td>a</td></tr></tbody><tfoot data-target><tr><td>Subtotal</td></tr></tfoot></table>';
+    expect(printed(table, 'display')).toBe('table-row-group');
+    expect(printed(`<div data-print-alone><div data-document-root>${table}</div></div>`, 'display')).toBe('table-row-group');
+  });
+
   it('beside a document that is printed alone nothing is left', () => {
     const page = (title: string, paper: string) => `<h1 ${title}>Q-1</h1><div><button>PDF</button><div data-print-alone><header ${paper}>A</header></div></div>`;
     expect(printed(page('data-target', ''), 'display')).toBe('none');

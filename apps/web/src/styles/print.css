@@ -88,6 +88,11 @@
     display: none;
   }
 
+  /* Chromium repeats a foot too: a total stands once, below the last row. */
+  tfoot {
+    display: table-row-group;
+  }
+
   /* What is read together stays on one sheet. */
   tr,
   figure,
