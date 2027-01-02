@@ -259,7 +259,11 @@ export function RejectionDenialLog({
                       {statusLabel[entry.status]}
                     </span>
                   </td>
-                  <td className="max-w-xs truncate px-4 py-2.5 text-xs text-muted-foreground">
+                  {/* Narrower on a laptop, where the conversation would lie outside the frame. */}
+                  <td
+                    className="max-w-60 truncate px-4 py-2.5 text-xs text-muted-foreground xl:max-w-xs"
+                    title={entry.errorMessage ? errorText(entry.errorMessage) : undefined}
+                  >
                     {entry.errorMessage ? errorText(entry.errorMessage) : "—"}
                   </td>
                   <td className="max-w-[16rem] break-words px-4 py-2.5 text-xs text-muted-foreground">

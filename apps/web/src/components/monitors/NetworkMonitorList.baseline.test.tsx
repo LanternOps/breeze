@@ -95,11 +95,11 @@ describe('the list of network checks', () => {
     expect(navigateTo).toHaveBeenLastCalledWith('/alerts/monitors/new#kind=network_check&assetId=asset%201');
   });
 
-  it('shows the columns in this order', async () => {
+  it('shows the state and the time of a check before what may lie outside a laptop screen', async () => {
     render(<NetworkMonitorList />);
     await screen.findAllByText('Gateway');
     expect(screen.getAllByRole('columnheader').map((th) => th.textContent?.trim()).slice(0, 9))
-      .toEqual(['Name', 'Type', 'Network asset', 'Target', 'Monitor', 'Status', 'Response', 'Interval', 'Last Checked']);
+      .toEqual(['Name', 'Status', 'Last Checked', 'Response', 'Type', 'Network asset', 'Target', 'Monitor', 'Interval']);
   });
 });
 

@@ -46,7 +46,8 @@ const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
 // Ascending is least severe first.
 const SEVERITY_RANK = ['info', 'low', 'medium', 'high', 'critical'];
-const DEFAULT_COLUMNS = ['name', 'kind', 'severity', 'deployedTo', 'owner', 'enabled'];
+// The switch stands beside the name: on a laptop the end of the row lies under the menu column.
+const DEFAULT_COLUMNS = ['name', 'enabled', 'kind', 'severity', 'deployedTo', 'owner'];
 const rowId = (row: MonitorRow) => row.id;
 const rowName = (row: MonitorRow) => row.name;
 const NO_ROWS: MonitorRow[] = [];
