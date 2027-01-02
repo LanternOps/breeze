@@ -364,6 +364,7 @@ export default function MonitorsTab({
           {t('configurationPolicies.featureTabs.monitorsTab.helpText')}
         </p>
         <div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <label className="text-sm font-medium" htmlFor="monitors-tab-attach-select">
             {i18n.t(
               "policies:configurationPolicies.featureTabs.monitorsTab.attachMonitor",
@@ -377,6 +378,7 @@ export default function MonitorsTab({
               {t('configurationPolicies.featureTabs.monitorsTab.createMonitor')}
             </a>
           )}
+          </div>
           <select
             id="monitors-tab-attach-select"
             data-testid="monitors-tab-attach-select"
@@ -439,7 +441,7 @@ export default function MonitorsTab({
               })}</p>
             </div>
             <button type="button" data-testid="monitors-tab-recommended-attach"
-              className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-primary-foreground"
+              className="inline-flex min-h-9 items-center rounded-md bg-primary px-3 text-left text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
               onClick={attachBuiltIns}>
               {t('configurationPolicies.featureTabs.monitorsTab.recommended.action')}
             </button>
