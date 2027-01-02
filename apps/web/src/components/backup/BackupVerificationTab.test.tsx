@@ -624,6 +624,12 @@ describe('BackupVerificationTab', () => {
     expect(screen.queryByText(/Run a verification/)).toBeNull();
   });
 
+  it('writes the start of a check as the other times of the device page, and names the zone (SB20)', async () => {
+    serveVerify(() => makeJsonResponse({}), () => [{ ...mockVerifications[0], startedAt: '2027-01-01T20:27:32.000Z' }]);
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    expect((await screen.findAllByText(/^(Dec 31|Jan [12]), 202[67], \d{2}:27 [AP]M \S+$/)).length).toBeGreaterThan(0);
+  });
+
   it('says that it holds the newest 50 checks only, and offers no order over a part', async () => {
     serveVerify(() => makeJsonResponse({}), () => Array.from({ length: 51 }, (_, i) => ({ ...mockVerifications[0], id: `v-${i}` })));
     render(<BackupVerificationTab deviceId={deviceId} />);

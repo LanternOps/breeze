@@ -201,7 +201,7 @@ export function BackupProfileEditor({
   onClose,
   onSaved,
 }: BackupProfileEditorProps) {
-  useTranslation("backup");
+  const { t } = useTranslation(["backup", "settings"]);
   const editingId = profile?.id ?? null;
   const [stored] = useState<Draft>(() => profile
     ? {
@@ -233,7 +233,17 @@ export function BackupProfileEditor({
   }, []);
   const dirty = JSON.stringify(draft) !== JSON.stringify(stored);
   useUnsavedForm(dirty);
-  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose });
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty,
+    busy: saving,
+    onClose,
+    // This form is a page, not a window.
+    question: {
+      title: t("settings:discardChanges.title"),
+      message: t("settings:partnerSettingsPage.unsavedConfirm"),
+      confirmLabel: t("settings:discardChanges.confirm"),
+    },
+  });
 
   const updateSelections = <K extends keyof DraftSelections>(
     source: K,

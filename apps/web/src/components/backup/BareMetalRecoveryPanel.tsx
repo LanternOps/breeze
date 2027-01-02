@@ -3,7 +3,7 @@
 // docs/superpowers/specs/backup/2026-09-10-bare-metal-boot-media-recovery-design.md
 // Sec8.1 and plan docs/superpowers/plans/backup/2026-09-10-bare-metal-w04a-recovery-codes-state-machine-checkin.md
 // Task 7.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
@@ -20,11 +20,11 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
+import { formatTime } from '@/lib/dateTimeFormat';
 import HashLink from '../shared/HashLink';
 import { buildSnapshotHash } from './snapshotAddress';
 import { EntityLink } from '../shared/EntityLink';
-import { TERMINAL_STATUSES, UnusedRecoveryCode, wasCancelled, type RecoveryCodeFacts } from './UnusedRecoveryCode';
+import { TERMINAL_STATUSES, UnusedRecoveryCode, formatRecoveryTime, unusedCode, wasCancelled, type RecoveryCodeFacts } from './UnusedRecoveryCode';
 
 type RecoveryIdentity = 'original' | 'new';
 
@@ -69,19 +69,23 @@ interface RecoverySummary {
 
 interface CreatedRecovery extends RecoverySummary {
   code: string;
+  /** When it runs out, in the time of this browser; null when that cannot be told. */
+  endsAt: number | null;
+}
+
+/**
+ * The end of a code that just arrived, counted from now: the clock of the browser may be
+ * ahead or behind, and a code that is taken away too early can never be shown again.
+ */
+function endOfNewCode(expires: string, created: string | null): number | null {
+  const end = Date.parse(expires);
+  const life = created ? end - Date.parse(created) : NaN;
+  if (life > 0) return Date.now() + life;
+  return end > Date.now() ? end : null;
 }
 
 const POLL_INTERVAL_MS = 10_000;
 
-const formatSnapshotTime = (timestamp: string) =>
-  formatDateTime(timestamp, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -157,6 +161,8 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   const [created, setCreated] = useState<CreatedRecovery | null>(null);
   const [active, setActive] = useState<RecoverySummary | null>(null);
   const snapshotSelect = useRef<HTMLSelectElement | null>(null);
+  const closeCodeButton = useRef<HTMLButtonElement | null>(null);
+  const [, lookAgain] = useState(0);
   // Set when a code was closed: the form that takes its place gets the focus the closed button had.
   const focusForm = useRef(false);
 
@@ -234,6 +240,8 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     // False once another recovery is followed: a late answer of this one is not taken then.
     let current = true;
     pollTimer.current = setInterval(() => {
+      // A code runs out also while no answer comes.
+      lookAgain((n) => n + 1);
       void (async () => {
         // A transient poll failure just leaves the current status showing
         // until the next tick — no need to surface a toast for this.
@@ -286,7 +294,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
           const summary = parseRecoverySummary(data);
           const code = isRecord(data) && typeof data.code === 'string' ? data.code : null;
           if (!summary || !code) throw new Error('malformed create response');
-          return { ...summary, code };
+          return { ...summary, code, endsAt: endOfNewCode(summary.codeExpiresAt, isRecord(data) ? toText(data.createdAt) : null) };
         },
         onUnauthorized,
       }));
@@ -295,7 +303,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       followed.current += 1;
       setCreated(result);
       // The code stays in `created` alone, so that closing it leaves no copy.
-      const { code: _code, ...followedRecovery } = result;
+      const { code: _code, endsAt: _endsAt, ...followedRecovery } = result;
       setActive(followedRecovery);
       return true;
     } catch (err) {
@@ -339,6 +347,14 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     setCreateError(null);
     setCreateErrorReasons([]);
   };
+  // A code that ran out goes too, before it is drawn again; what was chosen in the form stays.
+  const ranOut = created !== null && created.endsAt !== null && created.endsAt <= Date.now()
+    && active?.id === created.id && unusedCode(active) !== null;
+  useLayoutEffect(() => {
+    if (!ranOut) return;
+    focusForm.current = closeCodeButton.current !== null && document.activeElement === closeCodeButton.current;
+    setCreated(null);
+  }, [ranOut]);
   useEffect(() => {
     if (created || !focusForm.current) return;
     focusForm.current = false;
@@ -382,7 +398,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   const snapshotTime = ({ snapshotId }: RecoverySummary): string => {
     if (!snapshotId) return t('bareMetalRecovery.subject.noSnapshot');
     const snapshot = snapshots.find((s) => s.id === snapshotId);
-    if (snapshot) return snapshot.timestamp ? formatSnapshotTime(snapshot.timestamp) : t('bareMetalRecovery.subject.timeUnknown');
+    if (snapshot) return snapshot.timestamp ? formatRecoveryTime(snapshot.timestamp) : t('bareMetalRecovery.subject.timeUnknown');
     if (snapshotsState === 'loading') return t('common:stateParts.loading');
     return snapshotsState === 'error'
       ? t('bareMetalRecovery.subject.listUnread')
@@ -419,7 +435,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
                   {recoveryOptionLabel(
                     t,
                     s,
-                    [deviceLabel(s.deviceId, s.deviceName), s.label ?? s.id, s.timestamp && formatSnapshotTime(s.timestamp)]
+                    [deviceLabel(s.deviceId, s.deviceName), s.label ?? s.id, s.timestamp && formatRecoveryTime(s.timestamp)]
                       .filter(Boolean)
                       .join(' — '),
                   )}
@@ -509,6 +525,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             {t('bareMetalRecovery.codeShownOnce')}
           </p>
           <button
+            ref={closeCodeButton}
             type="button"
             className="mt-2 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
             data-testid="bare-metal-recovery-next"

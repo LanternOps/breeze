@@ -601,6 +601,8 @@ describe('SnapshotBrowser', () => {
     fireEvent.change(screen.getByLabelText(/^Reason/i), { target: { value: 'Closed' } });
     fireEvent.click(screen.getByRole('button', { name: 'Release legal hold' }));
     expect(screen.getByTestId('snapshot-protection-dialog')).toHaveTextContent('loses this protection now');
+    // Two snapshots of one day can have one name (SB13).
+    expect(screen.getByTestId('snapshot-protection-dialog')).toHaveTextContent(/, [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} [AP]M loses this protection now/);
     const released = () => fetchMock.mock.calls.some(([url, init]) => url === '/backup/snapshots/snap-1/legal-hold' && init?.method === 'DELETE');
     expect(released()).toBe(false);
     fireEvent.click(screen.getByTestId('snapshot-protection-confirm'));

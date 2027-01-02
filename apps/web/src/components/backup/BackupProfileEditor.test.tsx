@@ -94,3 +94,15 @@ describe('BackupProfileEditor: Save', () => {
     expect(save).toHaveFocus();
   });
 });
+
+describe('BackupProfileEditor: leaving', () => {
+  it('asks about leaving the page, not about closing a window (SB28)', async () => {
+    open();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Servers');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const question = await screen.findByTestId('settings-discard-dialog');
+    expect(question).toHaveTextContent('Leave this page and discard them?');
+    expect(question).not.toHaveTextContent(/window/);
+  });
+});

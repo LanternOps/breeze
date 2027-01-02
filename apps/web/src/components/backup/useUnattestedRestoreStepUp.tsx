@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { ActionError } from '../../lib/runAction';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { fetchWithAuth, restoreAccessTokenFromCookie } from '../../stores/auth';
 import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
 
@@ -228,7 +229,11 @@ export function useUnattestedRestoreStepUp(): {
         if (live.current) setError(t('unattestedRestoreStepUp.failed'));
       }
     } finally {
-      if (live.current) setBusy(false);
+      if (live.current) {
+        setBusy(false);
+        // A code counts once: pressing Enter again must not send it a second time.
+        setCode('');
+      }
     }
   };
 
@@ -282,7 +287,8 @@ export function useUnattestedRestoreStepUp(): {
             maxLength={6}
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
-            disabled={busy}
+            onKeyDown={submitOnEnter(code.length === 6, () => void confirm())}
+            readOnly={busy}
           />
         </label>
       )}
