@@ -3073,7 +3073,7 @@
       "accepted": "Kabul edildi",
       "kev": "Bilinen istismar",
       "mitigated": "Azaltılmış",
-      "open": "Aç",
+      "open": "Açık",
       "patchReady": "Yama Hazır",
       "patched": "Yamalı",
       "total": "Toplam",
@@ -3082,7 +3082,7 @@
     "status": {
       "accepted": "Kabul edildi",
       "mitigated": "Azaltılmış",
-      "open": "Aç",
+      "open": "Açık",
       "patched": "Yamalı",
       "unknown": "Bilinmiyor"
     },

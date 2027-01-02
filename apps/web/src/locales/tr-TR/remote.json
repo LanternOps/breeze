@@ -169,7 +169,7 @@
       "rawXml": "Ham XML",
       "source": "Kaynak",
       "taskCategory": "Görev Kategorisi",
-      "threadId": "Konu Kimliği"
+      "threadId": "İş Parçacığı Kimliği"
     },
     "filters": "Filtreler",
     "levels": {
@@ -343,7 +343,7 @@
       "parentPid": "Üst Süreç PID",
       "priority": "Öncelik",
       "startTime": "Başlangıç Zamanı",
-      "threads": "Konular"
+      "threads": "İş Parçacıkları"
     },
     "errors": {
       "handlerNotConfigured": "İşlem sonlandırma işleyicisi yapılandırılmamış",

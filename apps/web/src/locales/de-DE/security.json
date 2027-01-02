@@ -1563,7 +1563,7 @@
     "preview": {
       "title": "Vorschau auf aktuelle Anfragen",
       "previewing": "Vorschau...",
-      "action": "Vorschau der Spiele",
+      "action": "Treffer anzeigen",
       "matchedPrefix": "Hätte gepasst",
       "matchedSuffix": "von {{totalScanned}} Anfragen in den letzten {{windowDays}} Tagen",
       "truncated": "(neueste 5000 gescannte)",

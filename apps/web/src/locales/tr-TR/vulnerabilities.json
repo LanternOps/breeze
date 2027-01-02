@@ -308,7 +308,7 @@
       "severity": "Önem"
     },
     "statusOptions": {
-      "open": "Aç",
+      "open": "Açık",
       "accepted": "Kabul edildi",
       "mitigated": "Azaltılmış",
       "patched": "Yamalı",

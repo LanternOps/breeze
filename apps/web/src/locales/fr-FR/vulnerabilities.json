@@ -308,7 +308,7 @@
       "severity": "Gravité"
     },
     "statusOptions": {
-      "open": "Ouvrir",
+      "open": "Ouverte",
       "accepted": "Accepté",
       "mitigated": "Atténué",
       "patched": "Patché",

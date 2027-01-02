@@ -394,7 +394,7 @@
       "changed": "Actif modifié",
       "disappeared": "Actif disparu",
       "newDevice": "Nouvel actif",
-      "rogue": "Actif clandestin"
+      "rogue": "Actif non autorisé"
     },
     "alertNames": {
       "changed": "modifié",

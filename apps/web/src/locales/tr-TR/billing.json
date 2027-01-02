@@ -2064,7 +2064,7 @@
       "issued": "Verildi",
       "partially_paid": "Kısmen ödendi",
       "overdue": "Gecikmiş",
-      "paid": "Ücretli",
+      "paid": "Ödendi",
       "void": "Geçersiz",
       "refunded": "İade edildi"
     }
@@ -2429,7 +2429,7 @@
     },
     "summary": {
       "balanceDue": "Bakiyenin ödenmesi gerekiyor",
-      "paid": "Ücretli",
+      "paid": "Ödendi",
       "subtotal": "Ara Toplam",
       "tax": "Vergi",
       "total": "Toplam",

@@ -169,7 +169,7 @@
       "rawXml": "XML brut",
       "source": "Source",
       "taskCategory": "Catégorie de tâche",
-      "threadId": "Identifiant de fil"
+      "threadId": "Identifiant du fil d’exécution"
     },
     "filters": "Filtres",
     "levels": {
@@ -343,7 +343,7 @@
       "parentPid": "PID parent",
       "priority": "Priorité",
       "startTime": "Heure de début",
-      "threads": "Fils de filage"
+      "threads": "Fils d’exécution"
     },
     "errors": {
       "handlerNotConfigured": "Le gestionnaire d'arrêt de processus n'est pas configuré",
@@ -358,7 +358,7 @@
     "alreadyEnded": "{{name}} (PID {{pid}}) était déjà terminé.",
     "loadingDetails": "Détails de chargement",
     "noData": "Aucune donnée",
-    "noMatches": "Pas de matchs",
+    "noMatches": "Aucun résultat",
     "processMemory": "Mémoire de processus",
     "processes": "Processus",
     "searchPlaceholder": "Rechercher par nom ou PID...",

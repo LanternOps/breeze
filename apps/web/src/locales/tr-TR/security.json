@@ -1563,7 +1563,7 @@
     "preview": {
       "title": "Son isteklerin önizlemesi",
       "previewing": "Önizleme yapılıyor…",
-      "action": "Maçları önizleyin",
+      "action": "Eşleşmeleri önizle",
       "matchedPrefix": "Eşleşirdi\nSon __BREEZE_TOKEN_1__ gün içindeki __BREEZE_TOKEN_0__ istekten ",
       "matchedSuffix": "son {{windowDays}} gündeki {{totalScanned}} isteğin",
       "truncated": "(en yeni 5000 tarandı)",

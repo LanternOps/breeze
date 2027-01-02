@@ -1256,7 +1256,7 @@
     "failedToLoadTelemetryCode": "Telemetrie konnte nicht geladen werden ({{status}}).",
     "couldNotReachTelemetry": "Der Server konnte zum Laden der Telemetriedaten nicht erreicht werden.",
     "never": "Niemals",
-    "pickSiteFirst": "Wählen Sie zunächst eine Standort aus",
+    "pickSiteFirst": "Wählen Sie zunächst einen Standort aus",
     "updateCollector": "Kollektor aktualisieren",
     "removeCollector": "Collector entfernen",
     "removeCollectorConfirm": {

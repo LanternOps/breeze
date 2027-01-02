@@ -3073,7 +3073,7 @@
       "accepted": "Accepté",
       "kev": "Exploitée connue",
       "mitigated": "Atténué",
-      "open": "Ouvrir",
+      "open": "Ouvertes",
       "patchReady": "Prêt à la mise à jour",
       "patched": "Patché",
       "total": "Total",
@@ -3082,7 +3082,7 @@
     "status": {
       "accepted": "Accepté",
       "mitigated": "Atténué",
-      "open": "Ouvrir",
+      "open": "Ouverte",
       "patched": "Patché",
       "unknown": "Inconnu"
     },
@@ -3521,7 +3521,7 @@
     "deviceGroups": "Groupes d’appareils",
     "any": "N’importe lequel",
     "csvPlaceholder": "Noms d’applications séparés par virgules",
-    "noMatches": "Pas de matchs",
+    "noMatches": "Aucun résultat",
     "operator": "Opérateur",
     "organizations": "Organisations",
     "removeNamed": "Retirer {{name}}",

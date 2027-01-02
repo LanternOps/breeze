@@ -129,7 +129,7 @@
       "profileDeletedRefresh": "Dieses Profil wurde möglicherweise gelöscht. Bitte aktualisieren Sie die Seite.",
       "runProfile": "Das Erkennungsprofil „{{name}}“ konnte nicht ausgeführt werden.",
       "saveProfile": "Profil konnte nicht gespeichert werden",
-      "selectSite": "Bitte wählen Sie eine Standort für dieses Discovery-Profil aus.",
+      "selectSite": "Bitte wählen Sie einen Standort für dieses Erkennungsprofil aus.",
       "snmpAuthPassphrase": "SNMPv3-Authentifizierungspassphrase ist erforderlich.",
       "snmpUsername": "SNMPv3-Benutzername ist erforderlich.",
       "profileChanged": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Formular zeigt jetzt den gespeicherten Stand: Nehmen Sie Ihre Änderungen erneut vor.",
@@ -140,15 +140,15 @@
       "createProfile": "Profil erstellen",
       "creating": "Erstellen...",
       "description": "Konfigurieren Sie den Netzwerkbereich, Scanmethoden und Planungseinstellungen.",
-      "editTitle": "Discovery-Profil bearbeiten",
-      "newTitle": "Neues Discovery-Profil",
+      "editTitle": "Erkennungsprofil bearbeiten",
+      "newTitle": "Neues Erkennungsprofil",
       "unsaved": {
         "title": "Nicht gespeicherte Änderungen verwerfen?",
-        "message": "Die Änderungen am Discovery-Profil „{{name}}“ sind nicht gespeichert. Beim Schließen des Formulars werden sie verworfen.",
-        "messageNew": "Das neue Discovery-Profil ist nicht gespeichert. Beim Schließen des Formulars wird es verworfen.",
+        "message": "Die Änderungen am Erkennungsprofil „{{name}}“ sind nicht gespeichert. Beim Schließen des Formulars werden sie verworfen.",
+        "messageNew": "Das neue Erkennungsprofil ist nicht gespeichert. Beim Schließen des Formulars wird es verworfen.",
         "discard": "Änderungen verwerfen",
         "keep": "Weiter bearbeiten",
-        "leave": "Die Änderungen am Discovery-Profil sind nicht gespeichert. Seite verlassen?"
+        "leave": "Die Änderungen am Erkennungsprofil sind nicht gespeichert. Seite verlassen?"
       },
       "updateProfile": "Profil aktualisieren",
       "updating": "Aktualisierung..."
@@ -255,7 +255,7 @@
     },
     "options": {
       "everyHours": "Alle {{count}} Stunden",
-      "selectSite": "Wählen Sie eine Standort aus...",
+      "selectSite": "Wählen Sie einen Standort aus...",
       "automaticAgent": "Automatisch (Agent in diesen Subnetzen bevorzugen)",
       "agentOffline": "{{name}} (nicht online)",
       "pinnedAgentUnlisted": "Fest zugewiesener Agent (nicht an diesem Standort)"
@@ -363,13 +363,13 @@
     "configuredCount": "{{count}} Profile konfiguriert",
     "configuredCount_one": "{{count}} Profil konfiguriert",
     "configuredCount_other": "{{count}} Profile konfiguriert",
-    "empty": "Noch keine Discovery-Profile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
-    "emptySite": "Dieser Standort hat kein Discovery-Profil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
-    "filterNotHere": "Die Discovery-Profile können hiernach nicht gefiltert werden",
+    "empty": "Noch keine Erkennungsprofile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
+    "emptySite": "Dieser Standort hat kein Erkennungsprofil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
+    "filterNotHere": "Die Erkennungsprofile können hiernach nicht gefiltert werden",
     "lastRun": "Letzter Lauf {{time}}",
     "nextRun": "Weiter: {{time}}",
     "notRunYet": "Noch nicht ausgeführt",
-    "object": "Discovery-Profile",
+    "object": "Erkennungsprofile",
     "profileNotListed": "Das geöffnete Profil ist nicht in dieser Liste. Es wurde möglicherweise gelöscht oder gehört zu einem anderen Standort.",
     "search": "Nach Name oder Subnetz suchen",
     "scheduleHint": "Zeitpläne werden automatisch oder nach Bedarf ausgeführt",
@@ -387,7 +387,7 @@
       "create": "Baseline erstellen",
       "creating": "Erstellen...",
       "runNow": "Jetzt ausführen",
-      "saveSettings": "Grundeinstellungen speichern",
+      "saveSettings": "Baseline-Einstellungen speichern",
       "viewChanges": "Änderungen anzeigen"
     },
     "alertLabels": {
@@ -420,7 +420,7 @@
       "delete": "Baseline konnte nicht gelöscht werden",
       "load": "Netzwerk-Baselines konnten nicht geladen werden",
       "loadMore": "Die nächsten Baselines konnten nicht geladen werden",
-      "run": "Der Basisscan konnte nicht ausgelöst werden",
+      "run": "Der Baseline-Scan konnte nicht ausgelöst werden",
       "save": "Baseline konnte nicht gespeichert werden",
       "update": "Die Baseline konnte nicht aktualisiert werden"
     },
@@ -444,7 +444,7 @@
       "deleted": "Baseline {{subnet}} gelöscht.",
       "scanQueued": "Scan in der Warteschlange.",
       "scanQueuedWithId": "Scan in der Warteschlange ({{id}}).",
-      "updated": "Grundeinstellungen aktualisiert."
+      "updated": "Baseline-Einstellungen aktualisiert."
     },
     "next": "Weiter: {{time}}",
     "object": "Netzwerk-Baselines",
@@ -469,7 +469,7 @@
     "validation": {
       "cidr": "Das Subnetz muss im CIDR-Format vorliegen (Beispiel: 192.168.1.0/24).",
       "interval": "Das Scanintervall muss zwischen 1 und 168 Stunden liegen.",
-      "selectSite": "Wählen Sie vor dem Speichern eine Standort aus."
+      "selectSite": "Wählen Sie vor dem Speichern einen Standort aus."
     },
     "configuredCount": "{{count}} Baselines konfiguriert",
     "configuredCount_one": "{{count}} Baseline konfiguriert",

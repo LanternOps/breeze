@@ -340,7 +340,7 @@
     },
     "details": {
       "commandLine": "Línea de comando",
-      "parentPid": "PID del proceso principal",
+      "parentPid": "PID del proceso padre",
       "priority": "Prioridad",
       "startTime": "Hora de inicio",
       "threads": "Hilos"

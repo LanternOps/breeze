@@ -77,7 +77,7 @@
       "active": "Activo",
       "acknowledged": "Reconocido",
       "resolved": "Resuelto",
-      "suppressed": "suprimido",
+      "suppressed": "Suprimido",
       "dismissed": "Descartado"
     },
     "createPsaTicket": "Crear ticket PSA",
@@ -142,7 +142,7 @@
       "active": "Activo",
       "acknowledged": "Reconocido",
       "resolved": "Resuelto",
-      "suppressed": "suprimido",
+      "suppressed": "Suprimido",
       "dismissed": "Descartado"
     },
     "notificationStatus": {
@@ -245,7 +245,7 @@
       "active": "Activo",
       "acknowledged": "Reconocido",
       "resolved": "Resuelto",
-      "suppressed": "suprimido",
+      "suppressed": "Suprimido",
       "dismissed": "Descartado"
     },
     "dismissHint": "Descartar: quita esta alerta de la lista. No se puede volver a activar; filtre por Estado para verla."
@@ -813,7 +813,7 @@
       "active": "Activo",
       "acknowledged": "Reconocido",
       "resolved": "Resuelto",
-      "suppressed": "suprimido",
+      "suppressed": "Suprimido",
       "dismissed": "Descartado"
     },
     "actions": {
@@ -1075,7 +1075,7 @@
     "name": "Nombre",
     "eGCriticalToPagerduty": "p.ej. Crítico para PagerDuty",
     "priorityLowerHigher": "Prioridad (inferior = superior)",
-    "matchSeverities": "Severidades del partido",
+    "matchSeverities": "Severidades coincidentes",
     "leaveEmptyToMatchAllSeverities": "Déjelo vacío para que coincida con todas las gravedades.",
     "routeToChannels": "Ruta a Canales",
     "noChannelsConfiguredYet": "Aún no hay canales configurados.",

@@ -394,7 +394,7 @@
       "changed": "Varlık değiştirildi",
       "disappeared": "Varlık kayboldu",
       "newDevice": "Yeni varlık",
-      "rogue": "Hileli varlık"
+      "rogue": "Yetkisiz varlık"
     },
     "alertNames": {
       "changed": "değiştirildi",

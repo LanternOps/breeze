@@ -394,7 +394,7 @@
       "changed": "Activo cambiado",
       "disappeared": "El activo desapareció",
       "newDevice": "Nuevo activo",
-      "rogue": "Activo fraudulento"
+      "rogue": "Activo no autorizado"
     },
     "alertNames": {
       "changed": "cambió",

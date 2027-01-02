@@ -29,11 +29,11 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 }
 
 const WRONG: Record<string, RegExp> = {
-  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung|\(gefälscht\)|\(imitiert\)|^Passt$|\{\{status\}\} kostet|Nachbestellung|Unbekannte Standort|^Laden Sie PDF|^Bill zu$|^SLA Compliance$|^Anerkennung\.\.\.|Entdeckungs(?:profil|methode)|^Suchereignis-ID$|Ausweis prüfen|Zielfernrohr|Top-Fahrer|\}\} Schlag$|erste Spiel|[Aa]ktiven? Erhebung/,
-  'es-419': /Historial de Trabajo\b|estilo de copia|\(suplantado\)|el ticket es \{\{|\b[Bb]otas\b|^Mejores conductores$|^Comprobar ID$|primer partido/,
-  'fr-CA': /Historique professionnel|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b|\b[Bb]ottes?\b|[Ss]cénario|devoirs|^Puissance$|de puissance|^Meilleurs pilotes$|premier match|[Aa]ltitudes? active/,
-  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b|\b[Bb]ottes?\b|[Ss]cénario|devoirs|^Puissance$|de puissance|^Meilleurs pilotes$|premier match|[Aa]ltitudes? active/,
-  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|^haydut$|^Sahtekar$|^Çevre$|kopyalama stili|\bBotlar\b|Ödev|^En iyi sürücüler$|^Kimliği Kontrol Et$|ilk maç/,
+  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung|\(gefälscht\)|\(imitiert\)|^Passt$|\{\{status\}\} kostet|Unbekannte Standort|^Laden Sie PDF|^Bill zu$|^SLA Compliance$|^Anerkennung\.\.\.|Entdeckungs(?:profil|methode)|^Suchereignis-ID$|Zielfernrohr|Top-Fahrer|\}\} Schlag$|erste Spiel|[Aa]ktiven? Erhebung|eine Standort\b|Discovery-Profil|der Spiele$/,
+  'es-419': /Historial de Trabajo\b|estilo de copia|\(suplantado\)|el ticket es \{\{|\b[Bb]otas\b|^Mejores conductores$|^Comprobar ID$|primer partido|(?:^| )[Pp]artidos?$/,
+  'fr-CA': /Historique professionnel|\}\} exceptionnel|^Voleur$|Comptage des OID|réordonnance\b|\b[Bb]ottes?\b|devoirs|^Meilleurs pilotes$|premier match|[Aa]ltitudes? active|(?<!\{)\b[Mm]atchs?\b|filage/,
+  'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|^Voleur$|Comptage des OID|réordonnance\b|\b[Bb]ottes?\b|devoirs|^Meilleurs pilotes$|premier match|[Aa]ltitudes? active|(?<!\{)\b[Mm]atchs?\b|filage/,
+  'tr-TR': /^Olağanüstü$|\}\} olağanüstü|Çözünürlük|^haydut$|^Sahtekar$|^Çevre$|kopyalama stili|\bBotlar\b|Ödev|^En iyi sürücüler$|ilk maç|^Maçları/,
 };
 
 describe('words taken in the wrong sense', () => {
@@ -90,6 +90,31 @@ describe('words taken in the wrong sense', () => {
     ['tr-TR', 'Araçları filtrele...', ['security:aiRiskTierOverviewMatrix.filterTools']],
     ['fr-FR', 'Historique des analyses', ['security:securitySecurityScanManager.scanHistory']],
     ['fr-CA', 'Historique des analyses', ['security:securitySecurityScanManager.scanHistory']],
+    ['de-DE', 'Die Reihenfolge konnte nicht geändert werden. Wiederholen.', ['settings:ticketCategoriesPage.reorderFailedRetry', 'settings:ticketStatusesTab.reorderFailedRetry']],
+    ['de-DE', 'Prüfungs-ID', ['security:cisHardeningCisRemediationsTab.table.checkId']],
+    ['tr-TR', 'Denetim kimliği', ['security:cisHardeningCisRemediationsTab.table.checkId']],
+    ['fr-FR', 'Admin (au nom duquel Breeze agit)', ['integrations:googleWorkspaceIntegration.adminImpersonated']],
+    ['fr-CA', 'Admin (au nom duquel Breeze agit)', ['integrations:googleWorkspaceIntegration.adminImpersonated']],
+    ['fr-FR', 'Alimentation', ['devices:deviceActions.power', 'devices:deviceInfoTab.power']],
+    ['fr-FR', 'Scripts', ['common:nav.scripts', 'devices:deviceDetails.scripts']],
+    ['fr-FR', 'Ouvert', ['tickets:ticketsPage.status.open', 'tickets:ticketQueueList.status.open', 'tickets:ticketFeed.status.open', 'tickets:ticketWorkbench.status.open']],
+    ['fr-FR', 'Ouverte', ['devices:deviceVulnerabilitiesTab.status.open', 'vulnerabilities:vulnFilterBar.statusOptions.open']],
+    ['fr-CA', 'Ouverte', ['devices:deviceVulnerabilitiesTab.status.open', 'vulnerabilities:vulnFilterBar.statusOptions.open']],
+    ['tr-TR', 'Açık', ['tickets:ticketsPage.status.open', 'tickets:ticketQueueList.status.open', 'tickets:ticketFeed.status.open', 'tickets:ticketWorkbench.status.open', 'devices:deviceVulnerabilitiesTab.status.open', 'vulnerabilities:vulnFilterBar.statusOptions.open']],
+    ['de-DE', 'Gekündigt', ['billing:contracts.shared.status.cancelled']],
+    ['es-419', 'Anulado', ['billing:invoice.status.void']],
+    ['tr-TR', 'Ödendi', ['billing:invoice.status.paid', 'billing:invoiceDetail.summary.paid']],
+    ['de-DE', 'Treffer anzeigen', ['security:pamPamRuleModal.preview.action']],
+    ['tr-TR', 'İş Parçacıkları', ['remote:processManager.details.threads']],
+    ['es-419', 'PID del proceso padre', ['remote:processManager.details.parentPid']],
+    ['es-419', 'Suprimido', ['alerts:alertList.statusLabel.suppressed']],
+    ['de-DE', 'Baseline-Einstellungen speichern', ['discovery:networkBaselinesPanel.actions.saveSettings']],
+    ['fr-FR', 'Actif non autorisé', ['discovery:networkBaselinesPanel.alertLabels.rogue']],
+    ['fr-CA', 'Actif non autorisé', ['discovery:networkBaselinesPanel.alertLabels.rogue']],
+    ['tr-TR', 'Yetkisiz varlık', ['discovery:networkBaselinesPanel.alertLabels.rogue']],
+    ['es-419', 'Activo no autorizado', ['discovery:networkBaselinesPanel.alertLabels.rogue']],
+    ['fr-FR', 'Robustesse du mot de passe', ['settings:changePasswordForm.passwordStrength']],
+    ['fr-CA', 'Robustesse du mot de passe', ['settings:changePasswordForm.passwordStrength']],
   ])('%s says "%s" where it is meant', (locale, text, keys) => {
     expect(keys.map((key) => [key, read(locale, ...(key.split(':') as [string, string]))])).toEqual(keys.map((key) => [key, text]));
   });

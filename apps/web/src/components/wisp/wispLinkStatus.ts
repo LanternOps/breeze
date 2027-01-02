@@ -1,7 +1,10 @@
 import type { WispEntityKind } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 
-/** Where the page of each kind keeps the words for its statuses; an item reads here as it does there. */
+/**
+ * Where the page of each kind keeps the standard words for its statuses. Wisp only
+ * gets the status itself, so a partner's own name for a ticket status is not shown here.
+ */
 const STATUS_WORDS: Partial<Record<WispEntityKind, string>> = {
   ticket: 'tickets:ticketsPage.status',
   quote: 'billing:quotes.status',
