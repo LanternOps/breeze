@@ -18,6 +18,8 @@ vi.mock('@/lib/permissions', async (importOriginal) => ({
   usePermissions: () => ({ permissions: [{ resource: '*', action: '*' }], can: () => true }),
 }));
 vi.mock('../extensions/ExtensionSlotHost', () => ({ useExtensionSlotDescriptors: () => [], default: () => null }));
+/** The Alerts tab with its one action, answered. */
+vi.mock('./DeviceAlertHistory', () => ({ default: ({ onChanged }: { onChanged?: () => void }) => <button type="button" onClick={onChanged}>Acknowledged</button> }));
 
 const device = {
   id: 'device-1', hostname: 'edge-01', displayName: 'Edge 01', os: 'windows', osVersion: '11', status: 'online',
@@ -96,6 +98,19 @@ describe('DeviceDetails: the counts on the tabs', () => {
     expect(asked('/tab-counts')).toBe(3);
     const activity = screen.getByTestId('activity-rail-collapsed');
     expect(activity).toHaveAttribute('aria-label', 'Activity, 1 open alert');
+  });
+
+  it('are read again after an action on a tab, and stand on it', async () => {
+    window.location.hash = '#alerts';
+    render(<DeviceDetails device={device} />);
+    const action = await screen.findByRole('button', { name: 'Acknowledged' });
+    await settle();
+    expect(asked('/tab-counts')).toBe(1);
+    expect(screen.getByTestId('device-tab-alerts')).toHaveTextContent('3');
+    openAlerts = 2;
+    fireEvent.click(action);
+    await waitFor(() => expect(screen.getByTestId('device-tab-alerts')).toHaveTextContent('2'));
+    expect(asked('/tab-counts')).toBe(2);
   });
 
   it('are read again by the "Retry" of the activity', async () => {
