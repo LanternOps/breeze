@@ -57,7 +57,8 @@ const toServerQuery = ({ page, pageSize, search, filter, sort }: ListQueryState)
 export default function PatchAdvisoriesAdmin() {
   usePageHistory();
   const { t } = useTranslation('admin');
-  const [unauthorized, setUnauthorized] = useState(false);
+  /** What ended the page. */
+  const [ended, setEnded] = useState<'signedOut' | 'forbidden' | null>(null);
   const [busy, setBusy] = useState(false);
   // Another number reads the page on screen again, in place.
   const [refreshToken, setRefreshToken] = useState(0);
@@ -81,7 +82,7 @@ export default function PatchAdvisoriesAdmin() {
       return page;
     } catch (err) {
       if (err instanceof AdvisoryListRefused) {
-        if (!signal.aborted) setUnauthorized(true);
+        if (!signal.aborted) setEnded(err.status === 401 ? 'signedOut' : 'forbidden');
         throw { kind: 'forbidden', message: '', retryable: false };
       }
       const failure = loadErrorFromThrown(err);
@@ -121,7 +122,7 @@ export default function PatchAdvisoriesAdmin() {
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return false; // auth redirect handles it
       if (err instanceof ActionError && err.status === 403 && err.code !== 'MFA_REQUIRED') {
-        if (mounted.current) setUnauthorized(true);
+        if (mounted.current) setEnded('forbidden');
         return false;
       }
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
@@ -163,7 +164,7 @@ export default function PatchAdvisoriesAdmin() {
   };
 
   const { requestClose: closeWithdraw, discardDialog } = useDiscardGuard({
-    dirty: !unauthorized && withdrawing !== null && reason !== '',
+    dirty: ended === null && withdrawing !== null && reason !== '',
     busy,
     onClose: () => setWithdrawing(null),
   });
@@ -248,8 +249,8 @@ export default function PatchAdvisoriesAdmin() {
   ];
 
   const heading = { title: t('patchAdvisories.title'), icon: <ShieldAlert className="h-5 w-5" /> };
-  if (unauthorized) {
-    return <PlatformAdminOnly {...heading} testId="patch-advisories-unauthorized" />;
+  if (ended) {
+    return <PlatformAdminOnly {...heading} signedOut={ended === 'signedOut'} testId="patch-advisories-unauthorized" />;
   }
 
   const trimmedReason = reason.trim();
