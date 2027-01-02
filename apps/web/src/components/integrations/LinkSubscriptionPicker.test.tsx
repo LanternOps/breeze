@@ -427,6 +427,22 @@ describe("LinkSubscriptionPicker, when a read fails", () => {
     expect(screen.queryByTestId("pax8-link-error")).toBeNull();
   });
 
+  it.each([["no data", "{}"], ["no lines", '{"data":{"id":"c1"}}']])("a contract that comes with %s does not invite a new line", async (_what, body) => {
+    getContract.mockResolvedValueOnce(new Response(body, { status: 200 }));
+    render(<LinkSubscriptionPicker integrationId="int-1" subscription={sub} onDone={vi.fn()} onCancel={vi.fn()} />);
+    await screen.findByRole("option", { name: "Acme Monthly" });
+    fireEvent.change(screen.getByTestId("pax8-link-contract"), { target: { value: "c1" } });
+    expect(await screen.findByTestId("pax8-link-error-retry")).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /new manual line/i })).toBeNull();
+  });
+
+  it("says nothing when the session ended", async () => {
+    listContracts.mockResolvedValue(new Response("{}", { status: 401 }));
+    render(<LinkSubscriptionPicker integrationId="int-1" subscription={sub} onDone={vi.fn()} onCancel={vi.fn()} />);
+    await waitFor(() => expect(console.error).toHaveBeenCalled());
+    expect(screen.queryByTestId("pax8-link-error")).toBeNull();
+  });
+
   it("says so and reads the lines again, and keeps the chosen contract", async () => {
     getContract.mockResolvedValueOnce(notJson());
     render(<LinkSubscriptionPicker integrationId="int-1" subscription={sub} onDone={vi.fn()} onCancel={vi.fn()} />);

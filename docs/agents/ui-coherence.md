@@ -478,6 +478,11 @@ baseline and fails only on new ones:
 - no new text of a caught error shown to a person (`err instanceof Error ? err.message : …`,
   rule 15): use `friendlyFetchError` when drawing; enforced by `no-raw-error-text.test.ts`,
   which holds a number for each file;
+- no answer that cannot be read passes for "nothing there" (rule 15): read the body
+  of a good answer with `readJsonBody` (`apps/web/src/lib/readJsonBody.ts`), not with
+  `.json().catch(() => null)`; the body of a refusal stays as it is, inside
+  `if (!res.ok)`; enforced by `no-unreadable-answer-as-nothing.test.ts`, whose
+  baseline counts the places of each file;
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the

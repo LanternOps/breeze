@@ -41,3 +41,11 @@ export function throwIfNotOk(response: Response): Response {
   }
   return response;
 }
+
+/**
+ * The session ended (401). The app goes to the sign-in page by itself, so a part
+ * that could not be read says nothing. Takes an `HttpError` or an `ActionError`.
+ */
+export function isSessionEnded(err: unknown): boolean {
+  return err instanceof Error && (err as { status?: unknown }).status === 401;
+}

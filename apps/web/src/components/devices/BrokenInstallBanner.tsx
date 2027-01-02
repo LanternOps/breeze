@@ -6,6 +6,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
 import { listBrokenInstalls, type BrokenInstall } from '@/lib/api/brokenInstalls';
+import { isSessionEnded } from '@/lib/httpError';
 import { usePermissions } from '@/lib/permissions';
 import {
   BROKEN_INSTALL_PERMISSION,
@@ -54,7 +55,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
     } catch (err) {
       console.error('broken installs read failed', err);
       if (mounted.current && seq === readSeq.current) {
-        setLoadFailed(true);
+        setLoadFailed(!isSessionEnded(err));
         setHasFailed(true);
       }
     }

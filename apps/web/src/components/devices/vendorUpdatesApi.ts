@@ -93,7 +93,8 @@ export async function readOemStatus(deviceId: string): Promise<OemStatusRead> {
     return { kind: 'error' };
   }
   if (!response) return { kind: 'error' };
-  if (response.status === 403 || response.status === 404) return { kind: 'hidden' };
+  // 401: the app goes to the sign-in page by itself.
+  if ([401, 403, 404].includes(response.status)) return { kind: 'hidden' };
   if (!response.ok) return { kind: 'error' };
   try {
     const body = await readJsonBody(response);

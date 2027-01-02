@@ -28,9 +28,12 @@ interface Props {
   orgId: string;
   orgFetch: OrgFetch;
   state: TrustPageState;
-  controls: TrustControlsState | null;
+  /** Null: they could not be read. Undefined: nothing to say, the session ended. */
+  controls: TrustControlsState | null | undefined;
   canWrite: boolean;
   onReload: () => Promise<void>;
+  /** Reads the controls alone. */
+  onReloadControls: () => Promise<void>;
 }
 
 function Switch({ checked, disabled, labelledBy, testId, onClick }: {
@@ -55,7 +58,7 @@ function Switch({ checked, disabled, labelledBy, testId, onClick }: {
   );
 }
 
-export default function TrustControlsSection({ orgId, orgFetch, state, controls, canWrite, onReload }: Props) {
+export default function TrustControlsSection({ orgId, orgFetch, state, controls, canWrite, onReload, onReloadControls }: Props) {
   const { t, i18n } = useTranslation('organizations');
   const tr = useCallback(
     (key: string, vars?: Record<string, unknown>) => t(/* i18n-dynamic */ `orgRecord.trust.${key}`, vars ?? {}),
@@ -204,7 +207,7 @@ export default function TrustControlsSection({ orgId, orgFetch, state, controls,
       {controls === null ? (
         <ReadFailed
           message={tr('controls.unavailable')}
-          onRetry={onReload}
+          onRetry={onReloadControls}
           testId="trust-controls-unavailable"
           retryTestId="trust-controls-retry"
         />

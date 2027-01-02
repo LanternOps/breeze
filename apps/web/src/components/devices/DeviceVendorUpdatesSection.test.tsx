@@ -439,7 +439,7 @@ describe('DeviceVendorUpdatesSection', () => {
     await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-label', 'Vendor updates'));
   });
 
-  it.each([403, 404])('a %i renders nothing: not this user\'s to see', async (status) => {
+  it.each([401, 403, 404])('a %i renders nothing: not this user\'s to see, or the session ended', async (status) => {
     fetchMock.mockResolvedValue({ ok: false, status, json: async () => ({}) } as Response);
     const { container } = render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());

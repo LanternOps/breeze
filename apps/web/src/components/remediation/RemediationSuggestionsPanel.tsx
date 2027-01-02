@@ -51,7 +51,8 @@ type RemediationSuggestionsPanelProps = {
  */
 export default function RemediationSuggestionsPanel(props: RemediationSuggestionsPanelProps) {
   const { can } = usePermissions();
-  return can('devices', 'read') ? <SuggestionsPanel {...props} /> : null;
+  // One panel for one source: what was asked for the source before, and its fixes, go with it.
+  return can('devices', 'read') ? <SuggestionsPanel key={`${props.sourceType}:${props.sourceId}`} {...props} /> : null;
 }
 
 function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourceTitle }: RemediationSuggestionsPanelProps) {
@@ -88,9 +89,11 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
 
   // A late answer must not replace the list of a newer read, of a Generate since then or of another source.
   const listRead = useRef(0);
+  const memoryRead = useRef(0);
   const fetchSuggestions = useCallback(async (silent = false, includeList = true) => {
     if (!silent) setLoading(true);
     const query = sourceQueryRef.current;
+    const thisMemoryRead = ++memoryRead.current;
     // Memory and research are best-effort: a failure of either must never blank the list.
     const loadMemory = fetchWithAuth(`/remediation-suggestions/memory?${query}`)
       .then(async (r) => (r.ok ? (await r.json())?.data : null))
@@ -114,10 +117,13 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
       setError(err);
     } finally {
       const [mem, researchLoaded] = await Promise.all([loadMemory, loadResearch]);
-      setMemory({
-        proven: Array.isArray(mem?.proven) ? mem.proven : [],
-        similar: Array.isArray(mem?.similar) ? mem.similar : [],
-      });
+      // A late answer does not replace the groups of a newer read either.
+      if (thisMemoryRead === memoryRead.current) {
+        setMemory({
+          proven: Array.isArray(mem?.proven) ? mem.proven : [],
+          similar: Array.isArray(mem?.similar) ? mem.similar : [],
+        });
+      }
       // Only a non-null read overwrites the research state: a failed read never erases what is on screen.
       research.applyLoaded(researchLoaded as ResearchStatusDto | null, query);
       setLoading(false);

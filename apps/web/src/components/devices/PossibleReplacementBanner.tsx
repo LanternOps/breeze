@@ -93,8 +93,8 @@ export default function PossibleReplacementBanner({
   } | null>(null);
 
   const [oldDevice, setOldDevice] = useState<OldDeviceSummary | null>(null);
-  /** Why there is no old device to show: it is gone (404), or it could not be read. */
-  const [unavailable, setUnavailable] = useState<'gone' | 'failed' | null>(null);
+  /** Why there is no old device to show: it is gone (404), it was refused (403), or it could not be read. */
+  const [unavailable, setUnavailable] = useState<'gone' | 'denied' | 'failed' | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const mountedRef = useRef(true);
@@ -117,7 +117,8 @@ export default function PossibleReplacementBanner({
       if (!response.ok) {
         if (!isCurrent()) return;
         setOldDevice(null);
-        setUnavailable(response.status === 404 ? 'gone' : 'failed');
+        // 401: the app goes to the sign-in page by itself.
+        setUnavailable(response.status === 401 ? null : response.status === 404 ? 'gone' : response.status === 403 ? 'denied' : 'failed');
         return;
       }
       const data = await readJsonBody<OldDeviceSummary>(response);
@@ -270,6 +271,11 @@ export default function PossibleReplacementBanner({
             >
               {t('possibleReplacementBanner.oldDeviceUnavailable')}
             </span>
+          )}
+          {unavailable === 'denied' && (
+            <p className="text-xs text-destructive" role="alert" data-testid="possible-replacement-denied">
+              {t('possibleReplacementBanner.oldDeviceUnread')} {t('common:shared.accessDenied.message')}
+            </p>
           )}
           {unavailable === 'failed' && (
             <ReadFailed
