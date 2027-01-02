@@ -293,7 +293,7 @@
     },
     "notEnabledForPartner": {
       "title": "Breeze AI for Office è disattivato per il tuo partner.",
-      "description": "Il gestore di questo server Breeze lo attiva per ogni partner. Chiedigli di attivarlo, poi ricarica questa pagina."
+      "description": "Il gestore di questo server Breeze lo attiva singolarmente per ogni partner. Chiedigli di attivarlo, poi ricarica questa pagina."
     },
     "title": "Organizzazioni clienti",
     "description": "Provisiona Breeze AI for Office per ogni organizzazione cliente: mappa il tenant Entra, concedi il consenso amministratore, abilita il criterio e distribuisci gli add-in.",

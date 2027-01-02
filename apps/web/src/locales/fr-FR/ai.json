@@ -293,7 +293,7 @@
     },
     "notEnabledForPartner": {
       "title": "Breeze AI for Office est désactivé pour votre partenaire.",
-      "description": "L’exploitant de ce serveur Breeze l’active pour chaque partenaire. Demandez-lui de l’activer, puis rechargez cette page."
+      "description": "L’exploitant de ce serveur Breeze l’active individuellement pour chaque partenaire. Demandez-lui de l’activer, puis rechargez cette page."
     },
     "title": "Organisations clientes",
     "description": "Provisionnez Breeze AI for Office par organisation cliente : associez le tenant Entra, accordez le consentement administrateur, activez la stratégie et déployez les compléments.",

@@ -399,6 +399,24 @@ describe('discoverSource', () => {
     });
   });
 
+  it('a tool that is stored already is refreshed, also when an organization merge made its full name too long', async () => {
+    const name = 'b'.repeat(60);
+    mockSourceLookup(makeSourceRow());
+    mockExistingTools([{
+      id: 'tool-1', name, qualifiedName: `acme__${name}`.slice(0, 64), proposedTier: 3, tier: 3, enabled: false,
+      reviewNeeded: true, lastError: 'name_not_addressable', removedAt: new Date(),
+    }]);
+    const { set } = mockUpdateCapture();
+    const values = mockInsertCapture();
+    const fakeClient = { initialize: vi.fn().mockResolvedValue({}), listTools: vi.fn().mockResolvedValue([{ name, description: 'new text' }]) };
+
+    const outcome = await discoverSource(SOURCE_ID, { clientFactory: () => fakeClient as any });
+
+    expect(outcome).toMatchObject({ added: 0, updated: 1, removed: 0 });
+    expect(values).not.toHaveBeenCalled();
+    expect(set.mock.calls[0]![0]).toMatchObject({ description: 'new text', removedAt: null, lastError: 'name_not_addressable' });
+  });
+
   it('an auth error sets the source status to error with a redacted message', async () => {
     mockSourceLookup(makeSourceRow({ authKind: 'bearer', authConfigEncrypted: 'ENCRYPTED_BLOB' }));
     const { set } = mockUpdateCapture();

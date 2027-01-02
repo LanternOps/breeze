@@ -309,7 +309,8 @@ export async function discoverSource(sourceId: string, deps?: DiscoveryDeps): Pr
         summarySkipped.push({ name: tool.name, reason: NOT_ADDRESSABLE_ERROR });
         // `name` and `qualified_name` hold 64 characters, and the qualified name is the longer of the two.
         // Postgres refuses a longer one, which ended the run and kept the good tools of the server away.
-        if (qualifiedToolName(source.slug, tool.name).length > QUALIFIED_TOOL_NAME_MAX) continue;
+        // A stored tool goes on: an organization merge can lengthen its slug, and an update writes neither name.
+        if (!existingByName.has(tool.name) && qualifiedToolName(source.slug, tool.name).length > QUALIFIED_TOOL_NAME_MAX) continue;
       }
       const operation = isOpenApi ? annotations.operation : undefined;
 
