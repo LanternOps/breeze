@@ -1073,8 +1073,28 @@ describe('a device that changes while it is ticked', () => {
 
 describe('the columns of the list', () => {
   const headers = () => within(screen.getByRole('table')).getAllByRole('columnheader').map((th) => th.textContent?.trim()).filter(Boolean);
-  const all = ['Device', 'Organization', 'Site', 'Health', 'Findings', 'Role', 'Source', 'Last received', 'Row actions'];
+  const all = ['Device', 'Health', 'Findings', 'Organization', 'Site', 'Role', 'Source', 'Last received', 'Row actions'];
   const box = (name: string) => within(screen.getByTestId('time-columns')).getByRole('checkbox', { name: new RegExp(name) });
+
+  it('puts health and findings behind the device', async () => {
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(headers().slice(0, 3)).toEqual(['Device', 'Health', 'Findings']);
+  });
+
+  it('cuts a long organization and site, and keeps the whole name for hover and screen readers', async () => {
+    const long = { ...row('Member'), orgName: 'Northwind Harbour Logistics Partners', siteId: 's1', siteName: 'Harbour office, second floor, west wing' };
+    m.fetch.mockResolvedValue(response(result([long])));
+    render(<FleetTimeSyncReport />);
+    const cells = within(await screen.findByTestId('time-row-Member'));
+    for (const name of [long.orgName, long.siteName]) {
+      const text = cells.getByText(name);
+      expect(text.closest('.sm\\:max-w-28')).not.toBeNull();
+      Object.defineProperty(text, 'scrollWidth', { value: 300, configurable: true });
+      fireEvent.pointerEnter(text);
+      expect(text).toHaveAttribute('title', name);
+    }
+  });
 
   it('can be chosen; the choice is saved with the account and is there after a reload', async () => {
     const { unmount } = render(<FleetTimeSyncReport />);
