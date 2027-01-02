@@ -174,10 +174,13 @@ export function planReplay(
  * get the same answer (400, 403, 404 "No accessible alerts found", …).
  *
  * Deliberately NOT permanent: 401 (a re-login fixes it), 408/425/429 (try
- * again later), 5xx, and anything without a status (a transport failure).
+ * again later), 5xx, anything without a status (a transport failure), and a
+ * refused network address (403 `ip_not_allowed`): on an allowed network the
+ * same request succeeds.
  */
 export function isPermanentAckError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
+  if ((err as { code?: unknown }).code === 'ip_not_allowed') return false;
   const status = (err as { statusCode?: unknown }).statusCode;
   if (typeof status !== 'number') return false;
   if (status < 400 || status >= 500) return false;

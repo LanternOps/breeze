@@ -57,7 +57,7 @@ const LOOK_FIRST = 'Look at the device before you send it again.';
 
 /** What became of a command, in the words of the server's answer and not of the status on screen. */
 export function deviceActionResult(
-  action: 'reboot' | 'shutdown',
+  action: PageAction,
   name: string,
   { delivery, deliverBy, cancelReason }: Pick<DeviceActionAnswer, 'delivery' | 'deliverBy' | 'cancelReason'>
 ): ActionResult {

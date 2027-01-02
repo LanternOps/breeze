@@ -103,6 +103,18 @@ describe('Reboot and Shut down', () => {
     await vi.waitFor(() => expect(h.ask).toHaveBeenCalled());
     expect(h.wake).toHaveBeenCalledWith('d1');
     expect(h.ask.mock.calls[0][1]).toContain('Front desk');
+    expect(h.ask.mock.calls[0][0]).toBe('Wake sent');
+  });
+
+  it('does not say that Wake was sent when the server could not confirm it', async () => {
+    h.record.record = device({ status: 'offline' });
+    h.wake.mockResolvedValue({ broadcast: '192.0.2.255', relay: { hostname: 'PC-2' }, delivery: 'unconfirmed' });
+    button(draw(device({ status: 'offline' })), /^wake$/i).props.onPress();
+    await vi.waitFor(() => expect(h.ask).toHaveBeenCalled());
+    expect(h.ask.mock.calls[0].slice(0, 2)).toEqual([
+      'Not clear',
+      'The server took the command, but it is not clear whether the wake reached Front desk. Look at the device before you send it again.',
+    ]);
   });
 });
 

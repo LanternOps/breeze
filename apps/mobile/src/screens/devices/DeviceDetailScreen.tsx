@@ -310,6 +310,11 @@ export function DeviceDetailScreen({ route }: Props) {
     try {
       if (action === 'wake') {
         const wake = await sendWakeAction(target.id);
+        if (wake.delivery) {
+          const result = deviceActionResult(action, target.name, wake);
+          Alert.alert(result.title, result.message);
+          return;
+        }
         Alert.alert(
           'Wake sent',
           `Magic packet for ${target.name} sent to ${wake.broadcast} via ${wake.relay.hostname}. Wait up to 5 min for the device to come online.`,

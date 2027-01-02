@@ -17,8 +17,6 @@ import {
   NATIVE_AUTH_BINDING_KEY,
 } from './authSessionKeys';
 
-const BIOMETRIC_ENABLED_KEY = 'breeze_biometric_enabled';
-
 /**
  * Store the authentication token securely
  */
@@ -230,28 +228,4 @@ export async function clearAuthData(
 export async function isAuthenticated(): Promise<boolean> {
   const token = await getStoredToken();
   return !!token;
-}
-
-/**
- * Store the biometric preference
- */
-export async function setBiometricPreference(enabled: boolean): Promise<void> {
-  try {
-    await SecureStore.setItemAsync(BIOMETRIC_ENABLED_KEY, enabled ? 'true' : 'false');
-  } catch (error) {
-    console.error('Error storing biometric preference:', error);
-  }
-}
-
-/**
- * Get the biometric preference
- */
-export async function getBiometricPreference(): Promise<boolean> {
-  try {
-    const value = await SecureStore.getItemAsync(BIOMETRIC_ENABLED_KEY);
-    return value === 'true';
-  } catch (error) {
-    console.error('Error retrieving biometric preference:', error);
-    return false;
-  }
 }

@@ -133,6 +133,12 @@ describe('isPermanentAckError / settledIds', () => {
     expect(isPermanentAckError(new Error('Network request failed'))).toBe(false);
   });
 
+  it('keeps an acknowledge that only the network address was refused for', () => {
+    const refusedAddress = { statusCode: 403, code: 'ip_not_allowed' };
+    expect(isPermanentAckError(refusedAddress)).toBe(false);
+    expect(settledIds(outcome({ unknown: ['a'], errors: [refusedAddress] }))).toEqual([]);
+  });
+
   it('settles confirmed and refused ids but keeps transport-unknown ones for retry', () => {
     const o = outcome({
       acknowledged: ['a'],

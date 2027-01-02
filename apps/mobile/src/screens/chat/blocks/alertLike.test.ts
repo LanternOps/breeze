@@ -15,6 +15,17 @@ describe('toAlert', () => {
     }
   });
 
+  it('passes the state on, so the page has its buttons before its read', () => {
+    expect(toAlert({ id: 'a1', status: 'active' }).status).toBe('active');
+    expect(toAlert({ id: 'a1', status: 'Resolved' }).status).toBe('resolved');
+  });
+
+  it('makes no state up: a missing or unknown one stays unknown', () => {
+    for (const status of [undefined, null, '', 'open']) {
+      expect(toAlert({ id: 'a1', status }).status).toBeUndefined();
+    }
+  });
+
   it('keeps the payload timestamps when present', () => {
     const a = toAlert({ id: 'a1', createdAt: '2026-10-16T11:00:00.000Z' });
     expect(a.createdAt).toBe('2026-10-16T11:00:00.000Z');

@@ -1329,13 +1329,12 @@ export interface PagedResult<T> {
  * between the truncated boundary and the real one; the cursor now carries the
  * full microsecond value.
  *
- * None of that makes a client-side walk trustworthy on its own — it only
- * removes the server-side reasons one couldn't be. Implementing the walk
- * (retry/backoff, mid-walk auth/network failure, cancellation, resuming a
- * mid-flight session) is real client work nobody has done, so this still
- * fetches one page and reports honestly whether it's the whole set: the
- * server's exact `total`, plus this page, lets the caller say "showing N of
- * M" instead of presenting a sample as the whole thing.
+ * The device list does walk it, in `getDevices` with `deviceListCoordinator`,
+ * as the person scrolls. The callers of this function do not: a walk in one go
+ * needs retries, cancellation and a way to resume, so this fetches one page and
+ * reports honestly whether it's the whole set: the server's exact `total`, plus
+ * this page, lets the caller say "showing N of M" instead of presenting a sample
+ * as the whole thing.
  */
 async function fetchPage<TRow>(
   buildPath: (params: URLSearchParams) => string,
@@ -1615,6 +1614,8 @@ export interface WakeMobileResponse {
   network: string;
   broadcast: string;
   macs: string[];
+  /** Set when the server could not confirm that the relay got the command. */
+  delivery?: 'unconfirmed';
 }
 
 // Throws an ApiError on non-2xx — the caller can read err.code for the
