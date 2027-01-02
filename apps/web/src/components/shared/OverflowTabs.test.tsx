@@ -524,6 +524,40 @@ describe('OverflowTabs', () => {
     });
   });
 
+  describe('what the row has room for', () => {
+    afterEach(restoreLayout);
+
+    // The server draws the English words, and those of the person come after the first measuring.
+    it('measures again when the words of its tabs change', () => {
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+        configurable: true,
+        get(this: HTMLElement) { return (this.textContent ?? '').length * 10; },
+      });
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 340 });
+      const view = (labels: string[]) => (
+        <OverflowTabs tabs={labels.map((label, i) => ({ id: `t${i}`, label, icon: null }))} activeTab="t0" onTabChange={() => {}} />
+      );
+      const { rerender } = render(view(['Time', 'Email', 'Forms', 'Routes', 'Notes']));
+      expect(screen.getAllByRole('tab')).toHaveLength(5);
+      rerender(view(['Zeiterfassung', 'E-Mail', 'Formulare', 'Routen', 'Notizen']));
+      expect(screen.getAllByRole('tab')).toHaveLength(2);
+    });
+
+    // Widths are read in whole pixels, so each tab can be half a pixel wider than it says.
+    it('keeps what rounding can hide free at the end of the row', () => {
+      const four = tabs.map((tab) => ({ ...tab }));
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, value: 60 });
+      let room = 4 * 60 + 3 * 12;
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => room });
+      const first = render(<OverflowTabs tabs={four} activeTab="a" onTabChange={() => {}} />);
+      expect(screen.getAllByRole('tab').length).toBeLessThan(4);
+      first.unmount();
+      room += 3;
+      render(<OverflowTabs tabs={four} activeTab="a" onTabChange={() => {}} />);
+      expect(screen.getAllByRole('tab')).toHaveLength(4);
+    });
+  });
+
   // #9028: below md, mobileMode="scroll" keeps every primary tab in a
   // horizontally scrolling strip instead of collapsing all but one into More.
   describe('mobileMode="scroll"', () => {

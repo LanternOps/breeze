@@ -126,9 +126,9 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
   const [menuMaxHeight, setMenuMaxHeight] = useState<number | undefined>(undefined);
 
   // Re-measure whenever the primary set changes (a tab promoted out of
-  // "More", a count badge appearing) — the cached widths would otherwise be
+  // "More", a count badge appearing, the words of another language arriving) — the cached widths would otherwise be
   // stale and the visible slice could drop or duplicate a tab.
-  const primaryKey = primaryTabs.map(t => `${t.id}:${t.count ?? 0}`).join('|');
+  const primaryKey = primaryTabs.map(t => `${t.id}:${t.count ?? 0}:${t.label}`).join('|');
   const lastPrimaryKey = useRef(primaryKey);
   useLayoutEffect(() => {
     if (lastPrimaryKey.current === primaryKey) return;
@@ -187,7 +187,9 @@ export function OverflowTabs({ tabs, activeTab, onTabChange, testIdPrefix, mobil
   const computeVisible = useCallback(() => {
     const container = containerRef.current;
     if (!container || tabWidths.current.length === 0) return;
-    const availableWidth = container.clientWidth;
+    // `offsetWidth` is rounded, so each tab, "More" and the row itself can be half a pixel off.
+    const rounding = Math.ceil((tabWidths.current.length + 2) / 2);
+    const availableWidth = container.clientWidth - rounding;
     const gap = 12;
     const moreButtonWidth = moreWidthRef.current || 80;
 
