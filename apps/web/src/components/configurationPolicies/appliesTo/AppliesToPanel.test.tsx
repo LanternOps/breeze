@@ -506,6 +506,7 @@ describe('activation mode (W03d C3)', () => {
     await waitFor(() => expect(activation.onActivate).toHaveBeenCalledTimes(1));
     expect(activation.onActivate).toHaveBeenCalledWith(
       expect.objectContaining({ add: [expect.objectContaining({ level: 'site', targetId: SITE })] }),
+      expect.any(Function),
     );
     // The panel itself never applies in this mode: the page sequences it.
     expect(applyCalls().filter((c) => !JSON.parse(String((c[1] as RequestInit).body)).dryRun)).toHaveLength(0);

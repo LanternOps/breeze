@@ -12,7 +12,7 @@ vi.mock('../../software/allowlistReach', () => ({
   readDirectImpact: vi.fn(),
 }));
 
-import { usePolicyActivation } from './usePolicyActivation';
+import { usePolicyActivation, type ReadUntilKnown } from './usePolicyActivation';
 import type { EnsurePolicyResult } from '../featureTabs/policyCreateContext';
 
 const payload = { add: [], update: [], remove: [] } as never;
@@ -32,13 +32,13 @@ describe('usePolicyActivation: default-deny allowlist (#3381)', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('writes nothing when the question is cancelled', async () => {
-    await expect(run(async () => false).onActivate(payload)).resolves.toBe('');
+    await expect(run(async () => false).onActivate(payload, (read) => read())).resolves.toBe('');
     expect(applyAssignments).not.toHaveBeenCalled();
     expect(changePolicyStatus).not.toHaveBeenCalled();
   });
 
   it('applies and activates once confirmed', async () => {
-    await expect(run(async () => true).onActivate(payload)).resolves.toBeNull();
+    await expect(run(async () => true).onActivate(payload, (read) => read())).resolves.toBeNull();
     expect(applyAssignments).toHaveBeenCalledTimes(1);
     expect(changePolicyStatus).toHaveBeenCalledWith('pol-1', 'active', 'inactive');
   });
@@ -46,31 +46,42 @@ describe('usePolicyActivation: default-deny allowlist (#3381)', () => {
 
 describe('usePolicyActivation: a create without an answer', () => {
   beforeEach(() => vi.clearAllMocks());
+  const once: ReadUntilKnown = (read) => read();
   const withSettle = (settle: () => Promise<EnsurePolicyResult>) => {
     const onLeftInactive = vi.fn();
+    const release = vi.fn();
     const { result } = renderHook(() =>
       usePolicyActivation({
-        ensurePolicy: async () => ({ ok: false, message: 'not known', settle }),
+        ensurePolicy: async () => ({ ok: false, message: 'not known', settle, release }),
         onActivated: vi.fn(),
         onAppliedOnly: vi.fn(),
         onLeftInactive,
         confirmAllowlist: async () => true,
       }),
     );
-    return { api: result.current, onLeftInactive };
+    return { api: result.current, onLeftInactive, release };
   };
 
   it('goes on with the policy that the check finds', async () => {
-    const { api } = withSettle(async () => ({ ok: true, id: 'pol-9', created: true }));
-    await expect(api.onActivate(payload)).resolves.toBeNull();
+    const { api, release } = withSettle(async () => ({ ok: true, id: 'pol-9', created: true }));
+    await expect(api.onActivate(payload, once)).resolves.toBeNull();
     expect(changePolicyStatus).toHaveBeenCalledWith('pol-9', 'active', 'inactive');
+    expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it("says that it is not known when the check fails, for Activate and for Don't apply yet", async () => {
-    const { api, onLeftInactive } = withSettle(async () => { throw new TypeError('Failed to fetch'); });
-    await expect(api.onActivate(payload)).resolves.toBe('not known');
-    await expect(api.onDontApply()).resolves.toBe('not known');
+  it('says what the check found when there is no policy', async () => {
+    const { api } = withSettle(async () => ({ ok: false, message: 'not created' }));
+    await expect(api.onActivate(payload, once)).resolves.toBe('not created');
+    expect(applyAssignments).not.toHaveBeenCalled();
+  });
+
+  it("does nothing more when the drawer was closed, for Activate and for Don't apply yet", async () => {
+    const { api, onLeftInactive, release } = withSettle(async () => ({ ok: true, id: 'pol-9', created: true }));
+    const closed: ReadUntilKnown = async () => null;
+    await expect(api.onActivate(payload, closed)).resolves.toBe('');
+    await expect(api.onDontApply(closed)).resolves.toBe('');
     expect(applyAssignments).not.toHaveBeenCalled();
     expect(onLeftInactive).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(2);
   });
 });

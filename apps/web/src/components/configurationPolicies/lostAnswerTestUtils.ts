@@ -117,6 +117,7 @@ export function createPolicyServer(seed: { policies?: Row[]; links?: Record<stri
       Object.assign(policy, body, { updatedAt: stamp() });
       return answer(policy);
     }
+    if (rest === 'assignments') return answer({ data: {} });
     const links = (server.links[id] ??= []);
     if (method === 'POST') {
       if (links.some((l) => l.featureType === body.featureType)) {
