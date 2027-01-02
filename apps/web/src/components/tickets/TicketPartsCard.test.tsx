@@ -351,13 +351,16 @@ describe('TicketPartsCard', () => {
 
   it('shows a stored link beyond the loaded items by name, and can remove it', async () => {
     fetchWithAuth.mockImplementation(async (url: string) => {
-      if (url === '/catalog/cat-900') return jsonRes({ item: { id: 'cat-900', name: 'Zebra scanner' } });
+      // The price book comes beside the item, not in it.
+      if (url === '/catalog/cat-900') return jsonRes({ item: { id: 'cat-900', name: 'Zebra scanner' }, prices: [{ currencyCode: 'EUR', unitPrice: '80.00' }] });
       if (url.startsWith('/catalog')) return jsonRes([]);
       return url === '/tickets/tk-1/parts' ? jsonRes([{ ...parts[0], catalogItemId: 'cat-900' }]) : jsonRes({});
     });
     render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="USD" />);
     fireEvent.click(await screen.findByTestId('ticket-part-edit-p-1'));
     await waitFor(() => expect(screen.getByTestId('ticket-parts-form-linked')).toHaveTextContent('Zebra scanner'));
+    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '' } });
+    expect(screen.getByTestId('ticket-parts-form-price-note')).toBeEmptyDOMElement();
     fireEvent.click(screen.getByTestId('ticket-parts-form-unlink'));
     expect(screen.queryByTestId('ticket-parts-form-linked')).toBeNull();
   });
@@ -817,6 +820,37 @@ describe('TicketPartsCard reads the currency at each opening for a new part', ()
     await arrive(inCurrency('EUR')());
     expect(price()).toHaveValue(5);
     expect(cost()).toHaveValue(60);
+  });
+
+  it('Save waits for a cost that is still to come, and a typed one is not waited for', async () => {
+    const posted = () => fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST');
+    const arrive = heldOrganizations();
+    render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    await openForm();
+    await pick();
+    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    fireEvent.change(price(), { target: { value: '5' } });
+    const save = screen.getByTestId('ticket-parts-form-submit');
+    expect(note()).toHaveTextContent('Loading…');
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(save);
+    expect(posted()).toHaveLength(0);
+    fireEvent.change(cost(), { target: { value: '7' } });
+    expect(save).not.toHaveAttribute('aria-disabled');
+    await arrive(inCurrency('EUR')());
+    expect(cost()).toHaveValue(7);
+    fireEvent.click(save);
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(JSON.parse((posted()[0]![1] as RequestInit).body as string)).toMatchObject({ unitPrice: 5, costBasis: 7 });
+  });
+
+  it('a ticket moved to another organization closes the form: its price was in the currency of the former one', async () => {
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" orgId="org-1" currencyCode="EUR" />);
+    await openForm();
+    await pick();
+    expect(price()).toHaveValue(120);
+    rerender(<TicketPartsCard ticketId="tk-1" orgId="org-2" currencyCode="USD" />);
+    expect(screen.queryByTestId('ticket-parts-form')).toBeNull();
   });
 
   it.each([

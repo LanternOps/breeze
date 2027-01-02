@@ -211,7 +211,7 @@ export default function TicketPartsCard({ ticketId, orgId, currencyCode, readOnl
     let current = true;
     void getCatalogItem(unnamedLink)
       .then((r) => (r.ok ? r.json() : null))
-      .then((body) => { if (current && body?.data?.item?.id === unnamedLink) setPickedItem(body.data.item as CatalogItem); })
+      .then((body) => { if (current && body?.data?.item?.id === unnamedLink) setPickedItem({ ...body.data.item, prices: body.data.prices ?? [] } as CatalogItem); })
       .catch(() => { /* the link keeps its neutral label */ });
     return () => { current = false; };
   }, [unnamedLink]);
@@ -225,7 +225,8 @@ export default function TicketPartsCard({ ticketId, orgId, currencyCode, readOnl
     waiting.current = needsCurrency && readCurrency === 'reading' ? { item: it, price: true, cost: true } : null;
   };
 
-  // Reset form and list state when ticketId changes (mirror TicketTimeBilling)
+  // Reset form and list state when ticketId changes (mirror TicketTimeBilling), and when the
+  // ticket moves: what the form holds is priced in the currency of the former organization.
   useEffect(() => {
     setFormOpen(false);
     setEditingId(null);
@@ -239,7 +240,7 @@ export default function TicketPartsCard({ ticketId, orgId, currencyCode, readOnl
     setCatalogItemId(null);
     waiting.current = null;
     setAsked(false);
-  }, [ticketId]);
+  }, [ticketId, orgId]);
 
   const resetForm = () => {
     setFormOpen(false);
@@ -273,8 +274,10 @@ export default function TicketPartsCard({ ticketId, orgId, currencyCode, readOnl
 
   const otherCurrency = editingId !== null && editingCurrency !== currencyCode;
   const unpriced = linkedItem !== null && !locked && priceCurrency && unitPrice.trim() === '' && priceFor(linkedItem, priceCurrency) === null;
+  /** A picked item still gives its price or cost. Each field sets its own state as it clears its flag. */
+  const filling = needsCurrency && readCurrency === 'reading' && Boolean(waiting.current?.price || waiting.current?.cost);
   const priceNote = needsCurrency && readCurrency === 'failed' ? t('ticketPartsCard.currencyUnread')
-    : needsCurrency && readCurrency === 'reading' && catalogItemId && unitPrice.trim() === '' ? t('common:states.loading')
+    : filling ? t('common:states.loading')
       : unpriced ? t('common:longTail.catalog.CatalogItemPicker.noPriceInCurrency', { currency: priceCurrency }) : null;
 
   const qty = Number(quantity);
@@ -289,7 +292,7 @@ export default function TicketPartsCard({ ticketId, orgId, currencyCode, readOnl
   };
 
   const submitForm = async () => {
-    if (sending.current) return;
+    if (sending.current || filling) return;
     setAsked(true);
     if (Object.values(problems).some(Boolean)) return;
 
@@ -632,7 +635,8 @@ export default function TicketPartsCard({ ticketId, orgId, currencyCode, readOnl
               type="button"
               onClick={() => void submitForm()}
               disabled={busy}
-              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
+              aria-disabled={filling || undefined}
+              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50 aria-disabled:opacity-50"
               data-testid="ticket-parts-form-submit"
             >
               {busy ? t('common:states.saving') : editingId ? t('ticketPartsCard.update') : t('ticketPartsCard.addPart')}
