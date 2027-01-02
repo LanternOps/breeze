@@ -98,8 +98,9 @@ function groupFeed(comments: TicketComment[]): FeedBlock[] {
 function SystemRun({ items }: { items: TicketComment[] }) {
   const { t } = useTranslation('tickets');
   const [open, setOpen] = useState(items.length < 3);
-  if (!open) {
-    return (
+  return (
+    <>
+    {!open && (
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -108,10 +109,9 @@ function SystemRun({ items }: { items: TicketComment[] }) {
       >
         {t('ticketFeed.system.collapsed', { count: items.length })}
       </button>
-    );
-  }
-  return (
-    <div className="space-y-1">
+    )}
+    {/* Paper cannot unfold them. */}
+    <div className={open ? 'space-y-1' : 'hidden space-y-1 print:block'}>
       {items.map((c) => (
         <div key={c.id} className="flex items-baseline gap-2 px-1 text-xs text-muted-foreground">
           <span className="[overflow-wrap:anywhere]">{systemLine(c, t)}</span>
@@ -119,6 +119,7 @@ function SystemRun({ items }: { items: TicketComment[] }) {
         </div>
       ))}
     </div>
+    </>
   );
 }
 

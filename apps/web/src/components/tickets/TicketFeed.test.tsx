@@ -107,7 +107,8 @@ describe('TicketFeed', () => {
 
     const collapsed = screen.getByTestId('ticket-feed-system-collapsed');
     expect(collapsed).toHaveTextContent('3 changes');
-    expect(screen.queryByText('Sam changed status: New to Open')).toBeNull();
+    // Paper cannot unfold them: there they are written out.
+    expect(screen.getByText('Sam changed status: New to Open').closest('.hidden')).toHaveClass('print:block');
 
     fireEvent.click(collapsed);
 
