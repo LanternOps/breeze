@@ -83,7 +83,10 @@
     },
     "chartWidget": {
       "noData": "Nessun dato disponibile",
-      "readFailed": "Impossibile caricare questi dati"
+      "readFailed": "Impossibile caricare questi dati",
+      "linesShown": "{{shown}} di {{total}} mostrate",
+      "linesAverage": "Prima le più attive. La cifra è la media del periodo.",
+      "linesOf": "Linee di {{title}}"
     },
     "dashboardGrid": {
       "drag": "Trascina",

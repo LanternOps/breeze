@@ -362,6 +362,12 @@ describe('TicketImportPage — the organizations could not be read', () => {
 });
 
 describe('TicketImportPage — the mappings step', () => {
+  /** The closed field of a source organization, and choosing from its list. */
+  const mapped = (key: string) => screen.getByTestId(`ticket-import-mappings-org-${key}-trigger`);
+  const choose = (key: string, orgId: string) => {
+    fireEvent.click(mapped(key));
+    fireEvent.click(screen.getByTestId(`ticket-import-mappings-org-${key}-option-${orgId}`));
+  };
   const preflights = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/preflight'));
   async function openMappings() {
     setHash(`#source=${SOURCE_ID}&step=mappings`);
@@ -375,12 +381,12 @@ describe('TicketImportPage — the mappings step', () => {
     render(<TicketImportPage />);
     await screen.findByTestId('ticket-import-mappings-org-2');
   }
-  const mapGlobex = () => fireEvent.change(screen.getByTestId('ticket-import-mappings-org-2'), { target: { value: '11111111-1111-4111-8111-111111111111' } });
+  const mapGlobex = () => choose('2', '11111111-1111-4111-8111-111111111111');
 
   it('a reload on it shows the mappings again', async () => {
     await openMappings();
     expect(preflights()).toHaveLength(1);
-    expect(screen.getByTestId('ticket-import-mappings-org-1')).toHaveValue('11111111-1111-4111-8111-111111111111');
+    expect(mapped('1')).toHaveTextContent('Acme');
   });
 
   it('asks before another step discards choices that are not saved', async () => {
@@ -390,7 +396,7 @@ describe('TicketImportPage — the mappings step', () => {
     expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
     expect(window.location.hash).toBe(`#source=${SOURCE_ID}&step=mappings`);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue('11111111-1111-4111-8111-111111111111');
+    expect(mapped('2')).toHaveTextContent('Acme');
     fireEvent.click(screen.getByTestId('setup-stepper-step-3'));
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     expect(await screen.findByTestId('ticket-import-run-dry_run')).toBeInTheDocument();

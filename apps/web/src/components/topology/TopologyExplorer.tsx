@@ -27,6 +27,7 @@ import TopologyConfiguration from './TopologyConfiguration';
 import MonitoringPolicyPanel from './MonitoringPolicyPanel';
 import RecentChangesPanel from './RecentChangesPanel';
 import { randomUuid } from '@/lib/randomUuid';
+import { formatNumber } from '@/lib/i18n/format';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { friendlyFetchError } from '@/lib/utils';
 
@@ -35,6 +36,9 @@ const sameBoxes = (a: LayoutBox[], b: LayoutBox[]) => a.length === b.length && a
   return box.id === other.id && box.role === other.role && box.width === other.width && box.height === other.height && box.groupId === other.groupId
     && box.section === other.section && box.rank === other.rank && box.address === other.address && box.name === other.name;
 });
+const NOTHING_FOUND: { nodes: GraphNode[]; total: number } = { nodes: [], total: 0 };
+/** The server's name for the devices that did not fit in this read (graph.ts). The other ways on keep the name it gives them. */
+const MORE_DEVICES = 'More devices';
 const isCard = (node: RenderNode) => node.kind === 'group' || node.kind === 'unidentified';
 /** Tiles drawn inside a card: always packed by the card grid, whatever their saved pin says (revised Q3, #7880). */
 const cardMemberIds = (boxes: LayoutBox[]) => {
@@ -59,12 +63,26 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const [navigation, setNavigation] = useHashState<TopologyNavigation>({ siteId, view: 'overview', search: '' }, (hash) => {
     const value = parseTopologyHash(hash); return value && (!value.siteId || value.siteId === siteId) ? value : undefined;
   });
-  const [searchFocus, setSearchFocus] = useState<string>(), [searchNodes, setSearchNodes] = useState<GraphNode[]>([]), [searchFailure, setSearchFailure] = useState<unknown>();
+  const [searchFocus, setSearchFocus] = useState<string>(), [found, setFound] = useState<{ nodes: GraphNode[]; total: number }>(NOTHING_FOUND), [searchFailure, setSearchFailure] = useState<unknown>();
   const searchError = searchFailure === undefined ? undefined : friendlyFetchError(searchFailure, t('loadFailed'));
   const [showAllNetworks, setShowAllNetworks] = useState(false);
   const [fullSite, setFullSite] = useState(false), [list, setList] = useState(false), [diagnostic, setDiagnostic] = useState<TopologySelection>(), [configuration, setConfiguration] = useState(false);
   const view = navigation.view === 'physical' && !settings.capabilities.physical.available ? 'overview' : navigation.view;
   const { graph, loading, error, refreshGraph, expand, collapse, expanded, expansion } = useTopologyGraph({ siteId }, { view, focusNodeId: searchFocus ?? (fullSite ? undefined : focusNodeId) }, settings.capabilities.ui.available);
+  // Every read of a further part counts only what itself leaves out, so the total of the first part goes along with its token.
+  // `wayBack`: the first part is the site's, which is where the way back leads; the parts of one group have none to their own first.
+  const parts = useRef(new Map<string, { total: number; wayBack: boolean }>());
+  const part = expansion !== null ? parts.current.get(expansion) : undefined;
+  // The button that was pressed goes with the part it stood for: the focus stays in the bar, unless the person has gone on.
+  // It names the part that is awaited (null: the first), so a read that failed moves no focus later.
+  const refocus = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const awaited = refocus.current;
+    refocus.current = undefined;
+    if (awaited !== expansion || !graph) return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || layoutBar.current?.contains(focused)) layoutBar.current?.querySelector('button')?.focus();
+  }, [expansion]);
   // Cross-site presence is optional enrichment (site location W2): the map renders without it, and only ever with the site it describes.
   const [presenceReload, setPresenceReload] = useState(0);
   const reloadPresence = useCallback(() => setPresenceReload((n) => n + 1), []);
@@ -125,13 +143,13 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const measurementKey = render ? renderLayoutKey(render.nodes) : '[]';
   const nodes = useMemo(() => render?.nodes ?? [], [measurementKey, graph?.view]);
   useEffect(() => {
-    if (!navigation.search.trim()) { setSearchNodes([]); return; }
+    if (!navigation.search.trim()) { setFound(NOTHING_FOUND); return; }
     const abort = new AbortController(); setSearchFailure(undefined);
     const timer = setTimeout(() => {
       const query = new URLSearchParams({ q: navigation.search, limit: '200' });
       void topologyRead(`/topology/sites/${siteId}/nodes?${query}`, topologyNodeListSchema, abort.signal).then((result) => {
-        if (!abort.signal.aborted) setSearchNodes(result.nodes);
-      }).catch((cause) => { if (!abort.signal.aborted) { setSearchNodes([]); setSearchFailure(cause); } });
+        if (!abort.signal.aborted) setFound({ nodes: result.nodes, total: result.total });
+      }).catch((cause) => { if (!abort.signal.aborted) { setFound(NOTHING_FOUND); setSearchFailure(cause); } });
     }, 200);
     return () => { abort.abort(); clearTimeout(timer); };
   }, [navigation.search, siteId]);
@@ -231,6 +249,17 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const aiNotConfigured = settings.capabilities.ai?.reason === 'ai_not_configured';
   const operations = { interfaceHealth: !!settings.capabilities.interfaceHealth?.available, monitoring: !!settings.capabilities.recurringMonitoring?.available, canConfigure: canConfigureMonitoring };
   const overview = view === 'overview';
+  const rest = graph?.frontier.find((frontier) => frontier.label === MORE_DEVICES)?.memberCount ?? 0;
+  const totalDevices = part?.total ?? (rest ? (render?.site.devices ?? 0) + rest : undefined);
+  const expandFrontier = (frontier: { token: string; label: string }) => {
+    // The further connections of a part are still that part.
+    if (totalDevices !== undefined && (part || frontier.label === MORE_DEVICES)) parts.current.set(frontier.token, { total: totalDevices, wayBack: part?.wayBack ?? expansion === null });
+    refocus.current = frontier.token;
+    void expand(frontier.token);
+  };
+  // One part holds as many as this one does: more than that does not come with one press.
+  const frontierLabel = ({ label, memberCount }: { label: string; memberCount: number }) => label !== MORE_DEVICES ? `${label} (${memberCount})`
+    : memberCount > (graph?.counts.visibleNodes ?? 0) ? t('showMoreOthers', { others: formatNumber(memberCount) }) : t('showOthers', { others: formatNumber(memberCount) });
   const nodeLabel = (id: string | null) => render?.nodes.find((node) => node.id === id)?.label ?? '';
   /** The site's notes (TopologySiteNotes): what the map cannot draw, and what would make it more precise. */
   const notes = !graph || !render ? [] : [
@@ -274,7 +303,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
         {/* A map focused on one device or search hit (the device pages) widens to the whole site from here. */}
         {(focusNodeId || searchFocus) && !fullSite && <button type="button" data-testid="topology-full-site" onClick={() => { setFullSite(true); setSearchFocus(undefined); }}
           className="rounded font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{t('fullSite')}</button>}
-        {overview && render?.grouped && <SiteHeader render={render} siteName={siteName} observedElsewhere={presence?.counts.observedElsewhere ?? 0}
+        {overview && render?.grouped && <SiteHeader render={render} totalDevices={totalDevices} siteName={siteName} observedElsewhere={presence?.counts.observedElsewhere ?? 0}
           suggestedVisitors={presence?.visitors.filter((visitor) => visitor.suggestion) ?? []} onReview={(id) => select({ kind: 'node', id })} />}
         <TopologySiteNotes notes={notes} />
         {overview && render && <TopologySiteRoster siteName={siteLabel} roster={render.roster} nodesById={rosterNodes} onSelect={select} presence={presence} deviceNodeIds={deviceNodeIds}
@@ -297,8 +326,8 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
         {/* Layout actions float over the map's top-left on wide screens (a row above it on narrow ones), so the map starts higher. */}
         <div ref={layoutBar} data-testid="topology-layout-actions" role="toolbar" aria-label={t('layoutActions')}
           className={`flex flex-wrap items-center gap-1.5 border-b bg-card/95 p-2 ${list || navigation.search ? '' : 'lg:absolute lg:left-2 lg:top-2 lg:z-10 lg:max-w-[calc(100%-12rem)] lg:rounded-lg lg:border lg:shadow-sm'}`}>
-        {expanded && <button data-testid="topology-collapse" className={LAYOUT_BUTTON} onClick={collapse}>{t('collapse')}</button>}
-        {graph.frontier.map((frontier) => <button key={frontier.token} data-print="keep" data-testid="topology-frontier" className={LAYOUT_BUTTON} onClick={() => void expand(frontier.token)}>{frontier.label} ({frontier.memberCount})</button>)}
+        {expanded && <button data-testid="topology-collapse" className={LAYOUT_BUTTON} onClick={() => { refocus.current = null; collapse(); }}>{part?.wayBack ? t('backToFirstPart') : t('collapse')}</button>}
+        {graph.frontier.map((frontier) => <button key={frontier.label} data-print="keep" data-testid="topology-frontier" className={LAYOUT_BUTTON} onClick={() => expandFrontier(frontier)}>{frontierLabel(frontier)}</button>)}
         <button data-testid="topology-fit" className={LAYOUT_BUTTON} onClick={() => fitRef.current?.()}>{t('fit')}</button>
         <button data-testid="topology-arrange" className={LAYOUT_BUTTON} onClick={() => void arrange('incremental', true)}>{t('arrange')}</button>
         <button data-testid="topology-reflow" className={LAYOUT_BUTTON} onClick={() => void arrange('reflow', true)}>{t('reflow')}</button>
@@ -309,7 +338,9 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
         {render && render.hiddenDeviceCount > 0 && <span data-testid="topology-hidden-devices" className="px-1 text-xs text-muted-foreground">{t('grouped.hiddenDevices', { count: render.hiddenDeviceCount })}</span>}
         {draft.dirty && <span data-testid="topology-unsaved-layout" className="px-1 text-xs text-muted-foreground">{graph.permissions.canEdit ? t('unsaved') : t('localLayout')}</span>}
         </div>
-        {list || navigation.search ? <TopologyList graph={navigation.search ? { ...graph, nodes: searchNodes, relationships: [], presentation: { nodes: [], edges: [] } } : graph} onSelect={select}
+        {navigation.search && <p role="status" data-testid="topology-search-count" className="px-3 py-2 text-sm text-muted-foreground empty:hidden">
+          {found.total > found.nodes.length && t('searchMore', { shown: formatNumber(found.nodes.length), total: formatNumber(found.total) })}</p>}
+        {list || navigation.search ? <TopologyList graph={navigation.search ? { ...graph, nodes: found.nodes, relationships: [], presentation: { nodes: [], edges: [] } } : graph} onSelect={select}
           visitors={navigation.search ? undefined : presence?.visitors}
           hidden={navigation.search ? undefined : { items: hidden, canEdit: graph.permissions.canEdit, onRestore: (item) => void restore(item), ...(hiddenError ? { error: hiddenError } : {}) }} /> : <>
           <TopologyCanvas render={render!} positions={positions} boxes={boxes} selection={selection} editable={graph.permissions.canEdit} onSelect={select} onMove={changePositions} fitRef={fitRef} fitInsetTop={fitInsetTop} fitKey={`${view}:${showAllNetworks}:${showOtherNetworks}:${render?.grouped}:${expansion ?? ''}`} placement={maximized ? 'expanded' : 'page'} onHeight={setMapHeight} />
@@ -335,15 +366,18 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
  * site. Names the site and counts networks and devices. A secondary network with no observed link to
  * the primary one is said plainly in the site's notes (spec C:14), rather than drawn as a connection nobody saw.
  */
-function SiteHeader({ render, siteName, observedElsewhere, suggestedVisitors = [], onReview }: {
-  render: NonNullable<ReturnType<typeof compileTopologyRender>>; siteName?: string; observedElsewhere: number;
+function SiteHeader({ render, totalDevices, siteName, observedElsewhere, suggestedVisitors = [], onReview }: {
+  render: NonNullable<ReturnType<typeof compileTopologyRender>>; siteName?: string;
+  /** Given when the map holds only a part of the devices. */
+  totalDevices?: number; observedElsewhere: number;
   /** W3: visitors carrying a suggestion for this site; the API only sends ones the viewer may see. */
   suggestedVisitors?: PresenceVisitor[]; onReview?: (visitorId: string) => void;
 }) {
   const { t } = useTranslation('topology');
   return <div data-testid="topology-site-header" className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
     {siteName && <h3 className="text-base font-semibold tracking-[-0.01em]">{siteName}</h3>}
-    <span className="text-sm text-muted-foreground">{[t('grouped.siteNetworks', { count: render.site.networks }), t('grouped.devices', { count: render.site.devices })].join(' · ')}</span>
+    <span className="text-sm text-muted-foreground">{[t('grouped.siteNetworks', { count: render.site.networks }), totalDevices === undefined ? t('grouped.devices', { count: render.site.devices })
+      : t('grouped.devicesOf', { count: totalDevices, shown: formatNumber(render.site.devices), total: formatNumber(totalDevices) })].join(' · ')}</span>
     {observedElsewhere > 0 && <span data-testid="topology-observed-elsewhere" className="text-sm text-muted-foreground">· {t('grouped.crossSite.observedChip', { count: observedElsewhere })}</span>}
     {suggestedVisitors.length > 0 && <span data-testid="topology-suggested-visitors" className="text-sm text-muted-foreground">
       · {t('grouped.crossSite.headerSuggested', { count: suggestedVisitors.length })} · <button type="button" data-testid="topology-suggested-review"

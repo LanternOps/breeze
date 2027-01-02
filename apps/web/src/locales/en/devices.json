@@ -4411,7 +4411,12 @@
     "scanListEmpty": "No device is in this set now.",
     "presetStale_one": "Last scan more than {{count}} day ago",
     "presetStale_other": "Last scan more than {{count}} days ago",
-    "neverScannedNeutralHint": "Breeze does not know yet what these devices run. Check that they are enrolled and online."
+    "neverScannedNeutralHint": "Breeze does not know yet what these devices run. Check that they are enrolled and online.",
+    "orgCount_one": "{{count}} organization",
+    "orgCount_other": "{{count}} organizations",
+    "searchOrgs": "Search organizations",
+    "orgsFound": "{{shown}} of {{total}} organizations",
+    "orgProducts": "Products of {{name}}"
   },
   "uninstallState": {
     "pending": "Agent uninstall queued — expires {{when}}",

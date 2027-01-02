@@ -1,0 +1,99 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { GraphResponse } from '@breeze/shared';
+import TopologyExplorer from './TopologyExplorer';
+import { topologySettingsFixture, SITE } from './topologyFixtures';
+import { groupedGraphFixture } from './groupedGraphFixture';
+import { fetchWithAuth } from '../../stores/auth';
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('./TopologyCanvas', () => ({ default: () => <div data-testid="topology-canvas" /> }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+/** One read of a large site: `drawn` of its devices, and `rest` that it does not hold. */
+const part = (drawn: number, rest: number, omitted: number, frontier: GraphResponse['frontier'] = rest ? [{ token: `after-${rest}`, label: 'More devices', memberCount: rest }] : []) => {
+  const graph = groupedGraphFixture([{ prefix: '10.1.2.0/24', members: drawn, declaration: null }]);
+  return { ...graph, frontier, counts: { ...graph.counts, omittedNodes: omitted } } as GraphResponse;
+};
+let parts: Record<string, GraphResponse>;
+let search: { total: number; nodes: GraphResponse['nodes'] };
+beforeEach(() => {
+  window.location.hash = '#topology';
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.mocked(fetchWithAuth).mockImplementation(async (url) => {
+    const path = String(url), token = /\/expansions\/([^?]+)/.exec(path)?.[1];
+    if (/\/nodes\?/.test(path)) return new Response(JSON.stringify({ siteId: SITE, graphRevision: '1', total: search.total, nodes: search.nodes, cursor: null }));
+    return new Response(JSON.stringify(parts[token ?? 'base']));
+  });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
+const open = async () => { render(<TopologyExplorer siteId={SITE} siteName="Main Office" settings={topologySettingsFixture()} />); await screen.findByTestId('topology-site-header'); };
+const header = () => screen.getByTestId('topology-site-header');
+
+it('says how many of all devices a part shows, and names the way to the others and back', async () => {
+  parts = { base: part(5, 3, 3), 'after-3': part(3, 0, 6) };
+  await open();
+  expect(header()).toHaveTextContent('5 of 8 devices');
+  const others = screen.getByRole('button', { name: 'Show the other 3' });
+  expect(screen.queryByText(/More devices/)).toBeNull();
+  others.focus(); fireEvent.click(others);
+  await waitFor(() => expect(header()).toHaveTextContent('3 of 8 devices'));
+  const back = screen.getByRole('button', { name: 'Back to the first part' });
+  expect(back).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Collapse group' })).toBeNull();
+  fireEvent.click(back);
+  await waitFor(() => expect(header()).toHaveTextContent('5 of 8 devices'));
+  expect(screen.queryByRole('button', { name: 'Back to the first part' })).toBeNull();
+});
+
+it('does not promise all the others when they do not fit in one part', async () => {
+  parts = { base: part(4, 9, 9), 'after-9': part(4, 5, 9), 'after-5': part(4, 1, 9), 'after-1': part(1, 0, 12) };
+  await open();
+  expect(header()).toHaveTextContent('4 of 13 devices');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more of the other 9' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Show more of the other 5' })).toBeInTheDocument());
+  expect(header()).toHaveTextContent('4 of 13 devices');
+  fireEvent.click(screen.getByRole('button', { name: 'Show more of the other 5' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Show the other 1' }));
+  await waitFor(() => expect(header()).toHaveTextContent('1 of 13 devices'));
+  expect(screen.getByRole('button', { name: 'Back to the first part' })).toBeInTheDocument();
+});
+
+it('names the devices of a whole map as before, and leaves the other ways on as the server names them', async () => {
+  parts = { base: part(5, 0, 0, [{ token: 'edges', label: 'More connections in this projection', memberCount: 7 }]), edges: part(5, 0, 0) };
+  await open();
+  expect(header()).toHaveTextContent('5 devices');
+  expect(header()).not.toHaveTextContent(' of ');
+  fireEvent.click(screen.getByRole('button', { name: 'More connections in this projection (7)' }));
+  expect(await screen.findByRole('button', { name: 'Collapse group' })).toBeInTheDocument();
+});
+
+it('says that a search found more than it lists', async () => {
+  parts = { base: part(5, 0, 0) };
+  search = { total: 412, nodes: parts.base!.nodes.slice(0, 2) };
+  await open();
+  fireEvent.change(screen.getByTestId('topology-search'), { target: { value: 'host' } });
+  await waitFor(() => expect(screen.getByTestId('topology-search-count')).toHaveTextContent('2 of 412 results. Type more to find the others.'));
+  search = { total: 2, nodes: parts.base!.nodes.slice(0, 2) };
+  fireEvent.change(screen.getByTestId('topology-search'), { target: { value: 'host-1' } });
+  await waitFor(() => expect(screen.getByTestId('topology-search-count')).toBeEmptyDOMElement());
+});
+
+it('keeps the number of all devices and the way back when a further part is followed by its connections', async () => {
+  parts = { base: part(5, 3, 3), 'after-3': part(3, 0, 6, [{ token: 'edges', label: 'More connections in this projection', memberCount: 7 }]), edges: part(3, 0, 6) };
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Show the other 3' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'More connections in this projection (7)' }));
+  await waitFor(() => expect(screen.queryByTestId('topology-frontier')).toBeNull());
+  expect(header()).toHaveTextContent('3 of 8 devices');
+  expect(screen.getByRole('button', { name: 'Back to the first part' })).toBeInTheDocument();
+});
+
+it('leaves the focus where the person has gone while the other devices were read', async () => {
+  parts = { base: part(5, 3, 3), 'after-3': part(3, 0, 6) };
+  await open();
+  const others = screen.getByRole('button', { name: 'Show the other 3' });
+  others.focus(); fireEvent.click(others);
+  screen.getByTestId('topology-search').focus();
+  await waitFor(() => expect(header()).toHaveTextContent('3 of 8 devices'));
+  expect(screen.getByTestId('topology-search')).toHaveFocus();
+});

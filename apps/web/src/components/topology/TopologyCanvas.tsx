@@ -241,7 +241,7 @@ export default function TopologyCanvas({ render, positions, boxes, selection, ed
   const chips = useMemo<NodeChip[]>(() => overviewChips(render), [render]);
   const summaries = useMemo<SummaryCard[]>(() => {
     const counts = cardSummaries(render.nodes);
-    return render.nodes.filter((node) => counts.has(node.id)).map((node) => ({ id: node.id, title: node.label, detail: node.detail, summary: counts.get(node.id)! }));
+    return render.nodes.filter((node) => counts.has(node.id)).map((node) => ({ id: node.id, title: node.label, detail: node.detail, summary: counts.get(node.id)!, partial: node.partial }));
   }, [render]);
 
   useEffect(() => {

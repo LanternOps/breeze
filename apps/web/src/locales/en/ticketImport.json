@@ -200,7 +200,10 @@
     "loadStored": "Discard my choices and load the saved mappings",
     "goneOrg": "no longer in the source",
     "goneOrgsHelp": "Saved mappings of organizations the source no longer lists. They are kept unless you remove them.",
-    "removeMap": "Remove this mapping"
+    "removeMap": "Remove this mapping",
+    "onlyUnmapped": "Only not mapped",
+    "allMapped": "Every organization is mapped.",
+    "unknownOrg": "Unknown organization"
   },
   "run": {
     "title": {

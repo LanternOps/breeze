@@ -7,9 +7,9 @@ import {
   Download,
   Loader2,
   RefreshCw,
-  ShieldAlert,
 } from "lucide-react";
 
+import { formatNumber } from "@/lib/i18n/format";
 import { throwIfNotOk } from "../../lib/httpError";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
@@ -17,7 +17,7 @@ import { useOpensRecords } from "../../hooks/useOpensRecords";
 import { toCsv } from "../../lib/csvExport";
 import { downloadBlob } from "../../lib/downloadBlob";
 import { useTranslation } from "react-i18next";
-import { EntityLink } from "../shared/EntityLink";
+import { EntityLink, WHOLE_ENTITY_NAME } from "../shared/EntityLink";
 import { PageHeader } from "../shared/PageHeader";
 import { loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
@@ -26,7 +26,11 @@ import { useHashState } from "../../lib/useHashState";
 import { parseHashGrammar, writeHashKeys } from "../../lib/hashParams";
 import { replaceUrl } from "../../lib/replaceUrl";
 import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
+import { usePrinting } from "../../hooks/usePrinting";
+import { FilterBar } from "../shared/filter";
+import { NoMatchState } from "../shared/states/NoMatchState";
 import { FleetPostureDrillDown } from "./FleetPostureDrillDown";
+import { FleetPostureRemoteAccess } from "./FleetPostureRemoteAccess";
 import { FleetPostureScanList } from "./FleetPostureScanList";
 import { clearPostureListHash, postureStatusLabel, type PostureScanSet } from "./fleetPostureList";
 import {
@@ -89,6 +93,8 @@ const CATEGORY_ORDER: CategoryKey[] = [
 
 const WINDOW_OPTIONS = [7, 14, 30, 90];
 const DEFAULT_WINDOW = 7;
+/** More organizations than this: the tables of the others start closed, and the organizations can be searched. */
+const OPEN_AT_FIRST = 10;
 
 /**
  * The list that is open: a set of scans, or one product row as organization,
@@ -107,6 +113,9 @@ function readWindow(hash: string): number | undefined {
 }
 
 const windowKey = (days: number) => ({ window: days === DEFAULT_WINDOW ? null : [String(days)] });
+
+const readSearch = (hash: string) => parseHashGrammar(hash, CATEGORY_ORDER).params.q?.join(",");
+const searchKey = (search: string) => ({ q: search.trim() ? [search.trim()] : null });
 
 /** Rewrites the report's own keys of the address in place. */
 function writeAddress(owned: Record<string, string[] | null>): void {
@@ -176,12 +185,22 @@ export default function FleetPostureReport() {
     writeAddress({ open: next ? [...next] : null });
     setOpenListState(next);
   };
+  const printing = usePrinting();
+  const [orgSearch, setOrgSearchState] = useHashState<string>("", readSearch);
+  const setOrgSearch = (next: string) => {
+    writeAddress(searchKey(next));
+    setOrgSearchState(next);
+  };
+  // What the person opened or closed; the others follow their place in the list.
+  const [sectionChoice, setSectionChoice] = useState<Record<string, boolean>>({});
+  const chooseSection = (orgId: string, open: boolean) => setSectionChoice((prev) => ({ ...prev, [orgId]: open }));
   // Out-of-order guard: rapid category/window switches fire overlapping
   // fetches; only the latest request may commit state, otherwise a slower
   // older response would render under the newer selection.
   const requestSeq = useRef(0);
 
   const orgNames = new Map(organizations.map((o) => [o.id, o.name]));
+  const nameOf = (orgId: string) => orgNames.get(orgId) ?? orgId;
 
   const fetchSummary = useCallback(async () => {
     const seq = ++requestSeq.current;
@@ -235,7 +254,7 @@ export default function FleetPostureReport() {
     setCategory(next);
     setOpenListState(undefined);
     // A step of its own: Back returns to the former category with its opened list.
-    window.location.hash = writeHashKeys(next, windowKey(stalenessDays), CATEGORY_ORDER);
+    window.location.hash = writeHashKeys(next, { ...windowKey(stalenessDays), ...searchKey(orgSearch) }, CATEGORY_ORDER);
   };
 
   const selectWindow = (next: number) => {
@@ -279,8 +298,16 @@ export default function FleetPostureReport() {
     boxSummaries.flatMap((s) => s.orgs.flatMap((o) =>
       o.products
         .filter((p) => SEPARATE_REMOTE_ACCESS.has(p.product))
-        .map((p) => ({ orgId: o.orgId, category: s.category, ...p }))
+        .map((p) => ({ orgId: o.orgId, orgName: nameOf(o.orgId), category: s.category, ...p }))
     ));
+
+  // By name here; the downloaded file keeps the order of the answer.
+  const orgsByName = [...(summary?.orgs ?? [])].sort(
+    (a, b) => nameOf(a.orgId).localeCompare(nameOf(b.orgId)) || a.orgId.localeCompare(b.orgId),
+  );
+  const manyOrgs = orgsByName.length > OPEN_AT_FIRST;
+  const wanted = manyOrgs ? orgSearch.trim().toLocaleLowerCase() : "";
+  const shownOrgs = wanted ? orgsByName.filter((o) => nameOf(o.orgId).toLocaleLowerCase().includes(wanted)) : orgsByName;
 
   const competing = competesWithBreeze(category);
   const noneIsRisk = noneDetectedIsRisk(category);
@@ -460,40 +487,61 @@ export default function FleetPostureReport() {
           )}
 
           {foundRemoteAccess.length > 0 && category !== "remoteAccess" && (
-            <div
-              className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4"
-              data-testid="posture-orphan-callout"
-            >
-              <div className="flex items-center gap-2 font-medium">
-                <ShieldAlert className="h-5 w-5 text-amber-600" />
-                {t("fleetPosture.securityTitle")}
-              </div>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t("fleetPosture.securityBody")}
-              </p>
-              <ul className="mt-2 space-y-1 text-sm">
-                {foundRemoteAccess.map((p) => (
-                  <li key={`${p.orgId}-${p.category}-${p.product}-${p.status}`} className="flex flex-wrap items-center gap-2">
-                    <span className={`rounded border px-1.5 py-0.5 text-xs ${statusBadgeClass(p.status)}`}>
-                      {postureStatusLabel(t, p.status)}
-                    </span>
-                    <span className="font-medium">{p.product}</span>
-                    <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-                      · <EntityLink kind="org" id={opens.org ? p.orgId : ""} name={orgNames.get(p.orgId) ?? p.orgId} tone="muted" /> ·{" "}
-                      {t("fleetPosture.deviceCount", { count: p.deviceCount })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <FleetPostureRemoteAccess found={foundRemoteAccess} linkOrgs={opens.org} />
           )}
 
-          {summary.orgs.map((org) => (
+          {manyOrgs && (
+            <div className="flex flex-wrap items-center gap-3">
+              <FilterBar
+                state={{
+                  filter: null,
+                  setFilter: () => {},
+                  search: orgSearch,
+                  setSearch: setOrgSearch,
+                  clearFilters: () => setOrgSearch(""),
+                  unreadable: false,
+                }}
+                fields={[]}
+                search={{ scope: t("fleetPosture.searchOrgs") }}
+                testId="posture-org-filter"
+              />
+              {/* Always there, so that a change in it is read out; on paper it says that not all are listed. */}
+              <p role="status" className="text-sm text-muted-foreground" data-testid="posture-org-count">
+                {wanted && t("fleetPosture.orgsFound", { shown: formatNumber(shownOrgs.length), total: formatNumber(orgsByName.length) })}
+              </p>
+            </div>
+          )}
+          {wanted && shownOrgs.length === 0 && (
+            <NoMatchState
+              object={t("common:stateParts.objects.organizations")}
+              onClearFilters={() => setOrgSearch("")}
+              testId="posture-org-no-match"
+            />
+          )}
+
+          {shownOrgs.map((org, index) => {
+            const sectionOpen =
+              printing || !manyOrgs || (sectionChoice[org.orgId] ?? (index < OPEN_AT_FIRST || shownList?.[0] === org.orgId));
+            return (
             <div key={org.orgId} className="rounded-md border border-border" data-testid="posture-org-section">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
-                <h2 className="min-w-0 font-medium">
-                  <EntityLink kind="org" id={opens.org ? org.orgId : ""} name={orgNames.get(org.orgId) ?? org.orgId} />
-                </h2>
+              <div className={`flex flex-wrap items-center justify-between gap-2 p-3 ${sectionOpen ? "border-b border-border" : ""}`}>
+                <div className="flex min-w-0 items-center gap-1">
+                  {manyOrgs && (
+                    <button
+                      type="button"
+                      onClick={() => chooseSection(org.orgId, !sectionOpen)}
+                      aria-expanded={sectionOpen}
+                      aria-label={t("fleetPosture.orgProducts", { name: nameOf(org.orgId) })}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      data-testid="posture-org-toggle"
+                    >
+                      {sectionOpen ? <ChevronDown aria-hidden="true" className="h-4 w-4" /> : <ChevronRight aria-hidden="true" className="h-4 w-4" />}
+                    </button>
+                  )}
+                  <h2 className="min-w-0 font-medium">
+                    <EntityLink kind="org" id={opens.org ? org.orgId : ""} name={nameOf(org.orgId)} className={WHOLE_ENTITY_NAME} />
+                  </h2>
+                </div>
                 {/* Per-org migration progress. The three non-enrolled chips
                     PARTITION the fleet (fresh-detected + fresh-clean +
                     unknown == total): the raw coverage buckets overlap on
@@ -525,7 +573,7 @@ export default function FleetPostureReport() {
                   </span>
                 </div>
               </div>
-              {org.products.length === 0 ? (
+              {!sectionOpen ? null : org.products.length === 0 ? (
                 <p className="p-3 text-sm text-muted-foreground" data-testid="posture-org-empty">
                   {t("fleetPosture.noDetections", { category: categoryLabel(summary.category) })}{" "}
                   {org.neverScanned + org.stale > 0 &&
@@ -550,7 +598,11 @@ export default function FleetPostureReport() {
                         <FragmentRow
                           key={list.join("|")}
                           isOpen={open}
-                          onToggle={() => setOpenList(open ? undefined : list)}
+                          onToggle={() => {
+                            // Closing the list does not close the organization around it.
+                            chooseSection(org.orgId, true);
+                            setOpenList(open ? undefined : list);
+                          }}
                           product={p}
                           category={summary.category}
                           orgId={org.orgId}
@@ -561,7 +613,8 @@ export default function FleetPostureReport() {
                 </table>
               )}
             </div>
-          ))}
+            );
+          })}
         </>
       )}
     </div>

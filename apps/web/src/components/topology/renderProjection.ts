@@ -24,6 +24,8 @@ export type RenderNode = {
   note: string | null;
   /** How many other tiles report this tile's address; drives the tile's compact "Shared IP" marker. */
   sharedWith: number;
+  /** A card of a network whose members are not all in this part of a large site: what it does not show is not known. */
+  partial?: true;
   /** A device assigned to another site, drawn here because it reports one of this site's networks (site location W2). Presentation only. */
   visiting?: true;
   /** W3: that visitor carries a wrong-site suggestion for this site (a suggestion, never an assignment). */
@@ -79,7 +81,8 @@ function groupNode(group: PresentationNode, text: RenderText, visiting = 0): Ren
   const detail = [devices, g.gatewayAddresses.length ? text.via(g.gatewayAddresses.join(', ')) : null, g.conflict ? text.gatewaysDiffer : null, visiting ? text.visiting(visiting) : null].filter(Boolean).join(' · ');
   return { id: group.id, label: group.label, detail: g.kind === 'unidentified' ? devices : detail,
     kind: g.kind === 'unidentified' ? 'unidentified' : 'group', glyph: 'network', presence: null, agentPresence: null, health: null, stale: false, unverified: false, corroborated: false,
-    networkClass: g.networkClass, memberCount: group.memberCount, address: null, note: null, sharedWith: 0 };
+    networkClass: g.networkClass, memberCount: group.memberCount, address: null, note: null, sharedWith: 0,
+    ...(g.members.length < group.memberCount ? { partial: true as const } : {}) };
 }
 
 /** A network whose devices are all drawn in other cards: a compact tile, never an empty compound card. */
