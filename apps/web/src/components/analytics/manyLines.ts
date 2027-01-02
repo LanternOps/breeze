@@ -60,7 +60,10 @@ export function useManyLines(series: ReadonlyArray<{ key: string; label: string 
   );
   // Null until the person switches one: the busiest are then those of the values that are shown.
   const [chosen, setChosen] = useState<Array<string | null> | null>(null);
-  const places = chosen ?? ranked.slice(0, LINES_AT_FIRST).map((line) => line.key);
+  const known = new Map(series.map((item) => [item.key, item]));
+  // Nor is a choice kept that names only lines which are gone; with all switched off it names none.
+  const kept = chosen !== null && (chosen.every((key) => key === null) || chosen.some((key) => key !== null && known.has(key)));
+  const places = kept ? chosen : ranked.slice(0, LINES_AT_FIRST).map((line) => line.key);
 
   const toggle = (key: string) => {
     const next = [...places];
@@ -74,7 +77,6 @@ export function useManyLines(series: ReadonlyArray<{ key: string; label: string 
     setChosen(next);
   };
 
-  const known = new Map(series.map((item) => [item.key, item]));
   const drawn = places.flatMap((key, place) => {
     const item = key === null ? undefined : known.get(key);
     return item ? [{ key: item.key, label: item.label, ...lookOf(place) }] : [];

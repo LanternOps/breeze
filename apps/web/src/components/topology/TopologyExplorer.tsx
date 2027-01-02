@@ -68,14 +68,18 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const view = navigation.view === 'physical' && !settings.capabilities.physical.available ? 'overview' : navigation.view;
   const { graph, loading, error, refreshGraph, expand, collapse, expanded, expansion } = useTopologyGraph({ siteId }, { view, focusNodeId: searchFocus ?? (fullSite ? undefined : focusNodeId) }, settings.capabilities.ui.available);
   // Every read of a further part counts only what itself leaves out, so the total of the first part goes along with its token.
-  const totals = useRef(new Map<string, number>());
-  const inParts = expansion !== null && totals.current.has(expansion);
-  // The button that was pressed goes with the part it stood for: the focus stays in the bar.
-  const refocus = useRef(false);
+  // `wayBack`: the first part is the site's, which is where the way back leads; the parts of one group have none to their own first.
+  const parts = useRef(new Map<string, { total: number; wayBack: boolean }>());
+  const part = expansion !== null ? parts.current.get(expansion) : undefined;
+  // The button that was pressed goes with the part it stood for: the focus stays in the bar, unless the person has gone on.
+  // It names the part that is awaited (null: the first), so a read that failed moves no focus later.
+  const refocus = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (!refocus.current || !graph) return;
-    refocus.current = false;
-    layoutBar.current?.querySelector('button')?.focus();
+    const awaited = refocus.current;
+    refocus.current = undefined;
+    if (awaited !== expansion || !graph) return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || layoutBar.current?.contains(focused)) layoutBar.current?.querySelector('button')?.focus();
   }, [expansion]);
   // Cross-site presence is optional enrichment (site location W2): the map renders without it, and only ever with the site it describes.
   const [presenceReload, setPresenceReload] = useState(0);
@@ -244,10 +248,11 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const operations = { interfaceHealth: !!settings.capabilities.interfaceHealth?.available, monitoring: !!settings.capabilities.recurringMonitoring?.available, canConfigure: canConfigureMonitoring };
   const overview = view === 'overview';
   const rest = graph?.frontier.find((frontier) => frontier.label === MORE_DEVICES)?.memberCount ?? 0;
-  const totalDevices = (expansion !== null ? totals.current.get(expansion) : undefined) ?? (rest ? (render?.site.devices ?? 0) + rest : undefined);
+  const totalDevices = part?.total ?? (rest ? (render?.site.devices ?? 0) + rest : undefined);
   const expandFrontier = (frontier: { token: string; label: string }) => {
-    if (frontier.label === MORE_DEVICES && totalDevices !== undefined) totals.current.set(frontier.token, totalDevices);
-    refocus.current = true;
+    // The further connections of a part are still that part.
+    if (totalDevices !== undefined && (part || frontier.label === MORE_DEVICES)) parts.current.set(frontier.token, { total: totalDevices, wayBack: part?.wayBack ?? expansion === null });
+    refocus.current = frontier.token;
     void expand(frontier.token);
   };
   // One part holds as many as this one does: more than that does not come with one press.
@@ -319,7 +324,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
         {/* Layout actions float over the map's top-left on wide screens (a row above it on narrow ones), so the map starts higher. */}
         <div ref={layoutBar} data-testid="topology-layout-actions" role="toolbar" aria-label={t('layoutActions')}
           className={`flex flex-wrap items-center gap-1.5 border-b bg-card/95 p-2 ${list || navigation.search ? '' : 'lg:absolute lg:left-2 lg:top-2 lg:z-10 lg:max-w-[calc(100%-12rem)] lg:rounded-lg lg:border lg:shadow-sm'}`}>
-        {expanded && <button data-testid="topology-collapse" className={LAYOUT_BUTTON} onClick={() => { refocus.current = true; collapse(); }}>{inParts ? t('backToFirstPart') : t('collapse')}</button>}
+        {expanded && <button data-testid="topology-collapse" className={LAYOUT_BUTTON} onClick={() => { refocus.current = null; collapse(); }}>{part?.wayBack ? t('backToFirstPart') : t('collapse')}</button>}
         {graph.frontier.map((frontier) => <button key={frontier.label} data-testid="topology-frontier" className={LAYOUT_BUTTON} onClick={() => expandFrontier(frontier)}>{frontierLabel(frontier)}</button>)}
         <button data-testid="topology-fit" className={LAYOUT_BUTTON} onClick={() => fitRef.current?.()}>{t('fit')}</button>
         <button data-testid="topology-arrange" className={LAYOUT_BUTTON} onClick={() => void arrange('incremental', true)}>{t('arrange')}</button>

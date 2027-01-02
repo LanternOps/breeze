@@ -358,6 +358,20 @@ describe('MappingsStep — many source organizations', () => {
     expect(screen.getByText('Every organization is mapped.')).toBeInTheDocument();
   });
 
+  it('shows one that somebody else took the mapping from, also while only those not mapped are shown', async () => {
+    route();
+    const preflight = many();
+    const props = { preflight, onPreflight: vi.fn(), onSaved: vi.fn(), onContinue: vi.fn() };
+    const mappedTo = (...names: Array<[string, string]>) => ({ orgs: names.map(([sourceOrgKey, sourceOrgName]) => ({ sourceOrgKey, sourceOrgName, orgId: ORG_A })), categories: [] });
+    const all = sourceDetail({ mappings: mappedTo(['1', 'Acme'], ['2', 'Globex'], ['3', 'Umbrella']) });
+    const { rerender } = render(<MappingsStep {...props} source={all} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only not mapped' }));
+    expect(rows()).toEqual([]);
+    rerender(<MappingsStep {...props} source={{ ...all, updatedAt: '2026-12-31T00:00:00.000Z', mappings: mappedTo(['1', 'Acme'], ['3', 'Umbrella']) }} />);
+    await waitFor(() => expect(rows()).toEqual(['Globex']));
+    expect(screen.queryByText('Every organization is mapped.')).toBeNull();
+  });
+
   it('draws the organizations to choose from only while a list is open, names the row and its choice, and searches them', () => {
     route();
     const { container } = render(<MappingsStep source={sourceDetail()} preflight={many()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);

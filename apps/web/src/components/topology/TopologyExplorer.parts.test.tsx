@@ -77,3 +77,23 @@ it('says that a search found more than it lists', async () => {
   fireEvent.change(screen.getByTestId('topology-search'), { target: { value: 'host-1' } });
   await waitFor(() => expect(screen.getByTestId('topology-search-count')).toBeEmptyDOMElement());
 });
+
+it('keeps the number of all devices and the way back when a further part is followed by its connections', async () => {
+  parts = { base: part(5, 3, 3), 'after-3': part(3, 0, 6, [{ token: 'edges', label: 'More connections in this projection', memberCount: 7 }]), edges: part(3, 0, 6) };
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Show the other 3' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'More connections in this projection (7)' }));
+  await waitFor(() => expect(screen.queryByTestId('topology-frontier')).toBeNull());
+  expect(header()).toHaveTextContent('3 of 8 devices');
+  expect(screen.getByRole('button', { name: 'Back to the first part' })).toBeInTheDocument();
+});
+
+it('leaves the focus where the person has gone while the other devices were read', async () => {
+  parts = { base: part(5, 3, 3), 'after-3': part(3, 0, 6) };
+  await open();
+  const others = screen.getByRole('button', { name: 'Show the other 3' });
+  others.focus(); fireEvent.click(others);
+  screen.getByTestId('topology-search').focus();
+  await waitFor(() => expect(header()).toHaveTextContent('3 of 8 devices'));
+  expect(screen.getByTestId('topology-search')).toHaveFocus();
+});

@@ -73,6 +73,19 @@ describe('a chart with more than six lines', () => {
     expect(looks(container)).toHaveLength(5);
     expect(screen.getByRole('checkbox', { name: /^Port 1 / })).not.toBeChecked();
   });
+
+  it('draws the busiest again when none of the chosen lines is among the new ones, but not when all were switched off', async () => {
+    const user = userEvent.setup();
+    const other = series(8).map(({ key, label }) => ({ key: `q${key}`, label: `Other ${label}` }));
+    const values = ['a', 'b'].map((x) => ({ x, ...Object.fromEntries(other.map(({ key }, i) => [key, i + 1])) }));
+    const { rerender, container } = render(<ChartWidget title="Traffic" type="line" xKey="x" data={data(8)} series={series(8)} />);
+    await user.click(screen.getByRole('checkbox', { name: /^Port 8 / }));
+    rerender(<ChartWidget title="Traffic" type="line" xKey="x" data={values} series={other} />);
+    expect(looks(container)).toHaveLength(6);
+    for (const box of screen.getAllByRole('checkbox', { checked: true })) await user.click(box);
+    expect(looks(container)).toHaveLength(0);
+    expect(screen.getByRole('status')).toHaveTextContent('0 of 8 shown');
+  });
 });
 
 it('a chart with six lines is as it was: all drawn, six colours, and no switches', () => {

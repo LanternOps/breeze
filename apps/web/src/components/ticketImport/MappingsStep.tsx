@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, runAction } from '../../lib/runAction';
@@ -159,6 +159,12 @@ export function mappingsBody(source: ImportSourceDetail, preflight: Preflight, f
   return { orgs, categories, options };
 }
 
+/** The list of a row opens below it, inside the box that scrolls: the row goes to the top of the box, so that the list has room. */
+const showWholeList = (event: FocusEvent<HTMLDivElement>) => {
+  const row = event.currentTarget, box = row.parentElement;
+  if (event.target instanceof HTMLInputElement && box) box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+};
+
 export default function MappingsStep({ source, preflight, onPreflight, onSaved, onContinue }: Props) {
   const { t } = useTranslation('ticketImport');
   const userId = useAuthStore((s) => s.user?.id ?? null);
@@ -204,6 +210,19 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
+  /** Which organizations are listed: for a new search, the switch or other stored mappings, not for a choice, so a row stays while it is chosen. */
+  const narrowOrgs = (text: string, unmapped: boolean, { catalog }: Preflight, { orgs: mappedTo }: Form) => {
+    setOrgSearch(text);
+    setOnlyUnmapped(unmapped);
+    const wanted = text.trim().toLowerCase();
+    const nameOf = new Map(orgs.map((o) => [o.id, o.name]));
+    const matches = (name: string | undefined) => name?.toLowerCase().includes(wanted) ?? false;
+    setFoundOrgs(wanted === '' && !unmapped ? null : new Set(catalog.orgs
+      .filter((entry) => !(unmapped && mappedTo[entry.key]))
+      .filter((entry) => wanted === '' || matches(entry.name) || matches(nameOf.get(mappedTo[entry.key] ?? '')))
+      .map((entry) => entry.key)));
+  };
+
   useEffect(() => {
     if (!preflight) return;
     // Choices that are not saved outlive a source, organizations or a catalog that are read again.
@@ -213,8 +232,10 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     if (keep && seededFor.current?.preflight === preflight) return;
     seededFor.current = { sourceId: source.id, preflight };
     const next = initialForm(source, preflight, orgs);
-    setForm((current) => (keep && current ? withChoices(next, current) : next));
+    const shown = keep && form ? withChoices(next, form) : next;
+    setForm(shown);
     setSaved(next);
+    narrowOrgs(orgSearch, onlyUnmapped, preflight, shown);
     // Re-seed only when the source or its catalog changes, not on every org-store refresh.
   }, [source.id, source.updatedAt, stored, preflight, orgs.length]);
 
@@ -264,6 +285,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     setReplaced(false);
     setForm(next);
     setSaved(next);
+    narrowOrgs(orgSearch, onlyUnmapped, preflight, next);
     // The button that was pressed is gone.
     saveButton.current?.focus();
   };
@@ -296,17 +318,6 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     }
   };
 
-  const narrowOrgs = (text: string, unmapped: boolean) => {
-    setOrgSearch(text);
-    setOnlyUnmapped(unmapped);
-    const wanted = text.trim().toLowerCase();
-    const nameOf = new Map(orgs.map((o) => [o.id, o.name]));
-    const matches = (name: string | undefined) => name?.toLowerCase().includes(wanted) ?? false;
-    setFoundOrgs(wanted === '' && !unmapped ? null : new Set(preflight.catalog.orgs
-      .filter((entry) => !(unmapped && form.orgs[entry.key]))
-      .filter((entry) => wanted === '' || matches(entry.name) || matches(nameOf.get(form.orgs[entry.key] ?? '')))
-      .map((entry) => entry.key)));
-  };
   const shownOrgs = foundOrgs ? preflight.catalog.orgs.filter((entry) => foundOrgs.has(entry.key)) : preflight.catalog.orgs;
 
   /** One source organization: its name, whole, and the organization it goes to. `none` is the choice of no organization. */
@@ -316,7 +327,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     // A saved one that may not be chosen (any more): an inactive one still has its name.
     if (!options.some((o) => o.id === value)) options.push({ id: value, name: orgNameOf(value) === value ? t('mappings.unknownOrg') : orgNameOf(value) });
     return (
-      <div key={key} className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-2">
+      <div key={key} onFocus={showWholeList} className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-2">
         <span className="min-w-0 wrap-anywhere">{name}</span>
         <OrgCombobox options={options} value={value} onSelect={(id) => setIn('orgs', key, id)}
           label={`${name}: ${options.find((o) => o.id === value)!.name}`} testId={`ticket-import-mappings-org-${key}`} />
@@ -342,9 +353,9 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
           <p className="mb-2 text-xs text-muted-foreground">{t('mappings.orgsHelp', { mapped: mappedCount, total: preflight.catalog.orgs.length })}</p>
           {/* Outside the fieldset: a person who may not change the mappings can still look one up. */}
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <input type="search" className={`${inputClass} sm:w-80`} value={orgSearch} onChange={(e) => narrowOrgs(e.target.value, onlyUnmapped)}
+            <input type="search" className={`${inputClass} sm:w-80`} value={orgSearch} onChange={(e) => narrowOrgs(e.target.value, onlyUnmapped, preflight, form)}
               placeholder={t('mappings.searchOrgs')} aria-label={t('mappings.searchOrgs')} data-testid="ticket-import-mappings-org-search" />
-            <FilterToggle label={t('mappings.onlyUnmapped')} checked={onlyUnmapped} onChange={(next) => narrowOrgs(orgSearch, next)}
+            <FilterToggle label={t('mappings.onlyUnmapped')} checked={onlyUnmapped} onChange={(next) => narrowOrgs(orgSearch, next, preflight, form)}
               data-testid="ticket-import-mappings-only-unmapped" />
           </div>
           {/* min-w-0: a fieldset is else as wide as its longest name, past the edge of a phone. */}

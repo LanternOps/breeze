@@ -25,7 +25,7 @@
   "expand": "Grubu genişlet",
   "collapse": "Grubu daralt",
   "showOthers": "Diğer {{others}} tanesini göster",
-  "showMoreOthers": "Diğer {{others}} tanesinden daha fazla göster",
+  "showMoreOthers": "Diğer {{others}} taneden bir kısmını göster",
   "backToFirstPart": "İlk bölüme dön",
   "searchMore": "{{total}} sonuçtan {{shown}} tanesi. Diğerlerini bulmak için daha fazla yazın.",
   "diagnose": "Tanı koy",
