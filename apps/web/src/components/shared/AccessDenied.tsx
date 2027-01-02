@@ -10,6 +10,8 @@ interface AccessDeniedProps {
   message?: string;
   /** data-testid for e2e/unit assertions. Defaults to `access-denied`. */
   testId?: string;
+  /** False where no administrator of the person could give the access: the advice to ask one is then left out. */
+  contactAdmin?: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ interface AccessDeniedProps {
 export default function AccessDenied({
   message,
   testId = 'access-denied',
+  contactAdmin = true,
 }: AccessDeniedProps) {
   const { t } = useTranslation('common');
   return (
@@ -35,9 +38,11 @@ export default function AccessDenied({
       <ShieldX className="mx-auto h-10 w-10 text-muted-foreground" aria-hidden="true" />
       <h2 className="mt-4 text-base font-semibold">{t('shared.accessDenied.title')}</h2>
       <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">{message ?? t('shared.accessDenied.message')}</p>
-      <p className="mx-auto mt-3 max-w-sm text-xs text-muted-foreground">
-        {t('shared.accessDenied.contactAdmin')}
-      </p>
+      {contactAdmin && (
+        <p className="mx-auto mt-3 max-w-sm text-xs text-muted-foreground">
+          {t('shared.accessDenied.contactAdmin')}
+        </p>
+      )}
     </div>
   );
 }

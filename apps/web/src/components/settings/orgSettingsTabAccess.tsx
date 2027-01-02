@@ -73,12 +73,13 @@ export function useOrgSettingsTabAccess(activeTab: string): { hides: (tab: strin
   };
 
   const hasExtensions = useHasExtensionSections();
+  const ofCustomer = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
   // For a person of the customer the page has a sentence of its own for Domains.
-  const otherReason = activeTab === 'domains' && !(jwt.status === 'resolved' && jwt.claims.scope !== 'organization');
+  const otherReason = activeTab === 'domains' && !(jwt.status === 'resolved' && !ofCustomer);
   const denied = mayRead[activeTab] === false && !otherReason;
   let instead: ReactNode = null;
   if (denied) {
-    instead = <AccessDenied testId="org-settings-tab-denied" message={activeTab === 'domains' ? t('orgDomains.forbidden') : undefined} />;
+    instead = <AccessDenied testId="org-settings-tab-denied" contactAdmin={!ofCustomer} message={activeTab === 'domains' ? t('orgDomains.forbidden') : undefined} />;
   } else if (activeTab === 'extensions' && !hasExtensions) {
     instead = <p className="text-sm text-muted-foreground" data-testid="org-settings-no-extensions">{t('orgSettingsPage.extensionsEmpty')}</p>;
   }

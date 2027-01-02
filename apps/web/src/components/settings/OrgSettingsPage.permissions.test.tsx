@@ -145,6 +145,14 @@ describe('OrgSettingsPage for a person who may read but not change', () => {
     expect(screen.queryByTestId('org-settings-tab-denied')).toBeNull();
   });
 
+  it.each([['organization', false], ['partner', true]] as const)('a tab that is closed for a person of the %s: names the administrator: %s', async (scope, named) => {
+    session.scope = scope;
+    await open('pax8');
+    const denied = await screen.findByTestId('org-settings-tab-denied');
+    expect(denied).toHaveTextContent('Access denied');
+    expect(denied.textContent?.includes('contact your administrator')).toBe(named);
+  });
+
   it('hides no tab while the permissions are not known', async () => {
     signIn(undefined);
     await open('pax8');
@@ -201,6 +209,7 @@ describe('OrgSettingsPage for a person whose request is refused', () => {
     expect(screen.queryByTestId('org-settings-header')).toBeNull();
     // Nobody of the customer can be given this page.
     expect(screen.getByTestId('org-settings-denied')).toHaveTextContent('This page is for the team of your service provider.');
+    expect(screen.getByTestId('org-settings-denied')).not.toHaveTextContent('contact your administrator');
   });
 
   it('a person of the provider who is refused is not told that the page is for the provider', async () => {
@@ -208,6 +217,7 @@ describe('OrgSettingsPage for a person whose request is refused', () => {
     render(<OrgSettingsPage orgId="org-1" />);
     expect(await screen.findByTestId('org-settings-denied')).toHaveTextContent("You don't have permission to view this.");
     expect(screen.getByTestId('org-settings-denied')).not.toHaveTextContent('service provider');
+    expect(screen.getByTestId('org-settings-denied')).toHaveTextContent('contact your administrator');
   });
 
   it('any other failure can still be tried again', async () => {

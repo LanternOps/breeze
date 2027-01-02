@@ -19,4 +19,13 @@ describe('AccessDenied', () => {
     expect(screen.getByTestId('invoices-denied')).toBeInTheDocument();
     expect(screen.getByText("You don't have permission to view invoices.")).toBeInTheDocument();
   });
+
+  it('sends the person to an administrator, unless none can help', () => {
+    const sentence = /contact your administrator/;
+    const { rerender } = render(<AccessDenied />);
+    expect(screen.getByRole('alert')).toHaveTextContent(sentence);
+    rerender(<AccessDenied contactAdmin={false} />);
+    expect(screen.getByRole('alert')).toHaveTextContent("You don't have permission to view this.");
+    expect(screen.getByRole('alert')).not.toHaveTextContent(sentence);
+  });
 });
