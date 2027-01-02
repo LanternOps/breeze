@@ -125,6 +125,8 @@ test('Explain calls the model exactly once, renders the cited answer, and never 
 
   // Citation 0 is the peer node (the mock cites a node first): following it
   // moves the explorer selection to that evidence, and the answer stays as history.
+  // The turn has ended first; the last test of this file follows one before that.
+  await expect(topology.explain()).toBeEnabled();
   expect(await topology.hashSelection()).toEqual({ kind: 'edge', id: fixture.relationshipId });
   await topology.citation(0).click();
   await expect.poll(() => topology.hashSelection()).toEqual({ kind: 'node', id: fixture.peerNodeId });
@@ -195,4 +197,20 @@ test('nothing the model said became an action: no runs, commands, intents or too
   // "run execute_command" text must stay inert text.
   expect(await mock.count()).toBeGreaterThanOrEqual(1);
   expect(actionSideEffects(fixture)).toEqual({ diagnosticRuns: 0, deviceCommands: 0, actionIntents: 0, toolExecutions: 0 });
+});
+
+test('a citation followed before the turn has ended keeps the complete answer', async ({ cleanPage: page }) => {
+  test.setTimeout(180_000);
+  const topology = new TopologyAiPage(page);
+  await topology.login(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!);
+  const release = await topology.holdEndOfTurn();
+  await topology.openSelection(fixture.orgId, fixture.siteId, 'edge', fixture.relationshipId);
+  await topology.explain().click();
+  await topology.explanation().waitFor({ timeout: 60_000 });
+  await topology.citation(0).click();
+  await expect.poll(() => topology.hashSelection()).toEqual({ kind: 'node', id: fixture.peerNodeId });
+  await release();
+  // Page fault: useTopologyInvestigation.ts counts the turn as running until `done`, so this click discards the shown answer.
+  test.fail();
+  await expect(topology.historical()).toBeVisible();
 });

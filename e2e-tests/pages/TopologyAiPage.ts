@@ -70,6 +70,37 @@ export class TopologyAiPage extends TopologyPage {
   }
   private orgPinned = false;
 
+  /**
+   * From the next page load on, holds back the `done` event of a turn, so that the answer is shown while the
+   * turn is still open. The server sends the two within milliseconds. Returns what lets the event through.
+   */
+  async holdEndOfTurn(): Promise<() => Promise<void>> {
+    await this.page.addInitScript(() => {
+      const gate = new Promise<void>((resolve) => { (window as unknown as { __endTurn: () => void }).__endTurn = resolve; });
+      const realFetch = window.fetch;
+      window.fetch = async (...args) => {
+        const res = await realFetch(...args);
+        if (!res.body || !res.headers.get('content-type')?.includes('text/event-stream')) return res;
+        let text = '';
+        const held = res.body.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream<string, string>({
+          transform(chunk, out) {
+            // Whole events only, so that the name of an event is never cut in two.
+            const events = (text + chunk).split('\n\n');
+            text = events.pop()!;
+            return events.reduce(async (before, event) => {
+              await before;
+              if (/^event: done$/m.test(event)) await gate;
+              out.enqueue(`${event}\n\n`);
+            }, Promise.resolve());
+          },
+          flush(out) { if (text) out.enqueue(text); },
+        })).pipeThrough(new TextEncoderStream());
+        return new Response(held, { status: res.status, statusText: res.statusText, headers: res.headers });
+      };
+    });
+    return () => this.page.evaluate(() => (window as unknown as { __endTurn: () => void }).__endTurn());
+  }
+
   /** The current explorer selection, as written to the URL hash. */
   async hashSelection(): Promise<{ kind: string; id: string } | null> {
     const hash = new URL(this.page.url()).hash;
