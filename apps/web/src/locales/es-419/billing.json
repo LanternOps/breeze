@@ -2604,7 +2604,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Todo el trabajo sin facturar en este rango está valorado en otra moneda, por lo que no se pudo armar nada. Arma un borrador en esa moneda en su lugar:",
-      "allSites": "Todos los sitios",
+      "noSite": "Sin sitio",
       "assemble": "Armar",
       "assembleError": "No se pudo generar una factura para ese rango.",
       "assembleFromWork": "Montar desde el trabajo",
@@ -2621,7 +2621,7 @@
       "description": "Reúna el trabajo no facturado en un borrador o comience una factura en blanco.",
       "from": "De",
       "selectOrganization": "Seleccione una organización...",
-      "siteOptional": "Sitio (opcional)",
+      "siteOnInvoice": "Sitio en la factura",
       "sourceAria": "fuente de factura",
       "title": "Nueva factura",
       "to": "A",

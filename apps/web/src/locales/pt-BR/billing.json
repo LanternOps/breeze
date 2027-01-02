@@ -2604,7 +2604,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Todo o trabalho não faturado neste período está precificado em outra moeda, então nada pôde ser montado. Em vez disso, monte um rascunho nessa moeda:",
-      "allSites": "Todos os sites",
+      "noSite": "Nenhum local",
       "assemble": "Montar",
       "assembleError": "Não foi possível montar uma fatura para esse período.",
       "assembleFromWork": "Montar a partir do trabalho",
@@ -2621,7 +2621,7 @@
       "description": "Monte o trabalho não faturado em um rascunho ou inicie uma fatura em branco.",
       "from": "De",
       "selectOrganization": "Selecione uma organização…",
-      "siteOptional": "Site (opcional)",
+      "siteOnInvoice": "Local na fatura",
       "sourceAria": "Origem da fatura",
       "title": "Nova fatura",
       "to": "Até",

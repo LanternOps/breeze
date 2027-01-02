@@ -2604,7 +2604,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "All unbilled work in this range is priced in another currency, so nothing could be assembled. Assemble a draft in that currency instead:",
-      "allSites": "All sites",
+      "noSite": "No site",
       "assemble": "Assemble",
       "assembleError": "Could not assemble an invoice for that range.",
       "assembleFromWork": "Assemble from work",
@@ -2621,7 +2621,7 @@
       "description": "Assemble unbilled work into a draft, or start a blank invoice.",
       "from": "From",
       "selectOrganization": "Select an organization…",
-      "siteOptional": "Site (optional)",
+      "siteOnInvoice": "Site on the invoice",
       "sourceAria": "Invoice source",
       "title": "New invoice",
       "to": "To",

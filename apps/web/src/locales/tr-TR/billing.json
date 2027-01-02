@@ -2604,7 +2604,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Bu aralıktaki tüm faturalanmamış iş başka bir para biriminde fiyatlandırılmış, bu nedenle hiçbir şey oluşturulamadı. Bunun yerine o para biriminde bir taslak oluşturun:",
-      "allSites": "Tüm siteler",
+      "noSite": "Site yok",
       "assemble": "Birleştirin",
       "assembleError": "Bu aralık için fatura oluşturulamadı.",
       "assembleFromWork": "İşten toplanma",
@@ -2621,7 +2621,7 @@
       "description": "Faturalandırılmamış çalışmaları bir taslakta birleştirin veya boş bir fatura başlatın.",
       "from": "Gönderen",
       "selectOrganization": "Bir kuruluş seçin…",
-      "siteOptional": "Sitesi (isteğe bağlı)",
+      "siteOnInvoice": "Faturadaki site",
       "sourceAria": "Fatura kaynağı",
       "title": "Yeni fatura",
       "to": "Kime",

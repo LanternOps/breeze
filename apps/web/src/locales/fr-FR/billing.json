@@ -2604,7 +2604,7 @@
     },
     "dialog": {
       "allBlockedByCurrency": "Tout le travail non facturé de cette période est valorisé dans une autre devise, donc rien n’a pu être assemblé. Assemblez plutôt un brouillon dans cette devise :",
-      "allSites": "Tous les sites",
+      "noSite": "Aucun site",
       "assemble": "Assembler",
       "assembleError": "Impossible d'assembler une facture pour cette plage.",
       "assembleFromWork": "Assembler depuis les travaux",
@@ -2621,7 +2621,7 @@
       "description": "Assemblez les travaux non facturés dans un brouillon ou démarrez une facture vierge.",
       "from": "De",
       "selectOrganization": "Sélectionner une organisation…",
-      "siteOptional": "Site (facultatif)",
+      "siteOnInvoice": "Site sur la facture",
       "sourceAria": "Source de facture",
       "title": "Nouvelle facture",
       "to": "À",

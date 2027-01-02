@@ -257,3 +257,14 @@ describe('InvoicesPage — work that the draft left out', () => {
     });
   });
 });
+
+describe('InvoicesPage — the site of a new invoice', () => {
+  it('is named as the site on the invoice, with "No site" as the empty choice', async () => {
+    render(<InvoicesPage />);
+    fireEvent.click(await screen.findByTestId('invoices-assemble-open'));
+    await waitFor(() => expect(within(screen.getByTestId('invoices-assemble-org')).getByText('Acme Corp')).toBeInTheDocument());
+    fireEvent.change(screen.getByTestId('invoices-assemble-org'), { target: { value: 'org-1' } });
+    const site = await screen.findByLabelText('Site on the invoice');
+    expect(within(site).getByRole('option', { name: 'No site' })).toHaveValue('');
+  });
+});

@@ -777,7 +777,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm">
-            {t('invoicesPage.dialog.siteOptional')}
+            {t('invoicesPage.dialog.siteOnInvoice')}
             <select
               value={assembleSiteId}
               onChange={(e) => setAssembleSiteId(e.target.value)}
@@ -785,7 +785,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
               disabled={!assembleOrgId || assembleSites.length === 0}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50"
             >
-              <option value="">{t('invoicesPage.dialog.allSites')}</option>
+              <option value="">{t('invoicesPage.dialog.noSite')}</option>
               {assembleSites.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
