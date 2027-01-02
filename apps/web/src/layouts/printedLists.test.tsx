@@ -27,7 +27,7 @@ const ticket = {
 
 describe('a listbox on paper', () => {
   it('the queue of tickets is printed, without its tick boxes', () => {
-    onPage(<TicketQueueList tickets={[ticket]} selectedId={null} onSelect={vi.fn()} onToggleSelect={vi.fn()} />);
+    onPage(<TicketQueueList tickets={[ticket]} selectedId={null} loading={false} onSelect={vi.fn()} onToggleSelect={vi.fn()} />);
     expect(goneOnPaper(screen.getByText('Printer is offline'))).toBe(false);
     expect(goneOnPaper(screen.getByTestId('ticket-select-tk-1'))).toBe(true);
   });
@@ -37,7 +37,7 @@ describe('a listbox on paper', () => {
     expect(page).toContain('data-print="whole" data-testid="tickets-page"');
     onPage(
       <div data-print="whole"><div className="min-h-0 flex-1 overflow-y-auto" data-testid="box">
-        <TicketQueueList tickets={[ticket]} selectedId={null} onSelect={vi.fn()} />
+        <TicketQueueList tickets={[ticket]} selectedId={null} loading={false} onSelect={vi.fn()} />
       </div></div>,
     );
     expect(printedStyle(screen.getByTestId('box'), 'height')).toBe('auto !important');
