@@ -86,6 +86,8 @@ export default function SuggestionRow(props: SuggestionRowProps) {
     const { can } = usePermissions();
     // PATCH, execute, elevation-request, vote and done.
     const mayRun = can('scripts', 'execute');
+    // Running a built-in action, or asking for its approval, also takes devices:execute.
+    const mayRunTarget = mayRun && (suggestion.targetType !== 'builtin_action' || can('devices', 'execute'));
     // The draft brief; keeping reviewed steps also asks for access to all organizations.
     const mayWriteScripts = can('scripts', 'write');
     const offersSaveReviewed = mayWriteScripts && canManagePartnerWide !== false
@@ -284,7 +286,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
               {t('longTail.remediation.RemediationSuggestionsPanel.reject')}
             </button>
             </>)}
-            {mayRun && canExecuteSuggestion(suggestion) && !approvalPending && (
+            {mayRunTarget && canExecuteSuggestion(suggestion) && !approvalPending && (
               <button
                 type="button"
                 disabled={busy.executingId === suggestion.id || busy.requestingApprovalId === suggestion.id}
@@ -374,7 +376,7 @@ export default function SuggestionRow(props: SuggestionRowProps) {
                 {t('longTail.remediation.RemediationSuggestionsPanel.draftScript')}
               </button>
             )}
-            {mayRun && canQueueSuggestion(suggestion) && requiresExecutionApproval(suggestion) && !suggestion.elevationRequestId && (
+            {mayRunTarget && canQueueSuggestion(suggestion) && requiresExecutionApproval(suggestion) && !suggestion.elevationRequestId && (
               <button
                 type="button"
                 disabled={busy.requestingApprovalId === suggestion.id || busy.updatingId === suggestion.id || busy.executingId === suggestion.id}

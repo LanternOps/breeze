@@ -36,6 +36,7 @@ const signIn = (grants: string[] | undefined, canManagePartnerWide = true) =>
   });
 
 let research: unknown = null;
+let listed = suggestions;
 const show = () => render(<RemediationSuggestionsPanel sourceType="alert" sourceId="a-1" orgId="org-1" />);
 const button = (name: RegExp) => screen.queryAllByRole('button', { name });
 
@@ -45,12 +46,13 @@ const RUN_BUTTONS = [/^Accept$/, /^Edit$/, /^Deny$/, /^Execute$/, /^Request appr
 describe('RemediationSuggestionsPanel offers what the routes grant', () => {
   beforeEach(() => {
     research = null;
+    listed = suggestions;
     request.mockReset();
     request.mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith('/remediation-suggestions/memory')) return json({ data: { proven: [], similar: [] } });
       if (url.startsWith('/remediation-suggestions/research')) return json({ data: research });
-      if (url.startsWith('/remediation-suggestions?')) return json({ data: suggestions });
+      if (url.startsWith('/remediation-suggestions?')) return json({ data: listed });
       if (url === '/fix-memory/instructions') return json({ data: [] });
       return json({}, 404);
     });
@@ -80,6 +82,22 @@ describe('RemediationSuggestionsPanel offers what the routes grant', () => {
     expect(screen.getByTestId('research-deeper')).toBeEnabled();
     expect(screen.queryByTestId('suggestion-draft-draft')).toBeNull();
     expect(screen.queryByTestId('suggestion-save-reviewed-steps')).toBeNull();
+  });
+
+  it('runs a built-in action, or asks for its approval, only with devices:execute as well', async () => {
+    const builtin: RemediationSuggestion = { ...base, title: 'Restart the service', targetType: 'builtin_action', builtinAction: 'restart_service', scriptId: null };
+    listed = [{ ...builtin, id: 'ready' }, { ...builtin, id: 'approve', riskTier: 'high' }];
+    signIn(['devices:read', 'scripts:execute']);
+    const without = show();
+    await waitFor(() => expect(button(/^Accept$/).length).toBeGreaterThan(0));
+    expect(button(/restart_service/)).toHaveLength(0);
+    expect(button(/^Request approval$/i)).toHaveLength(0);
+    without.unmount();
+
+    signIn(['devices:read', 'devices:execute', 'scripts:execute']);
+    show();
+    await waitFor(() => expect(button(/restart_service/).length).toBeGreaterThan(0));
+    expect(button(/^Request approval$/i).length).toBeGreaterThan(0);
   });
 
   it('drafting a script asks for scripts:write, and keeping reviewed steps for all organizations as well', async () => {
