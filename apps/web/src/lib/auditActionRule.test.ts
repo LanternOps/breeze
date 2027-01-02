@@ -176,6 +176,6 @@ describe('every action that the web names has a text in every language', () => {
     const asCode = (text: string) => text.toLowerCase().replace(/[ -]/g, '_');
     const same = auditActionFilterOptions().filter((option) => asCode(prefix(option)) === option.replace('.', '_'));
     // Reviewed: German uses these words too.
-    expect(same).toEqual(['agent', 'audit', 'backup', 'mcp', 'monitor', 'oauth', 'partner', 'partner_api', 'patch', 'software', 'terminal', 'ticket', 'unifi', 'wisp']);
+    expect(same).toEqual(['agent', 'audit', 'backup', 'edr', 'huntress', 'mcp', 'monitor', 'oauth', 'partner', 'partner_api', 'patch', 'pax8', 'software', 'terminal', 'ticket', 'unifi', 'webhook', 'wisp']);
   });
 });
