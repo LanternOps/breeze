@@ -95,4 +95,8 @@ describe('what a page loads before somebody opens it', () => {
   it('the row of a network device does not bring the panel of its web page', () => {
     expect(heavyChains(file('components/devices/networkDevice/NetworkAssetRowActions.tsx'))['the panel of a web page of a network device']).toBeUndefined();
   });
+
+  it('the record of an organization does not bring the text editor of its trust center', () => {
+    expect(heavyChains(file('components/organizations/record/OrganizationRecordPage.tsx'))['the text editor']).toBeUndefined();
+  });
 });
