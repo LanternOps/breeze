@@ -67,7 +67,10 @@ describe('Composer: Stop in the place of Send', () => {
     screen.getByTestId('composer-stop').focus();
     fireEvent.click(screen.getByTestId('composer-stop'));
     rerender(pane({ busy: true, canStop: true, stopping: true }));
+    // A browser takes the focus from a button that is switched off; jsdom does not.
+    screen.getByTestId('composer-stop').blur();
     rerender(pane({ busy: true, canStop: true }));
+    expect(document.activeElement).toBe(screen.getByTestId('composer-stop'));
     rerender(pane({}));
     expect(document.activeElement).toBe(screen.getByTestId('composer-input'));
   });

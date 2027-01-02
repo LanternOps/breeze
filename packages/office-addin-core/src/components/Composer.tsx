@@ -103,15 +103,16 @@ export function Composer({
   const ownRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = givenRef ?? ownRef;
   const showStop = canStop || stopping;
-  /** The person was at Stop last: when it goes, the focus would fall to the page. */
+  /** The person was at Stop last: it drops the focus to the page when it goes off, and when it goes away. */
   const atStop = useRef(false);
+  const stopRef = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (showStop || !atStop.current) return;
-    atStop.current = false;
+    if (stopping || !atStop.current) return;
+    if (!showStop) atStop.current = false;
     // Not while the person works in the document or went to something else in the pane.
     const nowhere = !document.activeElement || document.activeElement === document.body;
-    if (nowhere && document.hasFocus()) inputRef.current?.focus();
-  }, [showStop, inputRef]);
+    if (nowhere && document.hasFocus()) (showStop ? stopRef : inputRef).current?.focus();
+  }, [showStop, stopping, inputRef]);
   const hint = contextPickerHint(documentNoun);
   const chip = (formatContextChip ?? excelContextChip)(contextKind, selection ?? undefined);
   return (
@@ -170,6 +171,7 @@ export function Composer({
         {showStop ? (
           <button
             key="stop"
+            ref={stopRef}
             type="button"
             aria-label="Stop answer"
             title="Stop answer"
