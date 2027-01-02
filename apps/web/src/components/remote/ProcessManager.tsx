@@ -195,14 +195,16 @@ export default function ProcessManager({
   // Auto-refresh effect
   useEffect(() => {
     // Not while a process is ended: that reads the list itself, and the question waits for it.
-    if (!autoRefresh || killing) return;
+    // Nor while the list is read: a new read makes the running one out of date, and the
+    // answer of a device that needs longer than this would never be shown.
+    if (!autoRefresh || killing || loading) return;
 
     const interval = setInterval(() => {
       handleRefresh();
     }, 5000);
 
     return () => clearInterval(interval);
-  }, [autoRefresh, killing, handleRefresh]);
+  }, [autoRefresh, killing, loading, handleRefresh]);
 
   // Row click handler — fetches full process details on expand
   const handleRowClick = useCallback((proc: Process) => {
