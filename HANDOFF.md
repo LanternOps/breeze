@@ -17,6 +17,14 @@ Read on `origin/fix/shared-parts-joined-63` (`a99969190`). No product file is ch
 
 **In general it holds.** No page was wider than its window. The lists people select from have numbered pages and a total. The weak places are the choices inside forms, and names.
 
+## The large answers: how to run a page with them
+
+1. They are in `e2e-tests/narrow-windows/large/`: `answers.ts` (the data, paged as the routes page), `stage.ts` (puts them under a page), `walk.ts` (rows, long choices, width, errors, picture), `speed.ts` (press to picture on a CPU four times slower). Take the folder into your tree without a merge: `git checkout origin/handoff/cloud-look-a-large-company -- e2e-tests/narrow-windows/large`, and do not commit it with your repair.
+2. Build and serve: `pnpm --filter @breeze/web build`, then in `e2e-tests/` (after `npm ci`) `HOST=127.0.0.1 PORT=14399 node ../apps/web/dist/server/entry.mjs`. Build again after every change. Where Playwright's own browser is missing, set `E2E_CHROMIUM_PATH`.
+3. One page: `npx tsx narrow-windows/large/walk.ts /devices all 1280,360` (`all` = all organizations, `one` = one). Pictures: `e2e-tests/test-results/large/`. Times: `npx tsx narrow-windows/large/speed.ts '^groups$'`, with nothing else running.
+4. For a press of your own: `const s = await stage(page, { allOrgs: true }); await page.goto(path); await settled(page, s);`, then Playwright as usual. `s.unanswered` names the requests that have no answer; those got an empty list. Search for `FRONTDESK-01` to get 200 devices of the same name.
+5. `GET /devices/options` here already sends `orgId`, which the real route does not do yet. So a green picker on this stage does not show that the route was repaired; that needs a test of the route.
+
 ## The worst first
 
 ### 1. A script can be run on the wrong customer's computer, because the devices to choose from look the same (seen)
