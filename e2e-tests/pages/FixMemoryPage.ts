@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { BasePage } from './BasePage';
+import { skipProductTour } from '../helpers/skipProductTour';
 
 /** AI agents > Fix memory (Proven fixes + Reviewed steps tabs). testid-only. */
 export class FixMemoryPage extends BasePage {
@@ -8,9 +9,7 @@ export class FixMemoryPage extends BasePage {
   }
 
   private async open(hash: 'fixes' | 'steps') {
-    await this.page.addInitScript(() => {
-      try { localStorage.setItem('breeze-onboarding-complete', 'true'); } catch { /* private mode */ }
-    });
+    await skipProductTour(this.page);
     await this.page.goto(`/ai-agents/fix-memory#${hash}`);
   }
 

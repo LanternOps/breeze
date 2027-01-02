@@ -70,9 +70,11 @@ async function readAccessToken(page: Page): Promise<string> {
       await page.waitForURL((url) => !/\/login/.test(url.pathname), { timeout: 30_000 });
     }
     await expect.poll(() => token, {
-      message: () => `an authenticated /api/v1 request from the app (at ${page.url()}; seen: ${seen.join(', ') || 'none'})`,
+      message: 'an authenticated /api/v1 request from the app',
       timeout: 30_000,
-    }).toBeTruthy();
+    }).toBeTruthy().catch((err: Error) => {
+      throw new Error(`${err.message}\nat ${page.url()}; seen: ${seen.join(', ') || 'none'}`);
+    });
   } finally {
     page.off('request', onRequest);
   }

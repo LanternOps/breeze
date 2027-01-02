@@ -14,6 +14,7 @@ export class AiUsagePage extends BasePage {
   url = '/settings/ai-usage';
 
   firedRungs = () => this.page.getByTestId('ai-budget-fired-rungs');
+  effectiveMonthlyBudget = () => this.page.getByTestId('ai-effective-budget-value-monthlyBudgetCents');
   effectiveThresholds = () => this.page.getByTestId('ai-effective-budget-value-alertThresholdPercents');
 
   // The editor: /settings/organizations/<id>#ai (`OrgAiBudgetSettings.tsx`).
