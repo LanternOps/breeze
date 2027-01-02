@@ -266,7 +266,10 @@ export default function HuntressIntegration() {
   const [mappingSaving, setMappingSaving] = useState<Record<string, boolean>>(
     {},
   );
-  const [mappingError, setMappingError] = useState<string | null>(null);
+  /** By what was to be mapped; two can be saved at the same time. */
+  const [mappingErrors, setMappingErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  /** The question stands over the list and would hide what is said there. */
+  const questionOpen = useRef(false);
   const [mappingSearch, setMappingSearch] = useState("");
   const [showUnmappedOnly, setShowUnmappedOnly] = useState(false);
 
@@ -279,6 +282,13 @@ export default function HuntressIntegration() {
     },
     [],
   );
+
+  // A failed mapping stands in its row; only a person who left the panel is told by a toast.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => { shown.current = false; };
+  }, []);
 
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // Token-capability gate (two-layer context model): the partner configuration
@@ -739,7 +749,8 @@ export default function HuntressIntegration() {
   const handleMap = async (huntressOrgId: string, orgId: string | null): Promise<boolean> => {
     if (!integration) return false;
     setMappingSaving((prev) => ({ ...prev, [huntressOrgId]: true }));
-    setMappingError(null);
+    setMappingErrors((errors) => new Map([...errors].filter(([id]) => id !== huntressOrgId)));
+    let inRow = false;
     try {
       await runAction({
         request: () =>
@@ -752,6 +763,8 @@ export default function HuntressIntegration() {
             }),
           }),
         errorFallback: t("huntressIntegration.failedToMap"),
+        // Said in its row, unless nobody would see it there.
+        suppressErrorToast: () => (inRow = shown.current && !questionOpen.current),
         successMessage: orgId
           ? t("huntressIntegration.organizationMapped")
           : t("huntressIntegration.organizationUnmapped"),
@@ -759,9 +772,7 @@ export default function HuntressIntegration() {
       await Promise.all([fetchMappings(), fetchNumbers()]);
       return true;
     } catch (err) {
-      setMappingError(
-        err instanceof ActionError ? err.message : t("huntressIntegration.networkError"),
-      );
+      if (inRow && err instanceof ActionError) setMappingErrors((errors) => new Map([...errors, [huntressOrgId, err.message]]));
       handleActionError(err, t("huntressIntegration.failedToMap"));
       // No clear answer: the list says whether it was changed.
       if (mayHaveHappened(err)) await fetchHuntressOrgs();
@@ -789,6 +800,7 @@ export default function HuntressIntegration() {
     unmapText: (names) => t("mappingMove.huntressUnmap", { ...names }),
     testId: "huntress-org",
   });
+  questionOpen.current = Boolean(mappingMove.question);
   const mappingRef = useRef<HTMLDivElement>(null);
   useListFocus(mappingRef, t("huntressIntegration.organizationMapping"));
 
@@ -851,6 +863,7 @@ export default function HuntressIntegration() {
     </>
   );
   const mappingOrg = (row: HuntressOrgMapping, testId: string) => (
+    <>
     <MappingOrgField
       thing={asThing(row)}
       organizations={orgOptions}
@@ -874,7 +887,13 @@ export default function HuntressIntegration() {
         </button>
       )}
     </MappingOrgField>
+    {mappingErrors.has(row.huntressOrgId) && (
+      <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{mappingErrors.get(row.huntressOrgId)}</p>
+    )}
+    </>
   );
+  /** A search or another page can take the row away meanwhile: then it is said above the list. */
+  const errorsWithoutRow = [...mappingErrors].filter(([id]) => !mappingList.pageRows.some((row) => row.huntressOrgId === id));
   const mappingStatus = (row: HuntressOrgMapping) =>
     mappingMove.busy(row.huntressOrgId) ? (
       <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
@@ -1340,9 +1359,9 @@ export default function HuntressIntegration() {
               </span>
             )}
           </div>
-          {mappingError && (
-            <div className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}>
-              {mappingError}
+          {errorsWithoutRow.length > 0 && (
+            <div role="alert" className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`} data-testid="huntress-mapping-error">
+              {errorsWithoutRow.map(([id, message]) => <p key={id}>{message}</p>)}
             </div>
           )}
 

@@ -4,7 +4,7 @@
  * width it gets. jsdom has no layout; the widths were measured in a browser.
  */
 import "@/lib/i18n";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
@@ -24,6 +24,8 @@ vi.mock("../../lib/authScope", () => {
 });
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 
+import { showToast } from "../shared/Toast";
+import { held } from "../../testUtils/waitingButton";
 import HuntressIntegration from "./HuntressIntegration";
 import SecurityIntegration from "./SecurityIntegration";
 
@@ -56,7 +58,21 @@ describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefi
     render(<Card />);
     await screen.findByTestId(`${prefix}-card-v-1`);
   };
+  /** The change of the mapping is refused when the test says so. */
+  const refusedLater = () => {
+    const waiting = held<Response>();
+    const base = h.fetchWithAuth.getMockImplementation()!;
+    h.fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (url === map ? waiting.promise : base(url, init)));
+    return () => act(async () => waiting.answer({ ...json({ error: "Not allowed here" }), ok: false, status: 409 } as Response));
+  };
+  const mapSecond = async () => {
+    await waitFor(() => expect(card(2).getByText("Fabrikam")).toBeInTheDocument());
+    fireEvent.change(card(2).getByRole("combobox"), { target: { value: "o-2" } });
+    fireEvent.click(card(2).getByRole("button", { name: /^save/i }));
+    await waitFor(() => expect(h.fetchWithAuth).toHaveBeenCalledWith(map, expect.anything()));
+  };
   beforeEach(() => {
+    vi.mocked(showToast).mockClear();
     h.fetchWithAuth.mockReset();
     h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method) return json({ data: {} });
@@ -99,5 +115,70 @@ describe.each(VENDORS)("$vendor: a row of the mapping as a card", ({ Card, prefi
     expect(order()).toEqual(["1", "2"]);
     fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "agents:desc" } });
     expect(order()).toEqual(["2", "1"]);
+  });
+
+  it("says a refused mapping once, in its row, and keeps what was chosen", async () => {
+    const refuse = refusedLater();
+    await open();
+    await mapSecond();
+    await refuse();
+    // The same row is drawn in the table and as a card; a browser shows one of them.
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts).toHaveLength(2);
+    expect(within(screen.getByRole("table")).getByRole("alert")).toHaveTextContent("Not allowed here");
+    expect(card(2).getByRole("alert")).toHaveTextContent("Not allowed here");
+    expect(card(2).getByRole("combobox")).toHaveValue("o-2");
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it("says it above the list when another order or page has taken the row away, and no more once it is saved", async () => {
+    const all = Array.from({ length: 60 }, (_, n) => `v-${n + 1}`);
+    const base = h.fetchWithAuth.getMockImplementation()!;
+    h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      const res = await base(url, init);
+      if (url !== "/huntress/organizations" && url !== "/s1/sites") return res;
+      const body = await res.json();
+      return json({ ...body, data: all.map((id, n) => ({ ...body.data[1], huntressOrgId: id, huntressOrgName: `Vendor ${n}`, s1SiteId: id, s1SiteName: `Vendor ${n}`, agentsCount: n })) });
+    });
+    const refuse = refusedLater();
+    await open();
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "agents:asc" } });
+    await mapSecond();
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "agents:desc" } });
+    expect(screen.queryByTestId(`${prefix}-card-v-2`)).toBeNull();
+    await refuse();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Not allowed here");
+    h.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (url === map ? json({ data: {} }) : base(url, init)));
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "agents:asc" } });
+    expect(card(2).getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(card(2).getByRole("button", { name: /^save/i }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("says it as a message, and only so, over the question whether to move", async () => {
+    const refuse = refusedLater();
+    await open();
+    await waitFor(() => expect(card(1).getByText("Fabrikam")).toBeInTheDocument());
+    fireEvent.change(card(1).getByRole("combobox"), { target: { value: "o-2" } });
+    fireEvent.click(card(1).getByRole("button", { name: /^save/i }));
+    fireEvent.click(await screen.findByTestId(`${prefix}-move-confirm`));
+    await waitFor(() => expect(h.fetchWithAuth).toHaveBeenCalledWith(map, expect.anything()));
+    await refuse();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not allowed here" })));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Not allowed here")).toBeNull();
+    expect(screen.getByTestId(`${prefix}-move`)).toBeInTheDocument();
+  });
+
+  it("says it as a message to a person who has left the panel", async () => {
+    const refuse = refusedLater();
+    const { unmount } = render(<Card />);
+    await screen.findByTestId(`${prefix}-card-v-1`);
+    await mapSecond();
+    unmount();
+    await refuse();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", message: "Not allowed here" }));
   });
 });

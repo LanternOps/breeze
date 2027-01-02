@@ -198,7 +198,10 @@ export default function SecurityIntegration() {
   const [mappingSaving, setMappingSaving] = useState<Record<string, boolean>>(
     {},
   );
-  const [mappingError, setMappingError] = useState<string | null>(null);
+  /** By what was to be mapped; two can be saved at the same time. */
+  const [mappingErrors, setMappingErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  /** The question stands over the list and would hide what is said there. */
+  const questionOpen = useRef(false);
 
   // SentinelOne is configured once at the partner level and shared across
   // every organization. Whether the caller can manage that partner connection
@@ -561,7 +564,8 @@ export default function SecurityIntegration() {
     async (s1SiteId: string, orgId: string | null): Promise<boolean> => {
       if (!integrationId) return false;
       setMappingSaving((prev) => ({ ...prev, [s1SiteId]: true }));
-      setMappingError(null);
+      setMappingErrors((errors) => new Map([...errors].filter(([id]) => id !== s1SiteId)));
+      let inRow = false;
       try {
         await runAction({
           request: () =>
@@ -570,6 +574,8 @@ export default function SecurityIntegration() {
               body: JSON.stringify({ integrationId, s1SiteId, orgId }),
             }),
           errorFallback: t("securityIntegration.failedToMapTheSentinelOneSite"),
+          // Said in its row, unless nobody would see it there.
+          suppressErrorToast: () => (inRow = shown.current && !questionOpen.current),
           successMessage: orgId
             ? t("securityIntegration.siteMapped")
             : t("securityIntegration.siteUnmapped"),
@@ -579,9 +585,7 @@ export default function SecurityIntegration() {
         await fetchStatus();
         return true;
       } catch (err) {
-        setMappingError(
-          err instanceof ActionError ? err.message : t("securityIntegration.networkError"),
-        );
+        if (inRow && err instanceof ActionError) setMappingErrors((errors) => new Map([...errors, [s1SiteId, err.message]]));
         handleActionError(
           err,
           t("securityIntegration.failedToMapTheSentinelOneSite"),
@@ -614,6 +618,7 @@ export default function SecurityIntegration() {
     unmapText: (names) => t("mappingMove.sentineloneUnmap", { ...names }),
     testId: "s1-site",
   });
+  questionOpen.current = Boolean(mappingMove.question);
   const mappingRef = useRef<HTMLDivElement>(null);
   useListFocus(mappingRef, t("securityIntegration.siteMapping"));
 
@@ -683,6 +688,7 @@ export default function SecurityIntegration() {
     </>
   );
   const siteOrg = (site: SiteRow, testId: string) => (
+    <>
     <MappingOrgField
       thing={asThing(site)}
       organizations={orgOptions}
@@ -693,7 +699,13 @@ export default function SecurityIntegration() {
       onSave={(orgId) => mappingMove.ask(asThing(site), orgId)}
       testId={testId}
     />
+    {mappingErrors.has(site.s1SiteId) && (
+      <p role="alert" className="mt-1 text-xs text-destructive-ink" data-testid={`${testId}-error`}>{mappingErrors.get(site.s1SiteId)}</p>
+    )}
+    </>
   );
+  /** A search or another page can take the row away meanwhile: then it is said above the list. */
+  const errorsWithoutRow = [...mappingErrors].filter(([id]) => !siteList.pageRows.some((row) => row.s1SiteId === id));
   const siteStatus = (site: SiteRow) =>
     mappingMove.busy(site.s1SiteId) ? (
       <Loader2 className="inline h-4 w-4 animate-spin text-muted-foreground" />
@@ -1014,12 +1026,13 @@ export default function SecurityIntegration() {
             )}
           </div>
 
-          {mappingError && (
+          {errorsWithoutRow.length > 0 && (
             <div
+              role="alert"
               className={`mt-4 rounded-md border p-3 text-sm ${CHIP_TONE.danger}`}
               data-testid="s1-mapping-error"
             >
-              {mappingError}
+              {errorsWithoutRow.map(([id, message]) => <p key={id}>{message}</p>)}
             </div>
           )}
 
