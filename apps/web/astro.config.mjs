@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
 import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
@@ -11,7 +10,7 @@ import { decimalJsLightAlias } from './src/lib/decimalJsLightAlias.mjs';
 import { frameScripts } from './src/layouts/frameScripts.mjs';
 import { namedScripts } from './src/layouts/namedScripts.mjs';
 
-const root = fileURLToPath(new URL('.', import.meta.url));
+const root = `${import.meta.dirname}/`;
 
 const sentryDsn = process.env.PUBLIC_SENTRY_DSN_WEB ?? process.env.SENTRY_DSN_WEB;
 const sentryIntegration = sentryDsn
