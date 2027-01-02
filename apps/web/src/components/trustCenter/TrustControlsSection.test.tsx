@@ -234,3 +234,20 @@ describe('TrustControlsSection: a change made elsewhere is not written over', ()
     await waitFor(() => expect(sw).toBeEnabled());
   });
 });
+
+it('offers Retry when the control results could not be read, and keeps the focus with them', async () => {
+  const section = (shown: unknown, onReload: () => Promise<void>) =>
+    <TrustControlsSection orgId="o1" orgFetch={orgFetch} state={state() as never} controls={shown as never} canWrite={false} onReload={onReload} />;
+  let done: () => void = () => {};
+  const onReload = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
+  const view = render(section(null, onReload));
+  const retry = screen.getByTestId('trust-controls-retry');
+  retry.focus();
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  expect(onReload).toHaveBeenCalledTimes(1);
+  view.rerender(section(controls, onReload));
+  await act(async () => { done(); });
+  expect(screen.queryByTestId('trust-controls-unavailable')).toBeNull();
+  await waitFor(() => expect(screen.getByTestId('trust-controls-group-endpoint_protection')).toContainElement(document.activeElement as HTMLElement));
+});
