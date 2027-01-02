@@ -86,7 +86,9 @@ for (const scenario of ['healthy', 'degraded', 'rebuilding', 'stale', 'no-tools'
       seed(id, scenario);
       const hardware = new DeviceHardwarePage(authedPage);
       const read = authedPage.waitForResponse(response =>
-        response.url().includes(`/devices/${id}/hardware-health`) && response.request().method() === 'GET');
+        response.url().includes(`/devices/${id}/hardware-health`) && response.request().method() === 'GET',
+      // The first page load of a fresh stack compiles the page first: as long as a navigation may take.
+      { timeout: 30_000 });
       await hardware.goto(id);
       expect((await read).status()).toBe(200);
       await expect(hardware.section()).toBeVisible();

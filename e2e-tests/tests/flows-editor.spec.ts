@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures';
 import type { APIRequestContext, Frame, Page, Request } from '@playwright/test';
-import { sql } from '../helpers/devicesListPreview';
+import { pinTemplateOrg, sql } from '../helpers/devicesListPreview';
 import { FlowEditorPage } from '../pages/FlowEditorPage';
 
 // Requires a stack with Flows enabled (FLOWS_ENABLED). The seed carries only
@@ -82,10 +82,15 @@ async function apiJson<T>(
   return (await res.json()) as T;
 }
 
-/** Create an org script through the API so the editor's script picker has an option. */
+/**
+ * Create an org script through the API so the editor's script picker has an option. Its organization is named
+ * and is the one in view: other specs leave organizations behind, and the API then asks for which one.
+ */
 async function createScript(page: Page): Promise<{ id: string; orgId?: string | null }> {
+  const orgId = await pinTemplateOrg(page);
   const token = await readAccessToken(page);
   return apiJson<{ id: string; orgId?: string | null }>(page.request, token, 'post', '/api/v1/scripts', {
+    orgId,
     name: `e2e-flow-fixture-${Date.now()}`,
     osTypes: ['windows', 'macos', 'linux'],
     language: 'bash',
