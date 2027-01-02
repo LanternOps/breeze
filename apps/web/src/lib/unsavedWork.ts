@@ -1,5 +1,5 @@
-import { URL_CHANGE_EVENT } from './replaceUrl';
-import { claimSamePageHistory } from './samePageHistory';
+import { pushUrl, seedRouterHistoryState, URL_CHANGE_EVENT } from './replaceUrl';
+import { claimHashChange, claimSamePageHistory } from './samePageHistory';
 
 /**
  * The one question before unsaved work on the page is lost: once for each
@@ -17,6 +17,8 @@ import { claimSamePageHistory } from './samePageHistory';
  *   they were added, capture or not.
  * - `navigateTo` and the organization switch call `confirmLeave`.
  * - Closing the tab or a full load: the browser's prompt (`beforeunload`).
+ * - Another hash, which leaves the page but may close a window or show another
+ *   tab: `guardHashChange`, for the windows and the tabs that say so.
  */
 export interface UnsavedWork {
   dirty: () => boolean;
@@ -125,6 +127,82 @@ function returnTo(entry: HistoryEntry, from: HistoryEntry): void {
   }
 }
 
+/**
+ * What another hash would close: a window, or the cards of a tab. It asks with
+ * its own dialog, so its question comes after the step: the old address is put
+ * back first, and `go` takes the step again. Mounted through `useDiscardGuard`.
+ */
+export interface HashWork {
+  /** Whether the step from `current` to `next` (without `#`) loses something now. */
+  loses: (next: string, current: string) => boolean;
+  /** A request is on its way: the step is taken back without a question. */
+  busy: () => boolean;
+  ask: (go: () => void) => void;
+}
+
+/** In the order in which they came to hold something: the last one lies on top. */
+const overHash: HashWork[] = [];
+const hashOf = (url: string) => url.split('#')[1] ?? '';
+/** The hash whose change was answered, or that code of the page wrote: it passes once. */
+let passing: string | null = null;
+/** The address of a step that was taken back at its `popstate`; its `hashchange` is still to come. */
+let takenBack: string | null = null;
+
+/** True: the step was taken back, and the topmost window asks. The ones below it are not asked. */
+function takeBack(from: string, to: string, state?: unknown): boolean {
+  const next = hashOf(to);
+  const current = hashOf(from);
+  if (next === current || next === passing) return false;
+  const top = [...overHash].reverse().find((work) => work.loses(next, current));
+  if (!top) return false;
+  // A hash that was written plainly made an entry without the router's state.
+  seedRouterHistoryState();
+  // The browser stands on the entry of the new hash. The old address goes on
+  // top of it as an entry of its own: written into this one, the next Back
+  // would leave the page (#15860). What pages noted in its state comes along where it is known.
+  pushUrl(from, (state ?? undefined) as Record<string, unknown> | undefined);
+  if (!top.busy()) {
+    top.ask(() => {
+      passing = next;
+      history.back();
+    });
+  }
+  return true;
+}
+
+function onHashChange(event: HashChangeEvent): boolean {
+  // A list that wrote its own filter says so with an event of its own, which names no address.
+  if (!event.oldURL) return false;
+  if (takenBack !== null && takenBack === event.newURL) {
+    takenBack = null;
+    return true;
+  }
+  takenBack = null;
+  const handled = takeBack(event.oldURL, location.href);
+  passing = null;
+  return handled;
+}
+
+/** Code of the page changes the hash itself after it asked: the browser reports it later, and it is not asked about. */
+export function passHashChange(hash: string): void {
+  // With nothing to ask nobody hears the change, and the hash would pass at a later one.
+  if (overHash.length > 0) passing = hash.replace(/^#/, '');
+}
+
+let releaseHashClaim = () => {};
+/** Guards `work` against another hash until the returned function is called. */
+export function guardHashChange(work: HashWork): () => void {
+  // A claim: before the page adopts the new hash, and what was typed is gone.
+  if (overHash.push(work) === 1) releaseHashClaim = claimHashChange(onHashChange);
+  return () => {
+    overHash.splice(overHash.indexOf(work), 1);
+    if (overHash.length > 0) return;
+    releaseHashClaim();
+    passing = null;
+    takenBack = null;
+  };
+}
+
 /** Back or Forward. True: handled here, no other listener sees the step. */
 function onPopState(): boolean {
   const to = currentEntry();
@@ -139,6 +217,12 @@ function onPopState(): boolean {
     }
   }
   if (!page || samePage(page.href, to.href)) {
+    // Some pages show another record here already, before the `hashchange`. An entry
+    // without a state is a plain write by code, which is asked about there.
+    if (page && to.state !== null && takeBack(page.href, to.href, page.state)) {
+      takenBack = to.href;
+      return true;
+    }
     page = to;
     return false;
   }

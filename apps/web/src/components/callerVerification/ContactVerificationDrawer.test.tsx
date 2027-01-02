@@ -1,3 +1,4 @@
+import { hashAsks } from '@/lib/__tests__/windowAsks';
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -145,4 +146,14 @@ it('writes its times in the language of the person', async () => {
   expect(await screen.findByTestId('cv-history')).toHaveTextContent(/2\.9\.2026, \d/);
   expect(document.body).toHaveTextContent(/4\.9\.2026, \d/);
   expect(document.body).toHaveTextContent(/20\.9\.2099, \d/);
+});
+
+it('Back to the list of contacts asks before the typed reason is lost', async () => {
+  vi.mocked(api.contactHistory).mockResolvedValue({ ...history, fencedUntil: '2026-09-20T12:00:00Z' });
+  open();
+  fireEvent.click(await screen.findByTestId('cv-fence-open'));
+  expect(await hashAsks(`contacts/${CONTACT}/verification`, 'contacts')).toBe(false);
+  fireEvent.change(screen.getByTestId('cv-fence-reason'), { target: { value: 'Met the contact' } });
+  expect(await hashAsks(`contacts/${CONTACT}/verification`, 'contacts')).toBe(true);
+  expect(screen.getByTestId('cv-fence-reason')).toHaveValue('Met the contact');
 });

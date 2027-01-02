@@ -1,3 +1,4 @@
+import { hashAsks } from '@/lib/__tests__/windowAsks';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
@@ -617,4 +618,13 @@ describe('what was entered', () => {
       expect(window.location.hash).toBe('#sweeps');
     });
   });
+});
+
+it('Back asks before another tab closes the dialog, and not for another group of the sweeps', async () => {
+  renderDialog({ paths: ['C:\\Temp'] });
+  await click('sweep-dialog-next');
+  fireEvent.change(screen.getByTestId('sweep-dialog-scan-type'), { target: { value: 'custom' } });
+  fireEvent.change(screen.getByTestId('sweep-dialog-paths'), { target: { value: 'C:\\Data' } });
+  expect(await hashAsks('sweeps', 'scans')).toBe(true);
+  expect(await hashAsks('sweeps&group=grp-9', 'sweeps')).toBe(false);
 });

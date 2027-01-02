@@ -1,4 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 const navigate = vi.hoisted(() => vi.fn<() => Promise<void>>());
@@ -131,5 +133,142 @@ describe('useDiscardGuard and the page', () => {
     view.rerender(<Window dirty={false} />);
     view.rerender(<Window dirty />);
     expect(confirmLeave()).toBe(false);
+  });
+});
+
+describe('useDiscardGuard and another hash of the same page', () => {
+  const heard = vi.fn();
+  /** The page's own listener, added before the guard as on a real page. */
+  const onHash = () => heard(window.location.hash);
+  const asked = () => screen.queryByTestId('settings-discard-dialog');
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  const back = async () => { act(() => history.back()); await settle(); };
+  const cancel = async () => {
+    fireEvent.keyDown(asked()!, { key: 'Escape' });
+    await waitFor(() => expect(asked()).toBeNull());
+  };
+
+  beforeEach(async () => {
+    history.replaceState({ index: 0 }, '', '/devices#list');
+    history.pushState({ index: 1 }, '', '/devices#window');
+    await settle();
+    heard.mockReset();
+    window.addEventListener('hashchange', onHash);
+  });
+  afterEach(() => window.removeEventListener('hashchange', onHash));
+
+  it('Back asks in the dialog of the window; refused, the page hears nothing and the next Back asks again', async () => {
+    const onClose = vi.fn();
+    render(<Window dirty onClose={onClose} />);
+    for (let i = 0; i < 2; i += 1) {
+      await back();
+      expect(asked()).not.toBeNull();
+      expect(window.location.hash).toBe('#window');
+      await cancel();
+    }
+    expect(heard).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('confirmed, the page takes the step once and is not asked again', async () => {
+    const onClose = vi.fn();
+    render(<Window dirty onClose={onClose} />);
+    await back();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await settle();
+    expect(window.location.hash).toBe('#list');
+    expect(heard.mock.calls).toEqual([['#list']]);
+    expect(asked()).toBeNull();
+    // The page closes the window; its own way to close may write another address.
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks before a page that shows the other record at the popstate', async () => {
+    // Our own committed file, which every layout loads before anything else listens.
+    // eslint-disable-next-line no-new-func -- executes the trusted file under test
+    new Function(readFileSync(join(process.cwd(), 'public/same-page-history.js'), 'utf8'))();
+    const popped = vi.fn();
+    history.replaceState({ index: 1, ticket: 'a' }, '');
+    const { unmount } = render(<Window dirty />);
+    window.addEventListener('popstate', popped);
+    try {
+      await back();
+      expect(asked()).not.toBeNull();
+      expect(popped).not.toHaveBeenCalled();
+      // What the page noted on its entry is still there.
+      expect(history.state).toMatchObject({ ticket: 'a' });
+    } finally {
+      window.removeEventListener('popstate', popped);
+      unmount();
+      delete (window as { __breezeSamePageHistory?: unknown }).__breezeSamePageHistory;
+    }
+  });
+
+  it.each<[string, Partial<Props>]>([
+    ['nothing is typed', { dirty: false }],
+    ['the window stays open', { closesOnHash: false }],
+    ['this change leaves the window open', { closesOnHash: (next, current) => !(next === 'list' && current === 'window') }],
+    ['the page asks itself', { holdsPage: false }],
+  ])('does not ask when %s', async (_why, props) => {
+    render(<Window dirty {...props} />);
+    await back();
+    expect(asked()).toBeNull();
+    expect(heard.mock.calls).toEqual([['#list']]);
+  });
+
+  it('does not hold the step for a window that does not draw its question', async () => {
+    const Mute = () => { useDiscardGuard({ dirty: true, onClose: () => {} }); return null; };
+    render(<Mute />);
+    await back();
+    expect(heard.mock.calls).toEqual([['#list']]);
+  });
+
+  it('stays without a question while a request is on its way', async () => {
+    render(<Window dirty busy />);
+    await back();
+    expect(asked()).toBeNull();
+    expect(window.location.hash).toBe('#window');
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it('only the upper one of two windows asks, and its answer counts for both', async () => {
+    const question = { title: 'Upper?', message: '', confirmLabel: 'Discard' };
+    const view = render(<><Window dirty /><Window dirty={false} question={question} /></>);
+    view.rerender(<><Window dirty /><Window dirty question={question} /></>);
+    await back();
+    expect(screen.getAllByTestId('settings-discard-dialog')).toHaveLength(1);
+    expect(screen.getByRole('dialog', { name: 'Upper?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await settle();
+    expect(heard.mock.calls).toEqual([['#list']]);
+    expect(asked()).toBeNull();
+  });
+
+  it('a window that saved and then writes the address is not asked', async () => {
+    render(<Window dirty onSaved={() => { window.location.hash = 'list'; }} />);
+    fireEvent.click(screen.getByText('save'));
+    await settle();
+    expect(asked()).toBeNull();
+    expect(heard.mock.calls).toEqual([['#list']]);
+  });
+
+  it('a list that says it wrote its own filter is not asked', () => {
+    render(<Window dirty />);
+    history.replaceState(history.state, '', '/devices#window&page=2');
+    act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(asked()).toBeNull();
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('closing after a refused Back closes the window and leaves the address', async () => {
+    const onClose = vi.fn();
+    render(<Window dirty onClose={onClose} />);
+    await back();
+    await cancel();
+    fireEvent.click(screen.getByText('close'));
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#window');
   });
 });

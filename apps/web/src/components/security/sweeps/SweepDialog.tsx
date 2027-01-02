@@ -51,6 +51,7 @@ export interface SweepDialogPrefill {
   rescope?: boolean;
 }
 
+const onSweepsTab = (hash: string) => /^sweeps(?:&|$)/.test(hash);
 const sweepsHash = (groupId: string) => `#sweeps&group=${encodeURIComponent(groupId)}`;
 
 /** Where the Sweeps tab shows one group. */
@@ -206,7 +207,13 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
   const dirty = pathsText !== (prefill.paths ?? []).join("\n")
     || ttl !== String(SECURITY_SWEEP_TTL_HOURS_DEFAULT)
     || [orgIds, siteIds, groupTarget.groupIds, deviceTarget.deviceIds].some((picked) => (picked?.length ?? 0) > 0);
-  const { requestClose, discardDialog, release } = useDiscardGuard({ dirty, busy, onClose });
+  const { requestClose, discardDialog, release } = useDiscardGuard({
+    dirty,
+    busy,
+    onClose,
+    // On the Sweeps tab another group or page leaves it open.
+    closesOnHash: (next, current) => !(onSweepsTab(next) && onSweepsTab(current)),
+  });
   // The link to the sweep that runs already: on the scans page it changes only the hash, once that was answered.
   const toRunning = useDiscardGuard({
     dirty,

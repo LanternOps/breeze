@@ -1,4 +1,4 @@
-import { expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
+import { hashAsks, expectAsks, expectClosesFreely, expectStays, pageAsks } from '@/lib/__tests__/windowAsks';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
@@ -324,5 +324,22 @@ describe('ManualAssetModal asks before it closes', () => {
     await link();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+});
+
+describe('ManualAssetModal and the address', () => {
+  const type = () => fireEvent.change(screen.getByTestId('manual-asset-notes'), { target: { value: 'In the cellar' } });
+
+  it('Back out of a new asset asks', async () => {
+    renderModal();
+    type();
+    expect(await hashAsks('add-manual-asset', 'page=2')).toBe(true);
+    expect(await hashAsks('add-manual-asset&page=2', 'add-manual-asset')).toBe(false);
+  });
+
+  it('an asset opened from the list has no address and stays open', async () => {
+    renderModal({ existing: EXISTING });
+    type();
+    expect(await hashAsks('page=2', 'page=1')).toBe(false);
   });
 });

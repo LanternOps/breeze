@@ -1,4 +1,5 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { hashAsks } from '@/lib/__tests__/windowAsks';
+import { fireEvent, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -333,4 +334,17 @@ describe('what was typed', () => {
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it('Back asks only where it makes a new window, for another site: elsewhere the text is shown again', async () => {
+  setOrgStore();
+  render(<AddNetworkAssetModal isOpen onClose={vi.fn()} />);
+  await waitForDialogFocus();
+  fireEvent.change(screen.getByTestId('asset-notes'), { target: { value: 'Closet A' } });
+  // The Devices page.
+  expect(await hashAsks('add-network-asset', 'page=2')).toBe(false);
+  expect(await hashAsks('add-network-asset', `add-device&site=${SITE_A.id}`)).toBe(false);
+  // The Network page.
+  expect(await hashAsks('add-network-asset', 'assets')).toBe(false);
+  expect(await hashAsks('add-network-asset&site=a', 'assets&site=b')).toBe(true);
 });

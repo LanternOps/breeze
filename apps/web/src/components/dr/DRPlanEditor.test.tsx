@@ -1,3 +1,4 @@
+import { hashAsks } from '@/lib/__tests__/windowAsks';
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -898,6 +899,13 @@ describe('what was entered', () => {
     expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByTestId('settings-discard-confirm'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays open when Back shows another tab behind it, without a question', async () => {
+    const { user } = await open('plan-1');
+    await user.type(screen.getByLabelText('Plan name'), ' 2');
+    expect(await hashAsks('plans', 'overview')).toBe(false);
+    expect(screen.getByLabelText('Plan name')).toHaveValue('Plan A 2');
   });
 
   it('a change of a group asks too, and the same text typed again does not', async () => {

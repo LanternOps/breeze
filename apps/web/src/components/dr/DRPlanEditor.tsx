@@ -783,6 +783,8 @@ export default function DRPlanEditor({
       && enteredValues({ name, description, rpo: rpoTargetMinutes, rto: rtoTargetMinutes, status, groups }) !== opened,
     busy: saving,
     onClose,
+    // It lies over the tabs and stays when one of them changes.
+    closesOnHash: false,
   });
 
   return (

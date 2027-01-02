@@ -11,6 +11,7 @@ import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleIcon, type DeviceRole } 
 import type { Device } from './deviceTypes';
 import { ManualAssetCreated, type DuplicateSerial } from './ManualAssetCreated';
 import { ManualAssetLinkPicker } from './ManualAssetLinkPicker';
+import { dialogInHash } from './devicesDialogHash';
 import { manualAssetTags } from './manualAssetTags';
 import { useFocusBackToRow } from './useFocusBackToRow';
 
@@ -389,6 +390,8 @@ export default function ManualAssetModal({
     dirty: isOpen && !readOnly && !created && differs(form, seed),
     busy,
     onClose,
+    // An asset of the list is opened without an address; a new one has its own.
+    closesOnHash: (next) => given === null && dialogInHash(next) !== 'add-manual-asset',
   });
   // A link closes the window, and asks first when the fields below hold changes that it did not save.
   const [linked, setLinked] = useState(false);
