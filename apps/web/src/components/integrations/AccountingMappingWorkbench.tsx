@@ -222,6 +222,15 @@ export default function AccountingMappingWorkbench({
   }
 
   const selectRemote = (id: string, remoteId: string) => setRemoteSelection((prev) => ({ ...prev, [id]: remoteId }));
+  // What the proposal says anyway is no choice. Taken out while its row is here:
+  // behind the other tab there is nothing to compare it with.
+  useEffect(() => {
+    const proposed = new Map(proposals?.map((row) => [row.breezeEntityId, row.proposedRemoteId ?? ""]));
+    setRemoteSelection((prev) => {
+      const kept = Object.entries(prev).filter(([id, chosen]) => proposed.get(id) !== chosen);
+      return kept.length === Object.keys(prev).length ? prev : Object.fromEntries(kept);
+    });
+  }, [proposals, remoteSelection]);
   const remote = useRemoteCandidates({ provider, onExactMatch: selectRemote, onUnauthorized });
 
   async function load() {
