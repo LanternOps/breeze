@@ -439,7 +439,8 @@ describe('LlmProviderCatalog', () => {
     it('a refused request is one alert, and the focus stays on the button for the next try', async () => {
       const { user, run, form } = await openForm(() => jsonRes({ error: 'Refused' }, 422));
       await user.keyboard('{Enter}');
-      expect(await form.findByText('Refused')).toHaveAttribute('role', 'alert');
+      await form.findByText('Refused');
+      expect(form.getAllByRole('alert').filter((one) => one.textContent?.includes('Refused'))).toHaveLength(1);
       expect(run).toHaveFocus();
       await user.keyboard('{Enter}');
       await waitFor(() => expect(verifyCalls()).toHaveLength(2));
