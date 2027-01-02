@@ -184,6 +184,26 @@ describe('a switch gets the new session before it closes the old one (#14990)', 
     expect(s.track).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: '', accessToken: 'tun-2-token' }));
   });
 
+  it('VNC has the keyboard when it is connected, unless somebody is in the bar', async () => {
+    await desktop('macos');
+    const sessions = stubVnc();
+    serve({ 'downgrade-to-vnc': GRANT_VNC });
+    await pick('VNC');
+    await settle();
+    const canvas = document.createElement('canvas');
+    canvas.tabIndex = -1; // as noVNC makes it
+    sessions[0].deps.container.append(canvas);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    expect(document.activeElement).toBe(canvas);
+
+    const more = screen.getByTitle('More options');
+    more.focus();
+    await act(async () => { sessions[0].deps.onStatus('connecting'); });
+    await act(async () => { sessions[0].deps.onStatus('connected'); });
+    expect(document.activeElement).toBe(more);
+  });
+
   it.each([
     ['Session closed', UPGRADE_CLOSED],
     ['Failed to create desktop session', UPGRADE_FAILED],

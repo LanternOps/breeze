@@ -2786,6 +2786,18 @@
       "uninstallCommand": "Deinstallationsbefehl",
       "managedByBreezeHint": "Wird von Breeze verwaltet. Dieses Paket kann hier weder bearbeitet noch gelöscht werden, und es können keine neuen Versionen hinzugefügt werden."
     },
+    "addToPolicy": {
+      "action": "Zu vorhandener Richtlinie hinzufügen",
+      "title": "Zu einer Softwarerichtlinie hinzufügen",
+      "meaning": "Wählen Sie eine Richtlinie. Sie wird mit den ausgewählten Titeln geöffnet, und nichts ändert sich, bis Sie sie speichern.",
+      "search": "Richtlinien suchen",
+      "none": "Keine Softwarerichtlinie kann diese Titel aufnehmen. Erstellen Sie stattdessen eine neue.",
+      "noMatch": "Keine Richtlinie entspricht der Suche.",
+      "open": "Richtlinie öffnen",
+      "readFailed": "Die Softwarerichtlinien konnten nicht geladen werden",
+      "added": "Zu den Regeln unten hinzugefügte Titel: {{formatted}}. Prüfen Sie sie und speichern Sie dann die Richtlinie.",
+      "already": "Bereits in dieser Richtlinie, nicht erneut hinzugefügt: {{names}}"
+    },
     "softwareInventory": {
       "allowed": "Erlaubt",
       "allowedRequired": "Erlaubt, erforderlich",

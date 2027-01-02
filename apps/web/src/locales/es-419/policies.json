@@ -2786,6 +2786,18 @@
       "uninstallCommand": "Comando de desinstalación",
       "managedByBreezeHint": "Administrado por Breeze. Este paquete no se puede editar ni eliminar, ni se le pueden agregar versiones nuevas desde aquí."
     },
+    "addToPolicy": {
+      "action": "Agregar a una política existente",
+      "title": "Agregar a una política de software",
+      "meaning": "Elige una política. Se abre con los títulos seleccionados agregados, y nada cambia hasta que la guardes.",
+      "search": "Buscar políticas",
+      "none": "Ninguna política de software puede recibir estos títulos. Crea una nueva.",
+      "noMatch": "Ninguna política coincide con la búsqueda.",
+      "open": "Abrir política",
+      "readFailed": "No se pudieron cargar las políticas de software",
+      "added": "Títulos agregados a las reglas de abajo: {{formatted}}. Revísalos y luego guarda la política.",
+      "already": "Ya están en esta política y no se agregaron de nuevo: {{names}}"
+    },
     "softwareInventory": {
       "allowed": "Permitido",
       "allowedRequired": "Permitido, obligatorio",

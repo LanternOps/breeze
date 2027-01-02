@@ -427,6 +427,8 @@ export const MAILBOX_TRANSIENT_FAILURE_THRESHOLD = 5;
 
 /**
  * Ticket mailbox. `disabled` is the deliberate disconnect (the row is kept).
+ * `rebaseline_required` pauses the sweep until an operator re-baselines the
+ * folder, so it is a standing problem, not unknown (#10952).
  * `stale` (#9127): a connected mailbox whose poll cursor has not moved within
  * the threshold, which includes one the sweep never lists at all.
  */
@@ -434,6 +436,8 @@ export function ticketMailboxHealth(row: { status: string; consecutiveTransientF
   switch (row.status) {
     case 'reauth_required':
       return permanent('reauth_required');
+    case 'rebaseline_required':
+      return permanent('rebaseline_required');
     case 'error':
       return transient('mailbox_error');
     case 'disabled':

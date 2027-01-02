@@ -2087,11 +2087,24 @@
   },
   "imapMailbox": {
     "title": "Caixas de correio IMAP",
-    "description": "Verifique e salve uma caixa de suporte hospedada no seu próprio servidor. Esta versão não importa e-mails.",
+    "description": "Verifique e salve uma caixa de suporte hospedada no seu próprio servidor. Os e-mails recebidos após o salvamento viram tickets.",
     "changeNeedsPartnerWide": "Adicionar, alterar ou desativar uma caixa de correio exige acesso total às organizações do parceiro.",
+    "status": {
+      "pending_consent": "Pendente",
+      "connected": "Conectada",
+      "error": "Requer atenção",
+      "reauth_required": "Nova autenticação necessária",
+      "disabled": "Desativada"
+    },
     "unavailable": "O operador do servidor desativou a configuração de IMAP.",
     "loadFailed": "Não foi possível carregar as caixas de correio IMAP.",
     "verified": "Conexão verificada",
+    "paused": "Coleta pausada",
+    "pausedNotice": "A pasta foi reindexada no servidor de e-mail, então a posição de leitura salva não é mais válida.",
+    "rebaseline": "Ressincronizar",
+    "rebaselineDescription": "A coleta continua abaixo dos e-mails atuais da pasta: e-mails que já estão na pasta não serão importados (inclusive os que chegaram durante a pausa) e apenas os que chegarem a partir de agora viram tickets.",
+    "rebaselined": "Caixa IMAP ressincronizada.",
+    "rebaselineFailed": "Não foi possível ressincronizar a caixa IMAP.",
     "add": "Adicionar caixa de correio IMAP",
     "edit": "Editar conexão",
     "address": "Endereço da caixa de correio",
@@ -4074,6 +4087,38 @@
         "empty": "Nenhum rascunho de IA ou aprovação de ticket neste período.",
         "truncated": "Mostrando as 100 linhas mais ativas.",
         "unknownOrganization": "Organização desconhecida"
+      },
+      "spend": {
+        "title": "Em que o valor foi gasto",
+        "scope": "Somente execuções de agentes. As conversas com o Breeze AI e as ferramentas de script não estão neste valor.",
+        "usageLink": "Ver todo o uso de IA",
+        "error": "Não foi possível carregar o detalhamento do gasto",
+        "empty": "Nenhum agente foi executado neste período.",
+        "columns": {
+          "work": "Tipo de trabalho",
+          "runs": "Execuções",
+          "cost": "Custo",
+          "share": "Parte do gasto"
+        },
+        "work": {
+          "assessment": "Avaliações do Wisp",
+          "alertInvestigation": "Investigações de alertas",
+          "full": "Outras investigações",
+          "verdict": "Vereditos de alertas",
+          "patch": "Planejamento de patches",
+          "analysis": "Análise de dados",
+          "fixResearch": "Pesquisa de correções",
+          "deviceTroubleshooting": "Diagnóstico de dispositivos"
+        },
+        "wispHeading": "O que as avaliações do Wisp produziram",
+        "concernsRaised": "Pendências apontadas",
+        "nudgesSent": "Lembretes enviados",
+        "noResult": "Avaliações que não registraram nada",
+        "noResultValue": "{{none}} de {{runs}} ({{share}}), {{cost}}",
+        "unchangedSkips": "Ignoradas sem custo porque nada havia mudado",
+        "wispControl": "Você pode pausar o Wisp ou reduzir o orçamento diário na página dele.",
+        "wispLink": "Abrir o Wisp",
+        "pdfRow": "Gasto com LLM: {{work}} (execuções: {{runs}})"
       }
     },
     "wispTrust": {
@@ -5687,7 +5732,8 @@
       "kindCard": {
         "runsWhenPrefix": "Executa quando:",
         "recommendedPrefix": "Recomendado:",
-        "taken": "Já em uso para este proprietário"
+        "taken": "Já em uso para este proprietário",
+        "replaced": "{{previous}} não está disponível para este proprietário. O tipo agora é {{current}}."
       }
     },
     "scripts": {

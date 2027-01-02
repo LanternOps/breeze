@@ -2486,6 +2486,13 @@
       "high": "alta",
       "critical": "critica"
     },
+    "failedOnly": "Mostra solo i non superati",
+    "status": {
+      "fail": "Non superato",
+      "error": "Non valutato",
+      "notApplicable": "Non applicabile",
+      "pass": "Superato"
+    },
     "noFailedFindings": "Nessun rilevamento fallito.",
     "scanFailed": "Scansione non riuscita",
     "nothingEvaluated": "La scansione non ha valutato alcun controllo.",

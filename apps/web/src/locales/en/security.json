@@ -2486,6 +2486,13 @@
       "high": "high",
       "critical": "critical"
     },
+    "failedOnly": "Show failed only",
+    "status": {
+      "fail": "Failed",
+      "error": "Not evaluated",
+      "notApplicable": "Not applicable",
+      "pass": "Passed"
+    },
     "noFailedFindings": "No failed findings.",
     "scanFailed": "Scan failed",
     "nothingEvaluated": "The scan evaluated no check.",

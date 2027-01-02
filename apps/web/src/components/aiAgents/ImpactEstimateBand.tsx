@@ -8,6 +8,7 @@
  * `ImpactMeasuredBand` is for, and the two are visually separated for exactly
  * that reason.
  */
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { BellOff, Clock, Coins, ListChecks, Send, Ticket, TrendingUp, Wrench } from 'lucide-react';
@@ -121,6 +122,8 @@ export interface ImpactEstimateBandProps {
   /** Gates ONLY the chart panel, never the tile groups. */
   hasChartOutcome: boolean;
   weights: ImpactWeights;
+  /** What the spend figure went on (#16113): right under the figures it explains. */
+  spend: ReactNode;
 }
 
 export default function ImpactEstimateBand({
@@ -130,6 +133,7 @@ export default function ImpactEstimateBand({
   hasAnyOutcome,
   hasChartOutcome,
   weights,
+  spend,
 }: ImpactEstimateBandProps) {
   const { t } = useTranslation('settings');
   // The list leaves out what a person limited to certain sites may not see; the figure does not.
@@ -252,6 +256,8 @@ export default function ImpactEstimateBand({
       </div>
     </div>
   )}
+
+  {hasAnyOutcome && spend}
 
   {/* Freshness now lives in the header, beside the window switcher —
       see ai-impact-freshness-wrap. Positive feedback is a separate

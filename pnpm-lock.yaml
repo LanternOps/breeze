@@ -257,6 +257,9 @@ importers:
       jspdf-autotable:
         specifier: ^5.0.8
         version: 5.0.8(jspdf@4.2.1)
+      mailparser:
+        specifier: ^3.15.12
+        version: 3.15.16
       nanoid:
         specifier: ^6.0.2
         version: 6.0.2

@@ -19,6 +19,7 @@ vi.mock('recharts', () => Object.fromEntries(
 vi.mock('./ImpactMeasuredBand', () => ({ default: () => null }));
 vi.mock('./ImpactHelpdeskBand', () => ({ default: () => null }));
 vi.mock('./WispTrustSection', () => ({ default: () => null }));
+vi.mock('./ImpactSpendSection', () => ({ default: () => null, useImpactSpend: () => ({ data: null }), impactSpendPdfRows: () => [] }));
 
 import ImpactPage from './ImpactPage';
 import { fetchWithAuth } from '../../stores/auth';

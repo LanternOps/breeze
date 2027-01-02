@@ -2786,6 +2786,18 @@
       "uninstallCommand": "Uninstall command",
       "managedByBreezeHint": "Managed by Breeze. This package cannot be edited, deleted or given new versions here."
     },
+    "addToPolicy": {
+      "action": "Add to existing policy",
+      "title": "Add to a software policy",
+      "meaning": "Choose a policy. It opens with the selected titles added, and nothing changes until you save it.",
+      "search": "Search policies",
+      "none": "No software policy can take these titles. Create a new one instead.",
+      "noMatch": "No policy matches the search.",
+      "open": "Open policy",
+      "readFailed": "The software policies could not be loaded",
+      "added": "Titles added to the rules below: {{formatted}}. Check them, then save the policy.",
+      "already": "Already in this policy, not added again: {{names}}"
+    },
     "softwareInventory": {
       "allowed": "Allowed",
       "allowedRequired": "Allowed, required",

@@ -313,6 +313,7 @@
       "error": "Erro",
       "mailbox_error": "Erro na caixa de correio",
       "poll_failing": "Falha na consulta periódica",
+      "rebaseline_required": "Ressincronização necessária",
       "needs_consent": "Consentimento necessário",
       "degraded": "Degradada",
       "suspended": "Suspensa",

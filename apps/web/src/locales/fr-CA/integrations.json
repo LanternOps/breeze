@@ -313,6 +313,7 @@
       "error": "Erreur",
       "mailbox_error": "Erreur de boîte aux lettres",
       "poll_failing": "Échec de l'interrogation",
+      "rebaseline_required": "Réinitialisation de la position requise",
       "needs_consent": "Consentement requis",
       "degraded": "Dégradée",
       "suspended": "Suspendue",

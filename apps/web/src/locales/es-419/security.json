@@ -2486,6 +2486,13 @@
       "high": "alto",
       "critical": "crítico"
     },
+    "failedOnly": "Mostrar solo las fallidas",
+    "status": {
+      "fail": "Fallida",
+      "error": "No evaluada",
+      "notApplicable": "No aplica",
+      "pass": "Aprobada"
+    },
     "noFailedFindings": "No hay resultados fallidos.",
     "scanFailed": "El análisis falló",
     "nothingEvaluated": "El análisis no evaluó ninguna comprobación.",
