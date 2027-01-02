@@ -232,6 +232,54 @@ describe('the window "Stop timer" while the person types', () => {
     expect(screen.queryByText(GONE)).toBeNull();
   });
 
+  it('stays with typed text when the person presses beside it or on the button; Escape still closes it', async () => {
+    const user = await type();
+    await user.click(screen.getByRole('heading', { name: 'Devices' }));
+    expect(text()).toHaveValue('fixed');
+    await user.click(screen.getByTestId('timer-widget-stop'));
+    expect(text()).toHaveValue('fixed');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('timer-stop-popover')).toBeNull();
+  });
+
+  it('stays with a changed "Billable" too, and closes once that is changed back', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<main><h1>Devices</h1><TimerWidget /></main>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('timer-widget-stop'));
+    await user.click(screen.getByTestId('timer-stop-billable'));
+    await user.click(screen.getByRole('heading', { name: 'Devices' }));
+    expect(screen.getByTestId('timer-stop-billable')).toBeChecked();
+    await user.click(screen.getByTestId('timer-stop-billable'));
+    await user.click(screen.getByRole('heading', { name: 'Devices' }));
+    expect(screen.queryByTestId('timer-stop-popover')).toBeNull();
+  });
+
+  it('untouched, a second press on the button closes it and does not open it again', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ ...makeRunning(), description: 'saved before' }));
+    render(<TimerWidget />);
+    const user = userEvent.setup();
+    const button = await screen.findByTestId('timer-widget-stop');
+    await user.click(button);
+    expect(text()).toHaveValue('saved before');
+    await user.click(button);
+    expect(screen.queryByTestId('timer-stop-popover')).toBeNull();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('untouched, a press beside it closes it also when its timer is gone', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(makeRunning()));
+    render(<main><h1>Devices</h1><TimerWidget /></main>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('timer-widget-stop'));
+    fetchWithAuth.mockResolvedValue(jsonRes(null));
+    await readAgain();
+    expect(screen.getByRole('status')).toHaveTextContent(GONE);
+    await user.click(screen.getByRole('heading', { name: 'Devices' }));
+    expect(screen.queryByTestId('timer-widget')).toBeNull();
+  });
+
   it('stays when the timer was stopped somewhere else, says so, and saves nothing', async () => {
     const user = await type();
     const said = screen.getByRole('status');

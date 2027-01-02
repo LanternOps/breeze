@@ -823,6 +823,7 @@
     "aiDraft": {
       "kindReply": "Yapay zeka tarafından hazırlanan yanıt",
       "kindResolutionNote": "Yapay zeka tarafından hazırlanan çözüm notu",
+      "waiting": "Yapay zeka taslağı bekliyor",
       "sendAsMe": "Benim adıma gönder",
       "sending": "Gönderiliyor…",
       "discard": "Vazgeç",

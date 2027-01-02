@@ -823,6 +823,7 @@
     "aiDraft": {
       "kindReply": "AI-drafted reply",
       "kindResolutionNote": "AI-drafted resolution note",
+      "waiting": "AI draft waiting",
       "sendAsMe": "Send as me",
       "sending": "Sending…",
       "discard": "Discard",

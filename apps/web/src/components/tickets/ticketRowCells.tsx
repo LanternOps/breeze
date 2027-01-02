@@ -95,7 +95,8 @@ export function TicketMarks({ ticket }: { ticket: TicketSummary }) {
 }
 
 /** Owner: initials plus name, or a dashed empty avatar for "Unassigned". The
- *  name folds to screen-reader text in a narrow list, unless `alwaysNamed`. */
+ *  name folds to screen-reader text in a list under 36rem, where owner, SLA and age
+ *  share one line under the subject, unless `alwaysNamed`. */
 export function TicketOwner({ ticket, alwaysNamed = false }: { ticket: TicketSummary; alwaysNamed?: boolean }) {
   const { t } = useTranslation('tickets');
   const name = ticket.assignedTo ? (ticket.assigneeName ?? t('ticketWorkbench.mspStaff')) : null;
