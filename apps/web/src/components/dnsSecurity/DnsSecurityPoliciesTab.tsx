@@ -12,6 +12,7 @@ import { useCloseWhenSiteLimited, useSiteLimit } from '@/lib/siteLimit';
 import { useHashParams } from '@/lib/useHashParams';
 import { writeHashKeys } from '@/lib/hashParams';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { QuestionOrganization } from '../shared/QuestionOrganization';
 import HashLink from '../shared/HashLink';
 import { ReadRegion, useRead } from '../shared/states';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
@@ -330,6 +331,7 @@ export default function DnsSecurityPoliciesTab() {
             {t(/* i18n-dynamic */ `dnsSecurityDnsSecurityPoliciesTab.removeQuestion.${removing.policy.type}`, {
               domain: removing.domain, policy: removing.policy.name, integration: removing.policy.integrationName,
             })}
+            <QuestionOrganization orgId={removing.policy.orgId} />
           </span>
         )}
         confirmLabel={t('dnsSecurityDnsSecurityPoliciesTab.removeQuestion.title')}

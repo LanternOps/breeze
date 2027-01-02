@@ -16,6 +16,7 @@ import { useHashParams } from '@/lib/useHashParams';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useListFocus } from '../shared/list/useListFocus';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { QuestionOrganization } from '../shared/QuestionOrganization';
 import { RowOrganization, useShowRowOrganization } from '../security/RowOrganization';
 import { DNS_TABS, providerLabel } from './dnsView';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -512,7 +513,12 @@ export default function DnsSecurityIntegrationsTab() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => { if (deleteTarget) void handleDelete(deleteTarget); }}
         title={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
-        message={t('dnsSecurityDnsSecurityIntegrationsTab.messages.deleteConfirm', { name: deleteTarget?.name ?? '' })}
+        message={deleteTarget && (
+          <>
+            {t('dnsSecurityDnsSecurityIntegrationsTab.messages.deleteConfirm', { name: deleteTarget.name })}
+            <QuestionOrganization orgId={deleteTarget.orgId} />
+          </>
+        )}
         confirmLabel={t('dnsSecurityDnsSecurityIntegrationsTab.actions.deleteIntegration')}
         confirmTestId="dns-integration-delete-confirm"
       />
