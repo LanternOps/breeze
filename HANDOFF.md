@@ -1,2 +1,2 @@
 ## State
-Working: points 1, 2 and 3 are done and pushed; point 4 runs now. Nothing holds me up.
+Working: points 1 to 8 are done and pushed; the whole joined work is being read once now. Nothing holds me up.
