@@ -3543,6 +3543,8 @@
       "toolbarLabel": "Actions groupées",
       "more": "Plus d’actions groupées",
       "overCap": "{{action}} accepte au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
+      "overCapAll": "Les actions désactivées acceptent au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
+      "overCapRest": "Les actions désactivées sans motif indiqué acceptent au plus {{max}} ; {{eligible}} sont admissibles. Affinez le filtre.",
       "belowMin": "{{action}} nécessite au moins {{min}} lignes admissibles.",
       "noneEligible": "{{action}} ne s’applique à aucune des lignes sélectionnées.",
       "skipped": "{{skipped}} des {{selected}} lignes sélectionnées seront ignorées.",

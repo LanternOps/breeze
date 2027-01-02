@@ -31,6 +31,8 @@ export interface ActionMenuItem {
   /** Shown and announced (`aria-disabled`), still reachable by the arrow keys,
    *  but a click, Enter or Space does nothing — `description` can say why. */
   disabled?: boolean;
+  /** The menu's `note` holds for this item: it is the item's accessible description. */
+  describedByNote?: boolean;
   /** Extra `data-*` attributes on the item, e.g. the device registry's
    *  `data-device-action` id that menu parity tests read. */
   dataAttributes?: Record<`data-${string}`, string>;
@@ -40,6 +42,8 @@ export interface ActionMenuProps {
   /** Accessible name of the trigger, e.g. "More actions". */
   label: string;
   items: ActionMenuItem[];
+  /** One line above the items, in view while they scroll; items it holds for set `describedByNote`. */
+  note?: string;
   testId?: string;
   /** Classes on the trigger button. Defaults to the secondary-button look. */
   triggerClassName?: string;
@@ -85,9 +89,10 @@ const MENU_GAP_PX = 4;
 /** Closes the menu that is open. A press without a mouse button (a screen reader, a script) reaches no other menu. */
 let closeOpenMenu: (() => void) | null = null;
 
-export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger, defaultOpen = false, onOpenChange, noTitle = false }: ActionMenuProps) {
+export function ActionMenu({ label, items, note, testId, triggerClassName, triggerTabIndex, trigger, defaultOpen = false, onOpenChange, noTitle = false }: ActionMenuProps) {
   const [open, setOpen] = useState(defaultOpen);
   const menuId = useId();
+  const noteId = `${menuId}-note`;
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -266,8 +271,13 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           onPointerCancelCapture={forgetPress}
           onTouchStartCapture={() => { pressedBy.current = 'touch'; }}
           style={menuStyle}
-          className="z-50 w-max min-w-44 max-w-[min(28rem,calc(100vw-1rem))] overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
+          className={`z-50 w-max min-w-44 max-w-[min(28rem,calc(100vw-1rem))] overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md ${note ? 'scroll-pt-20' : ''}`}
         >
+          {note && (
+            <p id={noteId} role="none" className="sticky top-0 z-10 -mt-1 mb-1 max-w-80 border-b bg-popover px-3 py-2 text-xs text-muted-foreground">
+              {note}
+            </p>
+          )}
           {items.map((item) => {
             const name = (
               <>
@@ -283,7 +293,10 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
                 <span id={hintId} className="block max-w-80 text-xs text-muted-foreground">{item.hint}</span>
               </>
             ) : name;
-            const described = item.hint ? { 'aria-labelledby': nameId, 'aria-describedby': hintId } : undefined;
+            const byNote = item.describedByNote && note ? noteId : undefined;
+            const described = item.hint
+              ? { 'aria-labelledby': nameId, 'aria-describedby': byNote ? `${byNote} ${hintId}` : hintId }
+              : byNote ? { 'aria-describedby': byNote } : undefined;
             // An on/off option keeps its label in line with the others and draws the check mark in a gutter.
             const body =
               item.checked === undefined ? (

@@ -364,6 +364,53 @@ describe('BulkBar', () => {
   });
 });
 
+describe('BulkBar: a reason the lines of the overflow menu share', () => {
+  const OVER = 'Actions that are off take up to 500; 5,000 are eligible. Narrow the filter.';
+  const capped = (id: string, maxTargets = 500) => action({ id, maxTargets });
+  async function openMenu(actions: ObjectAction<Fruit, unknown>[], eligible: (id: string) => number = () => 5000) {
+    renderBar({
+      actions,
+      inlineCount: 0,
+      gateFor: (one) => gateBulkAction(one, { mode: 'matching', selected: 5000, count: { eligible: eligible(one.id), overCap: false, blockReason: null } }),
+    });
+    await userEvent.setup().click(screen.getByTestId('fruit-bulk-more'));
+  }
+
+  it('the limit is said once at the top, and every line it holds for is described by it', async () => {
+    await openMenu([capped('Peel'), capped('Wash'), action({ id: 'Export' })]);
+    expect(screen.getAllByText(/take.* up to 500/)).toHaveLength(1);
+    const menu = screen.getByRole('menu');
+    expect(menu.firstElementChild).toHaveTextContent(OVER);
+    for (const name of ['Peel', 'Wash']) {
+      const line = screen.getByRole('menuitem', { name });
+      expect(line).toHaveAttribute('aria-disabled', 'true');
+      expect(line).toHaveAccessibleDescription(OVER);
+    }
+    expect(screen.getByRole('menuitem', { name: 'Export' })).not.toHaveAccessibleDescription();
+  });
+
+  it('a line with a reason of its own keeps it, and the note says that it speaks of the others', async () => {
+    await openMenu([capped('Peel'), capped('Wash'), capped('Wake', 200), action({ id: 'Compare', minTargets: 1 })], (id) => (id === 'Compare' ? 0 : 5000));
+    const note = 'Actions that are off without a reason beside them take up to 500; 5,000 are eligible. Narrow the filter.';
+    expect(screen.getByRole('menuitem', { name: 'Peel' })).toHaveAccessibleDescription(note);
+    const wake = screen.getByTestId('fruit-bulk-action-Wake');
+    expect(wake).toHaveTextContent('Wake takes up to 200; 5,000 are eligible. Narrow the filter.');
+    expect(wake).not.toHaveAccessibleDescription();
+    expect(screen.getByTestId('fruit-bulk-action-Compare')).toHaveTextContent('Compare needs at least 1 eligible.');
+  });
+
+  it('a reason that is the same word for word is said once too', async () => {
+    renderBar({ inlineCount: 0, unavailable: 'The list did not load.' });
+    await userEvent.setup().click(screen.getByTestId('fruit-bulk-more'));
+    expect(screen.getAllByText('The list did not load.')).toHaveLength(1);
+  });
+
+  it('a single line that is off keeps its reason at the line', async () => {
+    await openMenu([capped('Peel'), action({ id: 'Export' })]);
+    expect(screen.getByTestId('fruit-bulk-action-Peel')).toHaveTextContent('Peel takes up to 500; 5,000 are eligible. Narrow the filter.');
+  });
+});
+
 describe('BulkBar: a failed action', () => {
   it('toasts an unexpected failure and leaves an ActionError to runAction', async () => {
     const user = userEvent.setup();

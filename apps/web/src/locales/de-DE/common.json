@@ -3543,6 +3543,8 @@
       "toolbarLabel": "Sammelaktionen",
       "more": "Weitere Sammelaktionen",
       "overCap": "{{action}} ist auf höchstens {{max}} begrenzt; {{eligible}} kommen infrage. Engen Sie den Filter ein.",
+      "overCapAll": "Deaktivierte Aktionen sind auf höchstens {{max}} begrenzt; {{eligible}} kommen infrage. Engen Sie den Filter ein.",
+      "overCapRest": "Deaktivierte Aktionen ohne eigene Begründung sind auf höchstens {{max}} begrenzt; {{eligible}} kommen infrage. Engen Sie den Filter ein.",
       "belowMin": "{{action}} erfordert mindestens {{min}} infrage kommende Zeilen.",
       "noneEligible": "{{action}} ist auf keine der ausgewählten Zeilen anwendbar.",
       "skipped": "{{skipped}} von {{selected}} ausgewählten Zeilen werden übersprungen.",
