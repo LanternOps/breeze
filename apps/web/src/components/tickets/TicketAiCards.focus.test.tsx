@@ -73,7 +73,11 @@ describe('the focus after a press on an AI card', () => {
 
   it('a note that was posted: its card goes too', () => {
     const to = draw({ aiProposal: { runId: 'r', proposal: { summary: 'Sum' } }, aiDrafts: [reply] });
-    press('ai-agent-run-triage-post-note');
+    const button = press('ai-agent-run-triage-post-note');
+    to({ aiProposal: { runId: 'r', proposal: { summary: 'Sum' } }, postingProposal: true, aiDrafts: [reply] });
+    // Switched off while it posts: the card is still there, and nothing moves yet.
+    expect(button).toBeDisabled();
+    expect(screen.getByTestId('ticket-ai-draft-reply')).not.toHaveFocus();
     to({ aiDrafts: [reply] });
     expect(screen.getByTestId('ticket-ai-draft-reply')).toHaveFocus();
   });

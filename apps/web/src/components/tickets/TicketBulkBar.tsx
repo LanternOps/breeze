@@ -50,7 +50,7 @@ function RoomUnderBar({ bar }: { bar: RefObject<HTMLElement | null> }) {
     };
     measure();
     const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    sizes?.observe(el);
+    for (const box of [el, page]) if (box) sizes?.observe(box);
     return () => sizes?.disconnect();
   }, [bar]);
   return room && room.height > 0
@@ -75,10 +75,11 @@ export default function TicketBulkBar({ count, offPage, shown, running, loading,
     ...(onDelete ? [{ id: 'delete', label: t('common:actions.delete'), description: blocked, disabled: blocked !== undefined, tone: 'destructive' as const, separatorBefore: true, onSelect: onDelete, testId: 'tickets-bulk-menu-delete' }] : []),
   ];
   return (
+    // z-20: under the editor of a filter, which docks to the same edge on a phone (z-30).
     // Reuses the global fade-up keyframes (translate-y + fade) at 180ms ease-out.
     <div
       ref={bar}
-      className="absolute inset-x-0 bottom-0 z-10 border-t bg-background px-3 py-2 shadow-[0_-4px_12px_-6px_rgba(0,0,0,0.15)] max-sm:fixed max-sm:z-30 max-sm:px-4 animate-[fade-up_0.18s_ease-out_both]"
+      className="absolute inset-x-0 bottom-0 z-10 border-t bg-background px-3 py-2 shadow-[0_-4px_12px_-6px_rgba(0,0,0,0.15)] max-sm:fixed max-sm:z-20 max-sm:px-4 animate-[fade-up_0.18s_ease-out_both]"
       data-testid="tickets-bulk-bar"
     >
       <div className="flex flex-wrap items-center gap-2">

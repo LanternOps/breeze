@@ -11,10 +11,12 @@ function draw(over: Partial<Props> = {}) {
   const on = { onChoice: vi.fn(), onSelectAll: vi.fn(), onApply: vi.fn(), onDelete: vi.fn(), onClear: vi.fn() };
   render(
     <main>
+      <div data-testid="tickets-page">
       <TicketBulkBar
         count={3} offPage={0} shown={12} running={false} loading={false}
         lists={{ assignees: [], categories: [], config: null }} choice={NO_BULK_CHOICE} {...on} {...over}
       />
+      </div>
     </main>,
   );
   return on;
@@ -70,8 +72,10 @@ describe('the bulk bar of the tickets on a phone', () => {
 
 describe('the room under the page while the bar covers the lower edge of the window', () => {
   let resized: () => void = () => {};
+  let observed: Array<string | undefined> = [];
   const layout = (position: string, height: number) => {
-    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { resized = cb; } observe() {} unobserve() {} disconnect() {} });
+    observed = [];
+    vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { resized = cb; } observe(el: HTMLElement) { observed.push(el.dataset.testid); } unobserve() {} disconnect() {} });
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height);
     const real = window.getComputedStyle.bind(window);
     vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
@@ -87,6 +91,19 @@ describe('the room under the page while the bar covers the lower edge of the win
     draw();
     await waitFor(() => expect(room()).toHaveStyle({ height: '92px' }));
     expect(room()!.parentElement!.tagName).toBe('MAIN');
+  });
+
+  it('grows by what the list stands out below its page, also when that changes later', async () => {
+    layout('fixed', 92);
+    let list = 420;
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => 420);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => list);
+    draw();
+    await waitFor(() => expect(room()).toHaveStyle({ height: '92px' }));
+    list = 490;
+    expect(observed).toContain('tickets-page');
+    act(() => resized());
+    expect(room()).toHaveStyle({ height: '162px' });
   });
 
   it('goes while an open ticket hides the bar', async () => {
