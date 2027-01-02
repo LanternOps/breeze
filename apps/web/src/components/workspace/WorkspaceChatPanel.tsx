@@ -116,8 +116,9 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex items-center justify-end gap-2 border-b border-gray-200/50 px-4 py-1.5 dark:border-gray-700/50">
-        <div className="mr-auto flex min-w-0 items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-b border-gray-200/50 px-4 py-1.5 dark:border-gray-700/50">
+        {/* On a phone the names have the first line, and the buttons the next. */}
+        <div className="mr-auto flex min-w-0 items-center gap-2 max-sm:basis-full max-sm:empty:hidden">
           {/* #10142: say which assistant this tab is — Wisp only when its
               session runs (or will be created) under a grant. Nothing while
               the tab is still finding out. */}
