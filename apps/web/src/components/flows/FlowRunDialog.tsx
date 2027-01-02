@@ -7,6 +7,7 @@ import { navigateTo } from '@/lib/navigation';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { OrgChoice } from '../shared/OrgChoice';
 import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { startFlowRun } from './api';
 import { permissionWords } from './flowRunFormat';
@@ -87,6 +88,9 @@ export function FlowRunDialog({
   const orgId = orgOptions.some((o) => o.id === chosenOrgId) ? chosenOrgId : '';
   const earlierOrgGone = partnerWide && earlierOrgId !== undefined && organizationsLoaded && orgId === ''
     && !orgOptions.some((o) => o.id === earlierOrgId);
+
+  // It goes with the choice, also when that comes from a list that arrives late.
+  const orgMissing = Boolean(errors.org) && !orgId;
 
   const submit = async () => {
     if (sending.current) return;
@@ -174,21 +178,20 @@ export function FlowRunDialog({
 
         {partnerWide && (
           <div className="space-y-1">
-            <label className="text-sm font-medium" htmlFor="flow-run-org">{t('run.org')}</label>
-            <select
+            <OrgChoice
               id="flow-run-org"
-              data-testid="flow-run-org"
-              className="w-full rounded border bg-background p-2 text-sm"
+              label={t('run.org')}
+              labelClassName="text-sm font-medium"
+              options={orgOptions}
+              first={{ id: '', name: t('run.selectOrg') }}
               value={orgId}
-              onChange={(e) => setOrgId(e.target.value)}
-            >
-              <option value="">{t('run.selectOrg')}</option>
-              {orgOptions.map((o) => (
-                <option key={o.id} value={o.id}>{o.name}</option>
-              ))}
-            </select>
+              onChange={setOrgId}
+              invalid={orgMissing}
+              describedBy={orgMissing ? 'flow-run-org-error' : undefined}
+              className="w-full rounded border bg-background p-2 text-sm"
+            />
             {earlierOrgGone && <p className="text-xs text-muted-foreground" data-testid="flow-run-org-unavailable">{t('runDetail.again.orgUnavailable')}</p>}
-            {errors.org && <p className="text-xs text-destructive" data-testid="flow-run-error-org">{errors.org}</p>}
+            {orgMissing && <p id="flow-run-org-error" className="text-xs text-destructive" data-testid="flow-run-error-org">{errors.org}</p>}
           </div>
         )}
 

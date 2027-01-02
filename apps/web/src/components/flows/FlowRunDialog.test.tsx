@@ -103,6 +103,27 @@ describe('FlowRunDialog', () => {
     expect(api.startFlowRun).toHaveBeenCalledWith('f1', { orgId: '22222222-2222-4222-8222-222222222222', inputs: {} });
   });
 
+  it('says at the field that the organization is missing, until one of many is found by its name', async () => {
+    const user = userEvent.setup();
+    const few = orgState.value.organizations;
+    orgState.value.organizations = Array.from({ length: 12 }, (_, i) => ({ id: `org-${i}`, name: `Customer ${i}`, status: 'active' }));
+    try {
+      render(<FlowRunDialog open flow={flow({ ownerScope: 'partner', orgId: null, definition: NO_INPUTS })} onClose={vi.fn()} />);
+      const field = screen.getByLabelText('Organization');
+      expect(field).not.toHaveAttribute('aria-invalid');
+      await user.click(screen.getByTestId('flow-run-submit'));
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(screen.getByTestId('flow-run-error-org').textContent!);
+      await user.click(field);
+      await user.type(screen.getByTestId('flow-run-org-search'), 'customer 7{Enter}');
+      expect(field).toHaveTextContent('Customer 7');
+      expect(field).not.toHaveAttribute('aria-invalid');
+      expect(screen.queryByTestId('flow-run-error-org')).toBeNull();
+    } finally {
+      orgState.value.organizations = few;
+    }
+  });
+
   it('renders queue-full and inputs_invalid inline', async () => {
     const user = userEvent.setup();
     api.startFlowRun.mockRejectedValueOnce(new ActionError('x', 429, 'flow_queue_full', { error: 'flow_queue_full' }));
