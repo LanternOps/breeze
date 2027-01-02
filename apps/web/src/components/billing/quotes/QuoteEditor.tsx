@@ -3182,13 +3182,16 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     {depositPercentUnsaved && !depositPctError && (
                       <p id="quote-deposit-percent-unsaved" className="text-right"><UnsavedBadge show testId="quote-deposit-percent-unsaved" /></p>
                     )}
-                    {depositPctError && (
-                      <p id="quote-deposit-percent-error" className="text-xs text-destructive" data-testid="deposit-percent-error">
-                        {depositPctError}
-                      </p>
-                    )}
                   </>
                 )}
+                {/* Always there, so that the text that comes into it is read out; empty it takes no room. */}
+                <div role="alert" className={depositPctError ? undefined : 'last:-mt-2'}>
+                  {depositPctError && (
+                    <p id="quote-deposit-percent-error" className="text-xs text-destructive" data-testid="deposit-percent-error">
+                      {depositPctError}
+                    </p>
+                  )}
+                </div>
                 {depositType === 'selected_lines' && (
                   <p
                     className={quote.depositType !== 'selected_lines' ? 'text-xs font-medium text-warning-foreground dark:text-warning' : 'text-xs text-muted-foreground'}

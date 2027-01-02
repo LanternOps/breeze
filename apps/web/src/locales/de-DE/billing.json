@@ -1842,7 +1842,11 @@
       "syncedUnknown": "Synchronisierungszeit unbekannt",
       "toBeDiscontinued": "Wird eingestellt",
       "warehouses": "Lager: {{list}}",
-      "limitReached": "Es werden die ersten {{shown}} Produkte angezeigt. Grenzen Sie die Suche ein, um andere zu finden."
+      "limitReached": "Es werden die ersten {{shown}} Produkte angezeigt. Grenzen Sie die Suche ein, um andere zu finden.",
+      "found_one": "{{count}} Produkt gefunden",
+      "found_other": "{{count}} Produkte gefunden",
+      "sellPriceNamed": "Verkaufspreis: {{item}}",
+      "importAndAddNamed": "Importieren und hinzufügen: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1962,7 +1966,8 @@
       "term": "Begriff",
       "noResults": "Keine passenden Produkte.",
       "pricingUnread": "Die Preise dieses Produkts konnten nicht gelesen werden.",
-      "noPrices": "Pax8 führt für dieses Produkt keine Preise."
+      "noPrices": "Pax8 führt für dieses Produkt keine Preise.",
+      "termNamed": "Begriff: {{item}}"
     },
     "recurrence": {
       "one_time": "Einmalig",
@@ -2076,7 +2081,8 @@
       "searchCatalog": "Katalog nach Name oder SKU durchsuchen",
       "sourceAria": "Positionsquelle hinzufügen",
       "catalogLoadFailed": "Der Katalog konnte nicht geladen werden, daher können keine Artikel angezeigt werden.",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "addNamed": "Hinzufügen: {{item}}"
     },
     "billTo": {
       "addInSettings": "Fügen Sie eine in den Organisationseinstellungen hinzu",
@@ -2192,7 +2198,8 @@
       "skipped_one": "{{count}} Zeile übersprungen: Der Zeiteintrag wurde anderweitig abgerechnet, entfernt oder ist für diesen Entwurf nicht mehr abrechenbar.",
       "skipped_other": "{{count}} Zeilen übersprungen: Die Zeiteinträge wurden anderweitig abgerechnet, entfernt oder sind für diesen Entwurf nicht mehr abrechenbar.",
       "summary": "Aktualisiert: {{refreshed}} · Bereits aktuell: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Entfernen: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2981,7 +2988,8 @@
     "restoreTitle": "Abrechnungsprofil wiederherstellen?",
     "restoreConfirm": "„{{name}}“ kann wieder ausgewählt werden.",
     "restoreUsedBy_one": "{{count}} Organisation ist ihm noch zugeordnet und erhält seine Sätze wieder:",
-    "restoreUsedBy_other": "{{count}} Organisationen sind ihm noch zugeordnet und erhalten seine Sätze wieder:"
+    "restoreUsedBy_other": "{{count}} Organisationen sind ihm noch zugeordnet und erhalten seine Sätze wieder:",
+    "restoreNamed": "Wiederherstellen: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Automatische Zahlung bestätigen",

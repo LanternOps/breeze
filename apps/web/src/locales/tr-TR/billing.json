@@ -1842,7 +1842,11 @@
       "syncedUnknown": "senkronizasyon zamanı bilinmiyor",
       "toBeDiscontinued": "Üretimi durdurulacak",
       "warehouses": "Depolar: {{list}}",
-      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın."
+      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın.",
+      "found_one": "{{count}} ürün bulundu",
+      "found_other": "{{count}} ürün bulundu",
+      "sellPriceNamed": "Satış fiyatı: {{item}}",
+      "importAndAddNamed": "İçe aktar ve ekle: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1962,7 +1966,8 @@
       "term": "Dönem",
       "noResults": "Eşleşen ürün yok.",
       "pricingUnread": "Bu ürünün fiyatları okunamadı.",
-      "noPrices": "Pax8 bu ürün için fiyat listelemiyor."
+      "noPrices": "Pax8 bu ürün için fiyat listelemiyor.",
+      "termNamed": "Dönem: {{item}}"
     },
     "recurrence": {
       "one_time": "Tek seferlik",
@@ -2076,7 +2081,8 @@
       "searchCatalog": "Kataloğu ada veya SKU'ya göre arayın",
       "sourceAria": "Satır kaynağı ekle",
       "catalogLoadFailed": "Katalog yüklenemedi, dolayısıyla hiçbir öğe gösterilemiyor.",
-      "retry": "Tekrar deneyin"
+      "retry": "Tekrar deneyin",
+      "addNamed": "Ekle: {{item}}"
     },
     "billTo": {
       "addInSettings": "Kuruluş ayarlarından bir tane ekleyin",
@@ -2192,7 +2198,8 @@
       "skipped_one": "{{count}} satır atlandı: zaman kaydı başka bir faturada faturalandı, silindi veya bu taslakta artık faturalanamaz.",
       "skipped_other": "{{count}} satır atlandı: zaman kayıtları başka bir faturada faturalandı, silindi veya bu taslakta artık faturalanamaz.",
       "summary": "Yenilenen: {{refreshed}} · Zaten güncel: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Kaldır: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2981,7 +2988,8 @@
     "restoreTitle": "Faturalandırma profili geri yüklensin mi?",
     "restoreConfirm": "“{{name}}” yeniden seçilebilir.",
     "restoreUsedBy_one": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:",
-    "restoreUsedBy_other": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:"
+    "restoreUsedBy_other": "{{count}} kuruluş hâlâ bu profile atanmış ve ücretlerine geri dönecek:",
+    "restoreNamed": "Geri yükle: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Otomatik ödemeyi onayla",

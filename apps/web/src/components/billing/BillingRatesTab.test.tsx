@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BillingRatesTab from './BillingRatesTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
 import { PageWithGuard, asksBeforeLeaving } from '../settings/unsavedFormsFixture';
 let canManagePartnerWide: boolean | undefined = true;
 let hasWriteGrant = true;
@@ -111,7 +113,7 @@ it('places currency and rounding on the profile and offers clone, default and ar
   expect(screen.getByTestId('billing-profile-currency')).toBeInTheDocument();
   expect(screen.getByTestId('billing-profile-rounding')).toBeInTheDocument();
   expect(screen.getByTestId('billing-profile-clone-p1')).toBeInTheDocument();
-  expect(screen.getByTestId('billing-profile-default-p1')).toBeDisabled();
+  expect(screen.getByTestId('billing-profile-default-p1')).toHaveAttribute('aria-disabled', 'true');
   expect(screen.getByTestId('billing-profile-archive-p1')).toBeDisabled();
 });
 it('retains the whole draft on failure and retries one atomic save', async () => {
@@ -247,7 +249,7 @@ it('retains the draft and reports failure on repeated atomic-save failures', asy
   expect(screen.queryByText(/Profile details were saved/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByTestId('billing-profile-save'));
   await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(2));
-  await waitFor(() => expect(screen.getByTestId('billing-profile-save')).not.toBeDisabled());
+  await waitFor(() => expectReady(screen.getByTestId('billing-profile-save')));
   expect(screen.getByTestId('billing-rate-base')).toHaveValue(175);
   expect(screen.queryByText(/Profile details were saved/)).not.toBeInTheDocument();
   expect(showToast).toHaveBeenCalledTimes(2);
@@ -548,4 +550,124 @@ it('lists archived profiles and restores one after saying who gets its rates aga
   fireEvent.click(screen.getByTestId('billing-profile-restore-confirm'));
   await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '“Old” is restored.' }));
   expect(fetchWithAuth).toHaveBeenCalledWith('/billing-profiles/p2', { method: 'PATCH', body: '{"isActive":true}' });
+});
+
+describe('BillingRatesTab: a later read keeps the table', () => {
+  const gold = { ...profile, id: 'p2', name: 'Gold', isDefault: false };
+  const silver = { ...profile, id: 'p3', name: 'Silver', isDefault: false };
+  let rows: unknown[];
+  /** What the next read of the list answers; else the rows. */
+  let nextRead: Promise<Response> | null;
+  const open = async () => {
+    const user = userEvent.setup();
+    render(<BillingRatesTab />);
+    await screen.findByTestId('billing-profile-row-p2');
+    return user;
+  };
+  const writes = () => vi.mocked(fetchWithAuth).mock.calls.filter(([, init]) => init?.method);
+  const press = async (user: ReturnType<typeof userEvent.setup>, testId: string) => {
+    act(() => screen.getByTestId(testId).focus());
+    await user.keyboard('{Enter}');
+  };
+  beforeEach(() => {
+    rows = [profile, gold, silver]; nextRead = null;
+    vi.mocked(fetchWithAuth).mockImplementation(async (url, init) => {
+      if (init?.method) return response({ profile }, status);
+      if (String(url).includes('work-types')) return response({ workTypes: [] });
+      if (String(url).includes('organizations')) return response({ organizations: [], total: 0 });
+      if (String(url) === '/billing-profiles' && nextRead) return nextRead;
+      return response({ profiles: rows });
+    });
+  });
+
+  it('after Save in the drawer: the table stays and the cell has the focus again', async () => {
+    const user = await open();
+    await press(user, 'billing-cell-p2-base');
+    const cell = screen.getByTestId('billing-cell-p2-base');
+    await screen.findByTestId('billing-profile-name');
+    const read = held<Response>();
+    nextRead = read.promise;
+    await press(user, 'billing-profile-save');
+    await waitFor(() => expect(screen.queryByTestId('billing-profile-drawer')).toBeNull());
+    expect(cell).toBeInTheDocument();
+    await waitFor(() => expect(cell).toHaveFocus());
+    await act(async () => { read.answer(response({ profiles: [profile, { ...gold, baseHourlyRate: '175' }, silver] })); });
+    await waitFor(() => expect(screen.getByTestId('billing-cell-p2-base')).toHaveTextContent(/175/));
+    expect(screen.getByTestId('billing-cell-p2-base')).toHaveFocus();
+  });
+
+  it('keeps the focus on Save in the drawer, also when it was sent from a field and refused', async () => {
+    status = 500;
+    const user = await open();
+    await press(user, 'billing-cell-p2-base');
+    await user.type(await screen.findByTestId('billing-profile-name'), '{Enter}');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    await waitFor(() => expectReady(screen.getByTestId('billing-profile-save')));
+    expect(screen.getByTestId('billing-profile-save')).toHaveFocus();
+  });
+
+  it('after "Set default": the menu stays open, the focus stays, one press counts', async () => {
+    const user = await open();
+    const button = screen.getByTestId('billing-profile-default-p2');
+    const menu = button.closest('details')!;
+    await user.click(screen.getByTestId('billing-profile-menu-p2'));
+    const read = held<Response>();
+    nextRead = read.promise;
+    await press(user, 'billing-profile-default-p2');
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expectWaiting(button);
+    await user.keyboard('{Enter}');
+    await act(async () => { read.answer(response({ profiles: [{ ...profile, isDefault: false }, { ...gold, isDefault: true }, silver] })); });
+    await waitFor(() => expect(screen.getByTestId('billing-profile-archive-p1')).toBeEnabled());
+    // It is the default now: nothing to press, and still the place where the person is.
+    expectWaiting(button);
+    expect(menu).toHaveAttribute('open');
+    await user.keyboard('{Enter}');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('after an archive: the focus goes to the row that took the place', async () => {
+    const user = await open();
+    await user.click(screen.getByTestId('billing-profile-menu-p2'));
+    await press(user, 'billing-profile-archive-p2');
+    await within(await screen.findByTestId('billing-profile-archive-dialog')).findByText(/No organization uses it/);
+    // Without the archived profile: a browser cannot focus its button in the closed list below, jsdom can.
+    rows = [profile, silver];
+    await press(user, 'billing-profile-archive-confirm');
+    await waitFor(() => expect(screen.queryByTestId('billing-profile-row-p2')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('billing-profile-row-p3')).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('after a restore: the focus follows the profile, and "Restore" says which one', async () => {
+    rows = [profile, gold, { ...silver, isActive: false }, { ...silver, id: 'p4', name: 'Bronze', isActive: false }];
+    const user = await open();
+    await user.click(screen.getByText('Archived billing profiles'));
+    act(() => screen.getByRole('button', { name: 'Restore: Silver' }).focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expectReady(screen.getByTestId('billing-profile-restore-confirm')));
+    rows = [profile, gold, silver, { ...silver, id: 'p4', name: 'Bronze', isActive: false }];
+    await press(user, 'billing-profile-restore-confirm');
+    const row = await screen.findByTestId('billing-profile-row-p3');
+    await waitFor(() => expect(row).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it('keeps the table when a later read fails, and says so with a Retry that keeps the focus', async () => {
+    const user = await open();
+    nextRead = Promise.resolve(response({}, 500));
+    await user.click(screen.getByTestId('billing-profile-menu-p2'));
+    await press(user, 'billing-profile-default-p2');
+    expect(await screen.findByTestId('billing-rates-load-error')).toHaveTextContent('This could not be refreshed.');
+    expect(screen.getByTestId('billing-profile-row-p2')).toBeInTheDocument();
+    // The row can be older than what was just saved: a form filled from it would save the old values again.
+    await press(user, 'billing-cell-p2-base');
+    await press(user, 'billing-profile-archive-p2');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const read = held<Response>();
+    nextRead = read.promise;
+    await press(user, 'billing-rates-retry');
+    expectWaiting(screen.getByTestId('billing-rates-retry'));
+    await act(async () => { read.answer(response({ profiles: rows })); });
+    await waitFor(() => expect(screen.queryByTestId('billing-rates-load-error')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Rates' })).toHaveFocus());
+  });
 });

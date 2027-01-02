@@ -1,6 +1,8 @@
 // apps/web/src/components/billing/quotes/DistributorLookup.test.tsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expectReady, expectWaiting, held } from '@/testUtils/waitingButton';
 
 const ecExpressLookup = vi.fn();
 const tdSynnexSftpProducts = vi.fn();
@@ -34,6 +36,7 @@ const nightlyRow = (over: Partial<SftpProduct> = {}): SftpProduct => ({
 
 const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
 
+const alerts = () => screen.getAllByRole('alert').map((el) => el.textContent).join('');
 const selectNightly = (blockId = 'b1') =>
   fireEvent.change(screen.getByTestId(`quote-distributor-source-${blockId}`), { target: { value: 'nightly' } });
 
@@ -148,12 +151,12 @@ describe('DistributorLookup — EC Express (exact lookup)', () => {
     for (const [typed, message] of [['10.005', 'Use at most 2 decimals.'], ['-4', 'Enter a unit price of 0 or more.']] as const) {
       fireEvent.change(price, { target: { value: typed } });
       expect(price.getAttribute('aria-invalid')).toBe('true');
-      expect(screen.getByRole('alert').textContent).toBe(message);
+      expect(alerts()).toBe(message);
       fireEvent.click(screen.getByTestId('quote-distributor-add-ABC123'));
       expect(onImportAdd).not.toHaveBeenCalled();
     }
     fireEvent.change(price, { target: { value: '10.05' } });
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(alerts()).toBe('');
     fireEvent.click(screen.getByTestId('quote-distributor-add-ABC123'));
     expect(onImportAdd).toHaveBeenCalledWith(expect.anything(), 10.05);
   });
@@ -411,5 +414,82 @@ describe('DistributorLookup — quote currency changes with results on screen (#
     fireEvent.change(screen.getByTestId('quote-distributor-price-ABC123'), { target: { value: '133.00' } });
     rerender(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
     expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe('133.00');
+  });
+});
+
+describe('DistributorLookup: the outcome is read out', () => {
+  const regions = () => ({ status: screen.getByRole('status'), alert: screen.getAllByRole('alert')[0] });
+  const open = async (busy = false, onImportAdd = vi.fn()) => {
+    const user = userEvent.setup();
+    const view = render(<DistributorLookup blockId="b1" busy={busy} currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
+    await user.type(screen.getByRole('textbox', { name: 'SYNNEX SKU or mfg part #' }), 'ABC123');
+    return { user, view, onImportAdd };
+  };
+
+  it('says how many were found, nothing, and a failure, in regions that were there before', async () => {
+    ecExpressLookup.mockResolvedValueOnce(ok([product]));
+    const { user } = await open();
+    const { status, alert } = regions();
+    expect(status).toBeEmptyDOMElement();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status).toHaveTextContent('1 product found'));
+    const answer = held<Response>();
+    ecExpressLookup.mockReturnValueOnce(answer.promise);
+    await user.keyboard('{Enter}');
+    // Gone in between, so that the same number is said again.
+    expect(status).toBeEmptyDOMElement();
+    await act(async () => { answer.answer(ok([product])); });
+    await waitFor(() => expect(status).toHaveTextContent('1 product found'));
+    ecExpressLookup.mockResolvedValueOnce(ok([]));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(status).toHaveTextContent('No matching products.'));
+    ecExpressLookup.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(alert).not.toBeEmptyDOMElement());
+    expect(alert).toContainElement(screen.getByTestId('quote-distributor-error-b1'));
+    expect(status).toBeEmptyDOMElement();
+  });
+
+  it('says the limit in the same region, once', async () => {
+    tdSynnexSftpProducts.mockResolvedValue(ok(Array.from({ length: 26 }, (_, i) => nightlyRow({ synnexSku: `NF${i}` }))));
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
+    const { status } = regions();
+    selectNightly();
+    fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'dock' } });
+    await waitFor(() => expect(status).toHaveTextContent(/^Showing the first 25 products\./), { timeout: 3000 });
+  });
+
+  it('keeps the focus on "Search" while it runs and counts one press', async () => {
+    const answer = held<Response>();
+    ecExpressLookup.mockReturnValue(answer.promise);
+    const { user } = await open();
+    await user.tab();
+    const button = screen.getByTestId('quote-distributor-search-btn-b1');
+    await user.keyboard('{Enter}');
+    expectWaiting(button);
+    await user.keyboard('{Enter}');
+    await act(async () => { answer.answer(ok([product])); });
+    await waitFor(() => expectReady(button));
+    expect(button).toHaveFocus();
+    expect(ecExpressLookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the price and "Import & add" after the product, and keeps the focus while it adds', async () => {
+    ecExpressLookup.mockResolvedValue(ok([product]));
+    const { user, view, onImportAdd } = await open();
+    await user.keyboard('{Enter}');
+    const add = await screen.findByRole('button', { name: 'Import & add: Widget' });
+    const price = screen.getByRole('spinbutton', { name: 'Sell price: Widget' });
+    await user.clear(price);
+    await user.type(price, '1.005');
+    expect(price).toHaveAccessibleDescription('Use at most 2 decimals.');
+    await user.clear(price);
+    await user.type(price, '5');
+    act(() => add.focus());
+    await user.keyboard('{Enter}');
+    view.rerender(<DistributorLookup blockId="b1" busy currencyCode="USD" defaultMarkupPct={null} onImportAdd={onImportAdd} />);
+    expectWaiting(add);
+    await user.keyboard('{Enter}');
+    expect(onImportAdd).toHaveBeenCalledTimes(1);
   });
 });

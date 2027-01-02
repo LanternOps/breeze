@@ -1842,7 +1842,11 @@
       "syncedUnknown": "ora di sincronizzazione sconosciuta",
       "toBeDiscontinued": "In dismissione",
       "warehouses": "Magazzini: {{list}}",
-      "limitReached": "Sono mostrati i primi {{shown}} prodotti. Restringi la ricerca per trovarne altri."
+      "limitReached": "Sono mostrati i primi {{shown}} prodotti. Restringi la ricerca per trovarne altri.",
+      "found_one": "{{count}} prodotto trovato",
+      "found_other": "{{count}} prodotti trovati",
+      "sellPriceNamed": "Prezzo di vendita: {{item}}",
+      "importAndAddNamed": "Importa e aggiungi: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1962,7 +1966,8 @@
       "term": "Termine",
       "noResults": "Nessun prodotto corrispondente.",
       "pricingUnread": "Non è stato possibile leggere i prezzi di questo prodotto.",
-      "noPrices": "Pax8 non riporta prezzi per questo prodotto."
+      "noPrices": "Pax8 non riporta prezzi per questo prodotto.",
+      "termNamed": "Termine: {{item}}"
     },
     "recurrence": {
       "one_time": "Una tantum",
@@ -2076,7 +2081,8 @@
       "searchCatalog": "Cerca nel catalogo per nome o SKU",
       "sourceAria": "Origine aggiunta riga",
       "catalogLoadFailed": "Il catalogo non è stato caricato, quindi non è possibile mostrare alcun articolo.",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "addNamed": "Aggiungi: {{item}}"
     },
     "billTo": {
       "addInSettings": "Aggiungine uno nelle impostazioni dell'organizzazione",
@@ -2192,7 +2198,8 @@
       "skipped_one": "{{count}} riga saltata: la registrazione ore è stata fatturata altrove, rimossa o non è più fatturabile in questa bozza.",
       "skipped_other": "{{count}} righe saltate: le registrazioni ore sono state fatturate altrove, rimosse o non sono più fatturabili in questa bozza.",
       "summary": "Aggiornate: {{refreshed}} · Già aggiornate: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Rimuovi: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2981,7 +2988,8 @@
     "restoreTitle": "Ripristinare il profilo di fatturazione?",
     "restoreConfirm": "“{{name}}” può essere scelto di nuovo.",
     "restoreUsedBy_one": "{{count}} organizzazione lo ha ancora assegnato e torna alle sue tariffe:",
-    "restoreUsedBy_other": "{{count}} organizzazioni lo hanno ancora assegnato e tornano alle sue tariffe:"
+    "restoreUsedBy_other": "{{count}} organizzazioni lo hanno ancora assegnato e tornano alle sue tariffe:",
+    "restoreNamed": "Ripristina: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Conferma pagamento automatico",

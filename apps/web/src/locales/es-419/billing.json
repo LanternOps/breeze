@@ -1842,7 +1842,11 @@
       "syncedUnknown": "hora de sincronización desconocida",
       "toBeDiscontinued": "Por descontinuar",
       "warehouses": "Almacenes: {{list}}",
-      "limitReached": "Se muestran los primeros {{shown}} productos. Acota la búsqueda para encontrar otros."
+      "limitReached": "Se muestran los primeros {{shown}} productos. Acota la búsqueda para encontrar otros.",
+      "found_one": "{{count}} producto encontrado",
+      "found_other": "{{count}} productos encontrados",
+      "sellPriceNamed": "precio de venta: {{item}}",
+      "importAndAddNamed": "Importar y agregar: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1962,7 +1966,8 @@
       "term": "Término",
       "noResults": "No hay productos coincidentes.",
       "pricingUnread": "No se pudieron leer los precios de este producto.",
-      "noPrices": "Pax8 no tiene precios para este producto."
+      "noPrices": "Pax8 no tiene precios para este producto.",
+      "termNamed": "Término: {{item}}"
     },
     "recurrence": {
       "one_time": "una sola vez",
@@ -2076,7 +2081,8 @@
       "searchCatalog": "Buscar catálogo por nombre o SKU",
       "sourceAria": "Agregar fuente de línea",
       "catalogLoadFailed": "No se pudo cargar el catálogo, por lo que no se pueden mostrar artículos.",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "addNamed": "Agregar: {{item}}"
     },
     "billTo": {
       "addInSettings": "Agregar uno en la configuración de la organización",
@@ -2192,7 +2198,8 @@
       "skipped_one": "{{count}} línea omitida: su registro de tiempo se facturó en otra factura, se eliminó o ya no es facturable en este borrador.",
       "skipped_other": "{{count}} líneas omitidas: sus registros de tiempo se facturaron en otra factura, se eliminaron o ya no son facturables en este borrador.",
       "summary": "Actualizadas: {{refreshed}} · Ya al día: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Eliminar: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2981,7 +2988,8 @@
     "restoreTitle": "¿Restaurar el perfil de facturación?",
     "restoreConfirm": "«{{name}}» se puede volver a elegir.",
     "restoreUsedBy_one": "{{count}} organización aún lo tiene asignado y vuelve a sus tarifas:",
-    "restoreUsedBy_other": "{{count}} organizaciones aún lo tienen asignado y vuelven a sus tarifas:"
+    "restoreUsedBy_other": "{{count}} organizaciones aún lo tienen asignado y vuelven a sus tarifas:",
+    "restoreNamed": "Restaurar: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pago automático",

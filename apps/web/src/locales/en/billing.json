@@ -1842,7 +1842,11 @@
       "syncedUnknown": "sync time unknown",
       "toBeDiscontinued": "To be discontinued",
       "warehouses": "Warehouses: {{list}}",
-      "limitReached": "Showing the first {{shown}} products. Narrow the search to find others."
+      "limitReached": "Showing the first {{shown}} products. Narrow the search to find others.",
+      "found_one": "{{count}} product found",
+      "found_other": "{{count}} products found",
+      "sellPriceNamed": "Sell price: {{item}}",
+      "importAndAddNamed": "Import & add: {{item}}"
     },
     "document": {
       "deviceSet": {
@@ -1962,7 +1966,8 @@
       "term": "Term",
       "noResults": "No matching products.",
       "pricingUnread": "The prices of this product could not be read.",
-      "noPrices": "Pax8 lists no prices for this product."
+      "noPrices": "Pax8 lists no prices for this product.",
+      "termNamed": "Term: {{item}}"
     },
     "recurrence": {
       "one_time": "One-time",
@@ -2076,7 +2081,8 @@
       "searchCatalog": "Search catalog by name or SKU",
       "sourceAria": "Add line source",
       "catalogLoadFailed": "The catalog couldn't be loaded, so no items can be shown.",
-      "retry": "Try again"
+      "retry": "Try again",
+      "addNamed": "Add: {{item}}"
     },
     "billTo": {
       "addInSettings": "Add one in Organization settings",
@@ -2192,7 +2198,8 @@
       "skipped_one": "{{count}} line skipped: its time entry was billed elsewhere, removed, or is no longer billable on this draft.",
       "skipped_other": "{{count}} lines skipped: their time entries were billed elsewhere, removed, or are no longer billable on this draft.",
       "summary": "Refreshed: {{refreshed}} · Already current: {{unchanged}}"
-    }
+    },
+    "removeNamed": "Remove: {{item}}"
   },
   "invoiceActions": {
     "composer": {
@@ -2981,7 +2988,8 @@
     "restoreTitle": "Restore billing profile?",
     "restoreConfirm": "“{{name}}” can be chosen again.",
     "restoreUsedBy_one": "{{count}} organization still has it and gets its rates again:",
-    "restoreUsedBy_other": "{{count}} organizations still have it and get its rates again:"
+    "restoreUsedBy_other": "{{count}} organizations still have it and get its rates again:",
+    "restoreNamed": "Restore: {{name}}"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirm automatic payment",
