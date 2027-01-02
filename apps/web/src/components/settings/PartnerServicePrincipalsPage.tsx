@@ -422,10 +422,14 @@ export default function PartnerServicePrincipalsPage() {
   };
 
   // The question names every key that stops, also one that was just made.
-  const askDisable = ({ id }: Principal) => openAfterRead(id, () => {
-    const principal = latest.current.find((row) => row.id === id);
-    if (principal) setQuestion({ action: 'disable', principal });
-  });
+  const askDisable = ({ id }: Principal) => {
+    // The last read failed, so a key can be missing here.
+    if (loadError) readAgain(id);
+    openAfterRead(id, () => {
+      const principal = latest.current.find((row) => row.id === id);
+      if (principal) setQuestion({ action: 'disable', principal });
+    });
+  };
 
   const questionMessage = () => {
     if (!question) return '';

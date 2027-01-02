@@ -389,12 +389,13 @@ export default function SsoProvidersPage() {
     setPendingEnforceAction(null);
   };
 
+  /** Of an answer only what the list shows. */
+  const listed = ({ name, type, status, issuer, autoProvision, enforceSSO, createdAt, partnerId, redirectUriMode }: Partial<SsoProvider>) =>
+    Object.fromEntries(Object.entries({ name, type, status, issuer, autoProvision, enforceSSO, createdAt, partnerId, redirectUriMode })
+      .filter(([, value]) => value !== undefined)) as Partial<SsoProvider>;
   /** The row shows what the server saved, before the list is read again. */
-  const showSaved = (id: string, saved: Partial<SsoProvider> = {}) => {
-    const { name, status, issuer, autoProvision, enforceSSO, redirectUriMode } = saved;
-    const told = Object.entries({ name, status, issuer, autoProvision, enforceSSO, redirectUriMode }).filter(([, value]) => value !== undefined);
-    setProviders((shown) => shown.map((row) => (row.id === id ? { ...row, ...Object.fromEntries(told) } : row)));
-  };
+  const showSaved = (id: string, saved: Partial<SsoProvider>) =>
+    setProviders((shown) => shown.map((row) => (row.id === id ? { ...row, ...listed(saved) } : row)));
 
   const performToggleStatus = async (provider: SsoProvider, newStatus: 'active' | 'inactive', acknowledgeLockout: boolean) => {
     const seq = switchSeq.current;
@@ -605,8 +606,15 @@ export default function SsoProvidersPage() {
       });
 
       // The window goes, the row shows what was saved, then the message; the list is read behind them.
+      const row = saved?.data;
+      // After a switch of the organization a new provider may belong to the former one.
+      const sameList = seq === openSeq.current && !formOrgGoneRef.current;
       if (seq === openSeq.current) handleCloseModal();
-      if (editing) showSaved(selectedProvider.id, { ...(payload as Partial<SsoProvider>), ...saved?.data });
+      if (editing) showSaved(selectedProvider.id, { ...(payload as Partial<SsoProvider>), ...row });
+      else if (row?.id && sameList) {
+        const created = { ...listed(row), id: row.id } as SsoProvider;
+        setProviders((shown) => [...shown.filter(({ id }) => id !== created.id), created]);
+      }
       showToast({
         type: 'success',
         message: editing

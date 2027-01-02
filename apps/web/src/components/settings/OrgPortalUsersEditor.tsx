@@ -79,9 +79,10 @@ function matchesPortalUser(u: PortalUser, { search }: ListQueryState): boolean {
 
 /** What a row shows of an account once the server has changed it. One without a way to sign in is invited again. */
 function accountState(status: unknown): Partial<PortalUser> {
-  if (status === 'disabled') return { status, effectiveStatus: 'disabled' };
-  if (status === 'invited') return { status, effectiveStatus: 'pending_setup' };
-  return status === 'active' ? { status, effectiveStatus: 'active' } : {};
+  // Who disabled it and the mail of an invitation belong to the former state.
+  if (status === 'disabled') return { status, effectiveStatus: 'disabled', inviteMail: null };
+  if (status === 'invited') return { status, effectiveStatus: 'pending_setup', disabledBy: null };
+  return status === 'active' ? { status, effectiveStatus: 'active', disabledBy: null, inviteMail: null } : {};
 }
 
 const base = (orgId: string) => `/orgs/organizations/${orgId}/portal-users`;
@@ -104,7 +105,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  // A change went through and the reading after it did not: the rows are from before it.
+  // A change went through and the reading after it did not: the other rows may be old.
   const [stale, setStale] = useState(false);
   const canAct = canWrite && !stale;
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -133,6 +134,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
   const inviteRef = useRef<HTMLButtonElement>(null);
   const invitePressed = useRef(false);
   const [readingInvited, setReadingInvited] = useState(false);
+  const invitedReads = useRef(0);
   // "Invite pending" can go once it was pressed; the button beside it takes its focus.
   useLayoutEffect(() => {
     if (!offersPending && invitePressed.current && document.activeElement === document.body) inviteRef.current?.focus();
@@ -307,7 +309,7 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
     body: { status: 'disabled' },
     successMessage: t('orgPortalUsersEditor.toasts.disabled'),
     close: () => setPendingDisable(null),
-    show: () => showSaved(target.id, () => accountState('disabled')),
+    show: () => showSaved(target.id, () => ({ ...accountState('disabled'), disabledBy: 'msp' })),
   });
 
   const remove = (target: PortalUser) => answerQuestion(target.id, `/${target.id}`, {
@@ -360,8 +362,9 @@ function PortalUsersOfOrg({ orgId, onDirty }: PortalUsersProps) {
       } else {
         showToast({ message: t('orgPortalUsersEditor.toasts.pendingInvitedPartly', { sent, failed, skipped }), type: 'warning' });
       }
+      const read = ++invitedReads.current;
       setReadingInvited(true);
-      void load(true).finally(() => setReadingInvited(false));
+      void load(true).finally(() => { if (read === invitedReads.current) setReadingInvited(false); });
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {

@@ -325,9 +325,9 @@ export default function UsersPage() {
     // The row shows what is saved, before the list is read again.
     const showSaved = (saved: Partial<User>) =>
       setUsers(shown => shown.map(user => (user.id === userId ? { ...user, ...saved } : user)));
-    // Told when the window is gone, or beside the refusal of the second change.
+    const changesOrgAccess = orgAccessChanged(selectedUser);
+    // Told when the window is gone.
     const done: string[] = [];
-    const tellDone = () => done.forEach(message => showToast({ type: 'success', message }));
     try {
       // Role lives on partner_users / organization_users; the dedicated
       // POST /users/:id/role endpoint writes it. selectedUser.role is the
@@ -346,7 +346,9 @@ export default function UsersPage() {
           errorFallback: t('usersPage.errors.updateRole'),
           onUnauthorized: handleSessionExpired,
         });
-        done.push(t('usersPage.toasts.roleUpdated'));
+        // The second change can be refused, and then its reason has to come last.
+        if (changesOrgAccess) showToast({ type: 'success', message: t('usersPage.toasts.roleUpdated') });
+        else done.push(t('usersPage.toasts.roleUpdated'));
         // The role is committed. Record it so that if the org-access call
         // below fails, the still-open modal reflects the new role and a retry
         // does not POST the role (and audit it) a second time.
@@ -359,7 +361,7 @@ export default function UsersPage() {
 
       // #7034: organization access has its own endpoint (partner scope only),
       // likewise only called when it actually changed.
-      if (orgAccessChanged(selectedUser)) {
+      if (changesOrgAccess) {
         failureFallback = t('usersPage.errors.updateOrgAccess');
         await runAction({
           request: () =>
@@ -379,10 +381,9 @@ export default function UsersPage() {
       }
 
       handleCloseModal();
-      tellDone();
+      done.forEach(message => showToast({ type: 'success', message }));
       void fetchUsers(true);
     } catch (err) {
-      tellDone();
       // The page `error` banner renders behind this z-50 modal (#3531), so the
       // failure is toasted by runAction and the edit modal stays open.
       handleActionError(err, failureFallback);

@@ -88,6 +88,7 @@ const app = (id: string, name: string) => ({ client_id: id, client_name: name, c
 const portalUser = (id: string, over: object = {}) => ({
   id, email: `${id}@example.com`, name: null, status: 'active', effectiveStatus: 'active', lastLoginAt: null, invitedAt: null, ...over,
 });
+const DISABLED_METHOD = { id: 'i1', provider: 'entra', disabledAt: at, disabledBlockers: ['entra_directory'], disabledReason: null, rearmSince: null };
 const site = (id: string, name: string) => ({ id, name, orgId: 'org-1', orgName: 'Acme', timezone: 'UTC', deviceCount: 0 });
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -99,6 +100,12 @@ const press = async (user: User, control: HTMLElement) => {
 const byId = (id: string) => screen.getByTestId(id);
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const inDialog = () => within(screen.getAllByRole('dialog').at(-1)!);
+const fillProvider = async (user: User) => {
+  await user.type(await screen.findByLabelText(/provider name/i), 'Alpha');
+  await user.type(screen.getByLabelText(/^issuer/i), 'https://login.example.com');
+  await user.type(screen.getByLabelText(/^client id/i), 'client');
+  await user.type(screen.getByLabelText(/^client secret/i), 'words');
+};
 /** Writes over what is in a field. */
 const write = async (user: User, control: HTMLElement, text: string) => {
   await user.clear(control);
@@ -189,6 +196,19 @@ const CASES: Record<string, Case> = {
     typed: () => expect(screen.getByDisplayValue('Omega')).toBeInTheDocument(),
     again: () => button('Edit: Omega'), focus: () => button('Edit: Omega'),
   },
+  'a new sign-in provider': {
+    page: <SsoProvidersPage />, list: '/sso/providers', rows: { data: [] },
+    change: ['POST', '/sso/providers'], answer: { data: provider('p1', 'Alpha') },
+    ready: () => screen.findByText(/no SSO providers/i),
+    after: () => ({ data: [provider('p1', 'Alpha')] }),
+    open: async (user) => {
+      await press(user, screen.getAllByRole('button', { name: 'Add provider' })[0]!);
+      await fillProvider(user);
+    },
+    submit: () => button('Create provider'), message: /Alpha/,
+    shown: () => expect(button('Edit: Alpha')).toBeInTheDocument(),
+    focus: () => screen.getAllByRole('button', { name: 'Add provider' })[0]!,
+  },
   'a sign-in provider that is deleted': {
     page: <SsoProvidersPage />, list: '/sso/providers', rows: { data: [provider('p1', 'Alpha'), provider('p2', 'Bravo')] },
     change: ['DELETE', '/sso/providers/p1'],
@@ -262,6 +282,37 @@ const CASES: Record<string, Case> = {
     shown: () => expect(byId('tenant-variables-table-row-v1')).toHaveTextContent('new words'),
     typed: () => expect(byId('tenant-variable-description-input')).toHaveValue('new words'),
     again: () => byId('tenant-variables-inline-edit-v1'), focus: () => byId('tenant-variables-inline-edit-v1'),
+  },
+  'a new variable': {
+    page: <TenantVariablesPage />, list: '/tenant-variables', rows: { data: [variable('v1', 'first')] },
+    change: ['POST', '/tenant-variables'], answer: { data: { ...variable('v2', 'second'), orgName: null } },
+    ready: () => screen.findByTestId('tenant-variable-create-button'),
+    after: () => ({ data: [variable('v1', 'first'), variable('v2', 'second')] }),
+    open: async (user) => {
+      await press(user, byId('tenant-variable-create-button'));
+      await user.type(await screen.findByTestId('tenant-variable-key-input'), 'second');
+      await user.type(byId('tenant-variable-value-input'), 'words');
+    },
+    submit: () => byId('tenant-variable-save'), message: /saved/i,
+    shown: () => expect(byId('tenant-variables-table-row-v2')).toHaveTextContent('second'),
+    typed: () => expect(byId('tenant-variable-value-input')).toHaveValue('words'),
+    focus: () => byId('tenant-variable-create-button'),
+  },
+  'a variable that becomes a secret': {
+    page: <TenantVariablesPage />, list: '/tenant-variables', rows: { data: [variable('v1', 'first')] },
+    change: ['PUT', '/tenant-variables/v1'], answer: { data: { ...variable('v1', 'first'), isSecret: true, value: null, orgName: null } },
+    ready: () => screen.findByTestId('tenant-variables-inline-edit-v1'),
+    after: () => ({ data: [{ ...variable('v1', 'first'), isSecret: true, value: null }] }),
+    open: async (user) => {
+      await press(user, byId('tenant-variables-inline-edit-v1'));
+      await user.click(await screen.findByTestId('tenant-variable-secret-toggle'));
+    },
+    submit: () => byId('tenant-variable-save'), message: /saved/i,
+    shown: () => {
+      expect(byId('tenant-variable-secret-mask')).toBeInTheDocument();
+      expect(screen.queryByText('before')).toBeNull();
+    },
+    focus: () => byId('tenant-variables-inline-edit-v1'),
   },
   'a variable that is deleted': {
     page: <TenantVariablesPage />, list: '/tenant-variables', rows: { data: [variable('v1', 'first'), variable('v2', 'second')] },
@@ -347,13 +398,18 @@ const CASES: Record<string, Case> = {
     focus: () => byId('portal-users-invite-open'),
   },
   'a portal user who is disabled': {
-    page: <OrgPortalUsersEditor orgId="org-1" />, list: PORTAL, rows: { data: [portalUser('a'), portalUser('b')] },
+    page: <OrgPortalUsersEditor orgId="org-1" />, list: PORTAL,
+    rows: { data: [portalUser('a', { status: 'invited', effectiveStatus: 'pending_setup', inviteMail: 'not_sent' }), portalUser('b')] },
     change: ['PATCH', `${PORTAL}/a`], answer: { data: { id: 'a', status: 'disabled' } },
-    after: () => ({ data: [portalUser('a', { status: 'disabled', effectiveStatus: 'disabled' }), portalUser('b')] }),
+    after: () => ({ data: [portalUser('a', { status: 'disabled', effectiveStatus: 'disabled', disabledBy: 'msp' }), portalUser('b')] }),
     ready: () => screen.findByTestId('portal-users-menu-a'),
     open: throughMenu('portal-users-menu-a', 'portal-users-action-disable-a'),
     submit: () => byId('portal-user-disable-confirm'), message: /disabled/i,
-    shown: () => expect(byId('portal-user-status-a')).toHaveTextContent('Disabled'),
+    shown: () => {
+      expect(byId('portal-user-status-a')).toHaveTextContent('Disabled');
+      expect(screen.queryByTestId('portal-user-invite-mail-a')).toBeNull();
+      expect(byId('portal-user-disabled-by-a')).toHaveTextContent('Disabled by your team');
+    },
     focus: () => byId('portal-users-menu-a'),
   },
   'a portal user who is removed': {
@@ -365,6 +421,29 @@ const CASES: Record<string, Case> = {
     submit: () => byId('portal-user-delete-confirm'), message: /removed/i,
     shown: () => expect(screen.queryByTestId('portal-users-table-row-a')).toBeNull(),
     focus: () => byId('portal-users-table-row-b'),
+  },
+  'a sign-in method that is restored': {
+    page: <OrgPortalUsersEditor orgId="org-1" />, list: PORTAL, rows: { data: [portalUser('a', { identities: [DISABLED_METHOD] })] },
+    change: ['POST', `${PORTAL}/a/identities/i1/restore`], answer: { data: { accountStatus: 'active', blockersCleared: 1 } },
+    ready: () => screen.findByTestId('portal-user-identity-restore-i1'),
+    after: () => ({ data: [portalUser('a', { identities: [{ ...DISABLED_METHOD, disabledAt: null, disabledBlockers: [] }] })] }),
+    open: async (user) => press(user, byId('portal-user-identity-restore-i1')),
+    submit: () => byId('portal-user-restore-confirm'), message: /./,
+    shown: () => {
+      expect(screen.queryByTestId('portal-user-identity-restore-i1')).toBeNull();
+      expect(byId('portal-user-badge-entra-a')).toBeInTheDocument();
+    },
+    focus: () => byId('portal-users-table-row-a'),
+  },
+  'a sign-in method that is removed': {
+    page: <OrgPortalUsersEditor orgId="org-1" />, list: PORTAL, rows: { data: [portalUser('a', { identities: [DISABLED_METHOD] })] },
+    change: ['DELETE', `${PORTAL}/a/identities/i1`], answer: { data: { identityId: 'i1' } },
+    ready: () => screen.findByTestId('portal-user-identity-remove-i1'),
+    after: () => ({ data: [portalUser('a', { identities: [] })] }),
+    open: async (user) => press(user, byId('portal-user-identity-remove-i1')),
+    submit: () => byId('portal-user-identity-remove-confirm'), message: /./,
+    shown: () => expect(screen.queryByTestId('identity-directory-disabled-i1')).toBeNull(),
+    focus: () => byId('portal-users-table-row-a'),
   },
   'a new site': {
     page: <SitesPage />, list: '/orgs/sites?', rows: { data: [site('x1', 'Harbour')] },
@@ -696,6 +775,10 @@ describe('a service principal that just got a new key', () => {
     await readAgain(json({ error: 'down' }, 500));
     expect(windows()).toHaveLength(0);
     expect(byId('service-principals-error')).toBeInTheDocument();
+    // The next press reads them first: the new key is not in these rows.
+    await press(user, byId('disable-principal-s1'));
+    expect(windows()).toHaveLength(0);
+    expect(reads).toBe(3);
   });
 });
 
@@ -732,8 +815,8 @@ describe('a user of whom only the role could be changed', () => {
     await press(user, button('Save changes'));
     await answerChange(json({ error: 'Refused by the server' }, 409));
     expect(windows()).toHaveLength(1);
-    expect(messages('success')).toHaveLength(1);
-    expect(messages('error')).toHaveLength(1);
+    // The reason why the window is still open comes last.
+    expect(mocks.showToast.mock.calls.map(([{ type }]) => type)).toEqual(['success', 'error']);
     expect(byId('users-table-row-u1')).toHaveTextContent('Viewer');
   });
 });

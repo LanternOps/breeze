@@ -234,6 +234,10 @@ export default function TenantVariablesPage() {
     setLoading(false);
   }, [partnerOnly, orgScope.orgId]);
 
+  // The scope on screen when the answer to a change comes, for a switch meanwhile.
+  const latest = useRef({ load, partnerOnly, orgId: orgScope.orgId });
+  latest.current = { load, partnerOnly, orgId: orgScope.orgId };
+
   // Re-run on an org switch (not just mount): `load()` reads whatever org
   // fetchWithAuth currently injects, so a stale list otherwise lingers on
   // screen after switching orgs while save() already posts against the new
@@ -346,7 +350,9 @@ export default function TenantVariablesPage() {
           const before = shown.find(({ id }) => id === row.id);
           const orgName = row.orgName ?? before?.orgName ?? organizations.find((org) => org.id === row.orgId)?.name ?? null;
           const next = { ...before, ...row, orgName };
-          return before ? shown.map((variable) => (variable === before ? next : variable)) : [...shown, next];
+          if (before) return shown.map((variable) => (variable === before ? next : variable));
+          const sameList = latest.current.partnerOnly === partnerOnly && latest.current.orgId === orgScope.orgId;
+          return sameList ? [...shown, next] : shown;
         });
       }
       showToast({
@@ -356,14 +362,14 @@ export default function TenantVariablesPage() {
           ? t('tenantVariablesPage.toasts.savedForOrg', { organization: elsewhere })
           : t('tenantVariablesPage.toasts.saved'),
       });
-      void load({ fresh: true });
+      void latest.current.load({ fresh: true });
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
       // ActionError already toasted via runAction; keep the editor open.
     } finally {
       setSaving(false);
     }
-  }, [editing, saving, load, partnerOnly, orgScope.orgId, organizations, t]);
+  }, [editing, saving, partnerOnly, orgScope.orgId, organizations, t]);
 
   // The question names the scripts that use the variable: without it they fail.
   const usageSeq = useRef(0);
@@ -396,7 +402,7 @@ export default function TenantVariablesPage() {
       setDeleting(null);
       setVariables((shown) => shown.filter((variable) => variable.id !== id));
       showToast({ type: 'success', message: t('tenantVariablesPage.toasts.deleted') });
-      void load({ fresh: true });
+      void latest.current.load({ fresh: true });
     } catch (err) {
       // ActionError already toasted via runAction; the dialog stays open.
       handleActionError(err, t('tenantVariablesPage.toasts.deleteFailed'));
