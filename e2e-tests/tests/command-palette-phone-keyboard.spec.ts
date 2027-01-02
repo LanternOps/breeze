@@ -23,8 +23,13 @@ test('the arrow keys keep the marked row in view at 390 px, and Enter opens it',
   await page.goto('/');
   // The palette lives in the header: a shortcut pressed before React drives the header is lost.
   await waitForHydration(page, 'org-switcher-trigger');
-  await page.keyboard.press('ControlOrMeta+k');
-  await page.getByRole('searchbox').fill('zzqq');
+  const search = page.getByRole('searchbox');
+  // The palette listens a moment after that, in an effect: a shortcut pressed in between is lost, so press it again.
+  await expect(async () => {
+    if (!(await search.isVisible())) await page.keyboard.press('ControlOrMeta+k');
+    await expect(search).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
+  await search.fill('zzqq');
   const last = page.getByRole('button', { name: /phone-row-12/ });
   await expect(last).toBeAttached();
   await expect(last).not.toBeInViewport();
