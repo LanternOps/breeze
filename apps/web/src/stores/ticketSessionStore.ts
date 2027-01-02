@@ -523,7 +523,7 @@ function knownComments(ticketId: string): Set<string> {
 
 /** `comment` is what this person sent: same words, same readers, same files. */
 function isSameMessage(comment: TicketComment, sent: { content: string; isPublic: boolean; attachmentIds: string[] }, userId: string | undefined): boolean {
-  return comment.commentType === 'comment' && !comment.deleted
+  return comment.commentType === (sent.isPublic ? 'comment' : 'internal') && !comment.deleted
     && !!userId && comment.userId === userId
     && comment.isPublic === sent.isPublic && comment.content.trim() === sent.content.trim()
     && sent.attachmentIds.every(id => comment.attachments?.some(file => file.id === id));

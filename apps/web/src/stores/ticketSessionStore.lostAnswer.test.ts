@@ -65,7 +65,7 @@ describe('send() without an answer', () => {
   });
 
   it('says it of an internal note, and names the ticket when the host does', async () => {
-    read = conversation(comment({ isPublic: false }));
+    read = conversation(comment({ isPublic: false, commentType: 'internal' }));
     await state().send('t1', 'On my way', false, (m) => `T-1: ${m}`);
     expect(toasts()).toEqual(['success: T-1: The internal note was added.']);
   });
@@ -74,7 +74,7 @@ describe('send() without an answer', () => {
     ['nothing new', []],
     ['the same words of another person', [comment({ userId: 'u2' })]],
     ['the same words of this person from before', [comment({ createdAt: at(-60_000) })]],
-    ['the same words as an internal note', [comment({ isPublic: false })]],
+    ['the same words as an internal note', [comment({ isPublic: false, commentType: 'internal' })]],
     ['the same words, deleted', [comment({ deleted: true })]],
     ['other words', [comment({ content: 'On my' })]],
   ])('in the conversation is %s: not sent, said once', async (_name, comments) => {
