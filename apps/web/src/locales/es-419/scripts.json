@@ -1286,6 +1286,10 @@
       "tooLate_one": "Demasiado tarde para deshacer: «{{name}}» ya se está eliminando.",
       "tooLate_other": "Demasiado tarde para deshacer: los {{formatted}} scripts ya se están eliminando."
     },
+    "copy": {
+      "target": "Copiar en",
+      "message": "La copia pertenece a una sola organización. Elige a cuál."
+    },
     "library": {
       "target": "Importar en",
       "allOrgs": "Todas las organizaciones del socio",

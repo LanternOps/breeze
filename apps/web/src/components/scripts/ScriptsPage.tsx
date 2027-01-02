@@ -4,8 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode } from 'lucide-react';
 import ScriptList, { type Script, type ScriptLanguage, type OSType } from './ScriptList';
 import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
+import { ScriptCopyWindow, ScriptTargetField, useCopyOwner } from './ScriptTarget';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
+import { useRightsReadAgain, useScriptOwnerLock } from './useScriptLock';
 import { followRun } from './followRun';
 import { deleteScriptsAfterUndo, ScriptDeleteDialog, SCRIPTS_DELETED_EVENT } from './deleteScripts';
 import type { ScriptParameter } from './ScriptForm';
@@ -40,6 +42,7 @@ type ModalMode =
   | 'closed'
   | 'execute'
   | 'delete'
+  | 'duplicate'
   | 'import-library'
   | 'bundle-export'
   | 'bundle-import';
@@ -203,22 +206,36 @@ export default function ScriptsPage() {
   // #4887: one-click same-scope duplicate from the list row. Landing on the
   // new draft (rather than refreshing the list in place) is the point of
   // duplicating — the user is about to edit it.
-  const handleDuplicate = async (script: Script) => {
-    if (duplicatingId) return;
+  const handleDuplicate = async (script: Script, orgId?: string) => {
+    if (working.current.has('duplicate')) return;
     setDuplicatingId(script.id);
+    working.current.add('duplicate');
     try {
       const cloned = await runAction<{ id: string }>({
-        request: () => cloneScript(script.id),
+        request: () => cloneScript(script.id, orgId ? { orgId } : undefined),
         errorFallback: t('scriptsPage.errors.duplicate'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      if (shown.current.mode === 'duplicate') handleCloseModal();
       if (cloned?.id) void navigateTo(`/scripts/${cloned.id}`);
       else await fetchScripts();
     } catch (err) {
       handleActionError(err, t('scriptsPage.errors.duplicate'));
     } finally {
       setDuplicatingId(null);
+      working.current.delete('duplicate');
     }
+  };
+  const ownerLock = useScriptOwnerLock();
+  // A right for all organizations that is newer than the sign-in: a copy must not be narrowed to one of them.
+  useRightsReadAgain(scripts.some((script) => ownerLock(script) === 'partnerWide'));
+  const copyOwner = useCopyOwner();
+  const startDuplicate = (script: Script) => {
+    if (working.current.has('duplicate')) return;
+    const owner = copyOwner(script);
+    if (owner !== 'ask') return void handleDuplicate(script, owner.orgId);
+    setSelectedScript(script);
+    setModalMode('duplicate');
   };
 
   const handleDelete = (script: Script) => {
@@ -233,7 +250,7 @@ export default function ScriptsPage() {
   // A question, and a Run still on its way, are about a row of the list as it was.
   useListSetChange(() => {
     asked.current++;
-    if (modalMode === 'delete') handleCloseModal();
+    if (modalMode === 'delete' || (modalMode === 'duplicate' && !duplicatingId)) handleCloseModal();
   }, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
   const handleExecute = async (
@@ -516,7 +533,7 @@ export default function ScriptsPage() {
         <ScriptList
           scripts={scripts}
           onRun={can('scripts', 'execute') ? handleRun : undefined}
-          onDuplicate={(script) => void handleDuplicate(script)}
+          onDuplicate={startDuplicate}
           onDelete={handleDelete}
           onOpenLibrary={canWrite ? handleOpenLibrary : undefined}
           onQuestion={onBulkQuestion}
@@ -550,6 +567,14 @@ export default function ScriptsPage() {
         onConfirm={handleConfirmDelete}
         testId="script-delete"
       />
+
+      {modalMode === 'duplicate' && selectedScript && (
+        <ScriptCopyWindow
+          busy={duplicatingId !== null}
+          onCopy={(orgId) => void handleDuplicate(selectedScript, orgId)}
+          onClose={handleCloseModal}
+        />
+      )}
 
       {/* Bundle export/import (#3245) */}
       {modalMode === 'bundle-export' && (
@@ -586,27 +611,16 @@ export default function ScriptsPage() {
 
             {canWrite && isPartner && (
               <div className="space-y-2 border-b px-6 py-3">
-                <label htmlFor="scripts-library-target" className="block text-sm font-medium">
-                  {t('scriptsPage.library.target')}
-                </label>
-                <select
+                <ScriptTargetField
                   id="scripts-library-target"
-                  data-testid="scripts-library-target"
+                  label={t('scriptsPage.library.target')}
                   value={importTarget}
-                  onChange={event => setImportTarget(event.target.value)}
+                  onChange={setImportTarget}
+                  organizations={organizations}
+                  allOrgs={canManagePartnerWide}
                   disabled={importingId !== null}
-                  aria-describedby={!canManagePartnerWide ? 'scripts-library-target-help' : undefined}
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
-                >
-                  {canManagePartnerWide && <option value="partner">{t('scriptsPage.library.allOrgs')}</option>}
-                  <option value="" disabled>{t('scriptsPage.library.chooseOrg')}</option>
-                  {organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-                </select>
-                {!canManagePartnerWide && (
-                  <p id="scripts-library-target-help" data-testid="scripts-library-target-help" className="text-sm text-muted-foreground">
-                    {t('scriptsPage.library.partnerPermission')}
-                  </p>
-                )}
+                  help={canManagePartnerWide ? undefined : t('scriptsPage.library.partnerPermission')}
+                />
               </div>
             )}
 

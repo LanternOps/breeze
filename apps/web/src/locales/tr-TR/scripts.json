@@ -1286,6 +1286,10 @@
       "tooLate_one": "Geri almak için çok geç: “{{name}}” zaten siliniyor.",
       "tooLate_other": "Geri almak için çok geç: {{formatted}} komut dosyası zaten siliniyor."
     },
+    "copy": {
+      "target": "Kopyalama hedefi",
+      "message": "Kopya tek bir kuruluşa ait olur. Hangisi olacağını seçin."
+    },
     "library": {
       "target": "İçe aktarma hedefi",
       "allOrgs": "Tüm kuruluşlar (iş ortağı genelinde)",

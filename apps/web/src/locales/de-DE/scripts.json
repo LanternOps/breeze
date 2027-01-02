@@ -1286,6 +1286,10 @@
       "tooLate_one": "Zu spät zum Rückgängigmachen: „{{name}}“ wird bereits gelöscht.",
       "tooLate_other": "Zu spät zum Rückgängigmachen: Die {{formatted}} Skripte werden bereits gelöscht."
     },
+    "copy": {
+      "target": "Kopieren in",
+      "message": "Die Kopie gehört zu einer einzelnen Organisation. Wählen Sie aus, zu welcher."
+    },
     "library": {
       "target": "Importieren in",
       "allOrgs": "Alle Organisationen (partnerweit)",

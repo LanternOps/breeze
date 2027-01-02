@@ -5,6 +5,7 @@ import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './Sc
 import { mappingToRows } from './ScriptFormSchema';
 import ScriptProvenancePanel from './ScriptProvenancePanel';
 import { ScriptScope } from './ScriptScope';
+import { ScriptCopyWindow, useCopyOwner } from './ScriptTarget';
 import { scriptLockText, useScriptLock, useScriptOwnerLock } from './useScriptLock';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
@@ -77,6 +78,7 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const [ownerError, setOwnerError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [asksOwner, setAsksOwner] = useState(false);
 
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(dirty);
@@ -291,20 +293,21 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
   const links = useAskedLinks(dirty, (to, saved) => (saved ? void navigateTo(to) : setLeaving({ to })));
 
   const duplicatingRef = useRef(false);
+  const givenUp = useRef({ dirty: false, edits: 0 });
   // #4887: duplicate the script being edited and land on the new copy — the
   // point of duplicating is to edit it now, not to return to the list.
-  const handleDuplicate = async () => {
+  const handleDuplicate = async (orgId?: string) => {
     if (!scriptId || duplicatingRef.current) return;
     duplicatingRef.current = true;
     setDuplicating(true);
-    const gaveUp = dirtyRef.current;
-    const editsGivenUp = edits.current;
+    const { dirty: gaveUp, edits: editsGivenUp } = givenUp.current;
     try {
       const cloned = await runAction<{ id: string }>({
-        request: () => cloneScript(scriptId),
+        request: () => cloneScript(scriptId, orgId ? { orgId } : undefined),
         errorFallback: t('scriptEditPage.errors.duplicate'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      setAsksOwner(false);
       // runAction only throws on a non-2xx/network failure — a 2xx response
       // whose body is missing `id` (never happens today: the route always
       // returns the inserted row) would otherwise silently do nothing but
@@ -325,13 +328,21 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
       setDuplicating(false);
     }
   };
+  const copyOwner = useCopyOwner();
+  const startDuplicate = () => {
+    // What the person gave up is what there is now, not what the assistant writes while the organization is chosen.
+    givenUp.current = { dirty: dirtyRef.current, edits: edits.current };
+    const owner = scriptScope ? copyOwner(scriptScope) : {};
+    if (owner === 'ask') setAsksOwner(true);
+    else void handleDuplicate(owner.orgId);
+  };
 
   // Asked before the copy is made: the page goes to the copy, which takes the stored text.
   const duplicate = useDiscardGuard({
     dirty,
     holdsPage: false,
     busy: submitting || duplicating,
-    onClose: () => void handleDuplicate(),
+    onClose: startDuplicate,
     question: {
       title: t('scriptEditPage.duplicateUnsaved.title'),
       message: t('scriptEditPage.duplicateUnsaved.message'),
@@ -545,6 +556,9 @@ function ScriptEditor({ scriptId: openedId }: ScriptEditPageProps) {
         onConfirm={handleDelete}
         testId="script-page-delete"
       />
+      {asksOwner && (
+        <ScriptCopyWindow busy={duplicating} onCopy={(orgId) => void handleDuplicate(orgId)} onClose={() => setAsksOwner(false)} />
+      )}
       {cancel.discardDialog}
       {duplicate.discardDialog}
       {links.dialog}

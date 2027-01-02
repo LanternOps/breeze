@@ -42,7 +42,7 @@ function usePermissionsUnread(unknown: boolean): boolean {
 }
 
 /** The rights in the browser can be from sign-in: one that is missing is asked for once more, once for each page view. */
-function useRightsReadAgain(missing: boolean): void {
+export function useRightsReadAgain(missing: boolean): void {
   const asked = useRef(false);
   useEffect(() => {
     if (!missing || asked.current) return;

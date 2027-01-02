@@ -1286,6 +1286,10 @@
       "tooLate_one": "Trop tard pour annuler : « {{name}} » est déjà en cours de suppression.",
       "tooLate_other": "Trop tard pour annuler : les {{formatted}} scripts sont déjà en cours de suppression."
     },
+    "copy": {
+      "target": "Copier dans",
+      "message": "La copie appartient à une seule organisation. Choisissez laquelle."
+    },
     "library": {
       "target": "Importer dans",
       "allOrgs": "Toutes les organisations du partenaire",
