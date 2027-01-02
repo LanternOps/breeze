@@ -13,16 +13,13 @@ import { isGroup, withCondition } from '../shared/filter/filterGroup';
 import { translateLegacyFilterKeys, type LegacyFilterKey, type LegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { parseListHash } from '../shared/list/useListHashState';
-import { severityOrder, statusOrder, type AlertSeverity, type AlertStatus } from './alertConfig';
+import { severityOrder, statusOrder } from './alertConfig';
 import { alertConditionsOf, withDevicePart } from './alertFilterQuery';
+import { choice } from './alertsLink';
+
+export { encodeAlertsHash, type AlertsLink } from './alertsLink';
 
 const NO_TABS: readonly string[] = [];
-
-/** One value is `equals` and several are `in`, as the bar writes them. */
-function choice(field: string, values: readonly string[]): FilterCondition {
-  const chosen = [...new Set(values)];
-  return chosen.length === 1 ? { field, operator: 'equals', value: chosen[0]! } : { field, operator: 'in', value: chosen };
-}
 
 const choiceKey = (field: string, known: readonly string[]): LegacyFilterKey => (values) =>
   values.length > 0 && values.every((v) => known.includes(v)) ? choice(field, values) : null;
@@ -80,22 +77,6 @@ export const withPlace = (hash: string, { page, pageSize }: AlertsPlace): string
   page: page === FIRST_PLACE.page ? null : [String(page)],
   size: pageSize === FIRST_PLACE.pageSize ? null : [String(pageSize)],
 }, NO_TABS);
-
-export interface AlertsLink {
-  status?: readonly AlertStatus[];
-  severity?: readonly AlertSeverity[];
-  site?: string;
-}
-
-/** The hash of a link to the Alerts page (`#filters=…&site=…`), '' when it names nothing. */
-export function encodeAlertsHash({ status = [], severity = [], site }: AlertsLink): string {
-  const conditions = [
-    ...(status.length > 0 ? [choice('status', status)] : []),
-    ...(severity.length > 0 ? [choice('severity', severity)] : []),
-  ];
-  const filters = encodeListFilter({ operator: 'AND', conditions });
-  return writeHashKeys('', { filters: filters ? [filters] : null, site: site ? [site] : null }, NO_TABS);
-}
 
 export const withoutSite = (hash: string): string => writeHashKeys(hash, { site: null }, NO_TABS);
 

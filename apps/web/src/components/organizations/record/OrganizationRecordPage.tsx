@@ -33,7 +33,6 @@ import {
 import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
 import { ErrorState, loadErrorFromStatus, loadErrorFromThrown } from '@/components/shared/states';
 import { STATE_BUTTON } from '@/components/shared/states/stateButton';
-import TrustCenterTab from '@/components/trustCenter/TrustCenterTab';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
 import { useJwtClaims } from '@/lib/authScope';
 import { useFullPartnerAccess } from '@/lib/fullPartnerAccess';
@@ -55,6 +54,7 @@ import OrgReportHistory from './OrgReportHistory';
 import OrgServiceTab from './OrgServiceTab';
 import OrgSitesTab from './OrgSitesTab';
 import OrgTicketsTab from './OrgTicketsTab';
+import OrgTrustTab from './OrgTrustTab';
 import OrgUsersTab from './OrgUsersTab';
 import { makeOrgFetch, useLatest, type OrgRecordOrg, type OrgSummary } from './orgRecordFetch';
 import { TAB_PERMISSION, tabFromHash, tabsInMode, visibleTabs, type OrgRecordTab } from './orgRecordTabs';
@@ -355,7 +355,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
       case 'documents':
         return <OrgDocumentsTab orgId={orgId} orgName={orgName} orgFetch={orgFetch} />;
       case 'trust':
-        return <TrustCenterTab orgId={orgId} orgFetch={orgFetch} />;
+        return <OrgTrustTab orgId={orgId} orgFetch={orgFetch} />;
       case 'users':
         return <OrgUsersTab orgId={orgId} orgName={orgName} orgFetch={orgFetch} keepFocus={keepFocus} />;
       case 'activity':

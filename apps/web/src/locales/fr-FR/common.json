@@ -3646,6 +3646,10 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "Impossible de charger {{name}}",
+      "loadFailedHint": "Breeze a peut-être été mis à jour depuis l’ouverture de cette page. En cas de nouvel échec, rechargez la page."
+    },
     "loading": "Chargement…",
     "error": {
       "title": "Impossible de charger ce contenu",

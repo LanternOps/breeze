@@ -3646,6 +3646,10 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "No se pudo cargar {{name}}",
+      "loadFailedHint": "Es posible que Breeze se haya actualizado desde que se abrió esta página. Si vuelve a fallar, recargue la página."
+    },
     "loading": "Cargando…",
     "error": {
       "title": "No se pudo cargar este contenido",

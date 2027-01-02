@@ -58,6 +58,8 @@ function open() {
 }
 const button = (name: string) => screen.getByRole('button', { name });
 const composer = () => screen.getByTestId('ai-chat-input');
+/** The code of the chat is loaded when it is first shown. */
+const chatIsThere = () => screen.findByTestId('ai-chat-input');
 const dock = () => screen.getByTestId('right-dock');
 
 describe('the dock and the keyboard', () => {
@@ -78,10 +80,10 @@ describe('the dock and the keyboard', () => {
     const user = open();
     button('AI').focus();
     await user.keyboard('{Enter}');
-    expect(composer()).toHaveFocus();
+    await waitFor(() => expect(composer()).toHaveFocus());
     await user.keyboard('hello');
     expect(composer()).toHaveValue('hello');
-    screen.getByTestId('ai-chat-close').focus();
+    (await screen.findByTestId('ai-chat-close')).focus();
     await user.keyboard('{Enter}');
     expect(useAiStore.getState().isOpen).toBe(false);
     expect(button('AI')).toHaveFocus();
@@ -91,7 +93,7 @@ describe('the dock and the keyboard', () => {
     const user = open();
     button('on the page').focus();
     await user.keyboard('{Control>}{Shift>}a{/Shift}{/Control}');
-    expect(composer()).toHaveFocus();
+    await waitFor(() => expect(composer()).toHaveFocus());
     await user.keyboard('{Control>}{Shift>}a{/Shift}{/Control}');
     expect(useAiStore.getState().isOpen).toBe(false);
     expect(button('on the page')).toHaveFocus();
@@ -108,7 +110,7 @@ describe('the dock and the keyboard', () => {
     await waitFor(() => expect(screen.getByRole('searchbox')).toHaveFocus());
     await user.keyboard('ask breeze ai{Enter}');
     await waitFor(() => expect(composer()).toHaveFocus());
-    screen.getByTestId('ai-chat-close').focus();
+    (await screen.findByTestId('ai-chat-close')).focus();
     await user.keyboard('{Enter}');
     expect(button('on the page')).toHaveFocus();
   });
@@ -121,7 +123,7 @@ describe('the dock and the keyboard', () => {
       button(name).dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     press('AI');
-    expect(composer()).toHaveFocus();
+    await waitFor(() => expect(composer()).toHaveFocus());
     press('Help');
     expect(dock()).toHaveFocus();
     act(() => useHelpStore.getState().close());
@@ -140,7 +142,7 @@ describe('the dock and the keyboard', () => {
   it('a field that is disabled while the chat loads gets its focus back', async () => {
     const user = open();
     await user.click(button('AI'));
-    expect(composer()).toHaveFocus();
+    await waitFor(() => expect(composer()).toHaveFocus());
     act(() => useAiStore.setState({ isLoading: true }));
     expect(dock()).toHaveFocus();
     act(() => useAiStore.setState({ isLoading: false }));
@@ -161,7 +163,7 @@ describe('the dock and the keyboard', () => {
     const user = open();
     button('AI').focus();
     await user.keyboard('{Enter}');
-    screen.getByTestId('ai-model-picker-button').focus();
+    (await screen.findByTestId('ai-model-picker-button')).focus();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('menu')).toBeInTheDocument();
     await user.keyboard('{Control>}{Shift>}a{/Shift}{/Control}');
@@ -185,11 +187,12 @@ describe('the dock and the keyboard', () => {
   describe('beside another button in the header that is pressed or not, such as the sound of the notifications', () => {
     const Sound = () => <header><button type="button" aria-pressed={false}>Sound</button></header>;
 
-    it('the chat that opens by itself leaves the focus on it', () => {
+    it('the chat that opens by itself leaves the focus on it', async () => {
       render(<Sound />);
       open();
       button('Sound').focus();
       act(() => useAiStore.getState().open());
+      await chatIsThere();
       expect(dock()).not.toHaveAttribute('inert');
       expect(button('Sound')).toHaveFocus();
     });
@@ -198,17 +201,27 @@ describe('the dock and the keyboard', () => {
       render(<Sound />);
       const user = open();
       act(() => useAiStore.getState().open());
-      screen.getByTestId('ai-chat-close').focus();
+      (await screen.findByTestId('ai-chat-close')).focus();
       await user.keyboard('{Enter}');
       expect(button('AI')).toHaveFocus();
     });
   });
 
-  it('the chat that opens by itself leaves the focus where it is', () => {
+  it('the chat that opens by itself leaves the focus where it is', async () => {
     open();
     button('on the page').focus();
     act(() => useAiStore.getState().open());
+    await chatIsThere();
     expect(dock()).not.toHaveAttribute('inert');
+    expect(button('on the page')).toHaveFocus();
+  });
+
+  it('does not take the focus back from a person who went on before the chat was there', async () => {
+    const user = open();
+    button('AI').focus();
+    await user.keyboard('{Enter}');
+    button('on the page').focus();
+    await chatIsThere();
     expect(button('on the page')).toHaveFocus();
   });
 
@@ -216,6 +229,7 @@ describe('the dock and the keyboard', () => {
     open();
     button('on the page').focus();
     await act(() => useAiStore.getState().askOnPickedTab('why?'));
+    await chatIsThere();
     expect(useAiStore.getState().isOpen).toBe(true);
     expect(button('on the page')).toHaveFocus();
   });
@@ -223,7 +237,7 @@ describe('the dock and the keyboard', () => {
   it('opened with nothing focused, Close does not leave the focus in the closed panel', async () => {
     const user = open();
     act(() => useAiStore.getState().open());
-    screen.getByTestId('ai-chat-close').focus();
+    (await screen.findByTestId('ai-chat-close')).focus();
     await user.keyboard('{Enter}');
     expect(button('AI')).toHaveFocus();
   });
@@ -274,7 +288,7 @@ describe('the dock and the keyboard', () => {
       const user = open();
       button('AI').focus();
       await user.keyboard('{Enter}');
-      expect(composer()).toBeDisabled();
+      await waitFor(() => expect(composer()).toBeDisabled());
       expect(dock()).toHaveFocus();
       await arrive();
       await waitFor(() => expect(composer()).toHaveFocus());
@@ -284,6 +298,7 @@ describe('the dock and the keyboard', () => {
       const user = open();
       button('AI').focus();
       await user.keyboard('{Enter}');
+      await chatIsThere();
       button('on the page').focus();
       await arrive();
       await waitFor(() => expect(composer()).toBeEnabled());
@@ -294,7 +309,7 @@ describe('the dock and the keyboard', () => {
   it('History and back keep the focus in the panel, and the back button has a name', async () => {
     const user = open();
     await user.click(button('AI'));
-    screen.getByTestId('ai-chat-history-toggle').focus();
+    (await screen.findByTestId('ai-chat-history-toggle')).focus();
     await user.keyboard('{Enter}');
     expect(dock()).toContainElement(document.activeElement as HTMLElement);
     expect(document.activeElement?.tagName).toBe('INPUT');
@@ -306,6 +321,7 @@ describe('the dock and the keyboard', () => {
   it('Dismiss on an error leaves the focus in the field of the chat', async () => {
     const user = open();
     await user.click(button('AI'));
+    await chatIsThere();
     act(() => useAiStore.setState({ error: 'It did not work' }));
     expect(screen.getByRole('alert')).toHaveTextContent('It did not work');
     button('Dismiss').focus();

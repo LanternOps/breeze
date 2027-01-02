@@ -3646,6 +3646,10 @@
     }
   },
   "stateParts": {
+    "code": {
+      "loadFailed": "{{name}} yüklenemedi",
+      "loadFailedHint": "Bu sayfa açıldıktan sonra Breeze güncellenmiş olabilir. Yeniden başarısız olursa sayfayı yenileyin."
+    },
     "loading": "Yükleniyor…",
     "error": {
       "title": "Bu içerik yüklenemedi",
