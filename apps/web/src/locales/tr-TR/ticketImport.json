@@ -200,7 +200,10 @@
     "loadStored": "Seçimlerimi sil ve kayıtlı eşlemeleri yükle",
     "goneOrg": "artık kaynakta değil",
     "goneOrgsHelp": "Kaynağın artık listelemediği kuruluşların kayıtlı eşlemeleri. Kaldırmadıkça korunurlar.",
-    "removeMap": "Bu eşlemeyi kaldır"
+    "removeMap": "Bu eşlemeyi kaldır",
+    "onlyUnmapped": "Yalnızca eşlenmemişler",
+    "allMapped": "Tüm kuruluşlar eşlendi.",
+    "unknownOrg": "Bilinmeyen kuruluş"
   },
   "run": {
     "title": {
