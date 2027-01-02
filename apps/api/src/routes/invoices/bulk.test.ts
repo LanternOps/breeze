@@ -285,6 +285,21 @@ describe('hours corrected since the draft was made', () => {
       expect(draftsWithSourceLines).toHaveBeenCalledWith([A, B, ORG], expect.objectContaining({ partnerId: 'p1' }));
       expect(getInvoiceSourceChanges).toHaveBeenCalledTimes(3);
     });
+    it('leaves out a draft whose organization has billing off, and answers for the others', async () => {
+      vi.mocked(draftsWithSourceLines).mockResolvedValue([A, B]);
+      vi.mocked(getInvoiceSourceChanges).mockImplementation(async (id: string) => {
+        if (id === A) throw new InvoiceServiceError('Not found', 404, 'BILLING_DISABLED');
+        return { lines: [change(L1)], changes: [source(L1)] } as never;
+      });
+      const res = await invoiceRoutes.request(`/bulk-time-changes?ids=${A},${B}`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ data: [{ invoiceId: B, lines: [change(L1)] }], changes: [{ invoiceId: B, changes: [source(L1)] }] });
+    });
+    it('fails as a whole for any other reason', async () => {
+      vi.mocked(draftsWithSourceLines).mockResolvedValue([A, B]);
+      vi.mocked(getInvoiceSourceChanges).mockRejectedValue(new InvoiceServiceError('Invoice not found', 404, 'INVOICE_NOT_FOUND'));
+      expect((await invoiceRoutes.request(`/bulk-time-changes?ids=${A},${B}`)).status).toBe(404);
+    });
     it('is limited as the bulk is', async () => {
       const ids = (n: number) => Array.from({ length: n }, () => A).join(',');
       vi.mocked(draftsWithSourceLines).mockResolvedValue([]);
