@@ -752,7 +752,11 @@ export default function DRPlanEditor({
       if (gotNoAnswer(err)) fail(t('dRPlanEditor.saveUnanswered'));
       else if (wroteSomething) fail(t('dRPlanEditor.partialSaveFailure', { message }));
       else fail(message);
-      if (wroteSomething || storedUnknown.current) onPartialSave?.();
+      if (wroteSomething || storedUnknown.current) {
+        // What the form was opened with is no longer what is stored: typed again, it is a change too.
+        setOpened('');
+        onPartialSave?.();
+      }
     } finally {
       setSaving(false);
     }

@@ -925,4 +925,25 @@ describe('what was entered', () => {
     expect(screen.getByLabelText('Plan name')).toHaveValue('Plan A 2');
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('asks when the old name is typed again after the save went through in part', async () => {
+    const { user, onClose } = await open('plan-1');
+    fetchMock.mockImplementation(async (url, init) => {
+      if ((init as RequestInit | undefined)?.method) return makeJsonResponse({ error: 'No' }, !String(url).includes('/groups/'), String(url).includes('/groups/') ? 400 : 200);
+      return makeJsonResponse(deviceOptionsPayload);
+    });
+    const name = screen.getByLabelText('Plan name');
+    const group = screen.getByPlaceholderText('Core services');
+    await user.type(name, '!');
+    await user.type(group, '!');
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    expect(await screen.findByText(/Part of this plan was saved/i)).toBeInTheDocument();
+    await user.type(name, '{Backspace}');
+    await user.type(group, '{Backspace}');
+    await user.keyboard('{Escape}');
+    expect(question()).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
