@@ -483,6 +483,9 @@ runDb('database unreachable: a cycle whose transaction setup fails closes the wi
 
     // First cycle after recovery: the window opens now.
     await outage.up();
+    // postgres.js 4 keeps failing fast with the last connect error until its
+    // reconnect backoff elapses; wait for the pool to reach Postgres again.
+    await vi.waitFor(() => fresh!.withSystemDbAccessContext(() => fresh!.db.execute(sql`select 1`)), { timeout: 30_000, interval: 250 });
     const recovered = await reaper.runStaleCommandReaperCycle();
     expect(recovered.backupJobs).toBeGreaterThanOrEqual(0);
     expect(recording.signalRecordingWindowStart()).not.toBeNull();

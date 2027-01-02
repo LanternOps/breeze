@@ -144,7 +144,7 @@ function describeError(error: unknown): string {
  * Only `pg_stat_activity` fields that carry no SQL text are read, so no query
  * text from the holder ends up in the logs.
  */
-async function lookUpHolder(conn: postgres.Sql, key: string): Promise<HolderLookup> {
+async function lookUpHolder(conn: postgres.ISql, key: string): Promise<HolderLookup> {
   try {
     const rows = await conn`
       WITH k AS (SELECT hashtextextended(${key}, 0) AS v)
@@ -199,7 +199,7 @@ function describeHolder(lookup: HolderLookup): string {
 }
 
 /** One non-blocking attempt. True = this session now holds the lock. */
-async function tryLock(conn: postgres.Sql, key: string): Promise<boolean> {
+async function tryLock(conn: postgres.ISql, key: string): Promise<boolean> {
   const rows = await conn`SELECT pg_try_advisory_lock(hashtextextended(${key}, 0)) AS locked`;
   const locked = (rows[0] as { locked?: unknown } | undefined)?.locked;
   if (typeof locked !== 'boolean') {
@@ -221,7 +221,7 @@ async function tryLock(conn: postgres.Sql, key: string): Promise<boolean> {
  * comment.
  */
 export async function acquireMigrationAdvisoryLock(
-  conn: postgres.Sql,
+  conn: postgres.ISql,
   key: string,
   options: AcquireMigrationLockOptions,
 ): Promise<void> {
@@ -285,6 +285,6 @@ export async function acquireMigrationAdvisoryLock(
 }
 
 /** Release a lock taken by {@link acquireMigrationAdvisoryLock}, on the same connection. */
-export async function releaseMigrationAdvisoryLock(conn: postgres.Sql, key: string): Promise<void> {
+export async function releaseMigrationAdvisoryLock(conn: postgres.ISql, key: string): Promise<void> {
   await conn`SELECT pg_advisory_unlock(hashtextextended(${key}, 0))`;
 }

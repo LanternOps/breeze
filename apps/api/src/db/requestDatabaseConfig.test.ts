@@ -1,3 +1,4 @@
+import postgres from 'postgres';
 import { describe, expect, it, vi } from 'vitest';
 import {
   deriveAppConnectionString,
@@ -25,6 +26,17 @@ describe('requestDatabaseConfig', () => {
       ).toBe(
         'postgres://breeze_app:request-secret@request-db:6432/production?sslmode=require',
       );
+    });
+
+    it('drops admin user and password query parameters that postgres.js would prefer', () => {
+      const result = deriveAppConnectionString(
+        'postgres://admin:admin-secret@db:5432/breeze?user=admin&password=admin-secret&sslmode=require',
+        'request-secret',
+      );
+
+      expect(result).toBe('postgres://breeze_app:request-secret@db:5432/breeze?sslmode=require');
+      const { user, pass } = postgres(result!).options;
+      expect({ user, pass }).toEqual({ user: 'breeze_app', pass: 'request-secret' });
     });
 
     it('URL-encodes special characters in the password', () => {

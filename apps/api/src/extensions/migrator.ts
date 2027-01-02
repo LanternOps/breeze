@@ -25,8 +25,8 @@ import type { ExtensionStateStore } from './stateStore';
  * Concurrency contract (the load-bearing part):
  *   - The whole locked section runs on ONE dedicated connection obtained via
  *     `sql.reserve()`. A SESSION-level advisory lock is taken on that
- *     reserved connection, every per-file `reserved.begin()` transaction runs on
- *     it, and the matching `pg_advisory_unlock` runs on it too. Because a
+ *     reserved connection, every per-file BEGIN/COMMIT transaction (issued via
+ *     `reserved.unsafe`) runs on it, and the matching `pg_advisory_unlock` runs on it too. Because a
  *     session advisory lock is per-connection, pinning all three to the reserved
  *     connection is what makes the lock actually protect the migration set that
  *     spans multiple sequential transactions. (A transaction-scoped
@@ -41,7 +41,7 @@ import type { ExtensionStateStore } from './stateStore';
  *     them. Two concurrent callers for the same extension therefore apply the
  *     set exactly once.
  *
- * Each pending file executes wholesale inside one `reserved.begin`, and its
+ * Each pending file executes wholesale inside one explicit BEGIN/COMMIT on the reserved connection, and its
  * namespaced ledger row is inserted in that SAME transaction — so a file that
  * fails rolls back with no ledger row (nothing half-applied, nothing recorded).
  */
@@ -111,23 +111,21 @@ function assertExtensionMigrationSafe(file: ExtensionMigrationFile): void {
   }
 }
 
-type ReservedSql = Awaited<ReturnType<postgres.Sql['reserve']>>;
-
 async function acquireExtensionLock(
-  conn: ReservedSql,
+  conn: postgres.ReservedSql,
   name: string,
   wait: MigrationLockWaitOptions,
 ): Promise<void> {
   await acquireMigrationAdvisoryLock(conn, extensionLockKey(name), { ...wait, label: '[extensions]' });
 }
 
-async function releaseExtensionLock(conn: ReservedSql, name: string): Promise<void> {
+async function releaseExtensionLock(conn: postgres.ReservedSql, name: string): Promise<void> {
   await releaseMigrationAdvisoryLock(conn, extensionLockKey(name));
 }
 
 /** Namespaced ledger rows already applied for this extension. */
 async function loadAppliedExtensionMigrations(
-  conn: ReservedSql,
+  conn: postgres.ReservedSql,
   name: string,
 ): Promise<Set<string>> {
   // MIGRATION_TABLE is a hardcoded constant (never user input); the LIKE

@@ -319,10 +319,10 @@ describeIf('automatic statement preparation (#13913)', () => {
 
   it('type variants of one text stay bounded per connection', async () => {
     const { db } = await loadOn(1);
-    // postgres.js infers a parameter type per value: boolean, bigint, bytea,
-    // and unknown for everything else (string, number, null), which the server
-    // resolves to text here. A Date is not usable: drizzle installs a
-    // pass-through serializer for timestamptz.
+    // postgres.js 4.x infers no parameter types unless `infer: true` (Breeze
+    // leaves it off), so boolean, bigint, bytea, string, number and null all
+    // go out untyped and the server resolves each to text here. A Date is not
+    // usable: drizzle installs a pass-through serializer for timestamptz.
     const variants: unknown[] = [true, 'text', null, 123n, 7, false, 'x', Buffer.from('b')];
     for (let round = 0; round < 10; round += 1) {
       for (const value of variants) {
@@ -331,13 +331,8 @@ describeIf('automatic statement preparation (#13913)', () => {
     }
     const statements = await preparedOnBackend(db, 'autoprep_types');
     console.info('[#13913] type variants, pg_prepared_statements on the backend:', JSON.stringify(statements));
-    // Exactly one statement per distinct inferred type signature, not one per execution.
-    expect(statements.map((st) => [st.types, st.n])).toEqual([
-      ['{bigint}', 1],
-      ['{boolean}', 1],
-      ['{bytea}', 1],
-      ['{text}', 1],
-    ]);
+    // One statement for the one type signature, not one per value or execution.
+    expect(statements.map((st) => [st.types, st.n])).toEqual([['{text}', 1]]);
   });
 
   it('concurrent first executions of one admitted text', async () => {

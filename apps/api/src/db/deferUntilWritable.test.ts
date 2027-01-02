@@ -7,6 +7,7 @@ import {
   __resetDeferredWritesForTests,
   deferUntilDatabaseWritable,
   isDeferredUntilWritable,
+  isRetryableWhileDeferred,
   stopDeferredWrites,
 } from './deferUntilWritable';
 
@@ -179,5 +180,12 @@ describe('deferUntilDatabaseWritable', () => {
     __resetDeferredWritesForTests();
     deferUntilDatabaseWritable('again', vi.fn().mockResolvedValue(undefined), { intervalMs: 1_000 });
     expect(isDeferredUntilWritable('again')).toBe(true);
+  });
+});
+
+describe('isRetryableWhileDeferred', () => {
+  it('does not retry a COMMIT the server rolled back: something in the transaction failed, not the connection', () => {
+    const rolledBack = Object.assign(new Error('The server rolled back the transaction instead of committing it'), { code: 'TRANSACTION_ROLLED_BACK' });
+    expect(isRetryableWhileDeferred(rolledBack)).toBe(false);
   });
 });

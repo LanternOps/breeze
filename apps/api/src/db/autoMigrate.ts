@@ -608,7 +608,7 @@ async function loadApplied(client: postgres.Sql): Promise<Map<string, string>> {
  * and table as the core boot loop — no duplicated INSERT logic.
  */
 export async function recordMigration(
-  sql: postgres.Sql | postgres.TransactionSql,
+  sql: postgres.ISql,
   filename: string,
   checksum: string,
 ): Promise<void> {

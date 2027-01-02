@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
 
 // A database that accepts the connection and never answers: every query stays
 // pending. The preflight's own timeout is the only way out.
@@ -10,6 +10,7 @@ vi.mock('postgres', () => {
 });
 
 const { runUpgradePreflight } = await import('./upgradePreflightRunner');
+const postgres = (await import('postgres')).default as unknown as Mock;
 
 describe('runUpgradePreflight against a database that never answers', () => {
   it('times out into the broad report and closes the connection', async () => {
@@ -28,5 +29,22 @@ describe('runUpgradePreflight against a database that never answers', () => {
     expect(exitCode).toBe(0);
     expect(end).toHaveBeenCalled();
     expect(String(logger.warn.mock.calls[0]?.[0])).toMatch(/no version history/i);
+  });
+});
+
+describe('runUpgradePreflight when the driver throws while opening', () => {
+  it('returns the broad report instead of throwing', async () => {
+    postgres.mockImplementationOnce(() => {
+      throw new Error('bad url');
+    });
+    const { report, exitCode } = await runUpgradePreflight({
+      databaseUrl: 'postgresql://bad',
+      currentVersion: '0.116.0',
+      logger: { log: vi.fn(), warn: vi.fn() },
+      strict: true,
+    });
+    expect(report.historyKnown).toBe(false);
+    expect(report.historyNote).toMatch(/could not open a database connection: bad url/);
+    expect(exitCode).toBe(1);
   });
 });

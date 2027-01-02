@@ -100,6 +100,10 @@ describe('classifyNotCommitted', () => {
     expect(classifyNotCommitted(true, pg(code))).toBe('not_saved');
   });
 
+  it('is not_saved when the driver reports that COMMIT was answered with a rollback', () => {
+    expect(classifyNotCommitted(true, plain('TRANSACTION_ROLLED_BACK'))).toBe('not_saved');
+  });
+
   it('is unknown, and never throws, for an error that cannot be read', () => {
     const unreadable = Object.defineProperty(new Error('x'), 'name', { get() { throw new Error('no name'); } });
     expect(classifyNotCommitted(true, unreadable)).toBe('unknown');

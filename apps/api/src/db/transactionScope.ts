@@ -114,6 +114,8 @@ export function classifyNotCommitted(commitReached: boolean, err: unknown): NotS
   if (!commitReached) return 'not_saved';
   try {
     const { name, code } = (err ?? {}) as { name?: unknown; code?: unknown };
+    // postgres.js 4: the server answered COMMIT with a rollback.
+    if (code === 'TRANSACTION_ROLLED_BACK') return 'not_saved';
     if (name !== 'PostgresError' || typeof code !== 'string' || !/^[0-9A-Z]{5}$/.test(code)) return 'unknown';
     return /^(08|57P)/.test(code) || code === '40003' ? 'unknown' : 'not_saved';
   } catch {

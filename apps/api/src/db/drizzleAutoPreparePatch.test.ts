@@ -10,8 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 // independent builds: this file's ESM import resolves postgres-js/*.js, while
 // production (dist/*.cjs; tsup leaves drizzle-orm external) require()s
 // postgres-js/*.cjs. Exercising only one would stay green while the other's
-// hunk silently stopped applying, so every case runs against both, as
-// postgresJsPoolPoisoning.test.ts does for the postgres patch.
+// hunk silently stopped applying, so every case runs against both.
 //
 // If this fails after a drizzle-orm bump: pnpm dropped the patch (the version
 // key in package.json `pnpm.patchedDependencies` no longer matches). Re-apply

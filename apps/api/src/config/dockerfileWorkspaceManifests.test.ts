@@ -428,7 +428,7 @@ describe('Dockerfile workspace-manifest copy scope', () => {
     // pnpm@10.34.5. Loud, but it never surfaces in a required PR job — image
     // builds live in the non-blocking smoke-test job and the release
     // workflows — which is the same late-discovery profile as the manifest
-    // drift above (#2661). First patched dep: postgres@3.4.9 (#3225).
+    // drift above (#2661).
     const rootManifest = readJson(path.join(REPO_ROOT, 'package.json'));
     const patched = ((rootManifest.pnpm ?? {}) as Record<string, unknown>).patchedDependencies;
     const hasPatches = patched !== undefined && Object.keys(patched as object).length > 0;
