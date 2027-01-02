@@ -4,6 +4,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectReadable, PANE_BASES } from '../../testUtils/themeContrast';
 import { OverflowTabs, overflowTabId, overflowPanelId, type OverflowTab } from './OverflowTabs';
 
 const tabs: OverflowTab[] = [
@@ -333,7 +334,7 @@ describe('OverflowTabs', () => {
       render(<OverflowTabs tabs={mixed} activeTab="a" onTabChange={() => {}} testIdPrefix="t-" />);
       const badge = screen.getByTestId('t-b-count');
       expect(badge).toHaveTextContent('3');
-      expect(badge.className).toContain('text-warning-strong');
+      expect(badge.className).toContain('text-warning-ink');
       expect(badge.className).not.toContain('text-primary');
       const more = screen.getByRole('button', { name: /more/i });
       expect(more).not.toHaveTextContent('2');
@@ -349,6 +350,11 @@ describe('OverflowTabs', () => {
       const quiet = mixed.map(t => ({ ...t, count: undefined }));
       render(<OverflowTabs tabs={quiet} activeTab="a" onTabChange={() => {}} testIdPrefix="t-" />);
       expect(screen.queryByTestId('t-overflow-tabs-hidden-dot')).toBeNull();
+    });
+
+    it('the number can be read in both themes, on the page and on a card', () => {
+      render(<OverflowTabs tabs={mixed} activeTab="a" onTabChange={() => {}} testIdPrefix="t-" />);
+      expectReadable('the number on a tab', screen.getByTestId('t-b-count').className, [], PANE_BASES);
     });
 
     it('omits a zero count badge', () => {

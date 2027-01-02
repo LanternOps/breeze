@@ -42,7 +42,7 @@ function CountBadge({ count, testId }: { count?: number; testId?: string }) {
   return (
     <span
       data-testid={testId}
-      className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums text-warning-strong"
+      className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-warning/15 px-1.5 py-0.5 text-xs font-semibold leading-none tabular-nums text-warning-ink"
     >
       {count > 99 ? '99+' : count}
     </span>
