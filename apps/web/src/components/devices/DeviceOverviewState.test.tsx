@@ -18,7 +18,7 @@ const signIn = (...resources: string[]) =>
   useAuthStore.setState({ user: { permissions: resources.map((resource) => ({ resource, action: 'read' })) } as never });
 
 describe('DeviceOverviewState (#9029)', () => {
-  it('names an alert without a link for a person without alerts:read', async () => {
+  it('has no link on an alert that the person cannot open', async () => {
     signIn('devices');
     vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({ data: [{ id: 'a1', title: 'Disk almost full', severity: 'critical', status: 'active' }] }));
     render(<DeviceOverviewState deviceId="dev-1" status="online" lastSeen={minutesAgo(1)} alertCount={1} ticketCount={0} onOpenTab={vi.fn()} />);

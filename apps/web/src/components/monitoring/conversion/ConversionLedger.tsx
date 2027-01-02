@@ -24,7 +24,7 @@ export default function ConversionLedger({ orgId, policyId, sourceTable, revisio
   // `cursor` is the page that failed: Retry reads that one again, not the pages on screen.
   const [failure, setFailure] = useState<{ error: LoadError; cursor?: string } | null>(null);
   const error = failure !== null;
-  // As in NeedsConversionPanel: a reader whom the server refuses is not told of it.
+  // Nothing is shown to a reader before the answer is there.
   const [mayRead, setMayRead] = useState(false);
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);

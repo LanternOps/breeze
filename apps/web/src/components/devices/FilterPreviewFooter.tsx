@@ -13,7 +13,7 @@ import { withoutIncompleteConditions } from '@/lib/filterConditionCompleteness';
 import { useFilterFieldLookup } from './pageFilterFields';
 import { optionsOrgInit, useListOptionsOrgId } from './listOptionsOrg';
 
-/** The server refuses a software version without a version; the shared check asks for the name alone. */
+/** A software version that has no version yet is not sent. */
 function lacksVersion(condition: FilterCondition): boolean {
   const value = condition.value as unknown;
   return typeof value === 'object' && value !== null && 'name' in value && 'version' in value && String(value.version ?? '').trim() === '';

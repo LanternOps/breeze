@@ -37,7 +37,7 @@ export default function DeviceOverviewState({
   onOpenTab,
 }: Props) {
   const { t } = useTranslation("devices");
-  // The record of an alert is read with alerts:read.
+  // No link to a page that the person cannot open.
   const opensAlert = usePermissions().can("alerts", "read");
   const [alerts, setAlerts] = useState<OpenAlert[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);

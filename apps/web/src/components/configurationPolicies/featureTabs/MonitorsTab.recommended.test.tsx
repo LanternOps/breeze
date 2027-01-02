@@ -71,5 +71,5 @@ it('keeps the button apart from the label beside it, and shows when the other on
   const create = await screen.findByTestId('monitors-tab-create');
   expect(create.parentElement).toHaveClass('flex', 'flex-wrap', 'gap-x-3');
   expect(create.parentElement!.querySelector('label')).toHaveTextContent('Attach a monitor');
-  expect(screen.getByTestId('monitors-tab-recommended-attach')).toHaveClass('disabled:opacity-50', 'disabled:cursor-not-allowed');
+  expect(await screen.findByTestId('monitors-tab-recommended-attach')).toHaveClass('disabled:opacity-50', 'disabled:cursor-not-allowed');
 });

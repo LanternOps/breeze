@@ -297,7 +297,7 @@ function PamSignerGroupModal({
     if (submitting) return;
     setError(null);
 
-    // The server trims/de-dupes; send the non-blank rows. An object goes back as it was read.
+    // The server trims/de-dupes; send the non-blank rows. An object goes back unchanged.
     const cleaned = signers.map((s) => (typeof s === 'string' ? s.trim() : s)).filter((s) => s !== '');
 
     const payload: Record<string, unknown> = {

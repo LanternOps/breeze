@@ -50,7 +50,7 @@ async function verifyDeviceAccess(
 }
 
 /**
- * Each handler below runs its queries in a savepoint (`withDbTransactionIfHeld`)
+ * Each handler below runs every query in a savepoint (`withDbTransactionIfHeld`)
  * with the catch outside it: a failed query would otherwise abort the caller's
  * transaction, and the sentence of the catch would never reach the assistant.
  */
@@ -177,133 +177,131 @@ registerTool({
   },
   handler: async (input, auth) => {
     try {
-      return await withDbTransactionIfHeld(async () => {
-        const playbookId = input.playbookId as string;
-        const deviceId = input.deviceId as string;
-        const variables = (input.variables as Record<string, unknown> | undefined) ?? {};
-        // The conversation is the one this call runs in, as the server knows it:
-        // a model cannot name another, and an agent run is not a chat.
-        const { conversationId: _named, ...extraContext } = (input.context as Record<string, unknown> | undefined) ?? {};
-        const conversationId = auth.aiOrigin?.kind === 'ai_assistant' ? auth.aiOrigin.sessionId : undefined;
+      const playbookId = input.playbookId as string;
+      const deviceId = input.deviceId as string;
+      const variables = (input.variables as Record<string, unknown> | undefined) ?? {};
+      // The conversation is the one this call runs in, as the server knows it:
+      // a model cannot name another, and an agent run is not a chat.
+      const { conversationId: _named, ...extraContext } = (input.context as Record<string, unknown> | undefined) ?? {};
+      const conversationId = auth.aiOrigin?.kind === 'ai_assistant' ? auth.aiOrigin.sessionId : undefined;
 
-        const playbookConditions: SQL[] = [
-          eq(playbookDefinitions.id, playbookId),
-          eq(playbookDefinitions.isActive, true),
-        ];
-        const orgCond = auth.orgCondition(playbookDefinitions.orgId);
-        if (orgCond) {
-          playbookConditions.push(sql`(${playbookDefinitions.isBuiltIn} = true OR ${orgCond})`);
-        }
+      const playbookConditions: SQL[] = [
+        eq(playbookDefinitions.id, playbookId),
+        eq(playbookDefinitions.isActive, true),
+      ];
+      const orgCond = auth.orgCondition(playbookDefinitions.orgId);
+      if (orgCond) {
+        playbookConditions.push(sql`(${playbookDefinitions.isBuiltIn} = true OR ${orgCond})`);
+      }
 
-        const [playbook] = await db
-          .select()
-          .from(playbookDefinitions)
-          .where(and(...playbookConditions))
-          .limit(1);
+      const [playbook] = await withDbTransactionIfHeld(() => db
+        .select()
+        .from(playbookDefinitions)
+        .where(and(...playbookConditions))
+        .limit(1));
 
-        if (!playbook) {
-          return JSON.stringify({ error: 'Playbook not found or access denied' });
-        }
+      if (!playbook) {
+        return JSON.stringify({ error: 'Playbook not found or access denied' });
+      }
 
-        const permissionCheck = await checkPlaybookRequiredPermissions(playbook.requiredPermissions, auth);
-        if (!permissionCheck.allowed) {
-          return JSON.stringify({
-            error: permissionCheck.error ?? 'Missing required permissions for this playbook',
-            missingPermissions: permissionCheck.missingPermissions,
-          });
-        }
-
-        const access = await verifyDeviceAccess(deviceId, auth);
-        if ('error' in access) return JSON.stringify({ error: access.error });
-        const { device } = access;
-
-        if (playbook.orgId !== null && playbook.orgId !== device.orgId) {
-          return JSON.stringify({ error: 'Playbook and device must belong to the same organization' });
-        }
-
-        const existingVariables =
-          extraContext.variables && typeof extraContext.variables === 'object'
-            ? (extraContext.variables as Record<string, unknown>)
-            : {};
-
-        // #3826 Wave 4A Task 3: `playbook_executions.triggered_by_user_id`
-        // FK-references users.id (schema/playbooks.ts:118), but an `ai_agent`
-        // principal's `auth.user.id` is the agent's `ai_agents.id`, not a
-        // users row (services/aiAgents/agentAuthContext.ts) — inserting it
-        // verbatim would die on a 23503. Mirrors the shipped
-        // commandQueue.ts:855-889 probe precedent: one indexed PK lookup, and
-        // a non-resolving id degrades the FK column to NULL. The existing
-        // `triggeredBy: 'ai'` varchar tag is untouched either way — it already
-        // flags every AI-originated execution regardless of which principal
-        // triggered it.
-        const [userRow] = await db
-          .select({ id: users.id })
-          .from(users)
-          .where(eq(users.id, auth.user.id))
-          .limit(1);
-        const safeTriggeredByUserId = userRow ? auth.user.id : null;
-
-        const [execution] = await db
-          .insert(playbookExecutions)
-          .values({
-            orgId: device.orgId,
-            deviceId: device.id,
-            playbookId: playbook.id,
-            status: 'pending',
-            context: {
-              ...extraContext,
-              ...(conversationId ? { conversationId } : {}),
-              variables: {
-                ...existingVariables,
-                ...variables,
-              },
-            },
-            triggeredBy: 'ai',
-            triggeredByUserId: safeTriggeredByUserId,
-          })
-          .returning();
-
-        if (!execution) {
-          return JSON.stringify({ error: 'Failed to create playbook execution record' });
-        }
-
-        // Substitute {{variable}} tokens in step toolInput using known variables
-        const allVariables: Record<string, string> = {
-          deviceId: device.id,
-          ...Object.fromEntries(
-            Object.entries({ ...existingVariables, ...variables })
-              .filter(([, v]) => v !== undefined && v !== null)
-              .map(([k, v]) => [k, String(v)])
-          ),
-        };
-        const resolvedSteps = JSON.parse(
-          JSON.stringify(playbook.steps).replace(
-            /\{\{(\w+)\}\}/g,
-            (match, key) => allVariables[key] ?? match
-          )
-        );
-
+      const permissionCheck = await withDbTransactionIfHeld(() => checkPlaybookRequiredPermissions(playbook.requiredPermissions, auth));
+      if (!permissionCheck.allowed) {
         return JSON.stringify({
-          execution: {
-            id: execution.id,
-            status: execution.status,
-            currentStepIndex: execution.currentStepIndex,
-            createdAt: execution.createdAt,
-          },
-          playbook: {
-            id: playbook.id,
-            name: playbook.name,
-            description: playbook.description,
-            category: playbook.category,
-            steps: resolvedSteps,
-          },
-          device: {
-            id: device.id,
-            hostname: device.hostname,
-            status: device.status,
-          },
-          message: 'Execution created. Execute each step sequentially and update status/step results as work progresses.',
+          error: permissionCheck.error ?? 'Missing required permissions for this playbook',
+          missingPermissions: permissionCheck.missingPermissions,
         });
+      }
+
+      const access = await withDbTransactionIfHeld(() => verifyDeviceAccess(deviceId, auth));
+      if ('error' in access) return JSON.stringify({ error: access.error });
+      const { device } = access;
+
+      if (playbook.orgId !== null && playbook.orgId !== device.orgId) {
+        return JSON.stringify({ error: 'Playbook and device must belong to the same organization' });
+      }
+
+      const existingVariables =
+        extraContext.variables && typeof extraContext.variables === 'object'
+          ? (extraContext.variables as Record<string, unknown>)
+          : {};
+
+      // #3826 Wave 4A Task 3: `playbook_executions.triggered_by_user_id`
+      // FK-references users.id (schema/playbooks.ts:118), but an `ai_agent`
+      // principal's `auth.user.id` is the agent's `ai_agents.id`, not a
+      // users row (services/aiAgents/agentAuthContext.ts) — inserting it
+      // verbatim would die on a 23503. Mirrors the shipped
+      // commandQueue.ts:855-889 probe precedent: one indexed PK lookup, and
+      // a non-resolving id degrades the FK column to NULL. The existing
+      // `triggeredBy: 'ai'` varchar tag is untouched either way — it already
+      // flags every AI-originated execution regardless of which principal
+      // triggered it.
+      const [userRow] = await withDbTransactionIfHeld(() => db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, auth.user.id))
+        .limit(1));
+      const safeTriggeredByUserId = userRow ? auth.user.id : null;
+
+      const [execution] = await withDbTransactionIfHeld(() => db
+        .insert(playbookExecutions)
+        .values({
+          orgId: device.orgId,
+          deviceId: device.id,
+          playbookId: playbook.id,
+          status: 'pending',
+          context: {
+            ...extraContext,
+            ...(conversationId ? { conversationId } : {}),
+            variables: {
+              ...existingVariables,
+              ...variables,
+            },
+          },
+          triggeredBy: 'ai',
+          triggeredByUserId: safeTriggeredByUserId,
+        })
+        .returning());
+
+      if (!execution) {
+        return JSON.stringify({ error: 'Failed to create playbook execution record' });
+      }
+
+      // Substitute {{variable}} tokens in step toolInput using known variables
+      const allVariables: Record<string, string> = {
+        deviceId: device.id,
+        ...Object.fromEntries(
+          Object.entries({ ...existingVariables, ...variables })
+            .filter(([, v]) => v !== undefined && v !== null)
+            .map(([k, v]) => [k, String(v)])
+        ),
+      };
+      const resolvedSteps = JSON.parse(
+        JSON.stringify(playbook.steps).replace(
+          /\{\{(\w+)\}\}/g,
+          (match, key) => allVariables[key] ?? match
+        )
+      );
+
+      return JSON.stringify({
+        execution: {
+          id: execution.id,
+          status: execution.status,
+          currentStepIndex: execution.currentStepIndex,
+          createdAt: execution.createdAt,
+        },
+        playbook: {
+          id: playbook.id,
+          name: playbook.name,
+          description: playbook.description,
+          category: playbook.category,
+          steps: resolvedSteps,
+        },
+        device: {
+          id: device.id,
+          hostname: device.hostname,
+          status: device.status,
+        },
+        message: 'Execution created. Execute each step sequentially and update status/step results as work progresses.',
       });
     } catch (err) {
       const message = sanitizeThrownToolError('playbooks', err);

@@ -64,7 +64,7 @@ describe('A signer group with entries that are more than a name', () => {
     expect(cell).toHaveAttribute('title', `Acme Corp, Pinned Vendor (${A}), ${B}`);
   });
 
-  it('a save of a group that nobody touched sends every entry exactly as it was read', async () => {
+  it('a save keeps entries that are more than a name', async () => {
     const user = await open(mixed);
     expect(await save(user)).toEqual(mixed);
   });

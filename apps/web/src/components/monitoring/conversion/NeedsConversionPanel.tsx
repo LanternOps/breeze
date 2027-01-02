@@ -32,7 +32,7 @@ export default function NeedsConversionPanel({ policyId, hasLegacyRows, readOnly
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [preview, setPreview] = useState<PolicyConversionPreview | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'idle' });
-  // The server lets only some readers of a policy read this; the others are not told of it, nor is anyone before it is known.
+  // Nothing is shown to a reader before the answer is there, nor when there is none for them.
   const [mayRead, setMayRead] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const activePreview = useRef<AbortController | null>(null);

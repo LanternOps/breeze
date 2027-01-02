@@ -58,7 +58,7 @@ describe('DeviceMonitoringTab — effective device monitors', () => {
     expect(screen.getByTestId('device-monitor-episode-m1')).toHaveAttribute('href', '/alerts/a1');
   });
 
-  it('shows the monitor and when the episode began, without links, for a person without alerts:read', async () => {
+  it('shows the monitor and when the episode began, and has no links for a person who cannot open alerts', async () => {
     signIn();
     fetchMock.mockResolvedValue(json({ data: [row, { ...row, monitorId: 'm2', openEpisode: { ...row.openEpisode, alertId: null } }] }));
     render(<DeviceMonitoringTab deviceId="d1" timezone="UTC" />);
