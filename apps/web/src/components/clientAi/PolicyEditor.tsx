@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { ErrorState } from "../shared/states/ErrorState";
-import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
+import { ReadOnlyNote, lockedFields, useMayChange } from "../settings/PermissionFieldset";
 import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
 import ModelDefaultsLink from "../settings/aiModels/ModelDefaultsLink";
 import TranscriptRetentionPreview, { previewDays } from "../ai/TranscriptRetentionPreview";
@@ -464,7 +464,7 @@ export default function PolicyEditor({
   }
 
   return (
-    <div className="space-y-6" data-testid="ai-office-policy-editor">
+    <div className={`space-y-6 ${lockedFields(!readOnly)}`} data-testid="ai-office-policy-editor">
       <div className="flex items-center gap-3">
         <button
           type="button"

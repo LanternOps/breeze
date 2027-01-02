@@ -302,6 +302,8 @@ describe('PolicyEditor', () => {
       await screen.findByText('a@contoso.com');
       expect(screen.getByTestId('settings-read-only')).toHaveTextContent('You can view these settings but not change them.');
       for (const id of ['save', 'dlp-add-rule', 'dlp-rule-remove-0']) expect(screen.queryByTestId(`ai-office-policy-${id}`)).toBeNull();
+      // The locked fields look locked, as on the settings pages.
+      expect(editor).toHaveClass('locked-fields');
       // The sample is no part of the policy: it only tries the rules.
       const open = [...editor.querySelectorAll('input, select, textarea')].filter((el) => !(el as HTMLInputElement).disabled);
       expect(open).toEqual([screen.getByTestId('ai-office-policy-dlp-sample')]);
