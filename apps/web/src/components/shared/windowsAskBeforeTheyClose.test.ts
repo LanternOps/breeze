@@ -3,11 +3,15 @@
  * `useDiscardGuard`, or the form in it is known to the page (`useUnsavedForm`,
  * `useUnsavedGuard`). This reads the source of every component that draws a
  * `Dialog` or a `Drawer` and has a text field of its own, and of every one that
- * draws a question (`ConfirmDialog`) with a text field in it. One that uses none
- * of the three stands below with the reason, and leaves the list once it does.
+ * draws a question (`ConfirmDialog`) with a text field in it, and of every one that
+ * writes `role="dialog"` by hand and has a text field. One that uses none of the
+ * three stands below with the reason, and leaves the list once it does. A window
+ * that calls `useDiscardGuard` also has to use the `requestClose` of each call:
+ * without it, the page is held and the window still closes without a question.
  *
  * It sees files, not windows. Not seen: a second window in a file that uses a
- * hook already, and a field that a component of another file draws.
+ * hook already, a field that a component of another file draws, and a
+ * `requestClose` that stands on one way out and not on another.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,6 +44,9 @@ const NO_HOOK: Record<string, string> = {
   // Nothing that a person would have to write again.
   'configurationPolicies/featureTabs/RemediationScriptPicker.tsx': SEARCH,
   'layout/CommandPalette.tsx': SEARCH,
+  'devices/DeviceGroupMenu.tsx': SEARCH,
+  'shared/filter/AddFilter.tsx': SEARCH,
+  'shared/list/ColumnChooser.tsx': SEARCH,
   'scripts/ScriptsPage.tsx': SEARCH,
   'software/titles/AddToPolicyDialog.tsx': SEARCH,
   'tickets/MergeTicketDialog.tsx': SEARCH,
@@ -51,6 +58,7 @@ const NO_HOOK: Record<string, string> = {
   'settings/MFASettings.tsx': 'the window shows recovery codes once and keeps its own rule; the fields stand on the page',
   'settings/MergeOrgModal.tsx': 'the name of the organization, typed to confirm',
   'devices/AssignParkedDeviceDialog.tsx': 'choices, a name typed to confirm and a code of six digits',
+  'devices/networkDevice/ProxyConnectPopover.tsx': 'a port, and an agent looked up by its name',
   'devices/BulkPurgeDialog.tsx': 'the number of devices, typed to confirm',
   'devices/networkDevice/settings/DangerSection.tsx': 'the name of the device, typed to confirm',
   'devices/ForceRebootDialog.tsx': 'the name of the computer, typed to confirm, and a code of six digits',
@@ -64,12 +72,20 @@ const NO_HOOK: Record<string, string> = {
   'configurationPolicies/featureTabs/PatchTab.tsx': 'the ring editor asks itself; the text fields stand on the page',
 
   // Not repaired yet: each loses what was typed on at least one way out.
+  'time/TimerWidget.tsx': 'to do: the description, on Cancel, Escape, a link and a switch of the organization',
   'billing/InvoiceDetail.tsx': 'to do: the reason for voiding an invoice',
   'billing/InvoicesPage.tsx': 'to do: the reason for voiding several invoices',
   'billing/quotes/QuoteActions.tsx': 'to do: the e-mail of a quote and the title of a copy',
 };
 
-const WINDOW = /<(?:Dialog|Drawer)[\s>]/;
+/** They call `useDiscardGuard` to hold the page only. */
+const HOLDS_PAGE_ONLY: Record<string, string> = {
+  'discovery/AcknowledgeChangesDialog.tsx': 'the panel keeps the note for the next time',
+  'remote/RegistryEditor.tsx': 'the window for a value asks with a question of its own',
+  'incidents/IncidentTextDialogs.tsx': 'the text is still there when the dialog opens again',
+};
+
+const WINDOW = /<(?:Dialog|Drawer)[\s>]|<[a-z]+\b[^<]*?\brole=["']dialog["']/;
 const HOOK = /\b(?:useDiscardGuard|useUnsavedForm|useUnsavedGuard)\s*(?:<[^()]*>)?\(/;
 const TEXT_TYPES = new Set(['text', 'email', 'url', 'password', 'tel', 'search']);
 
@@ -86,10 +102,23 @@ function hasTextField(source: string): boolean {
 const questions = (source: string): string[] => source.split('</ConfirmDialog>').slice(0, -1)
   .map((before) => before.slice(before.lastIndexOf('<ConfirmDialog')));
 
+/** For each call of `useDiscardGuard`: is its `requestClose` used, under the name that it has there, or handed on? */
+const guardsUsed = (source: string): boolean[] => {
+  const CALL = /(?:\bconst\s+(\{[^}]*\}|\w+)\s*=\s*|(\.\.\.))?\buseDiscardGuard\s*\(/g;
+  const rest = source.replace(CALL, '(');
+  return [...source.matchAll(CALL)].map(([, to = '', handedOn]) => {
+    if (handedOn) return true;
+    const name = to.startsWith('{') ? /\brequestClose\b(?:\s*:\s*(\w+))?/.exec(to) : null;
+    if (to.startsWith('{')) return name !== null && new RegExp(`\\b${name[1] ?? 'requestClose'}\\b`).test(rest);
+    return to !== '' && new RegExp(`\\b${to}\\.requestClose\\b`).test(rest);
+  });
+};
+
 const windows = listSourceFiles(['.tsx'])
   .filter((file) => file.startsWith('components/'))
   .map((file) => ({ file: file.slice('components/'.length), source: stripComments(readFileSync(join(WEB_SRC, file), 'utf8')) }))
   .filter(({ source }) => (WINDOW.test(source) && hasTextField(source)) || questions(source).some(hasTextField));
+const withUnusedGuard = windows.filter(({ source }) => guardsUsed(source).includes(false)).map(({ file }) => file);
 const withoutHook = windows.filter(({ source }) => !HOOK.test(source)).map(({ file }) => file);
 
 describe('windows with a text field ask before they close', () => {
@@ -105,6 +134,28 @@ describe('windows with a text field ask before they close', () => {
     const besideIt = '<input /><ConfirmDialog open><p /></ConfirmDialog><textarea />';
     expect(questions(inIt).some(hasTextField)).toBe(true);
     expect(questions(besideIt).some(hasTextField)).toBe(false);
+  });
+
+  it('takes a dialog written by hand for a window', () => {
+    expect(WINDOW.test('<div ref={box} className="p-3" role="dialog"><textarea /></div>')).toBe(true);
+    expect(WINDOW.test(`document.querySelector('[role="dialog"]')`)).toBe(false);
+  });
+
+  it('sees whether the requestClose of each guard is used', () => {
+    expect(guardsUsed('useDiscardGuard({ dirty }); <Dialog onClose={onClose}>')).toEqual([false]);
+    expect(guardsUsed('const { discardDialog } = useDiscardGuard({ dirty }); <Dialog onClose={onClose}>')).toEqual([false]);
+    expect(guardsUsed('const { requestClose: leave, discardDialog } = useDiscardGuard({ dirty }); <Dialog onClose={onClose}>')).toEqual([false]);
+    expect(guardsUsed('const { requestClose: leave } = useDiscardGuard({ dirty }); <Dialog onClose={leave}>')).toEqual([true]);
+    expect(guardsUsed('const a = useDiscardGuard({}); const b = useDiscardGuard({}); <Dialog onClose={a.requestClose}>')).toEqual([true, false]);
+    expect(guardsUsed('return { ...useDiscardGuard({ dirty }), started };')).toEqual([true]);
+  });
+
+  it('uses the requestClose of its guard, or stands in the list with a reason', () => {
+    expect(
+      withUnusedGuard.filter((file) => !(file in HOLDS_PAGE_ONLY)),
+      'Hand `requestClose` of useDiscardGuard to the `onClose` of the window.',
+    ).toEqual([]);
+    expect(Object.keys(HOLDS_PAGE_ONLY).filter((file) => !withUnusedGuard.includes(file)), 'Remove these from HOLDS_PAGE_ONLY.').toEqual([]);
   });
 
   it('uses useDiscardGuard, useUnsavedForm or useUnsavedGuard, or stands in the list with a reason', () => {
