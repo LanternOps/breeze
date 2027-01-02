@@ -186,6 +186,8 @@ export default function WebhookForm({
   const lostId = useId();
   const authType = watch('authType');
   const enabled = watch('enabled') ?? true;
+  // With another owner Save makes another webhook: the notice of a lost answer is asked again.
+  watch('ownerScope');
 
   const handleGenerateSecret = () => {
     const secret = generateSecret();

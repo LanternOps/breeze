@@ -46,7 +46,7 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     server = makerServer('/webhooks', (path) => path.startsWith('/webhooks?'), () => ({ data: [], pagination: { total: 0 } }));
     server.list = [OLD];
     held.fetch = server.fetch as never;
-    useAuthStore.setState({ user: { id: 'me' } as never });
+    useAuthStore.setState({ user: { id: 'me' } as never, tokens: null });
     useOrgStore.setState({ currentOrgId: 'org-1' });
   });
 
@@ -115,6 +115,24 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     expect(server.posts()).toBe(1);
     const patch = server.fetch.mock.calls.find(([path, init]) => path === '/webhooks/new' && init?.method === 'PATCH');
     expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({ url: 'https://hooks.example.com/b' });
+  });
+
+  it('another owner chosen after it was found: the notice says that Save makes another one', async () => {
+    useAuthStore.setState({
+      user: { id: 'me', canManagePartnerWide: true } as never,
+      tokens: { accessToken: `header.${btoa(JSON.stringify({ scope: 'partner', partnerId: 'partner-1' }))}.signature`, expiresInSeconds: 3600 } as never,
+    });
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(), ...server.list];
+    fireEvent.change(screen.getByRole('dialog').querySelector('#webhook-url')!, { target: { value: 'https://hooks.example.com/b' } });
+    save();
+    expect(await screen.findByText(/Saving now changes that entry/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('webhook-owner-partner'));
+    expect(await screen.findByText(/Saving now makes another one/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('webhook-owner-org'));
+    expect(await screen.findByText(/Saving now changes that entry/)).toBeInTheDocument();
   });
 
   it('two lost answers with the same name: the second is found as what it is', async () => {
