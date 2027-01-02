@@ -2235,7 +2235,8 @@
       "message": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.",
       "title": "Rechnungsentwurf löschen",
       "contractMessage": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Er rechnet einen Vertrag ab: Der Abrechnungszeitraum des Vertrags bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um den Zeitraum abzurechnen, korrigieren Sie stattdessen diesen Entwurf. Dies kann nicht rückgängig gemacht werden.",
-      "quoteMessage": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Er hat die Rechnung eines angenommenen Angebots ersetzt. Diese Rechnung ist storniert, daher können die Positionen des Angebots nicht mehr mit „{{reissue}}“ abgerechnet werden. Um sie abzurechnen, korrigieren Sie stattdessen diesen Entwurf. Dies kann nicht rückgängig gemacht werden."
+      "quoteMessage": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Er hat die Rechnung eines angenommenen Angebots ersetzt. Diese Rechnung ist storniert, daher können die Positionen des Angebots nicht mehr mit „{{reissue}}“ abgerechnet werden. Um sie abzurechnen, korrigieren Sie stattdessen diesen Entwurf. Dies kann nicht rückgängig gemacht werden.",
+      "quoteContractMessage": "Dadurch wird der Rechnungsentwurf endgültig gelöscht. Er hat die Rechnung eines angenommenen Angebots ersetzt. Diese Rechnung ist storniert, daher können die Positionen des Angebots nicht mehr mit „{{reissue}}“ abgerechnet werden. Er rechnet außerdem einen Vertrag ab: Der Abrechnungszeitraum des Vertrags bleibt abgerechnet und es wird keine neue Rechnung dafür erstellt. Um die Positionen und den Zeitraum abzurechnen, korrigieren Sie stattdessen diesen Entwurf. Dies kann nicht rückgängig gemacht werden."
     },
     "deleteDraft": "Entwurf löschen",
     "deleteError": "Der Entwurf konnte nicht gelöscht werden.",

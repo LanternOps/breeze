@@ -12,6 +12,7 @@ import {
 } from '../../db/schema';
 import * as svc from '../../services/invoiceService';
 import * as review from '../../services/invoiceAssemblyReview';
+import { readInvoiceSource } from '../../services/invoiceSource';
 
 const RUN = !!process.env.DATABASE_URL;
 const DAY = 86_400_000;
@@ -305,5 +306,72 @@ describe.runIf(RUN).each([['EUR', '100.00', '100.00'], ['JPY', '9000.00', '9000.
     expect(await ask(admin(f))).toEqual([ofContract]);
     expect(await ask({ ...admin(f), accessibleOrgIds: [] })).toEqual([]);
     expect(await withSystemDbAccessContext(() => db.select({ id: invoiceLines.id }).from(invoiceLines).where(eq(invoiceLines.orgId, f.orgId)))).toHaveLength(2);
+  });
+
+  describe.each(['billing period', 'closed hours'] as const)('a reissued draft without its contract line, for the %s', (kind) => {
+    /** `hops` void invoices, the oldest one recorded with the period, and the draft that was reissued last. */
+    async function reissued(g: Fixture, hops = 1, claimedBy = g): Promise<string> {
+      return withSystemDbAccessContext(async () => {
+        const [c] = await db.insert(contracts).values({
+          partnerId: claimedBy.partnerId, orgId: claimedBy.orgId, name: 'Care', status: 'active', billingTiming: 'advance', intervalMonths: 1, startDate: '2026-07-01', currencyCode: currency,
+        } as never).returning({ id: contracts.id });
+        let last: { id: string } | undefined;
+        for (let n = 0; n <= hops; n++) {
+          const of = n === 0 ? claimedBy : g;
+          [last] = await db.insert(invoices).values({
+            partnerId: of.partnerId, orgId: of.orgId, currencyCode: currency, status: n === hops ? 'draft' : 'void', replacesInvoiceId: last?.id ?? null,
+          }).returning({ id: invoices.id });
+          if (n > 0) continue;
+          if (kind === 'billing period') {
+            await db.insert(contractBillingPeriods).values({ contractId: c!.id, orgId: of.orgId, periodStart: '2026-07-01', periodEnd: '2026-08-01', invoiceId: last!.id });
+            continue;
+          }
+          const [line] = await db.insert(contractLines).values({
+            contractId: c!.id, orgId: of.orgId, lineType: 'hour_block', description: 'Support hours', unitPrice: '1000.00', taxable: true,
+            includedQuantity: '10.00', overageMode: 'bill', overageUnitPrice: '150.00', rolloverPolicy: 'none', hourBlockFirstPeriodStart: '2026-07-01',
+            // Retired: an organization has one live block at most.
+            hourBlockRetiredAt: new Date(),
+          }).returning({ id: contractLines.id });
+          await db.insert(contractHourPeriods).values({
+            contractLineId: line!.id, contractId: c!.id, orgId: of.orgId, periodStart: '2026-07-01', periodEnd: '2026-08-01',
+            includedHours: '10.00', carriedInHours: '0.00', consumedHours: '12.00', overageHours: '2.00', carriedOutHours: '0.00',
+            entryCount: 1, overageUnitPrice: '150.00', currencyCode: currency, overageInvoiceId: last!.id, closeSource: 'close_out',
+          });
+        }
+        return last!.id;
+      });
+    }
+    /** What the question of a single delete says of these drafts. */
+    const single = (c: DbAccessContext, ids: string[]) => withDbAccessContext(c, async () => {
+      const known: string[] = [];
+      for (const id of ids) {
+        const [row] = await db.select().from(invoices).where(eq(invoices.id, id));
+        if (row && (await readInvoiceSource(row, { canReadQuotes: false })).billsPeriod) known.push(id);
+      }
+      return known.sort();
+    });
+
+    it('is known, and the draft of a neighbour is not named', async () => {
+      await entry(f);
+      const plain = (await fromTicket(f)).invoice.id;
+      const draft = await reissued(f);
+      const foreign = await reissued(await seed(currency, rate));
+      const ids = [plain, draft, foreign];
+      const ask = (actor: review.AssemblyActor) => withDbAccessContext(ctx(f), () => review.draftsOfContracts(ids, actor));
+      expect(await ask(admin(f))).toEqual([draft]);
+      expect(await single(ctx(f), ids)).toEqual([draft]);
+      expect(await ask({ ...admin(f), accessibleOrgIds: [] })).toEqual([]);
+    });
+
+    it('is followed ten steps back and only inside its organization, as for a single delete', async () => {
+      const neighbour = await seed(currency, rate);
+      const ten = await reissued(f, 10);
+      const ids = [ten, await reissued(f, 11), await reissued(f, 1, neighbour)];
+      // Somebody who may open both organizations, so that the chain alone decides.
+      const both = { ...ctx(f), accessibleOrgIds: [f.orgId, neighbour.orgId], accessiblePartnerIds: [f.partnerId, neighbour.partnerId] };
+      const actor = { ...admin(f), accessibleOrgIds: [f.orgId, neighbour.orgId] };
+      expect(await withDbAccessContext(both, () => review.draftsOfContracts(ids, actor))).toEqual([ten]);
+      expect(await single(both, ids)).toEqual([ten]);
+    });
   });
 });

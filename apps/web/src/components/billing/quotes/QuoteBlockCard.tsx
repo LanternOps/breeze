@@ -964,7 +964,9 @@ export function BlockCard({
                           className={`h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${manualErrors.price ? 'border-destructive' : ''}`}
                         />
                       </label>
-                      <FieldRefusal id={`quote-manual-price-error-${block.id}`} text={manualErrors.price} className="mt-0.5" />
+                    </div>
+                    <div className="not-has-[p]:absolute sm:order-last sm:col-span-full">
+                      <FieldRefusal id={`quote-manual-price-error-${block.id}`} text={manualErrors.price} />
                     </div>
                     <label className="block">
                       <span className="mb-1 block text-xs text-muted-foreground">{t('quotes.editor.line.billing')}</span>

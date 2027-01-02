@@ -194,6 +194,27 @@ describe('QuoteEditor: a refused value says why', () => {
     expect(addManualLine).not.toHaveBeenCalled();
   });
 
+  it('under the whole row of that form, not in the narrow column of its field', async () => {
+    const user = userEvent.setup();
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    await user.click(await screen.findByTestId('quote-block-add-line-toggle-blk-1'));
+    await user.click(screen.getByTestId('quote-line-mode-blk-1-manual'));
+    await user.type(screen.getByTestId('quote-manual-name-blk-1'), 'Dock');
+    const fields = { qty: '0', price: '1.005' };
+    for (const [field, wrong] of Object.entries(fields)) {
+      const input = screen.getByTestId(`quote-manual-${field}-blk-1`);
+      await user.clear(input);
+      await user.type(input, wrong);
+    }
+    await user.click(screen.getByTestId('quote-manual-add-blk-1'));
+    for (const field of Object.keys(fields)) {
+      const column = screen.getByTestId(`quote-manual-${field}-blk-1`).closest('.grid > *');
+      const message = await screen.findByTestId(`quote-manual-${field}-error-blk-1`);
+      expect(column).not.toContainElement(message);
+      expect(message.closest('.grid > *')).toHaveClass('sm:col-span-full', 'sm:order-last');
+    }
+  });
+
   it('keeps the focus on "Add" in that form while it saves, then starts the next line', async () => {
     const answer = held<Response>();
     vi.mocked(addManualLine).mockReturnValue(answer.promise);

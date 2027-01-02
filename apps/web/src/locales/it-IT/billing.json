@@ -2235,7 +2235,8 @@
       "message": "La fattura in bozza verrà eliminata definitivamente. L'operazione non può essere annullata.",
       "title": "Elimina fattura in bozza",
       "contractMessage": "La fattura in bozza verrà eliminata definitivamente. Riguarda un contratto: il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura. Per fatturare il periodo, correggi invece questa bozza. L'operazione non può essere annullata.",
-      "quoteMessage": "La fattura in bozza verrà eliminata definitivamente. Ha sostituito la fattura di un preventivo accettato. Quella fattura è stornata, quindi le righe del preventivo non possono più essere fatturate con \"{{reissue}}\". Per fatturarle, correggi invece questa bozza. L'operazione non può essere annullata."
+      "quoteMessage": "La fattura in bozza verrà eliminata definitivamente. Ha sostituito la fattura di un preventivo accettato. Quella fattura è stornata, quindi le righe del preventivo non possono più essere fatturate con \"{{reissue}}\". Per fatturarle, correggi invece questa bozza. L'operazione non può essere annullata.",
+      "quoteContractMessage": "La fattura in bozza verrà eliminata definitivamente. Ha sostituito la fattura di un preventivo accettato. Quella fattura è stornata, quindi le righe del preventivo non possono più essere fatturate con \"{{reissue}}\". La bozza riguarda anche un contratto: il periodo di fatturazione del contratto resta fatturato e non viene creata una nuova fattura. Per fatturare le righe e il periodo, correggi invece questa bozza. L'operazione non può essere annullata."
     },
     "deleteDraft": "Elimina bozza",
     "deleteError": "Impossibile eliminare la bozza.",

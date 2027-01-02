@@ -2235,7 +2235,8 @@
       "message": "Esta ação exclui permanentemente a fatura em rascunho. Não é possível desfazê-la.",
       "title": "Excluir fatura em rascunho",
       "contractMessage": "Esta ação exclui permanentemente a fatura em rascunho. Ela cobra um contrato: o período de faturamento do contrato continua faturado e nenhuma fatura nova é criada para ele. Para faturar o período, corrija este rascunho em vez de excluí-lo. Não é possível desfazer esta ação.",
-      "quoteMessage": "Esta ação exclui permanentemente a fatura em rascunho. Ela substituiu a fatura de um orçamento aceito. Essa fatura está anulada, portanto as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\". Para faturá-las, corrija este rascunho em vez de excluí-lo. Não é possível desfazer esta ação."
+      "quoteMessage": "Esta ação exclui permanentemente a fatura em rascunho. Ela substituiu a fatura de um orçamento aceito. Essa fatura está anulada, portanto as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\". Para faturá-las, corrija este rascunho em vez de excluí-lo. Não é possível desfazer esta ação.",
+      "quoteContractMessage": "Esta ação exclui permanentemente a fatura em rascunho. Ela substituiu a fatura de um orçamento aceito. Essa fatura está anulada, portanto as linhas do orçamento não podem ser faturadas novamente com \"{{reissue}}\". O rascunho também cobra um contrato: o período de faturamento do contrato continua faturado e nenhuma fatura nova é criada para ele. Para faturar as linhas e o período, corrija este rascunho em vez de excluí-lo. Não é possível desfazer esta ação."
     },
     "deleteDraft": "Excluir rascunho",
     "deleteError": "Não foi possível excluir o rascunho.",

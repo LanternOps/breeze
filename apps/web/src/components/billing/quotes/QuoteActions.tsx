@@ -1530,7 +1530,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
             <p className="text-xs font-medium text-muted-foreground">
               {t('quotes.actions.sendConfirm.signaturePreviewLabel')}
             </p>
-            <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{signature}</p>
+            <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">{signature}</p>
           </div>
         )}
 

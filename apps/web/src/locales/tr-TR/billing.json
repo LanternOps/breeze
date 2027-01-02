@@ -2235,7 +2235,8 @@
       "message": "Bu, taslak faturayı kalıcı olarak siler. Bu geri alınamaz.",
       "title": "Taslak faturayı sil",
       "contractMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak bir sözleşmeyi faturalandırır: sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz.",
-      "quoteMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak, kabul edilmiş bir teklifin faturasının yerini almıştı. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Bunları faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz."
+      "quoteMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak, kabul edilmiş bir teklifin faturasının yerini almıştı. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Bunları faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz.",
+      "quoteContractMessage": "Bu, taslak faturayı kalıcı olarak siler. Taslak, kabul edilmiş bir teklifin faturasının yerini almıştı. O fatura geçersiz olduğundan teklifin satırları \"{{reissue}}\" ile yeniden faturalandırılamaz. Taslak ayrıca bir sözleşmeyi faturalandırır: sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Satırları ve dönemi faturalandırmak için silmek yerine bu taslağı düzeltin. Bu geri alınamaz."
     },
     "deleteDraft": "Taslağı sil",
     "deleteError": "Taslak silinemedi.",
