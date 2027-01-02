@@ -206,6 +206,7 @@ function ToggleRow({ theme, label, value, onChange, testID }: {
       <Switch
         value={value}
         onValueChange={onChange}
+        accessibilityLabel={label}
         trackColor={{ false: theme.bg3, true: palette.brand.deep }}
         thumbColor={value ? palette.brand.base : theme.textMd}
       />

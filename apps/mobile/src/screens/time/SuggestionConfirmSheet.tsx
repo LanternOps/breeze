@@ -122,7 +122,7 @@ export function SuggestionConfirmSheet({ suggestion, timeZone, onClose, onLogged
 
         {canManageBilling ? <View style={styles.billableRow}>
           <Text style={styles.billableLabel}>Billable</Text>
-          <Switch value={isBillable} onValueChange={value => { setIsBillable(value); setBillableChanged(true); }} />
+          <Switch accessibilityLabel="Billable" value={isBillable} onValueChange={value => { setIsBillable(value); setBillableChanged(true); }} />
         </View> : null}
 
         {error !== null ? <Text style={styles.error}>{error}</Text> : null}

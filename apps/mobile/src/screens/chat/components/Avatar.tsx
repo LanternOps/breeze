@@ -55,6 +55,8 @@ export function Avatar({ name, onPress, size = 32 }: Props) {
         onPress();
       }}
       hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel="Settings"
       style={{
         width: 44,
         height: 44,

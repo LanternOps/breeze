@@ -119,6 +119,7 @@ export const AiMessage = memo(function AiMessage({ message, turnLive, inFlightTo
       {message.failed ? (
         <Pressable
           onPress={onRetry ? () => onRetry(message.id) : undefined}
+          accessibilityRole={onRetry ? 'button' : undefined}
           style={{
             paddingHorizontal: spacing[6],
             paddingTop: spacing[2],
