@@ -1,8 +1,8 @@
 // The Devices page's dialogs are deep-linkable by a leading hash token
 // (`#add-device`, `#add-manual-asset`, `#add-network-asset`,
 // `#import-definitions`, `#import-values`). The list keeps its own state in the
-// same hash (filters, page, sort, `orgId`, `list=classic`), so opening or
-// closing a dialog changes only the token (#13862).
+// same hash (filters, page, sort, `orgId`), so opening or closing a dialog
+// changes only the token (#13862).
 //
 // `add-device` may carry `site=<uuid>`: the site the dialog opens on (#14516).
 

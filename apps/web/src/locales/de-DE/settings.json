@@ -1245,7 +1245,7 @@
     "description": "Remote-Desktop-Tools von Drittanbietern (RustDesk, TeamViewer, AnyDesk usw.) konfigurieren, die gestartet werden, wenn auf einem Gerät <connect>Desktop verbinden</connect> ausgewählt wird. Für jedes Gerät muss in den benutzerdefinierten Feldern unter dem konfigurierten Schlüssel die passende gerätespezifische Kennung hinterlegt sein. Ohne Standardanbieter wird die integrierte WebRTC-Desktopsitzung verwendet.",
     "addProvider": "Anbieter hinzufügen",
     "builtIn": "Integriert (Breeze WebRTC-Desktopsitzung)",
-    "builtInDescription": "Die Standardeinstellung. Connect Desktop öffnet eine browserinterne WebRTC-Sitzung mit dem Gerät. Kein Drittanbieter-Tool beteiligt.",
+    "builtInDescription": "Die Standardeinstellung. „Desktop verbinden“ öffnet die App Breeze Viewer und verbindet sie mit dem Gerät. Kein Drittanbieter-Tool beteiligt.",
     "empty": "Keine zusätzlichen Remote-Tool-Anbieter konfiguriert. Klicken Sie auf <add>Anbieter hinzufügen</add>, um RustDesk, ScreenConnect, TeamViewer usw. zu integrieren.",
     "default": "Standard",
     "removeProvider": "Anbieter entfernen",
