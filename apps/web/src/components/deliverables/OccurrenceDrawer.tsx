@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { DeliverOccurrenceInput } from '@breeze/shared';
@@ -22,6 +22,8 @@ import { listOrgSignedAgreements, type ContractDocument } from '../../lib/api/co
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { formatDate } from '../billing/shared/format';
 import { Drawer } from '../shared/Drawer';
+import { focusLost } from '../shared/overlayFocus';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
 import { runClientAction } from '../../lib/runClientAction';
 import { usePermissions } from '../../lib/permissions';
 import TicketChecklistCard from '../tickets/TicketChecklistCard';
@@ -158,8 +160,23 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
     };
   }, [fetcher, orgId, deliverable.id, stableT]);
 
+  // Where the keyboard goes on after a press whose button goes away: the form that
+  // opens or, once Reopen is answered, the actions that the row then has.
+  const goOnAt = useRef<{ part: string; late?: true } | null>(null);
+  useEffect(() => {
+    const next = goOnAt.current;
+    if (!next || busy) return;
+    goOnAt.current = null;
+    const part = document.getElementById(next.part);
+    // Not when the person went elsewhere during the wait. The drawer itself takes a focus that was lost.
+    if (!part || (next.late && !focusLost() && !document.activeElement?.matches('[role="dialog"]') && !part.contains(document.activeElement))) return;
+    part.querySelector<HTMLElement>('textarea, input, button')?.focus({ preventScroll: true });
+    scrollWithinNearest(part);
+  }, [action, busy]);
+
   const openAction = (id: string, kind: ActionKind, current?: Occurrence) => {
     setAction({ id, kind });
+    goOnAt.current = { part: `${uid}-form` };
     setInlineError(null);
     setNote('');
     setReportRunId('');
@@ -325,7 +342,10 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
     }
   };
 
-  const reopen = (id: string) => void run(t('toast.reopened'), () => reopenOccurrence(fetcher, orgId, id));
+  const reopen = (id: string) => {
+    goOnAt.current = { part: `${uid}-actions-${id}`, late: true };
+    void run(t('toast.reopened'), () => reopenOccurrence(fetcher, orgId, id));
+  };
   const remove = (id: string, evidenceId: string) =>
     void run(t('toast.evidenceRemoved'), () => removeEvidence(fetcher, orgId, id, evidenceId));
 
@@ -628,7 +648,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                   {occ.waivedReason && <p className="text-xs text-muted-foreground">{occ.waivedReason}</p>}
 
                   {canWrite && !active && (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div id={`${uid}-actions-${occ.id}`} className="flex flex-wrap gap-1.5">
                       {CAN_DELIVER_OR_WAIVE.has(occ.status) && (
                         <button
                           type="button"
@@ -677,7 +697,7 @@ export default function OccurrenceDrawer({ fetcher, orgId, deliverable, onClose,
                   )}
 
                   {canWrite && active && (
-                    <div className="space-y-2 rounded-lg border bg-muted/30 p-3" data-testid={`occurrence-action-${occ.id}`}>
+                    <div id={`${uid}-form`} className="space-y-2 rounded-lg border bg-muted/30 p-3" data-testid={`occurrence-action-${occ.id}`}>
                       {active.kind === 'deliver' && (
                         <>
                           <div>
