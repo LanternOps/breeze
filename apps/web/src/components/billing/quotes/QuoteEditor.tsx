@@ -3088,23 +3088,25 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             <p className="sr-only" role="status" data-testid="quote-totals-sr">
               {srAnnouncement}
             </p>
+            {/* On a phone the label and a sum in the millions do not fit beside each other: the sum wraps.
+                So does the choice of the deposit, whose longest option sets its width. */}
             <dl className="space-y-2 text-sm tabular-nums">
-              <div className="flex items-baseline justify-between">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <dt className="text-muted-foreground">{t('quotes.editor.liveTotals.oneTime')}</dt>
-                <dd data-testid="quote-total-onetime">{formatMoney(railOneTime, currency)}</dd>
+                <dd className="ml-auto text-right" data-testid="quote-total-onetime">{formatMoney(railOneTime, currency)}</dd>
               </div>
               {/* Zero-value cadences stay silent — a permanent "$0.00/yr" row is
                   noise a daily user reads hundreds of times for nothing. */}
               {Number(railMonthly) > 0 && (
-                <div className="flex items-baseline justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <dt className="text-muted-foreground">{t('quotes.editor.liveTotals.monthlyRecurring')}</dt>
-                  <dd data-testid="quote-total-monthly">{formatMoney(railMonthly, currency)}<span className="text-xs text-muted-foreground">{t('quotes.editor.units.perMonth')}</span></dd>
+                  <dd className="ml-auto text-right" data-testid="quote-total-monthly">{formatMoney(railMonthly, currency)}<span className="text-xs text-muted-foreground">{t('quotes.editor.units.perMonth')}</span></dd>
                 </div>
               )}
               {Number(railAnnual) > 0 && (
-                <div className="flex items-baseline justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <dt className="text-muted-foreground">{t('quotes.editor.liveTotals.annualRecurring')}</dt>
-                  <dd data-testid="quote-total-annual">{formatMoney(railAnnual, currency)}<span className="text-xs text-muted-foreground">{t('quotes.editor.units.perYear')}</span></dd>
+                  <dd className="ml-auto text-right" data-testid="quote-total-annual">{formatMoney(railAnnual, currency)}<span className="text-xs text-muted-foreground">{t('quotes.editor.units.perYear')}</span></dd>
                 </div>
               )}
               {/* Grand-total stack: Subtotal → Tax → Total, mirroring the customer
@@ -3115,21 +3117,21 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                   this stack — the one-time row above is money BEFORE tax, so it's
                   labeled as such to prevent it from being misread as the payable
                   total. */}
-              <div className="flex items-baseline justify-between border-t pt-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 border-t pt-2">
                 <dt className="text-muted-foreground">
                   {hasRecurring ? t('quotes.editor.liveTotals.firstPeriodSubtotal') : t('quotes.editor.liveTotals.subtotal')}
                 </dt>
-                <dd data-testid="quote-total-subtotal">{formatMoney(railSubtotal, currency)}</dd>
+                <dd className="ml-auto text-right" data-testid="quote-total-subtotal">{formatMoney(railSubtotal, currency)}</dd>
               </div>
               {Number(railTax) > 0 && (
-                <div className="flex items-baseline justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <dt className="text-muted-foreground">{t('quotes.editor.liveTotals.tax')}</dt>
-                  <dd data-testid="quote-total-tax">{formatMoney(railTax, currency)}</dd>
+                  <dd className="ml-auto text-right" data-testid="quote-total-tax">{formatMoney(railTax, currency)}</dd>
                 </div>
               )}
-              <div className="flex items-baseline justify-between text-base font-semibold">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-base font-semibold">
                 <dt>{hasRecurring ? t('quotes.editor.liveTotals.firstPeriodTotal') : t('quotes.editor.liveTotals.total')}</dt>
-                <dd data-testid="quote-total-grand">{formatMoney(railTotal, currency)}</dd>
+                <dd className="ml-auto text-right" data-testid="quote-total-grand">{formatMoney(railTotal, currency)}</dd>
               </div>
             </dl>
             {/* Per-category subtotals (hardware / software / service / other) — only
@@ -3138,9 +3140,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
             {railBreakdown.length > 1 && (
               <div className="mt-2 space-y-0.5 border-t pt-2 text-sm text-muted-foreground" data-testid="quote-category-breakdown">
                 {railBreakdown.map((b) => (
-                  <div key={b.category} className="flex justify-between gap-2">
+                  <div key={b.category} className="flex flex-wrap justify-between gap-x-2">
                     <span>{t(/* i18n-dynamic */ `quotes.editor.categories.${b.category}`, { defaultValue: b.category })}</span>
-                    <span className="tabular-nums">
+                    <span className="ml-auto text-right tabular-nums">
                       {[
                         Number(b.oneTimeTotal) > 0 ? formatMoney(b.oneTimeTotal, currency) : null,
                         Number(b.monthlyTotal) > 0 ? `${formatMoney(b.monthlyTotal, currency)}${t('quotes.editor.units.perMonth')}` : null,
@@ -3177,7 +3179,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 The live "Deposit due" figure recomputes from the same shared math. */}
             {canWrite && (
               <div className="mt-2 space-y-2 border-t pt-2" data-testid="quote-deposit-controls">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                   <label htmlFor="quote-deposit-type" className="text-sm text-muted-foreground">{t('quotes.editor.deposit.label')}</label>
                   <select
                     id="quote-deposit-type"
@@ -3185,7 +3187,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     onChange={(e) => onDepositTypeChange(e.target.value as QuoteDepositType)}
                     disabled={isPending('deposit')}
                     data-testid="quote-deposit-type"
-                    className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
+                    className="ml-auto h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
                   >
                     <option value="none">{t('quotes.editor.deposit.none')}</option>
                     <option value="percent">{t('quotes.editor.deposit.percentOfDue')}</option>
@@ -3239,12 +3241,12 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
               </div>
             )}
             <div className="mt-3 border-t pt-3">
-              <div className="flex items-end justify-between gap-2">
+              <div className="flex flex-wrap items-end justify-between gap-x-2">
                 <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('quotes.editor.liveTotals.dueOnAcceptance')}</span>
                 {/* Visual figure only; the SR-only summary node above announces the
                     full set of totals on any change. */}
                 <span
-                  className="min-w-0 break-words text-right text-2xl font-semibold tabular-nums"
+                  className="ml-auto min-w-0 break-words text-right text-2xl font-semibold tabular-nums"
                   data-testid="quote-total-due-on-acceptance"
                 >
                   {formatMoney(railDue, currency)}
@@ -3254,9 +3256,9 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                   figure) so the relationship between the two amounts is stated, and
                   the same shape repeats on the Detail totals card. */}
               {railDeposit != null && Number(railDeposit) > 0 && (
-                <div className="mt-1 flex items-baseline justify-between gap-2 pl-3 text-sm" data-testid="deposit-due-figure">
+                <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 pl-3 text-sm" data-testid="deposit-due-figure">
                   <span className="text-muted-foreground">{t('quotes.editor.deposit.dueUpFront')}</span>
-                  <span className="font-medium tabular-nums">{formatMoney(railDeposit, currency)}</span>
+                  <span className="ml-auto text-right font-medium tabular-nums">{formatMoney(railDeposit, currency)}</span>
                 </div>
               )}
             </div>
