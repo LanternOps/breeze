@@ -107,7 +107,7 @@ import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
 import { MONITOR_KIND_SPECS, applyOverrides } from '../../services/monitors/kinds';
 import { monitorDefinitions } from '../../db/schema/monitorDefinitions';
-import { withSecurityFactChanges } from '../../services/deviceFacts/securityChanges';
+import { withSecurityFactChanges, type SecurityFactColumns } from '../../services/deviceFacts/securityChanges';
 import { PAM_APPLICABILITY, PAM_DEFAULTS, parsePamSettings, type PamSettings } from './pamSettings';
 import {
   resolveAgentUpdateConfig,
@@ -463,24 +463,28 @@ export async function upsertSecurityStatusForDevice(
       : normalizedProvider;
   const threatCount = payload.threatCount ?? 0;
 
+  const facts: SecurityFactColumns = {
+    provider,
+    realTimeProtection,
+    threatCount,
+    firewallEnabled: payload.firewallEnabled ?? null,
+    encryptionStatus: normalizeEncryptionStatus(payload.encryptionStatus),
+    encryptionDetails: payload.encryptionDetails ?? null,
+    localAdminSummary: payload.localAdminSummary ?? null,
+    passwordPolicySummary: payload.passwordPolicySummary ?? null,
+  };
+
   await withSecurityFactChanges(deviceId, orgId, () => db
     .insert(securityStatus)
     .values({
       deviceId,
       orgId,
-      provider,
+      ...facts,
       providerVersion: asString(payload.providerVersion) ?? null,
       definitionsVersion: asString(payload.definitionsVersion) ?? null,
       definitionsDate: parseDate(payload.definitionsDate),
-      realTimeProtection,
       lastScan: parseDate(payload.lastScan),
       lastScanType: asString(payload.lastScanType) ?? null,
-      threatCount,
-      firewallEnabled: payload.firewallEnabled ?? null,
-      encryptionStatus: normalizeEncryptionStatus(payload.encryptionStatus),
-      encryptionDetails: payload.encryptionDetails ?? null,
-      localAdminSummary: payload.localAdminSummary ?? null,
-      passwordPolicySummary: payload.passwordPolicySummary ?? null,
       avProducts: avProductsValue,
       gatekeeperEnabled: payload.gatekeeperEnabled ?? payload.guardianEnabled ?? null,
       updatedAt: new Date()
@@ -488,24 +492,17 @@ export async function upsertSecurityStatusForDevice(
     .onConflictDoUpdate({
       target: securityStatus.deviceId,
       set: {
-        provider,
+        ...facts,
         providerVersion: asString(payload.providerVersion) ?? null,
         definitionsVersion: asString(payload.definitionsVersion) ?? null,
         definitionsDate: parseDate(payload.definitionsDate),
-        realTimeProtection,
         lastScan: parseDate(payload.lastScan),
         lastScanType: asString(payload.lastScanType) ?? null,
-        threatCount,
-        firewallEnabled: payload.firewallEnabled ?? null,
-        encryptionStatus: normalizeEncryptionStatus(payload.encryptionStatus),
-        encryptionDetails: payload.encryptionDetails ?? null,
-        localAdminSummary: payload.localAdminSummary ?? null,
-        passwordPolicySummary: payload.passwordPolicySummary ?? null,
         avProducts: avProductsValue,
         gatekeeperEnabled: payload.gatekeeperEnabled ?? payload.guardianEnabled ?? null,
         updatedAt: new Date()
       }
-    }));
+    }), facts);
 
   return { provider, threatCount };
 }
