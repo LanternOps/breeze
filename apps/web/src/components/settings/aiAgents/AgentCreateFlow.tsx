@@ -151,6 +151,14 @@ export default function AgentCreateFlow({
   // the server would 409 on `agent_kind_exists` anyway.
   const kindsExhausted = freeKinds(agents, draft.ownerScope, orgScope.orgId).length === 0;
 
+  // Once one of these is put right, its line goes: it would say what is no longer true.
+  useEffect(() => {
+    const settled = [ackMissing ? '' : t('aiAgentsPage.issues.actAck'), kindsExhausted ? '' : t('aiAgentsPage.issues.allKindsTaken')];
+    setProblems((last) => (last.fromServer || !last.list.some((issue) => settled.includes(issue))
+      ? last
+      : { ...last, list: last.list.filter((issue) => !settled.includes(issue)) }));
+  }, [ackMissing, kindsExhausted, t]);
+
   const ownerOrgId = draft.ownerScope === 'organization' ? orgScope.orgId : null;
   const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, ceilingState, loading: catalogLoading } = useAgentToolCatalog({
     kind: draft.kind,
@@ -199,7 +207,7 @@ export default function AgentCreateFlow({
           setIssues(found);
           setStep(index);
           // Of several, the one that stands first on the page.
-          const field = index === 0 && kindsExhausted ? OWNER : ackMissing ? `${ACKNOWLEDGEMENT}, ${MARKED}` : MARKED;
+          const field = index === 0 && kindsExhausted ? (mayCreateForAll ? OWNER : undefined) : ackMissing ? `${ACKNOWLEDGEMENT}, ${MARKED}` : MARKED;
           setFocusOn({ place: 'problem', field });
           return;
         }

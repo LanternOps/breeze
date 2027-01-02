@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: null }), fetchWithAuth: vi.fn() }));
+const viewer = vi.hoisted(() => ({ user: null as { canManagePartnerWide: boolean } | null }));
+vi.mock('../../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select(viewer), fetchWithAuth: vi.fn() }));
 
 const orgState = {
   current: {
@@ -142,6 +143,7 @@ function buildFakePreview() {
 }
 
 beforeEach(() => {
+  viewer.user = null;
   fetchMock.mockReset();
   flowsFixture = [];
   orgState.current = {
@@ -982,6 +984,8 @@ describe('AgentCreateFlow — keyboard and screen reader', () => {
     expect(within(screen.getByTestId('ai-agent-issues')).getAllByRole('listitem').map((item) => item.textContent)).toEqual([ACK, 'Give the agent a name.']);
     expect(screen.getByTestId('ai-agent-act-ack')).toHaveFocus();
     await user.keyboard(' ');
+    // Given: only the name is still asked for.
+    expect(within(screen.getByTestId('ai-agent-issues')).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Give the agent a name.']);
     await press(user, next());
     expect(screen.getByTestId('ai-agent-name')).toHaveFocus();
   });
@@ -1001,9 +1005,11 @@ describe('AgentCreateFlow — keyboard and screen reader', () => {
   });
 
   it.each([
-    ['goes to whom the agent is for, where that can be chosen', true],
-    ['goes to the heading where nothing can be chosen', false],
-  ])('Next with every kind taken says so and %s', async (_where, showOwnerScope) => {
+    ['goes to whom the agent is for, where that can be chosen', true, true],
+    ['goes to the heading where it is not shown', false, true],
+    ['goes to the heading where only this organization can be chosen', true, false],
+  ])('Next with every kind taken says so and %s', async (_where, showOwnerScope, canManagePartnerWide) => {
+    viewer.user = { canManagePartnerWide };
     orgState.current = { ...orgState.current, currentOrgId: 'org-1', allOrgs: false };
     mockEndpoints();
     const user = userEvent.setup();
@@ -1019,8 +1025,14 @@ describe('AgentCreateFlow — keyboard and screen reader', () => {
     expect(screen.getByTestId('agent-create-flow-problems').textContent).toBe(
       'Every agent kind already has an agent for this owner. Edit an existing agent instead.',
     );
-    expect(showOwnerScope ? screen.getByTestId('ai-agent-owner-org') : heading('Purpose and posture')).toHaveFocus();
+    const canChoose = showOwnerScope && canManagePartnerWide;
+    expect(canChoose ? screen.getByTestId('ai-agent-owner-org') : heading('Purpose and posture')).toHaveFocus();
     expect(screen.queryByTestId('agent-step-does')).toBeNull();
+
+    // For another owner there is a free kind again: the reason is no longer true.
+    if (!canChoose) return;
+    await user.click(screen.getByTestId('ai-agent-owner-partner'));
+    expect(screen.getByTestId('agent-create-flow-problems')).toBeEmptyDOMElement();
   });
 
   it('a jump that stops at an earlier step goes to the field that is missing there', async () => {
