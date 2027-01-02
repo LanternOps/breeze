@@ -104,6 +104,17 @@ describe('the focus after the window of a manual asset', () => {
     expect(screen.getByRole('searchbox')).toHaveFocus();
   });
 
+  it('does not pull the page back to the row after the person scrolled on', async () => {
+    const user = await openByKeyboard();
+    screen.getByTestId('link-device').focus();
+    await user.keyboard('{Enter}');
+    await gone();
+    screen.getByTestId('around').dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    act(read);
+    await frame();
+    expect(screen.getByTestId('around')).toHaveFocus();
+  });
+
   it('comes back after Unlink too, where the window stays open and is closed later', async () => {
     linked = { linkedDeviceId: 'dev-9' } as Partial<Device>;
     const user = await openByKeyboard();

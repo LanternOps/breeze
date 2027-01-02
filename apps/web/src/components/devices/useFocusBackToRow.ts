@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import { borrow } from '../shared/states/StateRegion';
 import { focusLost } from '../shared/overlayFocus';
 
+/** The person goes on by themselves: the row would pull the page back to it. */
+const PERSON = ['keydown', 'pointerdown', 'wheel'] as const;
+
 /** What a row offers, the control that opens it first. */
 const controlsOf = (row: HTMLElement): HTMLElement[] => [
   ...row.querySelectorAll<HTMLElement>('[data-focus-first], [data-name-cell] a[href], [data-name-cell] button'),
@@ -60,12 +63,10 @@ export function useFocusBackToRow(isOpen: boolean, label: string): void {
     const stop = () => {
       observer.disconnect();
       home.removeEventListener('blur', stop);
-      document.removeEventListener('keydown', stop, true);
-      document.removeEventListener('pointerdown', stop, true);
+      for (const type of PERSON) document.removeEventListener(type, stop, true);
     };
     home.addEventListener('blur', stop);
-    document.addEventListener('keydown', stop, true);
-    document.addEventListener('pointerdown', stop, true);
+    for (const type of PERSON) document.addEventListener(type, stop, { capture: true, passive: true });
     observer.observe(home, { childList: true, subtree: true });
     look();
     return stop;
