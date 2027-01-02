@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TicketRoutingRule } from '@breeze/shared';
 
@@ -785,6 +785,39 @@ describe('TicketRoutingTab — the list of users (#14905)', () => {
     fireEvent.click(screen.getByTestId('routing-rule-save'));
     await waitFor(() => expect(callsTo('/ticket-routing-rules/a1', 'PATCH')).toHaveLength(1));
     expect(bodyOf(callsTo('/ticket-routing-rules/a1', 'PATCH')[0]!)).toMatchObject({ name: 'Renamed', setAssigneeUserId: 'u-1' });
+  });
+
+  const testRule = async () => {
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      url === '/ticket-routing-rules/test'
+        ? Promise.resolve(res({ data: { ruleId: 'a1', ruleName: 'Rule a1', applied: { assigneeId: 'u-1' }, skipped: [] } }))
+        : base(url, init));
+    render(<TicketRoutingTab />);
+    const panel = await screen.findByTestId('routing-test-panel');
+    fireEvent.change(within(panel).getByTestId('routing-test-subject'), { target: { value: 'Paper jam' } });
+    fireEvent.click(within(panel).getByTestId('routing-test-run'));
+    return within(panel).findByTestId('routing-test-applied');
+  };
+
+  it.each([
+    ['may not be read', () => { scopeState.canReadUsers = false; }],
+    ['could not be read', () => withUsers(() => Promise.resolve(res({ error: 'boom' }, 500)))],
+  ])('the result of a test names no technician by id when the list %s', async (_case, arrange) => {
+    arrange();
+    const applied = await testRule();
+    await waitFor(() => expect(applied).toHaveTextContent('Stored technician, the name could not be read'));
+    expect(applied).not.toHaveTextContent('u-1');
+  });
+
+  it('the result of a test waits for a list that is still read, and then names the technician', async () => {
+    let answer: (r: Response) => void = () => {};
+    withUsers(() => new Promise<Response>((done) => { answer = done; }));
+    const applied = await testRule();
+    expect(applied).toHaveTextContent('Loading');
+    expect(applied).not.toHaveTextContent('could not be read');
+    await act(async () => answer(res({ data: [{ id: 'u-1', name: 'Tess Tech', email: 'tess@example.com' }] })));
+    expect(applied).toHaveTextContent('Tess Tech');
   });
 
   it('a person who may read it chooses a technician', async () => {
