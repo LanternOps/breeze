@@ -862,7 +862,7 @@ export default function AddPackageModal({
 
             {/* Source: URL, file or package manager — one control */}
             <div>
-              <span className={labelCls}>
+              <span className={cn("block", labelCls)}>
                 {i18n.t("policies:software.addPackageModal.source")}
               </span>
               <div

@@ -511,7 +511,7 @@ export default function AutomationTab({
         </div>
       )}
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold">
             {i18n.t(
@@ -524,7 +524,7 @@ export default function AutomationTab({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {policyId &&
             !!effectiveLink &&
             historyLink(

@@ -689,7 +689,7 @@ export default function MonitorsTab({
           </ul>
         )}
         {/* Conversion writes its own records and is not part of this form's Save (#12469). */}
-        {!readOnly && conversion && <div data-feature-dirty-ignore>{conversion}</div>}
+        {!readOnly && conversion && <div data-feature-dirty-ignore className="space-y-6">{conversion}</div>}
       </div>
     </FeatureTabShell>
     {/* For reading it stands outside the locked form, where Retry and "more" would do nothing. Both reads ask for alerts:read. */}

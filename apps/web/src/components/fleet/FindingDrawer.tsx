@@ -321,13 +321,15 @@ export default function FindingDrawer({
                   {t('longTail.fleet.FindingDrawer.runsHeading')}
                 </h3>
                 {runsFailedFor === finding.id && (
-                  <ReadFailed
-                    message={t('longTail.fleet.FindingDrawer.errors.runsFailed')}
-                    onRetry={() => setRunsRetry((n) => n + 1)}
-                    retrying={runsReading}
-                    testId="finding-runs-stale"
-                    retryTestId="finding-runs-stale-retry"
-                  />
+                  <div className="mb-2">
+                    <ReadFailed
+                      message={t('longTail.fleet.FindingDrawer.errors.runsFailed')}
+                      onRetry={() => setRunsRetry((n) => n + 1)}
+                      retrying={runsReading}
+                      testId="finding-runs-stale"
+                      retryTestId="finding-runs-stale-retry"
+                    />
+                  </div>
                 )}
                 {finding.runs.length === 0 ? runsFailedFor !== finding.id && (
                   <p className="text-sm text-muted-foreground" data-testid="finding-runs-empty">
