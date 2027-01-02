@@ -8,7 +8,10 @@ import MaturityBadge from "@/components/shared/MaturityBadge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { OverflowTabs, overflowPanelId, overflowTabId } from "@/components/shared/OverflowTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
-import OrgsTab from "./OrgsTab";
+import { useRead } from "@/components/shared/states";
+import { navigateTo } from "@/lib/navigation";
+import { fetchWithAuth } from "../../stores/auth";
+import OrgsTab, { NotEnabledNotice, PARTNER_OFF } from "./OrgsTab";
 import PolicyEditor from "./PolicyEditor";
 import SessionsTab from "./SessionsTab";
 import UsageTab from "./UsageTab";
@@ -37,6 +40,19 @@ const TAB_ICONS: Record<SimpleTab, ReactNode> = {
   usage: <BarChart3 className="h-4 w-4" aria-hidden="true" />,
   templates: <FileText className="h-4 w-4" aria-hidden="true" />,
 };
+
+/**
+ * Whether AI for Office is on. Every route of the admin group answers the same
+ * 404 while it is off, before it looks at permissions, so one read speaks for
+ * all tabs. Any other failure is not an "off": the open tab says what is wrong.
+ */
+async function readSwitch(url: string, signal: AbortSignal): Promise<"on" | "partnerOff" | "serverOff"> {
+  const res = await fetchWithAuth(url, { signal });
+  if (res.status === 401) void navigateTo("/login", { replace: true });
+  if (res.status !== 404) return "on";
+  const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
+  return body?.code === PARTNER_OFF ? "partnerOff" : "serverOff";
+}
 
 /** `session`: the open session, as the address spells it. The sessions tab reads it from there itself. */
 export type TabState = { tab: SimpleTab; session?: string } | { tab: "policy"; orgId: string };
@@ -113,8 +129,12 @@ export default function AiForOfficePage() {
       canReadTemplates ||
       (permissions === undefined && state.tab === "templates"),
   );
+  const officeSwitch = useRead("/client-ai/admin/orgs", readSwitch);
+  const off = officeSwitch.data === "partnerOff" || officeSwitch.data === "serverOff";
+  // No tab asks for its rows before it is known that the server answers them.
+  const ready = addressRead && !officeSwitch.loading && !off;
   const waiting =
-    !addressRead || (state.tab === "templates" && permissions === undefined);
+    !addressRead || officeSwitch.loading || (state.tab === "templates" && permissions === undefined);
   const templatesDenied =
     state.tab === "templates" && permissions !== undefined && !canReadTemplates;
   const view: TabState = templatesDenied ? { tab: "orgs" } : state;
@@ -151,6 +171,8 @@ export default function AiForOfficePage() {
         description={t("aiForOfficePage.description")}
       />
 
+      {off && <NotEnabledNotice partnerOff={officeSwitch.data === "partnerOff"} />}
+
       <OverflowTabs
         tabs={visibleTabs.map((tab) => ({
           id: tab,
@@ -180,7 +202,7 @@ export default function AiForOfficePage() {
       />
 
       <div role="tabpanel" id={overflowPanelId(openTab, TAB_TEST_ID)} aria-labelledby={overflowTabId(openTab, TAB_TEST_ID)}>
-        {waiting && (
+        {waiting && !off && (
           <div
             className="flex items-center justify-center py-12"
             data-testid="ai-office-tab-loading"
@@ -188,8 +210,8 @@ export default function AiForOfficePage() {
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         )}
-        {addressRead && view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
-        {addressRead && view.tab === "policy" && (
+        {ready && view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
+        {ready && view.tab === "policy" && (
           <PolicyEditor
             key={view.orgId}
             orgId={view.orgId}
@@ -197,9 +219,9 @@ export default function AiForOfficePage() {
             onDirtyChange={onPolicyDirtyChange}
           />
         )}
-        {addressRead && view.tab === "sessions" && <SessionsTab />}
-        {addressRead && view.tab === "usage" && <UsageTab />}
-        {addressRead && view.tab === "templates" && canReadTemplates && <TemplatesTab />}
+        {ready && view.tab === "sessions" && <SessionsTab />}
+        {ready && view.tab === "usage" && <UsageTab />}
+        {ready && view.tab === "templates" && canReadTemplates && <TemplatesTab />}
       </div>
     </div>
   );

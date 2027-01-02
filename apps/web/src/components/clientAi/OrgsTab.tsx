@@ -81,7 +81,31 @@ const STATUS_CHIP: Record<OrgStatus, { tone: string; icon: LucideIcon; testId: s
 };
 
 /** The 404 of the admin group's gate while AI for Office is off for the partner; the other one is the server's setting. */
-const PARTNER_OFF = "client_ai_partner_not_enabled";
+export const PARTNER_OFF = "client_ai_partner_not_enabled";
+
+/** Says which switch is off, the partner's or the server's, and who turns it on. */
+export function NotEnabledNotice({ partnerOff }: { partnerOff: boolean }) {
+  const { t } = useTranslation("ai");
+  return (
+    <div
+      className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
+      data-testid="ai-office-not-enabled"
+    >
+      <p className="font-medium text-foreground">
+        {partnerOff ? t("orgsTab.notEnabledForPartner.title") : t("orgsTab.notEnabled.title")}
+      </p>
+      <p className="mt-1">
+        {partnerOff ? t("orgsTab.notEnabledForPartner.description") : (
+          <Trans
+            i18nKey="orgsTab.notEnabled.description"
+            ns="ai"
+            components={{ code: <code className="rounded bg-muted px-1" /> }}
+          />
+        )}
+      </p>
+    </div>
+  );
+}
 
 const COLUMNS = ["organization", "status", "aiEnabled", "entraTenant", "cost", "messages"];
 
@@ -219,26 +243,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
   // configured on the API (CLIENT_AI_ENTRA_CLIENT_ID), and while AI for Office is
   // off for the partner. An older API sends no code: then it is said as before.
   if (list.source.error?.kind === "notFound") {
-    const partnerOff = (list.source.error as { code?: unknown }).code === PARTNER_OFF;
-    return (
-      <div
-        className="rounded-lg border bg-card p-6 text-sm text-muted-foreground"
-        data-testid="ai-office-not-enabled"
-      >
-        <p className="font-medium text-foreground">
-          {partnerOff ? t("orgsTab.notEnabledForPartner.title") : t("orgsTab.notEnabled.title")}
-        </p>
-        <p className="mt-1">
-          {partnerOff ? t("orgsTab.notEnabledForPartner.description") : (
-            <Trans
-              i18nKey="orgsTab.notEnabled.description"
-              ns="ai"
-              components={{ code: <code className="rounded bg-muted px-1" /> }}
-            />
-          )}
-        </p>
-      </div>
-    );
+    return <NotEnabledNotice partnerOff={(list.source.error as { code?: unknown }).code === PARTNER_OFF} />;
   }
 
   const wizardRow = wizardOrgId
