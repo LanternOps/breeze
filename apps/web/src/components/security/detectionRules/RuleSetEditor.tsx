@@ -91,6 +91,20 @@ export default function RuleSetEditor({
   const [busy, setBusy] = useState(false);
   const [sweeping, setSweeping] = useState(false);
 
+  // The pencil goes while its form is open, and the button that closes the form goes with it.
+  const pencilRef = useRef<HTMLButtonElement>(null);
+  const formClosed = useRef(false);
+  const closeDetails = () => {
+    formClosed.current = true;
+    setEditing(false);
+  };
+  useEffect(() => {
+    if (editing || !formClosed.current) return;
+    formClosed.current = false;
+    // Not from who went on to something else while it was saved.
+    if (!document.activeElement || document.activeElement === document.body) pencilRef.current?.focus();
+  }, [editing]);
+
   useCloseWhenSiteLimited(siteLimited, dialogRule !== undefined || confirm !== null || editing, () => {
     setDialogRule(undefined);
     setConfirm(null);
@@ -331,8 +345,8 @@ export default function RuleSetEditor({
               <RuleSetDetailsForm
                 set={set}
                 busy={busy}
-                onSave={(patch) => void patchSet(patch, () => setEditing(false))}
-                onClose={() => setEditing(false)}
+                onSave={(patch) => void patchSet(patch, closeDetails)}
+                onClose={closeDetails}
               />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
@@ -340,6 +354,7 @@ export default function RuleSetEditor({
                 <RuleSetBadges set={set} />
                 {!readOnly && (
                   <button
+                    ref={pencilRef}
                     type="button"
                     data-testid="rule-set-edit-details"
                     onClick={() => openAfterRead(set.id, () => setEditing(true))}
