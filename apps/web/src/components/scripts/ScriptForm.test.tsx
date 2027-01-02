@@ -1106,6 +1106,17 @@ it('shows a category that the bulk action set as free text', async () => {
   expect([...select.options].map((option) => option.value)).toEqual(expect.arrayContaining(['Onboarding', 'Maintenance']));
 });
 
+it('a stored script without a category says so, and a new one has no such choice', async () => {
+  const { unmount } = render(<ScriptForm defaultValues={{ name: 'x', category: '' }} />);
+  const select = await screen.findByLabelText<HTMLSelectElement>('Category');
+  expect(select.selectedOptions[0]).toHaveTextContent('No category');
+  unmount();
+  render(<ScriptForm isNew />);
+  const fresh = await screen.findByLabelText<HTMLSelectElement>('Category');
+  expect(fresh).toHaveValue('Custom');
+  expect([...fresh.options].map((option) => option.value)).not.toContain('');
+});
+
 describe('ScriptForm unsaved changes', () => {
   beforeEach(() => {
     getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });

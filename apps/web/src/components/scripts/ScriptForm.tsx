@@ -892,6 +892,7 @@ export default function ScriptForm({
             {...errorProps('script-category-error', errors.category)}
             {...register('category')}
           >
+            {defaultValues?.category === '' && <option value="">{t('scriptForm.noCategory')}</option>}
             {offeredCategories.map(cat => (
               <option key={cat} value={cat}>
                 {cat}

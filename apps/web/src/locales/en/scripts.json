@@ -1040,6 +1040,7 @@
       "exitCodeDuplicate": "Duplicate exit code {{code}}"
     },
     "categoriesUnread": "The categories of the other scripts could not be loaded, so only the standard ones are offered.",
+    "noCategory": "No category",
     "placeholders": {
       "name": "Clear Temp Files",
       "description": "Describe what this script does...",

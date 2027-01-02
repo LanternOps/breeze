@@ -173,3 +173,8 @@ describe('ScriptExecutionModal with the keyboard', () => {
     for (const control of [...screen.getAllByRole('button'), ...screen.getAllByRole('combobox')]) expect(control).toHaveAccessibleName();
   });
 });
+
+it('says that a script has no category', () => {
+  open({ script: { ...script, category: null } as unknown as Script });
+  expect(screen.getByText('Category').nextElementSibling).toHaveTextContent('No category');
+});

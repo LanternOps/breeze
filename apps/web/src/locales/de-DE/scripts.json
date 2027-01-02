@@ -1040,6 +1040,7 @@
       "exitCodeDuplicate": "Exit-Code {{code}} ist doppelt"
     },
     "categoriesUnread": "Die Kategorien der anderen Skripte konnten nicht geladen werden, daher stehen nur die Standardkategorien zur Auswahl.",
+    "noCategory": "Keine Kategorie",
     "placeholders": {
       "name": "Temporäre Dateien löschen",
       "description": "Beschreiben Sie, was dieses Skript tut ...",

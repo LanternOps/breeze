@@ -1040,6 +1040,7 @@
       "exitCodeDuplicate": "Code de sortie {{code}} en double"
     },
     "categoriesUnread": "Les catégories des autres scripts n'ont pas pu être chargées; seules les catégories standard sont proposées.",
+    "noCategory": "Aucune catégorie",
     "placeholders": {
       "name": "Nettoyer les fichiers temporaires",
       "description": "Décrivez ce que fait ce script...",
