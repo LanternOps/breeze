@@ -14,8 +14,8 @@ export interface NavGate {
   /** Hidden unless the current user is a platform admin. */
   platformAdminOnly?: boolean;
   /**
-   * Hidden when the JWT decodes to a non-partner scope. Undecodable tokens fall
-   * through to visible and the server re-checks.
+   * Hidden when the JWT decodes to an organization's scope (`seenAsPartner`).
+   * Undecodable tokens fall through to visible and the server re-checks.
    */
   partnerScopeOnly?: boolean;
   /** Shown only when the partner has AI for Office enabled. */
@@ -115,6 +115,16 @@ export function navItemHref(
   return item.hrefWhenFlows && flowsEnabled === true ? item.hrefWhenFlows : item.href;
 }
 
+/**
+ * What a scope is to the entries for partners: system scope passes the routes
+ * that a partner passes, so it counts as one. Null: the token does not say.
+ * The menu, the palette and the Integrations page all ask through
+ * `isNavGateVisible`; none of them maps the scope itself.
+ */
+export function seenAsPartner(scope: string | null): boolean | null {
+  return scope === null ? null : scope === 'partner' || scope === 'system';
+}
+
 export function isNavGateVisible(gate: NavGate, ctx: NavGateContext): boolean {
   if (gate.feature && isFeatureHiddenForViewer(gate.feature, ctx.previewFeatures)) return false;
   if (gate.requiresAutopay && ctx.autopayEnabled !== true) return false;
@@ -129,15 +139,12 @@ export function isNavGateVisible(gate: NavGate, ctx: NavGateContext): boolean {
   if (gate.requiresExtension && !ctx.loadedExtensions?.includes(gate.requiresExtension)) return false;
   if (gate.platformAdminOnly && !ctx.isPlatformAdmin) return false;
   if (gate.requiresPartnerWideAdmin && ctx.canManagePartnerWide !== true) return false;
-  if (gate.refusesLimitedPartnerUser && ctx.canManagePartnerWide === false && ctx.getScope() === 'partner') return false;
+  if (gate.refusesLimitedPartnerUser && ctx.canManagePartnerWide === false && seenAsPartner(ctx.getScope()) === true) return false;
   if (gate.requiresHoldingArea) {
     const fullAdmin = ctx.canManagePartnerWide === true && hasPermission(ctx.permissions, 'organizations', 'write');
     if (!fullAdmin && ctx.holdingAreaTriage !== true) return false;
   }
-  if (gate.partnerScopeOnly) {
-    const scope = ctx.getScope();
-    if (scope !== null && scope !== 'partner') return false;
-  }
+  if (gate.partnerScopeOnly && seenAsPartner(ctx.getScope()) === false) return false;
   if (gate.alsoRequiredPermissions?.some((p) => !hasPermission(ctx.permissions, p.resource, p.action))) {
     return false;
   }

@@ -383,13 +383,13 @@ export default function IntegrationsPage({
   // scope is blocked; everything else falls through to the server's own check.
   // The connection-health overview is partner/system only for the same reason.
   const isOrgScoped = tokenScope === "organization";
-  // Who can open what, from the same table as the header search. System scope
-  // passes the routes that a partner passes. UX only: the routes re-check.
+  // Who can open what, from the same table and the same test as the header
+  // search and the menu. UX only: the routes re-check.
   const { permissions: grants } = usePermissions();
   const viewer = {
     ...useNavViewer(),
     permissions: grants,
-    getScope: () => (tokenScope === "system" ? "partner" : tokenScope),
+    getScope: () => tokenScope,
   };
   // No token yet: also so while the server's markup is taken over, when no panel may read.
   const scopeKnown = jwt.status === "resolved";
