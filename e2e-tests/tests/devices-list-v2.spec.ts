@@ -7,7 +7,6 @@ import {
   hashParams,
   pinTemplateOrg,
   sql,
-  waitForDevicesList,
 } from '../helpers/devicesListPreview';
 
 // Devices list v2 (#13852 W2c): /devices mounts the shared ObjectList
@@ -58,7 +57,8 @@ test.describe('Devices list v2', () => {
   });
 
   test('filter, sort, page and search are in the hash and survive a reload', async ({ authedPage: page }) => {
-    await waitForDevicesList(page);
+    // The list saves the last order for its user, whom all specs share; the one in the address wins.
+    await openDevices(page, '#sort=lastSeen.desc');
 
     // Search: narrows to the seeded rows.
     await page.getByTestId('device-filter-search').fill(SEED_PREFIX);

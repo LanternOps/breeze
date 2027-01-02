@@ -47,6 +47,8 @@ async function openList(page: Page, hash = ''): Promise<DevicesPage> {
 }
 
 const SEEDED = `#q=${SEED_PREFIX}&size=10`;
+/** The list saves the last order for its user, whom all specs share; the one in the address wins. */
+const OTHER_ORDER = '&sort=lastSeen.desc';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -84,7 +86,7 @@ test.describe('Devices list', () => {
   });
 
   test('sort: hostname ascending, then descending', async ({ authedPage: page }) => {
-    const devices = await openList(page, SEEDED);
+    const devices = await openList(page, SEEDED + OTHER_ORDER);
     await devices.listSort('hostname').click();
     await expect.poll(() => hashParams(page).get('sort')).toBe('hostname.asc');
     await expect(devices.listRows().first()).toContainText(`${SEED_PREFIX}${pad(1)}`);
@@ -133,7 +135,7 @@ test.describe('Devices list', () => {
   });
 
   test('reload keeps filter, sort, page and search', async ({ authedPage: page }) => {
-    const devices = await openList(page, `#q=${SEED_PREFIX}`);
+    const devices = await openList(page, `#q=${SEED_PREFIX}${OTHER_ORDER}`);
     await devices.listOfflineChip().click();
     await expect.poll(() => hashParams(page).get('filters')).toBeTruthy();
     await devices.listPagerSize().selectOption('10');
