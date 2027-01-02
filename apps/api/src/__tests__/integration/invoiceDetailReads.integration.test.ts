@@ -3,16 +3,27 @@
  * real Postgres and the unprivileged app role.
  */
 import './setup';
-import { describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 
-const who = vi.hoisted(() => ({ auth: null as unknown }));
+const who = vi.hoisted(() => ({ auth: null as unknown, failTaxRead: false }));
 vi.mock('../../middleware/auth', async (original) => ({
   ...await original<object>(),
   requireScope: () => async (_c: unknown, next: () => Promise<void>) => next(),
   requirePermission: () => async (_c: unknown, next: () => Promise<void>) => next(),
 }));
+vi.mock('../../services/taxRateResolver', async (original) => {
+  const real = await original<typeof import('../../services/taxRateResolver')>();
+  return {
+    ...real,
+    resolveOrgTaxRate: async (input: { orgId: string; partnerId: string }) => {
+      // A statement that PostgreSQL refuses: it ends the transaction that it runs in.
+      if (who.failTaxRead) await db.execute(sql`select 1 / 0`);
+      return real.resolveOrgTaxRate(input);
+    },
+  };
+});
 
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { accountingConnections, accountingEntityMappings } from '../../db/schema';
@@ -43,6 +54,19 @@ async function draft() {
 }
 
 describe('GET /invoices/:id', () => {
+  beforeEach(() => { who.failTaxRead = false; });
+
+  runDb('a failed read of the tax rate leaves out the preview, not the invoice', async () => {
+    const { id } = await draft();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    who.failTaxRead = true;
+    const res = await app.request(`/${id}`);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ invoice: { id }, effectiveTaxRate: null });
+    expect(error).toHaveBeenCalledWith('[invoiceService] EFFECTIVE_TAX_RATE_PREVIEW_FAILED', expect.objectContaining({ invoiceId: id }));
+    error.mockRestore();
+  });
+
   runDb('says whether the invoice is in a connected accounting', async () => {
     const { f, id } = await draft();
     const [conn] = await sys(() => db.insert(accountingConnections).values({ partnerId: f.partnerId, provider: 'quickbooks', status: 'connected' } as never).returning());

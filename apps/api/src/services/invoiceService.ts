@@ -1206,8 +1206,11 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   let effectiveTaxRate: string | null = null;
   if (inv.status === 'draft') {
     try {
-      const signed = await signedValuesOf(db, inv);
-      effectiveTaxRate = signed ? signed.taxRate : await resolveOrgTaxRate({ orgId: inv.orgId, partnerId: inv.partnerId });
+      // In a savepoint, or a failed query would end the request with it.
+      effectiveTaxRate = await withDbTransactionIfHeld(async () => {
+        const signed = await signedValuesOf(db, inv);
+        return signed ? signed.taxRate : resolveOrgTaxRate({ orgId: inv.orgId, partnerId: inv.partnerId });
+      });
     } catch (err) {
       if (!(err instanceof OrgNotVisibleForTaxError)) {
         console.error('[invoiceService] EFFECTIVE_TAX_RATE_PREVIEW_FAILED', {
