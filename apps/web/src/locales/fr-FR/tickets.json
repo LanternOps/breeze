@@ -321,6 +321,7 @@
     "techFallback": "Technicien",
     "running": "En cours",
     "invoiced": "Facturé",
+    "openOnTimesheet": "{{day}} : ouvrir cette entrée dans la feuille de temps",
     "entryCount_one": "{{count}} entrée",
     "entryCount_other": "{{count}} entrées",
     "entriesShown": "Les {{shown}} entrées les plus récentes sur {{total}}",

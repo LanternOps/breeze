@@ -11,7 +11,8 @@ import { pollWhileVisible } from './pollWhileVisible';
 import { navigateTo } from './navigation';
 import { formatMinutes } from './timeFormat';
 import { showToast } from '../components/shared/Toast';
-import { timesheetDayOf, timesheetWeekOf } from '../components/time/timeEntryDay';
+import { timesheetDayOf } from '../components/time/timeEntryDay';
+import { timesheetEntryHref } from './timesheetEntryHref';
 
 export const TIMER_CHANGED_EVENT = 'breeze:timer-changed';
 export const BILLING_CHANGED_EVENT = 'breeze:billing-changed';
@@ -198,7 +199,6 @@ function saidLongTimer(entry: StoppedEntry): boolean {
   if (!id || !startedAt || !endedAt) return false;
   const ran = Date.parse(endedAt) - Date.parse(startedAt);
   if (!(ran > LONG_TIMER_MS)) return false;
-  const week = timesheetWeekOf(timesheetDayOf(startedAt));
   showToast({
     type: 'warning',
     message: withApprovalHold(i18n.t('common:longTail.time.TimerWidget.longTimer', { duration: formatMinutes(Math.floor(ran / 60_000)) }), entry),
@@ -206,7 +206,7 @@ function saidLongTimer(entry: StoppedEntry): boolean {
     duration: 0,
     action: {
       label: i18n.t('common:longTail.time.TimerWidget.openEntry'),
-      onClick: () => void navigateTo(`/timesheet#week=${week}&entry=${encodeURIComponent(id)}`),
+      onClick: () => void navigateTo(timesheetEntryHref(id, timesheetDayOf(startedAt))),
     },
   });
   return true;

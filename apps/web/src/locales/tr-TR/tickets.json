@@ -321,6 +321,7 @@
     "techFallback": "Teknoloji",
     "running": "çalışıyor",
     "invoiced": "Faturalandı",
+    "openOnTimesheet": "{{day}}: bu girişi zaman çizelgesinde aç",
     "entryCount_one": "{{count}} giriş",
     "entryCount_other": "{{count}} giriş",
     "entriesShown": "{{total}} girişten en yeni {{shown}} tanesi",

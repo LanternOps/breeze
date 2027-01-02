@@ -321,6 +321,7 @@
     "techFallback": "Techn",
     "running": "läuft",
     "invoiced": "In Rechnung gestellt",
+    "openOnTimesheet": "{{day}}: diesen Eintrag im Stundenzettel öffnen",
     "entryCount_one": "{{count}} Eintrag",
     "entryCount_other": "{{count}} Einträge",
     "entriesShown": "Neueste {{shown}} von {{total}} Einträgen",

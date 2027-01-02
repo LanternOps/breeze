@@ -15,6 +15,11 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { CHIP_TONE } from '../shared/chipTones';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
 import { formatMinutes } from '../../lib/timeFormat';
+import { formatDate } from '../../lib/dateTimeFormat';
+import { timesheetEntryHref } from '../../lib/timesheetEntryHref';
+import { useAuthStore } from '../../stores/auth';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import { timesheetDayOf } from '../time/timeEntryDay';
 import { sourceBadgeLabelKey } from '../time/timeEntrySource';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
@@ -47,6 +52,9 @@ interface BillingSummary {
 
 interface EntryRow {
   id: string;
+  /** Whose time it is, and since when; without them the row has no way to the timesheet. */
+  userId?: string | null;
+  startedAt?: string | null;
   durationMinutes: number | null;
   /** #4628 §3.5 billed quantity after the card's minimum/rounding. Absent or
    *  null on a pre-feature row — then the duration is what bills. */
@@ -92,6 +100,32 @@ function billedVsWorked(
   const billed = laborHours(billedLaborMinutes({ billableMinutes, durationMinutes }));
   if (worked === billed) return null;
   return t('ticketTimeBilling.billedVsWorked', { worked, billed });
+}
+
+/**
+ * The day the timesheet lists the entry under, as the way to it there for a
+ * person who may open that timesheet: their own, and an administrator any.
+ */
+function EntryDay({ entry }: { entry: EntryRow }) {
+  const { t } = useTranslation('tickets');
+  const { can } = usePermissions();
+  const myId = useAuthStore((s) => s.user?.id);
+  const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
+  if (!entry.startedAt) return null;
+  const day = timesheetDayOf(entry.startedAt);
+  const words = formatDate(`${day}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'medium' });
+  const isMine = Boolean(entry.userId) && entry.userId === myId;
+  if (!entry.userId || !(isMine || isPlatformAdmin || can('*', '*'))) return <span>{words}</span>;
+  return (
+    <a
+      href={timesheetEntryHref(entry.id, day, isMine ? null : entry.userId)}
+      aria-label={t('ticketTimeBilling.openOnTimesheet', { day: words })}
+      className={ENTITY_LINK_CLASS}
+      data-testid={`ticket-billing-entry-link-${entry.id}`}
+    >
+      {words}
+    </a>
+  );
 }
 
 /** One chip per currency; an empty list renders a dash rather than a zero in
@@ -509,6 +543,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
                 </span>
                 {/* On a line of its own: a long note must not cut off what the entry's state is. */}
                 <span className="mt-0.5 flex flex-wrap items-center gap-1 empty:hidden">
+                  <EntryDay entry={entry} />
                   {entry.billingStatus === 'billed' && (
                     <span
                       data-testid={`ticket-billing-entry-invoiced-${entry.id}`}

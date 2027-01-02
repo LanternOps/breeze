@@ -321,6 +321,7 @@
     "techFallback": "Tech",
     "running": "running",
     "invoiced": "Invoiced",
+    "openOnTimesheet": "{{day}}: open this entry on the timesheet",
     "entryCount_one": "{{count}} entry",
     "entryCount_other": "{{count}} entries",
     "entriesShown": "Newest {{shown}} of {{total}} entries",

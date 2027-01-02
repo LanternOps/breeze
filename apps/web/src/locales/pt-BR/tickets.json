@@ -321,6 +321,7 @@
     "techFallback": "Técnico",
     "running": "em execução",
     "invoiced": "Faturado",
+    "openOnTimesheet": "{{day}}: abrir esta entrada na folha de ponto",
     "entryCount_one": "{{count}} entrada",
     "entryCount_other": "{{count}} entradas",
     "entriesShown": "As {{shown}} entradas mais recentes de {{total}}",

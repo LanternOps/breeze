@@ -321,6 +321,7 @@
     "techFallback": "Tecnico",
     "running": "in esecuzione",
     "invoiced": "Fatturato",
+    "openOnTimesheet": "{{day}}: apri questa voce nella scheda attività",
     "entryCount_one": "{{count}} voce",
     "entryCount_other": "{{count}} voci",
     "entriesShown": "Le {{shown}} voci più recenti su {{total}}",
