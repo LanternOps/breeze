@@ -290,3 +290,12 @@ describe('DRPlanGroupCard field changes', () => {
     expect(onChange.mock.calls[0]![0](group)).toEqual({ ...group, ...expected });
   });
 });
+
+describe('DRPlanGroupCard accessible names (#12858)', () => {
+  it('ties the group name, estimated duration and dependency to their labels', () => {
+    renderCard(makeGroup());
+    expect(screen.getByLabelText('Group name').tagName).toBe('INPUT');
+    expect(screen.getByLabelText(/^Estimated duration/)).toHaveAttribute('type', 'number');
+    expect(screen.getByLabelText('Dependency').tagName).toBe('SELECT');
+  });
+});

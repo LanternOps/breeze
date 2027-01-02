@@ -844,6 +844,8 @@
     "channelTypeLocked": "The type of a channel cannot be changed. Create a new channel instead.",
     "emailConfiguration": "Email Configuration",
     "addRecipient": "Add Recipient",
+    "recipientNumber": "Recipient {{number}}",
+    "phoneNumber": "Phone number {{number}}",
     "emailExampleCom": "email@example.com",
     "slackConfiguration": "Slack Configuration",
     "webhookUrl": "Webhook URL",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -1232,6 +1232,7 @@ export default function HuntressIntegration() {
                     <td className="py-3 pr-4">
                       <div className="flex items-center gap-2">
                         <select
+                          aria-label={`${t("huntressIntegration.selectOrganization")}: ${row.huntressOrgName || row.huntressOrgId}`}
                           value={row.mappedOrgId ?? ""}
                           onChange={(event) =>
                             void handleMap(
@@ -1363,9 +1364,10 @@ function SecretInput(props: {
   onToggle: () => void;
   placeholder: string;
 }) {
+  const inputId = useId();
   return (
     <div>
-      <label className="mb-1 block text-sm font-medium">
+      <label htmlFor={inputId} className="mb-1 block text-sm font-medium">
         {props.label}
         {props.hint && (
           <span className="ml-1 text-xs text-muted-foreground">
@@ -1375,6 +1377,7 @@ function SecretInput(props: {
       </label>
       <div className="relative">
         <input
+          id={inputId}
           type={props.visible ? "text" : "password"}
           value={props.value}
           onChange={(event) => props.onChange(event.target.value)}

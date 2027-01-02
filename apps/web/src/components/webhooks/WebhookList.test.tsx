@@ -61,6 +61,11 @@ describe('WebhookList delivery stats (#9656)', () => {
   });
 });
 
+it('names the search box (#12858)', () => {
+  render(<WebhookList webhooks={[]} />);
+  expect(screen.getByRole('textbox').getAttribute('aria-label')).toBeTruthy();
+});
+
 describe('WebhookList sorting and pages', () => {
   const hook = (id: string, over: Record<string, unknown> = {}) => ({
     id, name: id, url: `https://example.com/${id}`, events: [], status: 'active' as const, ...over,
