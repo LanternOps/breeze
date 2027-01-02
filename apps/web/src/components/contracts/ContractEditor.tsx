@@ -36,6 +36,7 @@ import { CONTRACT_DECIMAL_RE } from '@breeze/shared';
 import { contractQuantityIssue, type ContractQuantityIssue, isOnlyManualQuantityError, validationFieldErrors } from './manualQuantity';
 import CatalogItemPicker, { type CatalogItemPickerHandle } from '../catalog/CatalogItemPicker';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
+import { OrgChoice } from '../shared/OrgChoice';
 import ReadFailed from '../shared/ReadFailed';
 import CatalogDistributorDrawer from '../settings/CatalogDistributorDrawer';
 import Pax8CatalogDrawer from '../settings/Pax8CatalogDrawer';
@@ -1255,18 +1256,19 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, onDone,
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {isCreate ? (
                   <div className="space-y-2 sm:col-span-2">
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    {t('common:labels.organization')}
-                    <select
+                  <div className="flex flex-col gap-1">
+                    <OrgChoice
+                      id="contract-form-org"
+                      label={t('common:labels.organization')}
+                      labelClassName="text-xs text-muted-foreground"
+                      options={orgs}
                       value={orgId}
-                      onChange={(e) => { orgChosen.current = true; setOrgId(e.target.value); }}
-                      data-testid="contract-form-org"
-                      className={baseInput}
-                    >
-                      <option value="">{t('contracts.contractEditor.schedule.selectOrganization')}</option>
-                      {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                    </select>
-                  </label>
+                      chosenName={orgsStatus === 'loading' ? t('common:states.loading') : undefined}
+                      onChange={(id) => { orgChosen.current = true; setOrgId(id); }}
+                      unchosen={t('contracts.contractEditor.schedule.selectOrganization')}
+                      className={`${baseInput} w-full`}
+                    />
+                  </div>
                   {orgsStatus === 'error' && <ReadFailed testId="contract-form-org-error" message={t('contracts.contractEditor.errors.loadOrganizations')} onRetry={() => loadOrgs()} />}
                   </div>
                 ) : (
