@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { ExternalLink } from 'lucide-react';
+import type { AlertAiVerdictSummaryDto } from '@breeze/shared';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import type { StatusPillRole } from '../billing/shared/statusPillRoles';
 import { DelegateToOperatorButton } from '../aiOperator/DelegateToOperatorButton';
@@ -66,6 +68,12 @@ export function alertHeader(t: TFunction<'alerts'>, alert: AlertRecord, options:
   };
 }
 
+/** The AI verdict, with its votes for a person who may give one (POST /ai/agents/verdicts/:id/feedback). */
+function HeaderVerdict({ verdict }: { verdict: AlertAiVerdictSummaryDto }) {
+  const { can } = usePermissions();
+  return <AlertVerdictBadge verdict={verdict} onFeedback={can('ai_agents', 'read') ? (value) => submitVerdictFeedback(verdict.id, value) : undefined} />;
+}
+
 function alertFacts(t: TFunction<'alerts'>, alert: AlertRecord): ReactNode[] {
   const { bg, border, color } = severityConfig[alert.severity];
   const lifecycleLine = alertLifecycleLine(t, alert.contextData);
@@ -74,7 +82,7 @@ function alertFacts(t: TFunction<'alerts'>, alert: AlertRecord): ReactNode[] {
     <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', bg, border, color)}>
       {t(/* i18n-dynamic */ `alerts:alertDetailPage.severity.${alert.severity}`)}
     </span>,
-    ...(verdict ? [<AlertVerdictBadge verdict={verdict} onFeedback={(value) => submitVerdictFeedback(verdict.id, value)} />] : []),
+    ...(verdict ? [<HeaderVerdict verdict={verdict} />] : []),
     <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="text-sm" />,
     <AlertStaleNote explain status={alert.status} stale={alert.stale} deviceOfflineSince={alert.deviceOfflineSince} className="basis-full text-sm" />,
     ...(lifecycleLine ? [<p data-testid="alert-lifecycle-line" className="basis-full text-sm text-muted-foreground">{lifecycleLine}</p>] : []),
