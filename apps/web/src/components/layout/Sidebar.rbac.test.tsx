@@ -38,6 +38,7 @@ vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner' 
 vi.mock('./BrandHeader', () => ({ default: () => null }));
 
 import Sidebar from './Sidebar';
+import { useFeaturesStore } from '../../stores/featuresStore';
 
 // The seeded role grant sets (apps/api/src/db/seed.ts).
 const PARTNER_BILLING: Perm[] = [
@@ -90,7 +91,10 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  useFeaturesStore.setState({ previewFeatures: [] });
+});
 
 describe('Sidebar — permission-aware nav for billing vs technician vs admin', () => {
   it('Partner Billing sees only its billing items, not the admin/fleet sidebar', async () => {
@@ -254,6 +258,8 @@ describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
     ['/c2c', [{ resource: 'backup', action: 'read' }, { resource: 'organizations', action: 'read' }], [{ resource: 'backup', action: 'read' }], '/backup'],
     ['/logs', [{ resource: 'devices', action: 'read' }], [{ resource: 'audit', action: 'read' }], '/audit'],
   ])('%s is there for somebody who can read it, and for nobody else', async (href, enough, tooLittle, neighbour) => {
+    // Cloud Backup is a hidden feature: the menu has it while the server previews it.
+    useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: ['c2c_backup'] });
     state.user.permissions = enough;
     const shown = render(<Sidebar currentPath="/" />);
     await waitFor(() => expect(has(shown.container, href)).toBe(true));
