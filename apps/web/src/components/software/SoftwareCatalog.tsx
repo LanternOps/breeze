@@ -1138,8 +1138,8 @@ export default function SoftwareCatalog() {
         >
           {/* Sticky header: identity + tabs + close */}
           <div className="border-b px-6 pt-5">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
                 {isBuiltinItem(selectedSoftware) ? (
                   <BuiltinIconTile size="lg" />
                 ) : (
@@ -1188,7 +1188,7 @@ export default function SoftwareCatalog() {
                 type="button"
                 onClick={() => leaveVersions(closePackage)}
                 aria-label={i18n.t("common:actions.close")}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border bg-background hover:bg-muted"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border bg-background hover:bg-muted"
               >
                 <X className="h-4 w-4" />
               </button>
