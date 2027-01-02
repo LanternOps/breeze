@@ -83,7 +83,10 @@
     },
     "chartWidget": {
       "noData": "Veri yok",
-      "readFailed": "Bu veriler yüklenemedi"
+      "readFailed": "Bu veriler yüklenemedi",
+      "linesShown": "{{total}} çizgiden {{shown}} tanesi gösteriliyor",
+      "linesAverage": "En yoğun olanlar önce gelir. Sayı, dönemin ortalamasıdır.",
+      "linesOf": "{{title}} çizgileri"
     },
     "dashboardGrid": {
       "drag": "Sürükle",

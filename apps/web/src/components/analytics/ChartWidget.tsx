@@ -22,6 +22,8 @@ import { formatPercent } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { parseDateOnly } from '@/lib/dateOnly';
 import { navigateTo } from '@/lib/navigation';
+import { defaultColors, LINES_AT_FIRST, useManyLines, type LineLook } from './manyLines';
+import { LineSwitches } from './LineSwitches';
 import { METRIC_LINK_CLASS } from '../dashboard/metricLinkClass';
 
 type ChartType = 'line' | 'bar' | 'area' | 'pie';
@@ -53,17 +55,6 @@ type ChartWidgetProps = {
   /** The data could not be read: drawn in place of the chart, which must not say "No data available" then. */
   failure?: ReactNode;
 };
-
-// Theme-token palette so both light and dark mode resolve per-theme values;
-// order mirrors the dashboard's series precedence (brand, then status hues).
-const defaultColors = [
-  'hsl(var(--primary))',
-  'hsl(var(--success))',
-  'hsl(var(--warning-strong))',
-  'hsl(var(--info))',
-  'hsl(var(--destructive))',
-  'hsl(var(--chart-neutral))'
-];
 
 const axisTick = { fontSize: 10, fill: 'hsl(var(--muted-foreground))' };
 
@@ -118,6 +109,13 @@ export default function ChartWidget({
       .map((key, index) => ({ key, label: key, color: defaultColors[index % defaultColors.length] }));
   }, [data, series, type, xKey]);
 
+  // With more lines than colours the person picks which are drawn, and each has a look of its own.
+  const many = type !== 'pie' && derivedSeries.length > LINES_AT_FIRST;
+  const lines = useManyLines(derivedSeries, data, many);
+  const drawn: Array<LineLook & { key: string; label: string }> = many
+    ? lines.drawn
+    : derivedSeries.map((item, index) => ({ key: item.key, label: item.label, color: item.color || defaultColors[index % defaultColors.length]! }));
+
   const pieTotal = useMemo(
     () => (type === 'pie' ? data.reduce((sum, entry) => sum + Number(entry[valueKey] ?? 0), 0) : 0),
     [data, type, valueKey]
@@ -150,8 +148,8 @@ export default function ChartWidget({
                 <XAxis dataKey={xKey} tick={axisTick} tickFormatter={formatAxisLabel} tickLine={false} axisLine={false} />
                 <YAxis tick={axisTick} tickLine={false} axisLine={false} width={32} />
                 <Tooltip wrapperClassName="chart-tooltip" labelFormatter={formatAxisLabel} />
-                {derivedSeries.map((item, index) => {
-                  const color = item.color || defaultColors[index % defaultColors.length];
+                {drawn.map((item) => {
+                  const color = item.color;
                   const lone = lonePoints(data, item.key);
                   return (
                   <Line
@@ -162,6 +160,7 @@ export default function ChartWidget({
                     name={item.label}
                     stroke={color}
                     strokeWidth={2}
+                    strokeDasharray={item.dash}
                     connectNulls={false}
                     dot={lone.size === 0 ? false : ({ cx, cy, index: at }: { cx?: number; cy?: number; index?: number }) =>
                       at !== undefined && lone.has(at) && cx !== undefined && cy !== undefined
@@ -177,13 +176,15 @@ export default function ChartWidget({
                 <XAxis dataKey={xKey} tick={axisTick} tickFormatter={formatAxisLabel} tickLine={false} axisLine={false} />
                 <YAxis tick={axisTick} tickLine={false} axisLine={false} width={32} />
                 <Tooltip wrapperClassName="chart-tooltip" labelFormatter={formatAxisLabel} cursor={{ fill: 'hsl(var(--muted) / 0.4)' }} />
-                {derivedSeries.map((item, index) => (
+                {drawn.map((item) => (
                   <Bar
                     key={item.key}
                     isAnimationActive={false}
                     dataKey={item.key}
                     name={item.label}
-                    fill={item.color || defaultColors[index % defaultColors.length]}
+                    fill={item.color}
+                    // A bar has no line to dash: its edge is dashed, over a paler fill.
+                    {...(item.dash ? { fillOpacity: 0.25, stroke: item.color, strokeDasharray: item.dash } : {})}
                     radius={[4, 4, 0, 0]}
                   />
                 ))}
@@ -194,15 +195,16 @@ export default function ChartWidget({
                 <XAxis dataKey={xKey} tick={axisTick} tickFormatter={formatAxisLabel} tickLine={false} axisLine={false} />
                 <YAxis tick={axisTick} tickLine={false} axisLine={false} width={32} />
                 <Tooltip wrapperClassName="chart-tooltip" labelFormatter={formatAxisLabel} />
-                {derivedSeries.map((item, index) => (
+                {drawn.map((item) => (
                   <Area
                     key={item.key}
                     type="monotone"
                     isAnimationActive={false}
                     dataKey={item.key}
                     name={item.label}
-                    stroke={item.color || defaultColors[index % defaultColors.length]}
-                    fill={item.color || defaultColors[index % defaultColors.length]}
+                    stroke={item.color}
+                    strokeDasharray={item.dash}
+                    fill={item.color}
                     fillOpacity={0.2}
                   />
                 ))}
@@ -240,13 +242,16 @@ export default function ChartWidget({
           </ResponsiveContainer>
         )}
       </div>
-      {(type === 'line' || type === 'area' || type === 'bar') && derivedSeries.length > 1 && data.length > 0 && (
+      {many && !failure && data.length > 0 && (
+        <LineSwitches title={title} lines={lines.ranked} drawn={drawn} onToggle={lines.toggle} />
+      )}
+      {(type === 'line' || type === 'area' || type === 'bar') && !many && derivedSeries.length > 1 && data.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {derivedSeries.map((item, index) => (
+          {drawn.map((item) => (
             <span key={item.key} className="inline-flex items-center gap-1.5">
               <span
                 className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: item.color || defaultColors[index % defaultColors.length] }}
+                style={{ backgroundColor: item.color }}
                 aria-hidden="true"
               />
               {item.label}
