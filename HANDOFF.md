@@ -1,2 +1,2 @@
 ## State
-Working: WA2 is pushed (unit tests green), WA16/WA15/WA13 in work, the look in three browsers comes next. Nothing is finished yet.
+Working: every point is done and pushed, the review is worked in, the browsers are looked at. The long checks (tests, `astro check`, `pnpm pre-pr`) run now.
