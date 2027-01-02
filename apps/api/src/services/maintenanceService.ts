@@ -5,7 +5,7 @@ import {
   resolveMaintenanceConfigForDevice,
   isInMaintenanceWindow,
 } from './featureConfigResolver';
-import { auditRefusedExecutionGroups, type ExecutionTargetScan } from './executionTargetGating';
+import { auditRefusedExecutionGroups } from './executionTargetGating';
 import { executionGroupsForDevice } from './executionGroupMembers';
 import type { MaintenanceWindowTarget } from './maintenanceSiteScope';
 
@@ -87,15 +87,8 @@ export function standaloneSuppressionWarnings(
  * answer would silently be wrong for them. The lookup is anchored to a
  * deviceId the ROUTE has already authorized, so there is no tenant pivot;
  * same pattern as the agent heartbeat probe config and commands.ts.
- *
- * A caller that checks many devices in one request passes one `scan` for all
- * of them (`ExecutionTargetScan`: one per request, never shared), so a group
- * read whole for the device-group gate is read once, not once per device.
  */
-export async function isDeviceInMaintenance(
-  deviceId: string,
-  options: { scan?: ExecutionTargetScan } = {},
-): Promise<DeviceMaintenanceStatus> {
+export async function isDeviceInMaintenance(deviceId: string): Promise<DeviceMaintenanceStatus> {
   const inactive: DeviceMaintenanceStatus = {
     active: false,
     source: 'none',
@@ -126,7 +119,7 @@ export async function isDeviceInMaintenance(
       }
 
       // ---- 2. Fall back to standalone maintenance windows ----
-      const standaloneWindows = await activeStandaloneWindows(deviceId, options.scan);
+      const standaloneWindows = await activeStandaloneWindows(deviceId);
       if (standaloneWindows.length > 0) {
         return { ...inactive, active: true, source: 'standalone' as const, standaloneWindows };
       }
@@ -169,10 +162,7 @@ function standaloneWindowUses(
  * The windows of the legacy `maintenance_windows` table that are open now and
  * cover the device, the one that started first first.
  */
-async function activeStandaloneWindows(
-  deviceId: string,
-  scan?: ExecutionTargetScan,
-): Promise<ActiveStandaloneWindow[]> {
+async function activeStandaloneWindows(deviceId: string): Promise<ActiveStandaloneWindow[]> {
   // Bound as an ISO string: raw sql`` params skip Drizzle's column-type
   // mapping, and postgres.js cannot serialize a bare Date instance there.
   const now = new Date().toISOString();
@@ -195,7 +185,7 @@ async function activeStandaloneWindows(
   // self-selected into a group via an agent-reported filter field. So a window
   // matches by the device's execution groups from the shared member reader (contract C5,
   // `executionGroupMembers.ts`), same as the other execution paths.
-  const { executionGroupIds: groupIds, storedGroupIds, refusedGroups } = await executionGroupsForDevice(deviceId, { scope: 'device', ...(scan ? { scan } : {}) });
+  const { executionGroupIds: groupIds, storedGroupIds, refusedGroups } = await executionGroupsForDevice(deviceId, { scope: 'device' });
   if (refusedGroups.length > 0) {
     auditRefusedExecutionGroups(device.orgId, 'maintenance_window.execution_target_refused_agent_reported_fields', refusedGroups);
   }

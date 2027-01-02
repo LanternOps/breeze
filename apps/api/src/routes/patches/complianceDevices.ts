@@ -4,6 +4,13 @@
 // has already loaded for the counted device set, so the list, the counts and
 // totalDevices always describe the same population.
 
+import {
+  deviceRingStanding,
+  summarizeRingCompliance,
+  type DeviceRingFacts,
+  type DeviceRingState,
+} from '../../services/patchCompliance/ringCompliance';
+
 export const COMPLIANCE_DEVICE_STATUSES = [
   'all',
   'compliant',
@@ -78,6 +85,12 @@ export interface ComplianceDeviceRow {
   lastScannedAt: string | null;
   /** Null: never scanned and no image known to be stale, so not measured. */
   compliant: boolean | null;
+  /** Against its update ring's deadline. Null: not judged against the ring of the request. */
+  ringState: DeviceRingState | null;
+  /** The earliest due date of an update that a job may install. */
+  ringDueAt: string | null;
+  /** Updates that wait for somebody to approve or decline them. */
+  awaitingDecision: number;
 }
 
 export interface ComplianceDeviceCounts {
@@ -145,9 +158,12 @@ export function buildComplianceDeviceRows(
   details: readonly ComplianceDeviceDetail[],
   needingById: ReadonlyMap<string, NeedingDevice>,
   scannedDevices: ReadonlySet<string>,
+  ringFacts: readonly DeviceRingFacts[],
 ): ComplianceDeviceRow[] {
+  const standings = new Map(ringFacts.map((facts) => [facts.deviceId, deviceRingStanding(facts)]));
   const rows = details.map((d): ComplianceDeviceRow => {
     const n = needingById.get(d.id);
+    const standing = standings.get(d.id);
     return {
       id: d.id,
       hostname: d.hostname ?? n?.name ?? '',
@@ -171,6 +187,9 @@ export function buildComplianceDeviceRows(
       lastInstalledAt: n?.lastInstalledAt ?? null,
       lastScannedAt: newestScanTime(n?.lastScannedAt, d.lastPatchScanAt) ?? null,
       compliant: n ? false : scannedDevices.has(d.id) ? true : null,
+      ringState: standing?.state ?? null,
+      ringDueAt: toIso(standing?.dueAt),
+      awaitingDecision: standing?.awaiting ?? 0,
     };
   });
   return rows.sort(compareRows);
@@ -215,17 +234,18 @@ export function summarizeComplianceDevices(rows: readonly ComplianceDeviceRow[])
 }
 
 /**
- * Filter by status and (literal, case-insensitive) hostname/display-name
+ * Filter by status, ring state and (literal, case-insensitive) hostname/display-name
  * search, then slice one page. `total` is the filtered count for the pager;
  * search narrows the list only, never the summary counts.
  */
 export function pageComplianceDevices(
   rows: readonly ComplianceDeviceRow[],
-  opts: { status: ComplianceDeviceStatus; search?: string; limit: number; offset: number },
+  opts: { status: ComplianceDeviceStatus; ringState?: DeviceRingState; search?: string; limit: number; offset: number },
 ): { devices: ComplianceDeviceRow[]; total: number } {
   const needle = opts.search?.trim().toLowerCase() ?? '';
   const matches = rows.filter((r) =>
     STATUS_PREDICATES[opts.status](r)
+    && (opts.ringState === undefined || r.ringState === opts.ringState)
     && (needle === ''
       || r.hostname.toLowerCase().includes(needle)
       || (r.displayName?.toLowerCase().includes(needle) ?? false)),
@@ -239,14 +259,18 @@ export function pageComplianceDevices(
  */
 export function complianceDeviceListFields(
   rows: readonly ComplianceDeviceRow[],
-  query: { status?: ComplianceDeviceStatus; search?: string; limit?: number; offset?: number },
+  query: {
+    status?: ComplianceDeviceStatus; ringState?: DeviceRingState; search?: string; limit?: number; offset?: number;
+    source?: string; severity?: string;
+  },
+  ringFacts: readonly DeviceRingFacts[],
 ) {
   const status = query.status ?? 'all';
   const search = query.search ? query.search : null;
   const limit = query.limit ?? COMPLIANCE_DEVICES_DEFAULT_LIMIT;
   const offset = query.offset ?? 0;
   const { deviceCounts, outstandingTotals } = summarizeComplianceDevices(rows);
-  const page = pageComplianceDevices(rows, { status, search: search ?? undefined, limit, offset });
+  const page = pageComplianceDevices(rows, { status, ringState: query.ringState, search: search ?? undefined, limit, offset });
   return {
     devicePercent: devicePercent(deviceCounts.compliant, rows.length - deviceCounts.notScanned),
     // Beside the percentage: the devices it does not speak about.
@@ -254,7 +278,9 @@ export function complianceDeviceListFields(
     failedDevices: deviceCounts.failed,
     deviceCounts,
     outstandingTotals,
+    // The state is about all of a device's updates, so not beside a part of them.
+    ...(query.source || query.severity ? {} : { ringCompliance: summarizeRingCompliance(ringFacts) }),
     devices: page.devices,
-    devicesPage: { status, search, limit, offset, total: page.total },
+    devicesPage: { status, ringState: query.ringState ?? null, search, limit, offset, total: page.total },
   };
 }

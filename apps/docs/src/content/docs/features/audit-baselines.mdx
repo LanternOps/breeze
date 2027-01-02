@@ -203,7 +203,7 @@ Baseline settings support rich comparison operators for flexible compliance rule
 
 4. **Compliance events are published**
 
-   - If the device is non-compliant, a `compliance.audit_deviation` event is published with the baseline ID, device ID, score, and deviation details.
+   - If the device becomes non-compliant, or its deviations change, a `compliance.audit_deviation` event is published with the baseline ID, device ID, score, and deviation details. A device that keeps failing in the same way is recorded on every pass but not announced again.
    - If the device was previously non-compliant but is now fully compliant, a `compliance.audit_remediated` event is published and the `remediatedAt` timestamp is set on the result.
    - If some rule could not be evaluated and no evaluated rule drifted, the pass is inconclusive: the device keeps its previous `compliant` value (or is compliant on its first pass) and no event is published.
 

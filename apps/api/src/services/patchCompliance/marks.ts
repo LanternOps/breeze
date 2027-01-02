@@ -10,6 +10,7 @@
  * Kept apart from the queries so that the services that call it load no more schema:
  * that module is imported only once the change has committed.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { getDbContextMemo, runAfterDbContextCommit } from '../../db';
 import type { ProviderKey } from '../patchOutcomes/providerKey';
 import { captureException } from '../sentry';
@@ -27,8 +28,19 @@ export type PatchComplianceChange =
    * that was just removed.
    */
   | { kind: 'policy'; configPolicyId: string; onlyIfPatchLinked?: boolean }
-  /** A configuration policy was deleted: its owner is all that is left of it. */
+  /** A configuration policy was deleted, or assignments moved to an organization in a merge. */
   | { kind: 'policy-owner'; owner: { orgId: string } | { partnerId: string } };
+
+/** What a ring is called and where it is listed: no device is judged by these. */
+const RING_LABELS: ReadonlySet<string> = new Set(['name', 'description', 'ringOrder', 'updatedAt']);
+
+/**
+ * Whether an edit of a ring can move its devices. It compares the values, as the page
+ * sends the whole ring also when only its name changed.
+ */
+export function ringEditMovesDevices(before: Record<string, unknown>, changes: Record<string, unknown>): boolean {
+  return Object.entries(changes).some(([field, value]) => !RING_LABELS.has(field) && !isDeepStrictEqual(value, before[field]));
+}
 
 const PENDING_CHANGES = Symbol('patchComplianceChanges');
 
