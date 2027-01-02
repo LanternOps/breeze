@@ -2470,7 +2470,8 @@
       "reissuedSuccess": "Invoice voided and reissued as a draft",
       "success": "Invoice voided",
       "title": "Void invoice",
-      "quoteDescription": "This invoice came from an accepted quote, and the quote cannot be accepted again. Voiding does not release the lines of the quote. To bill them again, choose \"{{reissue}}\" below. This cannot be undone."
+      "quoteDescription": "This invoice came from an accepted quote, and the quote cannot be accepted again. Voiding does not release the lines of the quote. To bill them again, choose \"{{reissue}}\" below. This cannot be undone.",
+      "quoteContractDescription": "This invoice came from an accepted quote, and the quote cannot be accepted again. It also bills a contract. Voiding releases the time and parts on it, but not the lines of the quote, and the contract's billing period stays billed: no new invoice is made for it. To bill the lines and the period again, choose \"{{reissue}}\" below. This cannot be undone."
     },
     "empty": "This invoice has no lines yet.",
     "addContentInEditor": "Add lines in the Editor",

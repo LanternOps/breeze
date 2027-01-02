@@ -2470,7 +2470,8 @@
       "reissuedSuccess": "Facture annulée et réémise en brouillon",
       "success": "Facture annulée",
       "title": "Annuler la facture",
-      "quoteDescription": "Cette facture provient d'une soumission acceptée, et la soumission ne peut pas être acceptée de nouveau. L'annulation ne libère pas les lignes de la soumission. Pour les facturer de nouveau, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible."
+      "quoteDescription": "Cette facture provient d'une soumission acceptée, et la soumission ne peut pas être acceptée de nouveau. L'annulation ne libère pas les lignes de la soumission. Pour les facturer de nouveau, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible.",
+      "quoteContractDescription": "Cette facture provient d'une soumission acceptée, et la soumission ne peut pas être acceptée de nouveau. Elle porte aussi sur un contrat. L'annulation libère le temps et les pièces qu'elle contient, mais pas les lignes de la soumission, et la période de facturation du contrat reste facturée : aucune nouvelle facture n'est créée pour elle. Pour facturer de nouveau les lignes et la période, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible."
     },
     "empty": "Cette facture n'a encore aucune ligne.",
     "addContentInEditor": "Ajouter des lignes dans l'Éditeur",

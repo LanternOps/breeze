@@ -2470,7 +2470,8 @@
       "reissuedSuccess": "Factura anulada y reemitida como borrador",
       "success": "Factura anulada",
       "title": "factura anulada",
-      "quoteDescription": "Esta factura proviene de una cotización aceptada, y la cotización no se puede volver a aceptar. Al anularla no se liberan las líneas de la cotización. Para volver a facturarlas, elija «{{reissue}}» abajo. Esto no se puede deshacer."
+      "quoteDescription": "Esta factura proviene de una cotización aceptada, y la cotización no se puede volver a aceptar. Al anularla no se liberan las líneas de la cotización. Para volver a facturarlas, elija «{{reissue}}» abajo. Esto no se puede deshacer.",
+      "quoteContractDescription": "Esta factura proviene de una cotización aceptada, y la cotización no se puede volver a aceptar. También cobra un contrato. Al anularla se liberan el tiempo y las piezas que incluye, pero no las líneas de la cotización, y el período de facturación del contrato sigue facturado: no se crea una factura nueva para él. Para volver a facturar las líneas y el período, elija «{{reissue}}» abajo. Esto no se puede deshacer."
     },
     "empty": "Esta factura aún no tiene líneas.",
     "addContentInEditor": "Agregar líneas en el Editor",

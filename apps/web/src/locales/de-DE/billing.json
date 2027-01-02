@@ -2470,7 +2470,8 @@
       "reissuedSuccess": "Rechnung storniert und als Entwurf neu ausgestellt",
       "success": "Rechnung storniert",
       "title": "Rechnung stornieren",
-      "quoteDescription": "Diese Rechnung ist aus einem angenommenen Angebot entstanden, und das Angebot kann nicht erneut angenommen werden. Beim Stornieren werden die Positionen des Angebots nicht freigegeben. Um sie erneut abzurechnen, wählen Sie unten „{{reissue}}“. Dies kann nicht rückgängig gemacht werden."
+      "quoteDescription": "Diese Rechnung ist aus einem angenommenen Angebot entstanden, und das Angebot kann nicht erneut angenommen werden. Beim Stornieren werden die Positionen des Angebots nicht freigegeben. Um sie erneut abzurechnen, wählen Sie unten „{{reissue}}“. Dies kann nicht rückgängig gemacht werden.",
+      "quoteContractDescription": "Diese Rechnung ist aus einem angenommenen Angebot entstanden, und das Angebot kann nicht erneut angenommen werden. Sie rechnet außerdem einen Vertrag ab. Beim Stornieren werden die enthaltenen Zeiten und Teile freigegeben, nicht aber die Positionen des Angebots, und der Abrechnungszeitraum des Vertrags bleibt abgerechnet: Es wird keine neue Rechnung dafür erstellt. Um die Positionen und den Zeitraum erneut abzurechnen, wählen Sie unten „{{reissue}}“. Dies kann nicht rückgängig gemacht werden."
     },
     "empty": "Diese Rechnung hat noch keine Positionen.",
     "addContentInEditor": "Positionen im Editor hinzufügen",

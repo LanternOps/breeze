@@ -2470,7 +2470,8 @@
       "reissuedSuccess": "Facture annulée et réémise en brouillon",
       "success": "Facture annulée",
       "title": "Annuler la facture",
-      "quoteDescription": "Cette facture provient d'un devis accepté, et le devis ne peut pas être accepté à nouveau. L'annulation ne libère pas les lignes du devis. Pour les facturer à nouveau, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible."
+      "quoteDescription": "Cette facture provient d'un devis accepté, et le devis ne peut pas être accepté à nouveau. L'annulation ne libère pas les lignes du devis. Pour les facturer à nouveau, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible.",
+      "quoteContractDescription": "Cette facture provient d'un devis accepté, et le devis ne peut pas être accepté à nouveau. Elle porte aussi sur un contrat. L'annulation libère le temps et les pièces qu'elle contient, mais pas les lignes du devis, et la période de facturation du contrat reste facturée : aucune nouvelle facture n'est créée pour elle. Pour facturer à nouveau les lignes et la période, choisissez « {{reissue}} » ci-dessous. Cette action est irréversible."
     },
     "empty": "Cette facture n'a encore aucune ligne.",
     "addContentInEditor": "Ajouter des lignes dans l'Éditeur",

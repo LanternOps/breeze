@@ -2470,7 +2470,8 @@
       "reissuedSuccess": "Fatura anulada e reemitida como rascunho",
       "success": "Fatura anulada",
       "title": "Anular fatura",
-      "quoteDescription": "Esta fatura veio de um orçamento aceito, e o orçamento não pode ser aceito novamente. A anulação não libera as linhas do orçamento. Para faturá-las novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação."
+      "quoteDescription": "Esta fatura veio de um orçamento aceito, e o orçamento não pode ser aceito novamente. A anulação não libera as linhas do orçamento. Para faturá-las novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação.",
+      "quoteContractDescription": "Esta fatura veio de um orçamento aceito, e o orçamento não pode ser aceito novamente. Ela também cobra um contrato. A anulação libera o tempo e as peças incluídos nela, mas não as linhas do orçamento, e o período de faturamento do contrato continua faturado: nenhuma fatura nova é criada para ele. Para faturar as linhas e o período novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação."
     },
     "empty": "Esta fatura ainda não tem linhas.",
     "addContentInEditor": "Adicionar linhas no Editor",

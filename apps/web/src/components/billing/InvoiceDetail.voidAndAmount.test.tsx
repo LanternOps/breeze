@@ -89,6 +89,17 @@ describe('InvoiceDetail: what the void dialog promises', () => {
     expect(dialog).not.toHaveTextContent('releases billed work so it can be re-invoiced');
   });
 
+  it.each([
+    ['the server says so', { ...issued, source: { contracts: [], quote: null, fromQuote: true, billsPeriod: true } }],
+    ['an older API shows a contract line', { ...contractInvoice, source: { contracts: [], quote: { id: 'q1', quoteNumber: 'Q-1' } } }],
+  ])('names the quote and the contract when both stand behind the invoice (%s)', async (_name, detail) => {
+    render(<InvoiceDetail detail={detail} onChanged={vi.fn()} />);
+    const dialog = await openVoid();
+    expect(dialog).toHaveTextContent('came from an accepted quote');
+    expect(dialog).toHaveTextContent('billing period stays billed');
+    expect(dialog).toHaveTextContent('To bill the lines and the period again, choose "Reissue as a new draft" below');
+  });
+
   it('keeps the words for an invoice without contract lines', async () => {
     render(<InvoiceDetail detail={issued} onChanged={vi.fn()} />);
     const dialog = await openVoid();

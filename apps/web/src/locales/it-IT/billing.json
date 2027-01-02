@@ -2470,7 +2470,8 @@
       "reissuedSuccess": "Fattura stornata e riemessa come bozza",
       "success": "Fattura stornata",
       "title": "Storna fattura",
-      "quoteDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Lo storno non libera le righe del preventivo. Per fatturarle di nuovo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata."
+      "quoteDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Lo storno non libera le righe del preventivo. Per fatturarle di nuovo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata.",
+      "quoteContractDescription": "Questa fattura proviene da un preventivo accettato, che non può essere accettato di nuovo. Riguarda anche un contratto. Lo storno libera il tempo e i ricambi che contiene, ma non le righe del preventivo, e il periodo di fatturazione del contratto resta fatturato: non viene creata una nuova fattura. Per fatturare di nuovo le righe e il periodo, scegli \"{{reissue}}\" qui sotto. L'operazione non può essere annullata."
     },
     "empty": "Questa fattura non ha ancora righe.",
     "addContentInEditor": "Aggiungi righe nell'Editor",
