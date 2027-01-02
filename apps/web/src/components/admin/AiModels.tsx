@@ -21,6 +21,7 @@ import { showToast } from '../shared/Toast';
 import { CHIP_TONE } from '../shared/chipTones';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
+import { CardActions, CardField, DataCard, ResponsiveTable } from '../shared/ResponsiveTable';
 import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { PlatformAdminOnly } from './PlatformAdminOnly';
 import PromptVariantsCard from './PromptVariantsCard';
@@ -304,6 +305,47 @@ export default function AiModels() {
     return <PlatformAdminOnly icon={<Sparkles className="h-5 w-5" />} title={t('admin.aiModels.title')} testId="ai-models-requires-platform-admin" />;
   }
 
+  // The table and the cards of a phone draw the same model; the test ids say which of the two.
+  const renderName = (model: AdminPlatformModel) => (
+    <>
+      <div className="font-medium">{model.displayName}</div>
+      <div className="font-mono text-xs text-muted-foreground">{model.modelId}</div>
+    </>
+  );
+  const renderStatus = (model: AdminPlatformModel, surface: 'row' | 'card') => (
+    <>
+      <span data-testid={`ai-models-${surface}-${model.id}-lifecycle`}>
+        {t(/* i18n-dynamic */ `admin.aiModels.lifecycle.${model.lifecycle}`)}
+      </span>
+      {!model.platformOffered && model.rates === null && model.lastSeenAt !== null && (
+        <span data-testid={`ai-models-${surface}-${model.id}-new`} className={`ml-2 inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-xs ${CHIP_TONE.warning}`}>
+          {t('admin.aiModels.newBadge')}
+        </span>
+      )}
+      {model.lastSeenAt === null && (
+        <div className="text-xs text-muted-foreground">{t('admin.aiModels.notSeen')}</div>
+      )}
+    </>
+  );
+  const priceOf = (model: AdminPlatformModel) => model.rates
+    ? `${dollarsPerM(model.rates.inputCentsPerM)} / ${dollarsPerM(model.rates.outputCentsPerM)}`
+    : t('admin.aiModels.unpriced');
+  const renderDefault = (model: AdminPlatformModel, surface: 'row' | 'card') => model.isPlatformDefault && (
+    <Star data-testid={`ai-models-${surface}-${model.id}-default`} aria-label={t('admin.aiModels.columns.default')} className="h-4 w-4 shrink-0 text-amber-500" />
+  );
+  const renderEdit = (model: AdminPlatformModel, surface: 'row' | 'card') => (
+    <button
+      type="button"
+      data-testid={`ai-models-${surface}-${model.id}-edit`}
+      onClick={() => openEditor(model)}
+      aria-label={t('settings:orgRecordControls.named', { action: t('admin.aiModels.edit'), name: model.displayName })}
+      className="inline-flex items-center justify-center gap-1 rounded border px-2 py-1 text-xs"
+    >
+      <Pencil className="h-3 w-3" aria-hidden="true" />
+      {t('admin.aiModels.edit')}
+    </button>
+  );
+
   const locked = editing?.isPlatformDefault === true;
 
   return (
@@ -348,71 +390,49 @@ export default function AiModels() {
           {t('admin.aiModels.empty')}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card text-card-foreground">
-          <table data-testid="ai-models-table" className="min-w-full text-sm">
-            <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2">{t('admin.aiModels.columns.model')}</th>
-                <th className="px-3 py-2">{t('admin.aiModels.columns.status')}</th>
-                <th className="px-3 py-2">{t('admin.aiModels.columns.thinking')}</th>
-                <th className="px-3 py-2">{t('admin.aiModels.columns.price')}</th>
-                <th className="px-3 py-2">{t('admin.aiModels.columns.offered')}</th>
-                <th className="px-3 py-2">{t('admin.aiModels.columns.default')}</th>
-                <th className="px-3 py-2 text-right">{t('admin.aiModels.columns.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {models.map((model) => {
-                const isNew = !model.platformOffered && model.rates === null && model.lastSeenAt !== null;
-                return (
+        <ResponsiveTable
+          table={
+            <table data-testid="ai-models-table" className="min-w-full text-sm">
+              <thead className="bg-muted/50 text-left text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2">{t('admin.aiModels.columns.model')}</th>
+                  <th className="px-3 py-2">{t('admin.aiModels.columns.status')}</th>
+                  <th className="px-3 py-2">{t('admin.aiModels.columns.thinking')}</th>
+                  <th className="px-3 py-2">{t('admin.aiModels.columns.price')}</th>
+                  <th className="px-3 py-2">{t('admin.aiModels.columns.offered')}</th>
+                  <th className="px-3 py-2">{t('admin.aiModels.columns.default')}</th>
+                  <th className="px-3 py-2 text-right">{t('admin.aiModels.columns.actions')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {models.map((model) => (
                   <tr key={model.id} data-testid={`ai-models-row-${model.id}`} className="border-t">
-                    <td className="px-3 py-2">
-                      <div className="font-medium">{model.displayName}</div>
-                      <div className="font-mono text-xs text-muted-foreground">{model.modelId}</div>
-                    </td>
-                    <td className="px-3 py-2">
-                      <span data-testid={`ai-models-row-${model.id}-lifecycle`}>
-                        {t(/* i18n-dynamic */ `admin.aiModels.lifecycle.${model.lifecycle}`)}
-                      </span>
-                      {isNew && (
-                        <span data-testid={`ai-models-row-${model.id}-new`} className={`ml-2 rounded border px-1.5 py-0.5 text-xs ${CHIP_TONE.warning}`}>
-                          {t('admin.aiModels.newBadge')}
-                        </span>
-                      )}
-                      {model.lastSeenAt === null && (
-                        <div className="text-xs text-muted-foreground">{t('admin.aiModels.notSeen')}</div>
-                      )}
-                    </td>
+                    <td className="px-3 py-2">{renderName(model)}</td>
+                    <td className="px-3 py-2">{renderStatus(model, 'row')}</td>
                     <td className="px-3 py-2">{t(/* i18n-dynamic */ `admin.aiModels.thinkingMode.${model.derived.thinkingMode}`)}</td>
-                    <td className="px-3 py-2" data-testid={`ai-models-row-${model.id}-price`}>
-                      {model.rates
-                        ? `${dollarsPerM(model.rates.inputCentsPerM)} / ${dollarsPerM(model.rates.outputCentsPerM)}`
-                        : t('admin.aiModels.unpriced')}
-                    </td>
+                    <td className="px-3 py-2" data-testid={`ai-models-row-${model.id}-price`}>{priceOf(model)}</td>
                     <td className="px-3 py-2">{model.platformOffered ? t('admin.aiModels.yes') : t('admin.aiModels.no')}</td>
-                    <td className="px-3 py-2">
-                      {model.isPlatformDefault && (
-                        <Star data-testid={`ai-models-row-${model.id}-default`} aria-label={t('admin.aiModels.columns.default')} className="h-4 w-4 text-amber-500" />
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        data-testid={`ai-models-row-${model.id}-edit`}
-                        onClick={() => openEditor(model)}
-                        aria-label={t('settings:orgRecordControls.named', { action: t('admin.aiModels.edit'), name: model.displayName })}
-                        className="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs"
-                      >
-                        <Pencil className="h-3 w-3" aria-hidden="true" />
-                        {t('admin.aiModels.edit')}
-                      </button>
-                    </td>
+                    <td className="px-3 py-2">{renderDefault(model, 'row')}</td>
+                    <td className="px-3 py-2 text-right">{renderEdit(model, 'row')}</td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          }
+          cards={models.map((model) => (
+            <DataCard key={model.id} className="space-y-2">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">{renderName(model)}</div>
+                {renderDefault(model, 'card')}
+              </div>
+              <CardField label={t('admin.aiModels.columns.status')}>{renderStatus(model, 'card')}</CardField>
+              <CardField label={t('admin.aiModels.columns.thinking')}>{t(/* i18n-dynamic */ `admin.aiModels.thinkingMode.${model.derived.thinkingMode}`)}</CardField>
+              <CardField label={t('admin.aiModels.columns.price')}>{priceOf(model)}</CardField>
+              <CardField label={t('admin.aiModels.columns.offered')}>{model.platformOffered ? t('admin.aiModels.yes') : t('admin.aiModels.no')}</CardField>
+              <CardActions className="flex justify-end">{renderEdit(model, 'card')}</CardActions>
+            </DataCard>
+          ))}
+        />
       )}
       </StateRegion>
 
@@ -598,7 +618,7 @@ export default function AiModels() {
                 // Not `disabled`: the price question gives the focus back to it as the save starts.
                 aria-disabled={saving}
                 aria-busy={saving}
-                className="inline-flex items-center gap-2 rounded bg-blue-600 px-3 py-1.5 text-white aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-2 rounded bg-primary px-3 py-1.5 text-primary-foreground hover:bg-primary/90 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 {t('admin.aiModels.drawer.save')}

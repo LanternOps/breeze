@@ -27,8 +27,9 @@ function show(...entries: AuditLogEntry[]) {
     />,
   );
 }
+const table = () => within(screen.getByTestId('responsive-table-desktop'));
 /** The cell of the target. */
-const target = (name: string) => screen.getByText(name).closest('td')!;
+const target = (name: string) => table().getByText(name).closest('td')!;
 
 beforeEach(() => {
   session.mayOpen = true;
@@ -55,7 +56,7 @@ describe('RecentActivity: another organization is chosen', () => {
   it('shows that it is loading, then the failure with Retry, and no row of the former choice', async () => {
     const { container } = render(<Card />);
     await answers[0]!({ data: [entry('Of the former choice', GONE)] });
-    expect(screen.getByText('Of the former choice')).toBeInTheDocument();
+    expect(table().getByText('Of the former choice')).toBeInTheDocument();
     await choose();
     expect(screen.queryByText('Of the former choice')).toBeNull();
     expect(container.querySelector('.skeleton')).not.toBeNull();
@@ -76,7 +77,7 @@ describe('RecentActivity: another organization is chosen', () => {
     expect(container.querySelector('.skeleton')).not.toBeNull();
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
     await answers[2]!({ data: [entry('Of this choice', ACME)] });
-    expect(screen.getByText('Of this choice')).toBeInTheDocument();
+    expect(table().getByText('Of this choice')).toBeInTheDocument();
   });
 
   it('keeps the rows of this choice when reading them again fails', async () => {
@@ -85,7 +86,7 @@ describe('RecentActivity: another organization is chosen', () => {
     rerender(<Card tick={1} />);
     await waitFor(() => expect(answers).toHaveLength(2));
     await answers[1]!({ error: 'no' }, 500);
-    expect(screen.getByText('Of this choice')).toBeInTheDocument();
+    expect(table().getByText('Of this choice')).toBeInTheDocument();
   });
 });
 
