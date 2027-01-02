@@ -521,7 +521,7 @@ function MssqlPage({ orgId, onSeeJobs, root }: MssqlDashboardProps & { root: Ref
           <p className="text-sm text-muted-foreground">
             {t('mssqlDashboard.manageMssqlInstancesDatabasesAndBackupChains')} </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {canExecute && <>
           {discoveryTargets.length === 0 ? (
             <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
@@ -534,7 +534,7 @@ function MssqlPage({ orgId, onSeeJobs, root }: MssqlDashboardProps & { root: Ref
           ) : (
             <select
               aria-label={t('mssqlDashboard.deviceToDiscover')}
-              className="h-9 min-w-56 rounded-md border bg-background px-3 text-xs"
+              className="h-9 min-w-56 max-w-full rounded-md border bg-background px-3 text-xs"
               value={discoveryDeviceId}
               onChange={(event) => setDiscoveryDeviceId(event.target.value)}
             >
