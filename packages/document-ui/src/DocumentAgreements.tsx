@@ -18,7 +18,7 @@ export function DocumentAgreementBody({ body, title, components }: { body: Agree
         {body.html ? (
           // Server-substituted HTML from an authored contract template: the same sanitizer
           // output as a rich_text block (`SanitizedHtml`), safe to render as-is.
-          <div className="quote-rich-text max-w-prose text-sm leading-relaxed text-foreground" dangerouslySetInnerHTML={{ __html: body.html }} />
+          <div className="quote-rich-text max-w-prose break-words text-sm leading-relaxed text-foreground" dangerouslySetInnerHTML={{ __html: body.html }} />
         ) : (
           <div className={UNAVAILABLE}>{body.unavailableText}</div>
         )}

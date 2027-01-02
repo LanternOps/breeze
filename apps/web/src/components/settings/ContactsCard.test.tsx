@@ -190,6 +190,10 @@ describe('ContactsCard filters', () => {
   it('sends siteId=none for the organization-level filter', async () => {
     mockApi();
     await renderCard();
+    // The words of a filter stand apart from its select.
+    for (const filter of ['site', 'role']) {
+      expect(screen.getByTestId(`org-contacts-filter-${filter}`).closest('label')).toHaveClass('flex', 'gap-x-2');
+    }
     fireEvent.change(screen.getByTestId('org-contacts-filter-site'), { target: { value: 'none' } });
     await waitFor(() => expect(listCalls().at(-1)).toContain('siteId=none'));
   });

@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import '../../lib/i18n';
 import type { DocumentHostComponents } from '@breeze/document-ui';
 import type { CustomerQuoteDocument } from '@breeze/shared/documents';
 import { quoteImageUrl } from '../../lib/api/quotes';
@@ -17,25 +19,33 @@ function AuthedImage({ path, alt, className, width, fallback }: {
 }
 
 /** An uploaded agreement's PDF: the authed bytes in an iframe plus a download link.
- *  Mounted only while its row is open (the package's lazy agreement body). */
+ *  Mounted only while its row is open (the package's lazy agreement body). Paper shows a
+ *  frame at best in part, and printing does not wait for the file: a sentence names it there. */
 function AgreementFrame({ path, title, downloadLabel, unavailableText }: { path: string; title: string; downloadLabel: string; unavailableText: string }) {
+  const { t } = useTranslation('billing');
   const { url, failed } = useAuthedImage(path);
   if (failed) {
     return <div className="rounded-lg border border-dashed bg-muted/40 px-4 py-8 text-center text-xs text-muted-foreground">{unavailableText}</div>;
   }
-  if (!url) return <div className="h-64 animate-pulse rounded-lg bg-muted/60" aria-hidden />;
   return (
-    <div className="space-y-2">
-      <iframe src={url} title={title} className="h-[32rem] w-full rounded-lg border" />
-      <a
-        href={url}
-        download
-        data-testid="quote-contract-download"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
-      >
-        {downloadLabel}
-      </a>
-    </div>
+    <>
+      <p className="hidden text-sm text-foreground print:block">{t('quotes.document.contract.attachedOnPaper', { name: title })}</p>
+      {url ? (
+        <div className="space-y-2 print:hidden">
+          <iframe src={url} title={title} className="h-[32rem] w-full rounded-lg border" />
+          <a
+            href={url}
+            download
+            data-testid="quote-contract-download"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+          >
+            {downloadLabel}
+          </a>
+        </div>
+      ) : (
+        <div className="h-64 animate-pulse rounded-lg bg-muted/60 print:hidden" aria-hidden />
+      )}
+    </>
   );
 }
 

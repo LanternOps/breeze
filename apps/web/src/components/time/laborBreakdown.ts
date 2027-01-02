@@ -1,4 +1,5 @@
 import { billedLaborMinutes, laborAmount, laborHours } from '@breeze/shared';
+import { formatNumber } from '@/lib/i18n/format';
 import { formatMoney } from '../billing/shared/format';
 
 /** The fields of a time entry the labour breakdown reads (ticket rail + timesheet rows). */
@@ -27,7 +28,7 @@ export function laborBreakdown(
   if (entry.endedAt == null || !entry.isBillable || !entry.hourlyRate || !entry.currencyCode) return null;
   const minutes = billedLaborMinutes(entry);
   return t('tickets:ticketTimeBilling.laborBreakdown', {
-    hours: laborHours(minutes),
+    hours: formatNumber(Number(laborHours(minutes)), { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
     rate: formatMoney(entry.hourlyRate, entry.currencyCode),
     amount: formatMoney(laborAmount(minutes, entry.hourlyRate, entry.currencyCode), entry.currencyCode),
   });

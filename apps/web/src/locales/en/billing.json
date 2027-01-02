@@ -1861,6 +1861,7 @@
       },
       "additionalItems": "Additional items",
       "contract": {
+        "attachedOnPaper": "The document “{{name}}” is attached as a file of its own.",
         "unavailable": "Agreement file unavailable",
         "versionFooter": "{{name}} — v{{version}}"
       },

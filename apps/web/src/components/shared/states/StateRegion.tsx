@@ -32,6 +32,12 @@ export function borrow(el: HTMLElement, attributes: Record<string, string>): voi
 const isWindowAround = (node: Node, region: HTMLElement): boolean =>
   node instanceof Element && node.matches('[role="dialog"][aria-modal="true"]') && node.contains(region);
 
+/** In a window over the region, such as the question whether to discard: the person comes back from it. */
+const isQuestion = (node: Node, region: HTMLElement): boolean => {
+  const over = node instanceof Element ? node.closest('[role="dialog"][aria-modal="true"]') : null;
+  return over !== null && !over.contains(region);
+};
+
 export interface StateRegionProps {
   /** What the region holds ("Alerts"), for screen readers: it takes focus while a retry has no heading to show. */
   label: string;
@@ -72,7 +78,7 @@ export function StateRegion({ label, children, className }: StateRegionProps): J
     const movedOn = (event: Event) => {
       const to = event.target as Node;
       if (event.type === 'focusin' && isWindowAround(to, region)) follow();
-      else if (!region.contains(to)) stop();
+      else if (!region.contains(to) && !isQuestion(to, region)) stop();
     };
     const stop = () => {
       observer.disconnect();

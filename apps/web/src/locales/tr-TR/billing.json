@@ -1861,6 +1861,7 @@
       },
       "additionalItems": "Ek öğeler",
       "contract": {
+        "attachedOnPaper": "“{{name}}” belgesi ayrı bir dosya olarak eklenmiştir.",
         "unavailable": "Anlaşma dosyası mevcut değil",
         "versionFooter": "{{name}} — v{{version}}"
       },

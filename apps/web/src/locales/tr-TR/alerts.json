@@ -810,6 +810,7 @@
     "unknown": "Bilinmiyor"
   },
   "createTicketFromAlertDialog": {
+    "addAlertToExistingTicket": "Uyarıyı mevcut bir bilete ekle",
     "createTicketFromAlert": "Uyarıdan bilet oluştur",
     "close": "Kapat",
     "couldnTCheckForExistingTicketsOn": "Bu uyarıda mevcut biletler kontrol edilemedi; bir kopya zaten açık olabilir.",

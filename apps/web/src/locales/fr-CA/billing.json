@@ -1861,6 +1861,7 @@
       },
       "additionalItems": "Articles supplémentaires",
       "contract": {
+        "attachedOnPaper": "Le document « {{name}} » est joint dans un fichier séparé.",
         "unavailable": "Fichier de l'entente indisponible",
         "versionFooter": "{{name}} — version {{version}}"
       },

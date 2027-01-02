@@ -1861,6 +1861,7 @@
       },
       "additionalItems": "Artículos adicionales",
       "contract": {
+        "attachedOnPaper": "El documento “{{name}}” se adjunta como archivo aparte.",
         "unavailable": "Archivo del acuerdo no disponible",
         "versionFooter": "{{name}} — versión {{version}}"
       },

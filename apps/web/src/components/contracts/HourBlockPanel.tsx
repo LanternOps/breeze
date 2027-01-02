@@ -183,7 +183,7 @@ export default function HourBlockPanel({ contractId, currency, hourBlock: est, e
               <th className="px-3 py-2 text-right font-medium">{t('contracts.hourBlock.history.used')}</th>
               <th className="px-3 py-2 text-right font-medium">{t('contracts.hourBlock.history.over')}</th>
               <th className="px-3 py-2 text-right font-medium">{t('contracts.hourBlock.history.carriedOut')}</th>
-              <th className="px-3 py-2 font-medium">{t('contracts.contractDetail.billingHistory.invoice')}</th>
+              <th className="min-w-40 px-3 py-2 font-medium">{t('contracts.contractDetail.billingHistory.invoice')}</th>
             </tr>
           </thead>
           <tbody>
