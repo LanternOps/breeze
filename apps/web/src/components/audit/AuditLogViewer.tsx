@@ -630,12 +630,7 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
     {
       id: 'details',
       label: t('audit.auditLogViewer.columns.details'),
-      cell: (entry) => (
-        <div className="flex flex-col gap-2">
-          <p className="max-w-[260px] truncate text-muted-foreground">{formatAuditDetails(entry.details) || missing}</p>
-          {detailButton(entry, 'text-xs')}
-        </div>
-      ),
+      cell: (entry) => <p className="max-w-[260px] truncate text-muted-foreground">{formatAuditDetails(entry.details) || missing}</p>,
       // Cut after a few lines: both buttons of the card show all of it.
       cardCell: (entry) => <p className="line-clamp-3 text-muted-foreground">{formatAuditDetails(entry.details) || missing}</p>,
     },
@@ -736,6 +731,8 @@ export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogVi
         rows={entries}
         getRowId={(entry) => entry.id}
         total={totalCount}
+        // The table keeps them at its right edge, however wide the rows are.
+        renderRowActions={(entry) => detailButton(entry, 'whitespace-nowrap text-xs')}
         renderCardActions={cardActions}
         renderDetail={expandedLines}
         empty={!shown || isLoading ? (
