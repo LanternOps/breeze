@@ -19,10 +19,15 @@ export function proposalReady(card: ProposalCardState): boolean {
   );
 }
 
+/** Change a card where it is: in the conversation on screen, or in one left behind. */
 function patch(id: string, change: Partial<ProposalCardState>): void {
+  const changed = (cards: Record<string, ProposalCardState>) => ({ ...cards, [id]: { ...cards[id]!, ...change } });
   useChatStore.setState((s) => {
-    const card = s.proposals[id];
-    return card ? { proposals: { ...s.proposals, [id]: { ...card, ...change } } } : {};
+    if (s.proposals[id]) return { proposals: changed(s.proposals) };
+    const held = Object.entries(s.parked).find(([, c]) => c.proposals[id]);
+    if (!held) return {};
+    const [key, c] = held;
+    return { parked: { ...s.parked, [key]: { ...c, proposals: changed(c.proposals) } } };
   });
 }
 
@@ -54,7 +59,7 @@ export function dismissProposal(id: string): void {
 /**
  * Send: one request per card. A second press while sending does nothing; a
  * failure keeps the text and the nonce, so Try again cannot file twice.
- * `onSent` opens the new request's thread.
+ * `onSent` opens the new request's thread, if the card's conversation is still on screen.
  */
 export async function sendProposal(id: string, onSent: (requestId: string) => void): Promise<void> {
   const current = card(id);
@@ -77,7 +82,8 @@ export async function sendProposal(id: string, onSent: (requestId: string) => vo
     return;
   }
   patch(id, { sending: false, error: null, editing: false, status: 'sent', requestId: outcome.request.id });
-  onSent(outcome.request.id);
+  // Left behind, the card says so when the person comes back.
+  if (card(id)) onSent(outcome.request.id);
 }
 
 /**

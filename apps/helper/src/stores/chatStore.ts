@@ -784,7 +784,14 @@ const conversationOf = (s: ChatState): Conversation => ({
 
 /** Something in it only this window knows, so the server's copy must not replace it. */
 const worthKeeping = (c: Conversation): boolean =>
-  c.isStreaming || c.returnedText !== null || c.messages.some((m) => m.unsent);
+  c.isStreaming ||
+  c.returnedText !== null ||
+  c.messages.some((m) => m.unsent) ||
+  Object.values(c.proposals).some((card) => card.sending);
+
+/** A request card that was sent, or may have been: the server's copy of the conversation does not have it. */
+const hasSentCard = (c: Conversation): boolean =>
+  Object.values(c.proposals).some((card) => card.status === 'sent' || card.locked || card.detached);
 
 const joinTexts = (...texts: (string | null)[]): string | null => texts.filter(Boolean).join('\n\n') || null;
 
@@ -808,18 +815,6 @@ function patchConversation(key: string, fn: (c: Conversation) => Partial<Convers
 }
 
 /**
- * A card left while it was sending has missed the answer, so it may have been
- * filed: its text is fixed, and its nonce makes a second send the same request.
- */
-const settledCards = (cards: Conversation['proposals']): Conversation['proposals'] =>
-  Object.fromEntries(
-    Object.entries(cards).map(([id, c]) => [
-      id,
-      c.sending ? { ...c, sending: false, locked: true, error: 'maybe_sent' as const } : c,
-    ]),
-  );
-
-/**
  * The store with `next` on screen. The conversation it replaces is parked
  * when it has something only this window knows. One that never got a session
  * is in no list, so its unsent questions come along into the box instead.
@@ -834,7 +829,6 @@ function switchTo(s: ChatState, key: string, next: Conversation): Partial<ChatSt
   }
   return {
     ...next,
-    proposals: settledCards(next.proposals),
     returnedText,
     isFlagged: next.isFlagged || (next.sessionId !== null && s.flagged[next.sessionId] === true),
     chatKey: key,
@@ -1089,7 +1083,7 @@ async function runTurn(key: string, text: string, replaces?: string): Promise<vo
       // screen is read from there when the person goes back to it.
       useChatStore.setState((s) => {
         const left = s.parked[key];
-        if (!left || worthKeeping(left)) return {};
+        if (!left || worthKeeping(left) || hasSentCard(left)) return {};
         const { [key]: _gone, ...parked } = s.parked;
         return { parked };
       });

@@ -13,7 +13,9 @@ vi.mock('../lib/helperFetch', () => ({
   requireDevBearerToken: vi.fn(() => 'dev-token'),
 }));
 
+import { sendProposal } from '../assistant/proposalActions';
 import { getTauriInvoke, helperRequest } from '../lib/helperFetch';
+import { summary } from '../requests/testFixtures';
 import { useCapabilitiesStore } from '../shell/capabilitiesStore';
 import { APPROVAL_SILENCE_MS, CREATE_TIMEOUT_MS, STREAM_SILENCE_MS, useChatStore } from './chatStore';
 import { useWorkspaceStore } from './workspaceStore';
@@ -748,19 +750,68 @@ describe('New does not throw a question away', () => {
 });
 
 describe('left while something was on its way', () => {
-  it('a request card whose send was not answered yet can be sent again on return, unchanged', async () => {
+  /** The card of s1, sent and still without an answer. `done`: the assistant's own answer had ended before. */
+  async function sendCard(done: boolean) {
     useCapabilitiesStore.setState({ server: { assistant: 'on', requests: 'on', firstTab: 'home' } });
     const a = openStream();
     fetchMock.mockResolvedValue(a.response);
     await store().sendMessage('mine');
-    await a.send(PROPOSAL);
-    const id = PROPOSAL.proposalId;
-    const nonce = store().proposals[id]!.clientNonce;
-    useChatStore.setState((s) => ({ proposals: { ...s.proposals, [id]: { ...s.proposals[id]!, sending: true } } }));
+    await a.send(PROPOSAL, ...(done ? [{ type: 'done' }] : []));
+    let answer!: (r: unknown) => void;
+    request.mockImplementation((async (_c: unknown, url: string, o: { method: string }) =>
+      o.method === 'POST' && url.endsWith('/requests') ? new Promise((r) => (answer = r)) : ok([])) as never);
+    const onSent = vi.fn();
+    const sent = sendProposal(PROPOSAL.proposalId, onSent);
+    return {
+      stream: a,
+      onSent,
+      answer: async (r: unknown) => {
+        answer(r);
+        await sent;
+      },
+      posts: () => request.mock.calls.filter(([, url, o]) => o.method === 'POST' && url.endsWith('/requests')),
+    };
+  }
+  const shownCard = () => store().proposals[PROPOSAL.proposalId];
+
+  it.each([true, false])('the answer of a request card reaches it while another conversation is on screen (answer done: %s)', async (done) => {
+    const c = await sendCard(done);
+    await store().loadSession('s2');
+    expect(store().proposals).toEqual({});
+    await c.answer({ ...ok(summary()), status: 201 });
+    expect(c.onSent).not.toHaveBeenCalled();
+    expect(store()).toMatchObject({ sessionId: 's2', proposals: {} });
+    await store().loadSession('s1');
+    expect(shownCard()).toMatchObject({ status: 'sent', sending: false, requestId: summary().id });
+    expect(c.posts()).toHaveLength(1);
+  });
+
+  it('a refusal reaches it there too', async () => {
+    const c = await sendCard(true);
+    await store().loadSession('s2');
+    await c.answer({ ok: false, status: 404, body: '{}' });
+    await store().loadSession('s1');
+    expect(shownCard()).toMatchObject({ status: 'shown', sending: false, error: 'gone', detached: true });
+  });
+
+  it('is still sending on return, and a second press sends nothing', async () => {
+    const c = await sendCard(true);
     await store().loadSession('s2');
     await store().loadSession('s1');
-    // It may have been filed: the text is fixed, and the nonce makes a second send the same request.
-    expect(store().proposals[id]).toMatchObject({ sending: false, locked: true, error: 'maybe_sent', clientNonce: nonce });
+    expect(shownCard()).toMatchObject({ sending: true, error: null });
+    await sendProposal(PROPOSAL.proposalId, vi.fn());
+    expect(c.posts()).toHaveLength(1);
+    await c.answer({ ...ok(summary()), status: 201 });
+    expect(shownCard()).toMatchObject({ status: 'sent', sending: false });
+  });
+
+  it('a sent card is kept when the connection of the conversation left behind is gone', async () => {
+    const c = await sendCard(false);
+    await store().loadSession('s2');
+    await c.answer({ ...ok(summary()), status: 201 });
+    await c.stream.drop();
+    await store().loadSession('s1');
+    expect(shownCard()).toMatchObject({ status: 'sent' });
   });
 
   it('every question of a conversation that never opened comes back, not only the last', async () => {
