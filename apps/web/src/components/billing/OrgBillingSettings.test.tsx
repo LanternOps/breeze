@@ -417,6 +417,7 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
 
 const reminderPermissions = vi.hoisted(() => ({ canManagePayments: true }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({
+  permissions: [],
   can: (resource: string, action: string) => resource === 'billing' && action === 'manage'
     ? reminderPermissions.canManagePayments : true,
 }) }));
@@ -424,7 +425,7 @@ beforeEach(() => { reminderPermissions.canManagePayments = true; });
 it.each([true, false])('preserves tax/address Save when payments cannot load (permission=%s)', async allowed => {
   reminderPermissions.canManagePayments = allowed;
   fetchMock.mockImplementation(async (url, init) => {
-    if (String(url).endsWith('/billing/payment-settings')) return json({ error: 'Unavailable' }, false, 403);
+    if (String(url).endsWith('/billing/payment-settings')) return json({ error: 'Unavailable' }, false, allowed ? 503 : 403);
     if (url === '/billing-profiles') return json({ profiles: [] });
     if (url === '/billing-profiles/work-types') return json({ workTypes: [] });
     if (String(url).endsWith('/billing-profile')) return json({ assignment: null });
@@ -437,6 +438,13 @@ it.each([true, false])('preserves tax/address Save when payments cannot load (pe
   await waitFor(() => expect(findPatch()).toBeDefined());
   expect(JSON.parse(findPatch()![1]!.body as string)).toMatchObject({ taxId: 'TEST-TAX' });
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(0);
+  if (!allowed) {
+    // Reading again would be refused again.
+    expect(screen.getByTestId('org-billing-payments-denied')).toHaveTextContent(/Payment reminders.*You don't have permission to view this\./);
+    expect(screen.queryByTestId('org-billing-payments-retry')).toBeNull();
+    expect(screen.queryByTestId('org-billing-payments-error')).toBeNull();
+    return;
+  }
   // The missing sections are named, and can be read again.
   expect(screen.getByTestId('org-billing-payments-error')).toHaveTextContent(/payment reminders and automatic payment/i);
   const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/billing/payment-settings')).length;

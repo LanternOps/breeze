@@ -115,7 +115,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
   const [calendarResolved, setCalendarResolved] = useState<ResolvedBusinessCalendarDto | null>(null);
   const [calendarBase, setCalendarBase] = useState('');
   const [calendarDraft, setCalendarDraft] = useState('');
-  const [calendarLoadFailed, setCalendarLoadFailed] = useState(false);
+  const [calendarLoadFailed, setCalendarLoadFailed] = useState<'failed' | 'denied' | null>(null);
 
   // Draft state for the form
   const [slaRows, setSlaRows] = useState<Record<TicketPriority, DraftSlaRow>>(() => rowsFrom(undefined));
@@ -181,12 +181,14 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
   useEffect(() => { void loadApproval(); }, [loadApproval]);
 
   const loadCalendars = useCallback(async (sent?: string) => {
-    setCalendarLoadFailed(false);
+    setCalendarLoadFailed(null);
+    let denied = false;
     try {
       const [listRes, resolvedRes] = await Promise.all([
         fetchWithAuth(`/business-calendars?orgId=${orgId}`),
         fetchWithAuth(`/business-calendars/resolved?orgId=${orgId}`),
       ]);
+      denied = listRes.status === 403 || resolvedRes.status === 403;
       if (!listRes.ok || !resolvedRes.ok) throw new Error('business calendar load failed');
       const list = (await listRes.json()) as CalendarEnvelope<BusinessCalendarDto[]>;
       const resolved = (await resolvedRes.json()) as CalendarEnvelope<ResolvedBusinessCalendarDto>;
@@ -199,7 +201,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
     } catch (err) {
       console.warn('[OrgTicketSettingsEditor] business calendar load failed', err);
       setCalendarResolved(null);
-      setCalendarLoadFailed(true);
+      setCalendarLoadFailed(denied ? 'denied' : 'failed');
     }
   }, [orgId]);
 
@@ -513,7 +515,12 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
       <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="org-business-calendar-section">
         <h2 className="text-lg font-semibold">{t('orgTicketSettingsEditor.businessCalendar.title')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{t('orgTicketSettingsEditor.businessCalendar.description')}</p>
-        {calendarLoadFailed && (
+        {calendarLoadFailed === 'denied' && (
+          <p role="note" className="mt-3 text-sm text-muted-foreground" data-testid="org-business-calendar-denied">
+            {t('common:shared.accessDenied.message')}
+          </p>
+        )}
+        {calendarLoadFailed === 'failed' && (
           <div className="mt-3 text-sm text-destructive" role="alert" data-testid="org-business-calendar-load-error">
             {t('orgTicketSettingsEditor.businessCalendar.loadFailed')}{' '}
             <button type="button" onClick={() => void loadCalendars()} className="underline">
