@@ -572,13 +572,14 @@ export default function AiAgentsPage() {
     }
   }, [load, t]);
 
-  /** The Run now control, for an enabled patch agent only. Disabled — with the
-   *  reason in its tooltip — while the page is on "All organizations": a patch
-   *  run belongs to exactly one org, and guessing one is worse than asking.
+  /** The Run now control, for an enabled patch agent only. A patch run belongs
+   *  to exactly one org: the one that owns the agent, or for a partner-wide
+   *  agent the selected one. With none selected that button is disabled, with
+   *  the reason in its tooltip: guessing an org is worse than asking.
    *  A limit to some sites changes no agent, but it may start a run. */
   const runNowButton = (agent: AiAgentDto) => {
     if (agent.kind !== 'patch' || !agent.enabled || !mayWrite) return null;
-    const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
+    const orgId = agent.orgId ?? (orgScope.scope === 'org' ? orgScope.orgId : null);
     return (
       <button
         type="button"

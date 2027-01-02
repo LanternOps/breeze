@@ -268,6 +268,22 @@ describe('AiAgentsPage — patch agent next occurrence and Run now', () => {
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title');
   });
+
+  it.each([null, 'org-1'])('runs an agent of one organization for that organization, with %s selected', async (selected) => {
+    mockEndpoints([{ ...PATCH_AGENT, orgId: 'org-2', partnerId: null, ownerScope: 'organization', allOrgs: false }]);
+    selectOrg(selected);
+    render(<AiAgentsPage />);
+
+    const button = await screen.findByTestId('ai-agent-run-now-p-agent');
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute('title');
+    fireEvent.click(button);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/ai/patch-plan/runs',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ orgId: 'org-2' }) }),
+    ));
+  });
 });
 
 // ---------------------------------------------------------------------------
