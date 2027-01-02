@@ -1,15 +1,15 @@
 // Where the time until a page can be used goes, and how much of its scripts has run by then.
-//   npx tsx page-scripts/where.ts <dist[+named]> [line 0-2] [pages]
+//   npx tsx page-scripts/where.ts <dist[+named]> [line 0-2] [pages] [runs]
 import { resolve } from 'node:path';
 import type { Browser } from '@playwright/test';
 import { LINES, startFront, type Front, type Line, type Trial } from './front';
 import { firstPage, launch, openPage, paths } from './visit';
 
-const [given, lineIndex = '1', pages = 'all'] = process.argv.slice(2);
+const [given, lineIndex = '1', pages = 'all', runs = '3'] = process.argv.slice(2);
 const [dist, ...trials] = given!.split('+') as [string, ...Trial[]];
 const line = LINES[Number(lineIndex)]!;
 
-type Event = { name: string; ph: string; ts: number; dur?: number; pid: number; tid: number; args: { data?: { url?: string }; name?: string } };
+type Event = { name: string; ph: string; ts: number; dur?: number; pid: number; tid: number; args: { data?: { url?: string; documentLoaderURL?: string }; name?: string } };
 const KINDS: [RegExp, string][] = [
   [/^(v8\.compile|V8\.Compile|v8\.parse|V8\.Parse)/i, 'compile'], [/^(v8\.evaluateModule|EvaluateScript|v8\.run)/, 'run the modules'],
   [/GC/, 'clean up memory'], [/^(Layout|UpdateLayoutTree|ParseHTML|Paint|PrePaint|Layerize|Commit|ParseAuthorStyleSheet|RecalcStyle|UpdateLayer|IntersectionObserver)/, 'style and layout'],
@@ -17,10 +17,12 @@ const KINDS: [RegExp, string][] = [
 
 /** The time of the main thread until `usable`, by what it did. The innermost event that is known decides. */
 function split(events: Event[], usable: number, lastScript: number, react: (url: string) => boolean): Record<string, number> {
-  const start = events.filter((event) => event.name === 'navigationStart' || event.name === 'ResponseReceived').length ? events.find((event) => event.name === 'CommitLoad' || event.name === 'navigationStart')! : events[0]!;
+  // The frames inside the page start a navigation of their own, without an address. The first one with an address is the page.
+  const start = events.find((event) => event.name === 'navigationStart' && /^https/.test(event.args.data?.documentLoaderURL ?? ''));
+  if (!start) throw new Error('the trace does not say when the page began');
   const main = events.find((event) => event.name === 'thread_name' && event.args.name === 'CrRendererMain' && event.pid === start.pid) ?? start;
   const own = events.filter((event) => event.pid === start.pid && event.tid === main.tid && event.ph === 'X' && event.dur).sort((a, b) => a.ts - b.ts || b.dur! - a.dur!);
-  const begin = events.filter((event) => event.name === 'navigationStart' && event.pid === start.pid).at(-1)?.ts ?? start.ts, end = begin + usable * 1000, loaded = begin + lastScript * 1000;
+  const begin = start.ts, end = begin + usable * 1000, loaded = begin + lastScript * 1000;
   const spent: Record<string, number> = {};
   const open: { until: number; kind: string }[] = [];
   let at = begin;
@@ -59,6 +61,9 @@ async function traced(browser: Browser, front: Front, on: Line, name: string): P
   return { usable: Math.round(found.usable), 'last script': Math.round(found.lastScript), ...split(traceEvents, found.usable, found.lastScript, (url) => /\/_astro\/(client|react)\./.test(url)) };
 }
 
+/** The visit that took the middle time, whole, so that its parts add up. */
+const middle = (visits: Record<string, number>[]): Record<string, number> => [...visits].sort((a, b) => a.usable! - b.usable!)[Math.floor(visits.length / 2)]!;
+
 /** How much of the text of the scripts has run: the innermost range that the browser counted decides. */
 async function share(browser: Browser, front: Front, name: string): Promise<{ url: string; all: number; ran: number }[]> {
   const opened = await openPage(browser, front, name !== 'sign-in', 1);
@@ -79,7 +84,9 @@ const browser = await launch(front);
 const times: Record<string, unknown> = {}, shares: Record<string, unknown> = {};
 try {
   for (const name of pages === 'all' ? Object.keys(paths) : pages.split(',')) {
-    times[name] = await traced(browser, front, line, name);
+    const visits: Record<string, number>[] = [];
+    for (let run = 0; run < Number(runs); run++) visits.push(await traced(browser, front, line, name));
+    times[name] = middle(visits);
     const scripts = await share(browser, front, name);
     const sum = (list: typeof scripts, key: 'all' | 'ran') => list.reduce((total, one) => total + one[key], 0);
     const own = scripts.filter(({ url }) => !/^(i18n|words)\./.test(url)), quarter = own.filter(({ all, ran }) => ran < all / 4);
