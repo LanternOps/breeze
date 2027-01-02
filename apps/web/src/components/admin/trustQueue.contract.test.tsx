@@ -60,11 +60,11 @@ describe('the partner trust queue', () => {
     expect(partnersShown()).toEqual(['Beta IT', 'Acme MSP', 'Gamma IT']);
   });
 
-  it('shows nine facts of a partner in this order, what decides before what the evidence says again', async () => {
+  it('shows nine facts of a partner in this order, what decides before the date of the change and the devices', async () => {
     render(<TrustQueue />);
     await adminRow('Acme MSP');
     expect(columnNames().filter((name) => name !== 'Evidence'))
-      .toEqual(['Partner', 'Plan', 'Trust state', 'Reason', 'Review requested', 'Promotion blockers', 'Changed', 'Signup IP', 'Devices']);
+      .toEqual(['Partner', 'Plan', 'Trust state', 'Reason', 'Review requested', 'Promotion blockers', 'Signup IP', 'Changed', 'Devices']);
   });
 
   it('offers Approve, Restrict and Suspend for every partner, and Restore only for a billing fraud flag that it can undo', async () => {

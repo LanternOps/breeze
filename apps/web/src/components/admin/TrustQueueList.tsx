@@ -196,7 +196,7 @@ const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
     id: 'reason', label: t('admin.trustQueue.columns.reason'),
     cell: (row) => <div className="min-w-32 max-w-56 text-muted-foreground [overflow-wrap:anywhere]">{row.trustReason ? trustReasonText(t, row.trustReason) : t('admin.trustQueue.notAvailable')}</div>,
   },
-  // What decides comes first: the actions cover the end of the row on a laptop. The evidence has the address and the devices again.
+  // What decides comes first: the actions cover the end of the row on a laptop. The date of the change and the number of devices can wait.
   {
     id: 'reviewRequested', label: t('admin.trustQueue.columns.reviewRequested'),
     cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustReviewRequestedAt, t('admin.trustQueue.notRequested'))}</span>,
@@ -205,7 +205,6 @@ const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
     id: 'blockers', label: t('admin.trustQueue.columns.blockers'),
     cell: (row) => <div className="max-w-56 text-xs" data-testid={`trust-queue-blockers-${row.id}`}><BlockersCell row={row} /></div>,
   },
-  { id: 'changed', label: t('admin.trustQueue.columns.changed'), cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustChangedAt)}</span> },
   {
     id: 'signupIp', label: t('admin.trustQueue.columns.signupIp'),
     cell: (row) => (
@@ -216,9 +215,10 @@ const columnsOf = (t: T): ListColumn<TrustQueueRow>[] => [
       </>
     ),
   },
+  { id: 'changed', label: t('admin.trustQueue.columns.changed'), cell: (row) => <span className="text-muted-foreground">{dateText(t, row.trustChangedAt)}</span> },
   { id: 'devices', label: t('admin.trustQueue.columns.devices'), align: 'right', cell: (row) => row.deviceCount },
 ];
-const COLUMN_IDS = ['partner', 'plan', 'trustState', 'reason', 'reviewRequested', 'blockers', 'changed', 'signupIp', 'devices'];
+const COLUMN_IDS = ['partner', 'plan', 'trustState', 'reason', 'reviewRequested', 'blockers', 'signupIp', 'changed', 'devices'];
 const LOCKED = ['partner'];
 /** No column depends on the organization or on a permission. */
 const CONTEXT: ListContext = { scope: 'all', orgId: null, permissions: new Set() };
