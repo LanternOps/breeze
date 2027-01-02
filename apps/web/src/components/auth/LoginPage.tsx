@@ -535,7 +535,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
           onClick={handlePartnerSso}
           aria-disabled={ssoBootstrapping || undefined}
           data-testid="partner-sso-button"
-          className="mb-4 flex w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          className="mb-4 flex w-full items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium [overflow-wrap:anywhere] hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {t('login.signInWithProvider', {
             defaultValue: `Sign in with ${partnerSso.providerName}`,
@@ -565,7 +565,7 @@ export default function LoginPage({ next, partnerSlug }: LoginPageProps = {}) {
           </button>
         </div>
       ) : (
-        <div ref={formRef}>
+        <div ref={formRef} className="[overflow-wrap:anywhere]">
           <LoginForm
             onSubmit={handleLogin}
             errorMessage={error}
