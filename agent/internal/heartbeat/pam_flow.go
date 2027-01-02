@@ -183,7 +183,7 @@ func (h *Heartbeat) RunPamFlow(ctx context.Context, ev etwlua.Event, outcome etw
 		}
 		dialog, dialogErr = ask(session, outcome.RequestID, buildPamRequestDialog(ev, outcome.Status == etwlua.ElevationAutoApproved), pamDialogTimeout)
 		if dialogErr != nil {
-			log.Warn("pam: dialog round-trip error; treating as deny", "elevationRequestId", outcome.RequestID, "error", dialogErr.Error())
+			log.Warn(pamDialogErrorMessage(dialogErr), "elevationRequestId", outcome.RequestID, "error", dialogErr.Error())
 			// Keep dialogErr: pamWithdrawReason tells a timeout from a failure.
 			dialog = ipc.PamDialogResult{Approved: false, DismissedByUser: true, Reason: "dialog_roundtrip_error"}
 			// The helper's own dialog may still be open (the broker's timeout
@@ -637,6 +637,19 @@ func (h *Heartbeat) releasePamDismissalGate(requestID, why string, attempt int) 
 	h.pamActuateMu.Unlock()
 	log.Info("pam: dismissal proven clear; PAM actuation gate released",
 		"elevationRequestId", requestID, "why", why, "attempt", attempt)
+}
+
+// pamDialogErrorMessage is the log line for a dialog that brought no answer: a
+// dialog the helper could not run is a fault to look into, a timeout is not.
+// All of them deny.
+func pamDialogErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, sessionbroker.ErrCommandTimeout):
+		return "pam: elevation dialog timed out without an answer; treating as deny"
+	case errors.Is(err, sessionbroker.ErrPamDialogFailed):
+		return "pam: helper could not run the elevation dialog; treating as deny"
+	}
+	return "pam: dialog round-trip error; treating as deny"
 }
 
 // buildPamRequestDialog maps a detected ETW event onto the dialog payload.

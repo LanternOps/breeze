@@ -3,6 +3,7 @@ package heartbeat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"sync"
 	"testing"
@@ -188,6 +189,52 @@ func TestRunPamFlowAnyDialogErrorClosesDialogFirst(t *testing.T) {
 
 	if want := []string{"dialog", "close_dialog", "dismiss_untargeted"}; !reflect.DeepEqual(r.got(), want) {
 		t.Fatalf("deny sequence = %v, want %v", r.got(), want)
+	}
+}
+
+// The log line says why there was no answer: the user let it run out, the
+// helper could not run the dialog, or the round trip itself broke. Each one
+// denies.
+func TestRunPamFlowLogsWhyTheDialogHasNoAnswer(t *testing.T) {
+	const (
+		timedOut   = "pam: elevation dialog timed out without an answer; treating as deny"
+		failed     = "pam: helper could not run the elevation dialog; treating as deny"
+		roundTrip  = "pam: dialog round-trip error; treating as deny"
+		winFailure = "SetThreadDesktop: busy (Win32 error 170)"
+	)
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"timeout", sessionbroker.ErrCommandTimeout, timedOut},
+		{"helper failure", fmt.Errorf("%w: %s", sessionbroker.ErrPamDialogFailed, winFailure), failed},
+		{"other", errors.New("decode PAM dialog result: unexpected EOF"), roundTrip},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := capturePamLog(t)
+			session := &sessionbroker.Session{SessionID: "helper", WinSessionID: "2", SupportsPamDialogClose: true}
+			h, r := newDenyRig(t, session, ipc.PamDialogResult{}, tc.err)
+
+			h.RunPamFlow(context.Background(), pendingEvent(2, etwlua.ConsentInstance{}),
+				etwlua.ElevationOutcome{RequestID: "req-why", Status: etwlua.ElevationPending})
+
+			if want := []string{"dialog", "close_dialog", "dismiss_untargeted"}; !reflect.DeepEqual(r.got(), want) {
+				t.Fatalf("deny sequence = %v, want %v", r.got(), want)
+			}
+			for _, msg := range []string{timedOut, failed, roundTrip} {
+				want := 0
+				if msg == tc.want {
+					want = 1
+				}
+				if got := logLines(buf, msg, "req-why"); len(got) != want {
+					t.Errorf("%d lines with %q, want %d\nlog:\n%s", len(got), msg, want, buf.String())
+				}
+			}
+			if tc.want == failed && len(logLines(buf, failed, "Win32 error 170")) != 1 {
+				t.Errorf("the helper's Win32 error is not in the log:\n%s", buf.String())
+			}
+		})
 	}
 }
 

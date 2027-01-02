@@ -1379,6 +1379,29 @@ func (c *Client) handleNotify(env *ipc.Envelope) {
 }
 
 func (c *Client) handlePamDialog(env *ipc.Envelope) {
+	// Always answer, so the agent learns the dialog failed instead of waiting
+	// out its round-trip timeout (goTracked only logs a panic).
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("PAM dialog handler panicked", "id", env.ID, "panic", fmt.Sprintf("%v", r))
+			if err := c.conn.SendError(env.ID, ipc.TypePamDialogResult, "PAM dialog handler panicked"); err != nil {
+				log.Warn("failed to send PAM dialog panic response", "id", env.ID, "error", err)
+			}
+		}
+	}()
+
+	// Same invariant as pam_dismiss_consent and pam_close_dialog: the broker
+	// sends this only to the SYSTEM helper with the pam scope, and the helper
+	// holds to it locally too (#3177).
+	if c.role != ipc.HelperRoleSystem || !c.hasScope(ipc.ScopePam) {
+		log.Warn("pam: refusing pam_request_dialog on a helper without SYSTEM role and pam scope",
+			"id", env.ID, "role", string(c.role), "scopes", c.scopes)
+		if err := c.conn.SendError(env.ID, ipc.TypePamDialogResult, "pam_request_dialog requires SYSTEM helper with pam scope"); err != nil {
+			log.Warn("failed to send unauthorized PAM dialog response", "id", env.ID, "error", err)
+		}
+		return
+	}
+
 	var req ipc.PamRequestDialog
 	if err := json.Unmarshal(env.Payload, &req); err != nil {
 		log.Warn("invalid PAM dialog payload", "error", err)
@@ -1392,13 +1415,29 @@ func (c *Client) handlePamDialog(env *ipc.Envelope) {
 	// agent dismisses consent.exe on a deny (#10370).
 	ctx, cancel := context.WithCancel(context.Background())
 	open := c.pamDialogs.open(env.ID, cancel)
-	result := func() ipc.PamDialogResult {
+	result, showErr := func() (ipc.PamDialogResult, error) {
 		defer func() {
 			c.pamDialogs.finish(env.ID, open)
 			cancel()
 		}()
-		return showPamDialogFn(ctx, req)
+		result, err := showPamDialogFn(ctx, req)
+		if err == nil && ctx.Err() != nil {
+			// The agent closed the dialog, so what the window reports is not
+			// the user's answer.
+			return ipc.PamDialogResult{}, fmt.Errorf("the agent closed the elevation dialog: %w", ctx.Err())
+		}
+		return result, err
 	}()
+	if showErr != nil {
+		// Not shown, or broken while open: answer with an error so the agent
+		// records a dialog failure, never a user decision or a timeout
+		// (#3177).
+		log.Error("pam: elevation dialog got no answer from the user", "id", env.ID, "error", showErr.Error())
+		if err := c.conn.SendError(env.ID, ipc.TypePamDialogResult, "PAM dialog failed: "+showErr.Error()); err != nil {
+			log.Warn("failed to send PAM dialog error", "id", env.ID, "error", err)
+		}
+		return
+	}
 	if err := c.conn.SendTyped(env.ID, ipc.TypePamDialogResult, result); err != nil {
 		log.Warn("failed to send PAM dialog result", "id", env.ID, "error", err)
 	}
