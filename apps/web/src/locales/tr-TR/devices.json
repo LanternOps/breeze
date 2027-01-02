@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Temizleme Önizlemesi",
     "refresh": "Yenile",
     "openFileManager": "Dosya Yöneticisini Aç",
-    "scanRunning": "Tarama çalışıyor ({{status}})",
+    "scanState": {
+      "waiting": "Tarama cihazı bekliyor.",
+      "running": "Tarama cihazda çalışıyor.",
+      "completed": "Tarama bitti. Sonuç yükleniyor…",
+      "failed": "Tarama başarısız oldu.",
+      "cancelled": "Tarama iptal edildi.",
+      "timeout": "Tarama zaman aşımına uğradı."
+    },
     "partialScanResult": "Kısmi tarama sonucu",
     "noFilesystemSnapshotYetRunAnalyze": "Bu birim için henüz anlık görüntü yok. Taramak için Şimdi Analiz Edin'i çalıştırın.",
     "lastScan": "Son Tarama",

@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Prévia de limpeza",
     "refresh": "Atualizar",
     "openFileManager": "Abrir gerenciador de arquivos",
-    "scanRunning": "Varredura em andamento ({{status}})",
+    "scanState": {
+      "waiting": "A varredura está aguardando o dispositivo.",
+      "running": "A varredura está em andamento no dispositivo.",
+      "completed": "Varredura concluída. Carregando o resultado…",
+      "failed": "A varredura falhou.",
+      "cancelled": "Varredura cancelada.",
+      "timeout": "O tempo da varredura se esgotou."
+    },
     "partialScanResult": "Resultado parcial da varredura",
     "noFilesystemSnapshotYetRunAnalyze": "Ainda não há snapshot deste volume. Use Analisar agora para verificá-lo.",
     "lastScan": "Última varredura",

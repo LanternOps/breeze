@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Aperçu du nettoyage",
     "refresh": "Actualiser",
     "openFileManager": "Gestionnaire de fichiers ouvert",
-    "scanRunning": "Analyse en cours ({{status}})",
+    "scanState": {
+      "waiting": "L’analyse attend l’appareil.",
+      "running": "L’analyse est en cours sur l’appareil.",
+      "completed": "Analyse terminée. Chargement du résultat…",
+      "failed": "L’analyse a échoué.",
+      "cancelled": "Analyse annulée.",
+      "timeout": "Le délai de l’analyse est dépassé."
+    },
     "partialScanResult": "Résultat du balayage partiel",
     "noFilesystemSnapshotYetRunAnalyze": "Aucun instantané pour ce volume. Lancez Analysez maintenant pour l’analyser.",
     "lastScan": "Dernier scan",

@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Bereinigungsvorschau",
     "refresh": "Aktualisieren",
     "openFileManager": "Öffnen Sie den Dateimanager",
-    "scanRunning": "Scan läuft ({{status}})",
+    "scanState": {
+      "waiting": "Der Scan wartet auf das Gerät.",
+      "running": "Der Scan läuft auf dem Gerät.",
+      "completed": "Scan beendet. Das Ergebnis wird geladen …",
+      "failed": "Scan fehlgeschlagen.",
+      "cancelled": "Scan abgebrochen.",
+      "timeout": "Zeitüberschreitung beim Scan."
+    },
     "partialScanResult": "Teilweises Scanergebnis",
     "noFilesystemSnapshotYetRunAnalyze": "Noch kein Snapshot für diesen Datenträger. Führen Sie „Jetzt analysieren“ aus.",
     "lastScan": "Letzter Scan",

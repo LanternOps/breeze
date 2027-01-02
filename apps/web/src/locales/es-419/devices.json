@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Vista previa de limpieza",
     "refresh": "Actualizar",
     "openFileManager": "Abrir Administrador de archivos",
-    "scanRunning": "Escaneo en curso ({{status}})",
+    "scanState": {
+      "waiting": "El escaneo espera al dispositivo.",
+      "running": "El escaneo se está ejecutando en el dispositivo.",
+      "completed": "Escaneo terminado. Cargando el resultado…",
+      "failed": "El escaneo falló.",
+      "cancelled": "Escaneo cancelado.",
+      "timeout": "Se agotó el tiempo del escaneo."
+    },
     "partialScanResult": "Resultado del escaneo parcial",
     "noFilesystemSnapshotYetRunAnalyze": "Aún no hay una instantánea de este volumen. Ejecute Analizar ahora para escanearlo.",
     "lastScan": "Último escaneo",

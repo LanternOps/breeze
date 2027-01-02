@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Cleanup Preview",
     "refresh": "Refresh",
     "openFileManager": "Open File Manager",
-    "scanRunning": "Scan running ({{status}})",
+    "scanState": {
+      "waiting": "Scan is waiting for the device.",
+      "running": "Scan is running on the device.",
+      "completed": "Scan finished. Loading the result…",
+      "failed": "Scan failed.",
+      "cancelled": "Scan cancelled.",
+      "timeout": "Scan timed out."
+    },
     "partialScanResult": "Partial scan result",
     "noFilesystemSnapshotYetRunAnalyze": "No snapshot for this volume yet. Run Analyze Now to scan it.",
     "lastScan": "Last Scan",

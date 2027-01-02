@@ -1493,7 +1493,14 @@
     "cleanupPreview": "Anteprima pulizia",
     "refresh": "Aggiorna",
     "openFileManager": "Apri file manager",
-    "scanRunning": "Scansione in corso ({{status}})",
+    "scanState": {
+      "waiting": "La scansione è in attesa del dispositivo.",
+      "running": "La scansione è in corso sul dispositivo.",
+      "completed": "Scansione terminata. Caricamento del risultato…",
+      "failed": "Scansione non riuscita.",
+      "cancelled": "Scansione annullata.",
+      "timeout": "Tempo scaduto per la scansione."
+    },
     "partialScanResult": "Risultato parziale della scansione",
     "noFilesystemSnapshotYetRunAnalyze": "Nessuna istantanea per questo volume. Esegui Analizza ora per scansionarlo.",
     "lastScan": "Ultima scansione",
