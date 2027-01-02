@@ -469,6 +469,11 @@ baseline and fails only on new ones:
   enforced by `no-new-network-asset-tables.test.ts`;
 - no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
   `no-local-missing-value.test.ts`;
+- no answer that cannot be read passes for "nothing there" (rule 15): read the body
+  of a good answer with `readJsonBody` (`apps/web/src/lib/readJsonBody.ts`), not with
+  `.json().catch(() => null)`; the body of a refusal stays as it is, inside
+  `if (!res.ok)`; enforced by `no-unreadable-answer-as-nothing.test.ts`, whose
+  baseline counts the places of each file;
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the
