@@ -35,7 +35,8 @@ vi.mock('../extensions/useExtensionNavigation', () => ({
 // Partner scope so partnerScopeOnly items aren't hidden by scope — the
 // permission gate is what we're exercising here.
 vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner' }) }));
-vi.mock('./BrandHeader', () => ({ default: () => null }));
+const brandHeader = vi.hoisted(() => vi.fn((_props: unknown) => null));
+vi.mock('./BrandHeader', () => ({ default: (props: unknown) => brandHeader(props) }));
 
 import Sidebar from './Sidebar';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -301,5 +302,23 @@ describe('Sidebar — SSO (sso:admin) and platform-admin gating', () => {
     state.user.permissions = [{ resource: 'contracts', action: 'read' }];
     rerender(<Sidebar currentPath="/" />);
     await waitFor(() => expect(has(container, '/agreements/templates')).toBe(false));
+  });
+});
+
+describe('Sidebar: GET /orgs/partners/me asks for organizations:read', () => {
+  const asked = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === '/orgs/partners/me').length;
+
+  it.each([
+    ['devices:read alone', [{ resource: 'devices', action: 'read' }], 0],
+    ['organizations:read', [{ resource: 'organizations', action: 'read' }], 1],
+    ['everything', ADMIN, 1],
+    ['rights that are not read yet', undefined, 1],
+  ])('with %s', async (_name, permissions, times) => {
+    state.user.permissions = permissions as Perm[];
+    const { container } = render(<Sidebar currentPath="/devices" />);
+    await waitFor(() => expect(has(container, '/')).toBe(true));
+    await waitFor(() => expect(asked()).toBe(times));
+    // No name of the partner is on its way: the header says Breeze at once.
+    if (times === 0) await waitFor(() => expect(brandHeader).toHaveBeenLastCalledWith(expect.objectContaining({ pending: false, name: null })));
   });
 });

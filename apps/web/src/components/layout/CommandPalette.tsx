@@ -34,7 +34,7 @@ import { useAiStore } from '../../stores/aiStore';
 import { useJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
-import { hasPermission } from '../../lib/permissions';
+import { hasPermission, usePermissions } from '../../lib/permissions';
 import { dialogInHash, setDevicesDialogHash } from '../devices/devicesDialogHash';
 import { currentSiteAddress } from '../../lib/siteAddress';
 import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
@@ -359,12 +359,15 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
   const mountedRef = useRef(true);
   const jwt = useJwtClaims();
   const isPartnerToken = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
+  // The route also asks for organizations:read. While the rights are not known, the server decides.
+  const { permissions, can } = usePermissions();
+  const mayAsk = isPartnerToken && (!permissions || can('organizations', 'read'));
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
   useEffect(() => {
-    if (!active || askedRef.current || !isPartnerToken) return;
+    if (!active || askedRef.current || !mayAsk) return;
     askedRef.current = true;
     getPartnersMe()
       .then((read) => {
@@ -390,7 +393,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
         askedRef.current = false;
         console.warn('[CommandPalette] reading partner AI flags failed', err);
       });
-  }, [active, isPartnerToken]);
+  }, [active, mayAsk]);
   return flags;
 }
 
