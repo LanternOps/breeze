@@ -4,6 +4,7 @@ import { showToast } from '@/components/shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth } from '@/stores/auth';
 import { startChat as copy } from '@/locales/en/devices.json';
+import { confirmLeave } from '@/lib/unsavedWork';
 import StartChatDialog from './StartChatDialog';
 
 const { carry, can } = vi.hoisted(() => ({ carry: vi.fn(), can: vi.fn() }));
@@ -347,4 +348,27 @@ it('preselects a single replacement account without replacing the draft', async 
   expect(await screen.findByTestId('start-chat-recipient-b')).toBeChecked();
   expect(get('message')).toHaveValue('Hello\nPrivate');
   expect(get('send')).toBeEnabled();
+});
+
+it.each(['message', 'subject'])('asks once before a typed %s is dropped, and holds the page', async (field) => {
+  const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  render(<StartChatDialog {...props} />);
+  await screen.findByTestId('start-chat-message');
+  change(field, 'Hello');
+  expect(confirmLeave()).toBe(false);
+  expect(leave).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(props.onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+  expect(props.onClose).toHaveBeenCalledTimes(1);
+  leave.mockRestore();
+});
+
+it('closes at once when only the account was chosen', async () => {
+  request.mockResolvedValueOnce(accounts(pat, sam));
+  render(<StartChatDialog {...props} />);
+  await screen.findByTestId('start-chat-message');
+  fireEvent.click(get('recipient-b'));
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(props.onClose).toHaveBeenCalledTimes(1);
 });
