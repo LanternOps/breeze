@@ -2251,7 +2251,7 @@
         "deleteConfirmMessageNoTicket": "Bu işlem {{duration}} girişini kalıcı olarak kaldırır. Geri alınamaz.",
         "noteInvoiceCue": "Faturalama ayarlarınız notları gizlemedikçe müşteriler bu notu faturalarında görür.",
         "ticketStays": "Başka bir bilet seçilmedi: süre {{ticket}} biletinde kalır.",
-        "ticketRecalculated": "Kaydedildiğinde faturalandırma bu bilet için yeniden hesaplanır."
+        "ticketRecalculated": "Kaydedildiğinde faturalandırılabilirlik ve ücret bu bilet için yeniden hesaplanır."
       },
       "sourceBadge": {
         "timer": "Zamanlayıcı",

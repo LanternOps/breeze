@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref,
 import { cn } from '@/lib/utils';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { useStore, type StoreApi } from 'zustand';
 import type { TicketTemplateVars } from '@breeze/shared';
 import type { CannedResponse } from '../../lib/ticketResponseTemplatesApi';
@@ -183,9 +183,9 @@ function CannedResponsesFailed({ onRetry }: { onRetry?: () => void }) {
   return (
     <span ref={menu}>
       <ActionMenu
-        label={label}
-        trigger={label}
-        triggerClassName="rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+        label={`${label}: ${t('cannedResponsePicker.loadFailed')}`}
+        trigger={<><AlertTriangle className="h-3.5 w-3.5 text-warning-ink" aria-hidden="true" />{label}</>}
+        triggerClassName="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
         testId="canned-picker-failed"
         items={[{
           id: 'retry',

@@ -73,6 +73,16 @@ describe('add the alert to an existing ticket', () => {
     expect(button).toHaveAccessibleDescription(/Ticket/);
   });
 
+  it('going back to a new ticket leaves the focus on the choice, as the arrow keys need it', () => {
+    render(<CreateTicketFromAlertDialog {...props} />);
+    fireEvent.click(screen.getByTestId('alert-ticket-target-existing'));
+    const back = screen.getByTestId('alert-ticket-target-new');
+    back.focus();
+    fireEvent.click(back);
+    expect(screen.getByTestId('alert-ticket-subject')).toBeInTheDocument();
+    expect(back).toHaveFocus();
+  });
+
   it('two quick presses link it once', async () => {
     let answer!: (r: Response) => void;
     linkAnswer = () => new Promise<Response>((r) => { answer = r; });

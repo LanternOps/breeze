@@ -68,6 +68,7 @@ An open ticket has the status, priority and assignee at the top. The details col
 - **Requester** -- use **Edit** beside the requester to select or change who the ticket is for, so a ticket that came in under the wrong contact (or with none) can be corrected without recreating it. See [Choosing the requester](#choosing-the-requester).
 - **Device** -- links straight to the device's page. Use **Link device** to attach one to an existing ticket, **Change device** to swap it, or **Unlink** to remove it (v0.124.0+). Linking and changing need permission to view devices.
 - **Linked alerts** -- each opens the alert itself.
+- **Waiting reason and resolution note** -- shown below the ticket's header as **Waiting on** and **Resolution**.
 
 ### Resolving a ticket
 
@@ -75,7 +76,6 @@ The resolve form asks for the resolution note and tells you what is still open:
 
 - **Your timer runs on this ticket.** **Stop timer** opens the timer's window, where you save the time. Resolving does not stop the timer.
 - **Linked alerts are still open**, that is, active or acknowledged. **Show linked alerts** takes you to them in the ticket's details. Resolving a ticket does not resolve its alerts.
-- **Waiting reason and resolution note** -- shown below the ticket's header as **Waiting on** and **Resolution**.
 
 ### Choosing the requester
 
@@ -288,7 +288,7 @@ Templates are partner-wide and shared across all your customer organizations. Te
 
 ### Inserting a canned response
 
-While composing a reply or internal note, open **Canned response** in the composer toolbar. Select a template to insert its body at the cursor position — the text is inserted, not sent. You can edit the inserted text before sending as normal. If the canned responses could not be loaded, the toolbar says so and offers **Retry**.
+While composing a reply or internal note, open **Canned response** in the composer toolbar. Select a template to insert its body at the cursor position — the text is inserted, not sent. You can edit the inserted text before sending as normal. If the canned responses could not be loaded, **Canned response** has a warning mark; open it and choose **Retry**.
 
 <Aside>
   Inserting a canned response **never auto-sends** the message. The template text lands at the cursor so you can review and customize it before hitting send.
@@ -682,7 +682,7 @@ Correcting a running timer's entry starts with stopping the timer. When you stop
 
 ### Moving time to another ticket
 
-Time logged on the wrong ticket can be moved: open **/timesheet**, click **Edit** on the entry, choose the other ticket and click **Save**. An entry without a ticket can get one the same way. Billing is then worked out again for the chosen ticket, unless it was set by hand. Approved and invoiced entries cannot be moved, nor can time taken from a block of prepaid hours or time for a customer billed in another currency. Choosing a ticket needs permission to view tickets.
+Time logged on the wrong ticket can be moved: open **/timesheet**, click **Edit** on the entry, choose the other ticket and click **Save**. An entry without a ticket can get one the same way. The work type you see in the form is kept; with none, the chosen ticket's default applies. Billing, including **Billable** and the rate, is then worked out again for the chosen ticket, unless it was set by hand. Approved and invoiced entries cannot be moved, nor can time taken from a block of prepaid hours or time for a customer billed in another currency. Choosing a ticket needs permission to view tickets.
 
 ### Deleting a time entry
 

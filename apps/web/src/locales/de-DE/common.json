@@ -2251,7 +2251,7 @@
         "deleteConfirmMessageNoTicket": "Damit wird der Eintrag über {{duration}} endgültig entfernt. Dies kann nicht rückgängig gemacht werden.",
         "noteInvoiceCue": "Kunden sehen diese Notiz auf ihrer Rechnung, sofern Ihre Abrechnungseinstellungen Notizen nicht ausblenden.",
         "ticketStays": "Kein anderes Ticket ausgewählt: Die Zeit bleibt auf {{ticket}}.",
-        "ticketRecalculated": "Die Abrechnung wird beim Speichern für dieses Ticket neu berechnet."
+        "ticketRecalculated": "„Abrechnungsfähig“ und der Satz werden beim Speichern für dieses Ticket neu berechnet."
       },
       "sourceBadge": {
         "timer": "Timer",

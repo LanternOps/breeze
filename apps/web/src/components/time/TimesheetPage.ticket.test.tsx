@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 // Moving the time of an entry to another ticket on the timesheet.
 const denied = vi.hoisted(() => new Set<string>());
@@ -23,6 +23,7 @@ vi.mock('../../lib/timerActions', async (importOriginal) => ({
 }));
 
 import TimesheetPage from './TimesheetPage';
+import { TIMER_CHANGED_EVENT } from '../../lib/timerActions';
 
 const base = {
   id: 'te-1', startedAt: '2026-06-08T09:00:00.000Z', endedAt: '2026-06-08T10:00:00.000Z' as string | null, durationMinutes: 60, description: 'patching',
@@ -32,6 +33,15 @@ const base = {
 const HIT = { id: 'tk-2', internalNumber: 'T-2', subject: 'Right one', orgName: 'Globex', status: 'open' };
 let entry: typeof base;
 let answer: () => Response;
+let holdSheet = false;
+const sheetReads = () => fetchWithAuth.mock.calls.filter(([u]) => (u as string).startsWith('/time-entries/timesheet')).length;
+/** A timer that was started or stopped elsewhere has the week read again. */
+const readAgain = async () => {
+  const before = sheetReads();
+  act(() => { window.dispatchEvent(new CustomEvent(TIMER_CHANGED_EVENT)); });
+  await waitFor(() => expect(sheetReads()).toBeGreaterThan(before));
+  await act(async () => { await Promise.resolve(); });
+};
 const res = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as Response;
 const patches = () => fetchWithAuth.mock.calls.filter(([, i]) => i?.method === 'PATCH').map(([, i]) => JSON.parse(i.body));
 const at = (name: string) => screen.getByTestId(`timesheet-edit-${name}`);
@@ -48,6 +58,7 @@ const choose = async () => {
 
 beforeEach(() => {
   denied.clear();
+  holdSheet = false;
   entry = { ...base };
   answer = () => res({ data: { ...entry, ticketId: 'tk-2' } });
   window.location.hash = '#week=2026-06-08';
@@ -59,6 +70,7 @@ beforeEach(() => {
     if (url === '/billing-profiles/work-types') return res({ workTypes: [] });
     if (url.startsWith('/tickets?')) return res({ data: [HIT], pagination: { total: 1 } });
     if (url.startsWith('/time-entries/timesheet')) {
+      if (holdSheet) return new Promise<Response>(() => {});
       const days = Array.from({ length: 7 }, (_, i) => ({ date: `2026-06-${String(8 + i).padStart(2, '0')}`, totalMinutes: 0, billableMinutes: 0, entries: i === 0 ? [entry] : [] }));
       return res({ data: { weekStart: '2026-06-08', days, totals: { totalMinutes: 0, billableMinutes: 0, billableAmounts: [] } } });
     }
@@ -81,7 +93,7 @@ describe('the ticket of an entry', () => {
     await choose();
     expect(at('ticket-picked')).toHaveTextContent('Globex');
     // The figures of the old ticket do not stand beside the new one.
-    expect(at('ticket-recalculated')).toHaveTextContent('Billing is recalculated for this ticket when saved.');
+    expect(at('ticket-recalculated')).toHaveTextContent('Billable and the rate are recalculated for this ticket when saved.');
     expect(screen.queryByTestId('timesheet-edit-outcome-te-1')).toBeNull();
     save();
     await waitFor(() => expect(patches()).toEqual([{ description: 'patching', ticketId: 'tk-2' }]));
@@ -129,7 +141,8 @@ describe('the ticket of an entry', () => {
 
   it.each([
     ['CURRENCY_MISMATCH', 409, /billed in another currency/], ['TICKET_MERGED', 409, /merged into another one/],
-    ['TICKET_WRONG_PARTNER', 400, /different partner/], ['TICKET_NOT_FOUND', 400, /no longer exists/],
+    ['TICKET_WRONG_PARTNER', 400, /different partner/], ['TICKET_NOT_FOUND', 404, /no longer exists/],
+    ['TICKET_ORG_DENIED', 404, /no longer exists/],
   ])('refused with %s: said in words, and the choice stays', async (code, status, words) => {
     answer = () => res({ error: 'raw words of the server', code }, status);
     await open();
@@ -137,6 +150,48 @@ describe('the ticket of an entry', () => {
     save();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(words) })));
     expect(at('ticket-picked')).toHaveTextContent('T-2');
+  });
+
+  it('the ticket another person moved the entry to meanwhile is not taken back', async () => {
+    await open();
+    fireEvent.change(at('description-te-1'), { target: { value: 'patched' } });
+    entry = { ...entry, ticketId: 'tk-2', ticketNumber: 'T-2' };
+    await readAgain();
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patched' }]));
+  });
+
+  it('once moved, Edit opens with the new ticket, also before the week is read again', async () => {
+    await open();
+    await choose();
+    holdSheet = true;
+    save();
+    await waitFor(() => expect(screen.queryByTestId('timesheet-edit-save-te-1')).toBeNull());
+    fireEvent.click(at('te-1'));
+    expect(at('ticket-picked')).toHaveTextContent('T-2');
+  });
+
+  it('keeps the work type the form shows, which the new ticket would replace with its own', async () => {
+    entry = { ...base, workTypeId: 'wt-1', workType: { id: 'wt-1', name: 'On-site' } } as typeof base;
+    await open();
+    await choose();
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching', ticketId: 'tk-2', workTypeId: 'wt-1' }]));
+  });
+
+  it.each([
+    ['invoiced', { billingStatus: 'billed' }, /has been invoiced/], ['approved', { isApproved: true }, /only be changed by an admin/],
+  ])('%s while the form was open: nothing is sent, the choice stays and can be taken back', async (_name, change, words) => {
+    await open();
+    await choose();
+    entry = { ...entry, ...change };
+    await readAgain();
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(words) })));
+    expect(patches()).toEqual([]);
+    fireEvent.click(at('ticket-change'));
+    save();
+    await waitFor(() => expect(patches()).toEqual([{ description: 'patching' }]));
   });
 
   it('a chosen ticket is asked about before it is lost', async () => {

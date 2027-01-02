@@ -2251,7 +2251,7 @@
         "deleteConfirmMessageNoTicket": "Isso remove permanentemente a entrada de {{duration}}. Não é possível desfazer.",
         "noteInvoiceCue": "Os clientes veem esta observação na fatura, a menos que suas configurações de faturamento ocultem observações.",
         "ticketStays": "Nenhum outro chamado foi escolhido: o tempo permanece em {{ticket}}.",
-        "ticketRecalculated": "O faturamento é recalculado para este chamado ao salvar."
+        "ticketRecalculated": "Se é faturável e a tarifa são recalculados para este chamado ao salvar."
       },
       "sourceBadge": {
         "timer": "Cronômetro",

@@ -2251,7 +2251,7 @@
         "deleteConfirmMessageNoTicket": "Cette action supprime définitivement l’entrée de {{duration}}. Elle est irréversible.",
         "noteInvoiceCue": "Les clients voient cette note sur leur facture, sauf si vos paramètres de facturation masquent les notes.",
         "ticketStays": "Aucun autre ticket n’est choisi : le temps reste sur {{ticket}}.",
-        "ticketRecalculated": "La facturation est recalculée pour ce ticket à l’enregistrement."
+        "ticketRecalculated": "Le caractère facturable et le taux sont recalculés pour ce ticket à l’enregistrement."
       },
       "sourceBadge": {
         "timer": "Minuteur",

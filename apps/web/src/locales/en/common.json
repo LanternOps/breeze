@@ -2251,7 +2251,7 @@
         "deleteConfirmMessageNoTicket": "This permanently removes the {{duration}} entry. It can't be undone.",
         "noteInvoiceCue": "Customers see this note on their invoice unless your billing settings hide notes.",
         "ticketStays": "No other ticket is chosen: the time stays on {{ticket}}.",
-        "ticketRecalculated": "Billing is recalculated for this ticket when saved."
+        "ticketRecalculated": "Billable and the rate are recalculated for this ticket when saved."
       },
       "sourceBadge": {
         "timer": "Timer",

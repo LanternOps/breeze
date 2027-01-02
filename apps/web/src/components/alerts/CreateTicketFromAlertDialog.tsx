@@ -87,6 +87,8 @@ export default function CreateTicketFromAlertDialog({
   // carries a prepared description: linking the alert would leave that behind.
   const offersExisting = mayReadTickets && !initialDescription;
   const [target, setTarget] = useState<'new' | 'existing'>('new');
+  // The subject takes the focus when the window opens, not from the choice above it.
+  const [switched, setSwitched] = useState(false);
   const existing = offersExisting && target === 'existing';
   const [chosen, setChosen] = useState<ChosenTicket | null>(null);
   // Only a ticket of the alert's organization can take it; the pages that open this window do not name that one.
@@ -230,7 +232,7 @@ export default function CreateTicketFromAlertDialog({
                   type="radio"
                   name="alert-ticket-target"
                   checked={target === value}
-                  onChange={() => setTarget(value)}
+                  onChange={() => { setSwitched(true); setTarget(value); }}
                   data-testid={`alert-ticket-target-${value}`}
                 />
                 {value === 'new' ? t('createTicketFromAlertDialog.targetNew') : t('createTicketFromAlertDialog.targetExisting')}
@@ -264,7 +266,7 @@ export default function CreateTicketFromAlertDialog({
         )}
 
         {!existing && <div className="mt-4 space-y-3">
-          <TicketSubjectField id="alert-ticket-subject" testId="alert-ticket-subject" value={subject} onChange={setSubject} autoFocus />
+          <TicketSubjectField id="alert-ticket-subject" testId="alert-ticket-subject" value={subject} onChange={setSubject} autoFocus={!switched} />
           <TicketDescriptionField id="alert-ticket-description" testId="alert-ticket-description" value={description} onChange={setDescription} maxLength={DESCRIPTION_MAX} rows={initialDescription ? 8 : 4} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <TicketPriorityField id="alert-ticket-priority" testId="alert-ticket-priority" value={priority} onChange={setPriority} />

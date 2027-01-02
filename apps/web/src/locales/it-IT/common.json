@@ -2251,7 +2251,7 @@
         "deleteConfirmMessageNoTicket": "Questa azione rimuove definitivamente la voce di {{duration}}. Non può essere annullata.",
         "noteInvoiceCue": "I clienti vedono questa nota nella fattura, a meno che le impostazioni di fatturazione non nascondano le note.",
         "ticketStays": "Nessun altro ticket scelto: il tempo resta su {{ticket}}.",
-        "ticketRecalculated": "La fatturazione viene ricalcolata per questo ticket al salvataggio."
+        "ticketRecalculated": "La fatturabilità e la tariffa vengono ricalcolate per questo ticket al salvataggio."
       },
       "sourceBadge": {
         "timer": "Timer",

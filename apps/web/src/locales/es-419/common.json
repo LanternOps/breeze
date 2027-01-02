@@ -2251,7 +2251,7 @@
         "deleteConfirmMessageNoTicket": "Esto elimina de forma permanente la entrada de {{duration}}. No se puede deshacer.",
         "noteInvoiceCue": "Los clientes ven esta nota en su factura, a menos que tu configuración de facturación oculte las notas.",
         "ticketStays": "No se eligió otro ticket: el tiempo permanece en {{ticket}}.",
-        "ticketRecalculated": "La facturación se vuelve a calcular para este ticket al guardar."
+        "ticketRecalculated": "Si es facturable y la tarifa se vuelven a calcular para este ticket al guardar."
       },
       "sourceBadge": {
         "timer": "Temporizador",

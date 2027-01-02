@@ -699,7 +699,8 @@ describe('canned responses that cannot be loaded', () => {
     let works = false;
     route(() => (works ? json({ data: [TEMPLATE] }) : json({}, 500)));
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
-    fireEvent.click(await screen.findByTestId('canned-picker-failed'));
+    expect(await screen.findByTestId('canned-picker-failed')).toHaveAccessibleName('Canned response: Canned responses could not be loaded.');
+    fireEvent.click(screen.getByTestId('canned-picker-failed'));
     expect(screen.getByText('Canned responses could not be loaded.')).toBeInTheDocument();
     const before = asks();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Retry' }));

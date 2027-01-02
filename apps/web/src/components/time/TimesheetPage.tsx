@@ -156,6 +156,8 @@ function writeHash(week: string, tech: string | null): void {
 // Friendly error codes
 // ---------------------------------------------------------------------------
 
+// The chosen ticket, not the entry, is what these 404s do not find.
+const TICKET_GONE = new Set(['TICKET_NOT_FOUND', 'TICKET_ORG_DENIED']);
 const EDIT_FRIENDLY: Record<string, string> = {
   ...FRIENDLY,
   CURRENCY_MISMATCH: 'friendly.ticketCurrency',
@@ -323,7 +325,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
   selectionRef.current = selection;
   const friendly = useCallback((code: string): string | undefined => {
     if (code === 'TICKET_WRONG_PARTNER') return t('tickets:timerActions.ticketWrongPartner');
-    if (code === 'TICKET_NOT_FOUND') return t('tickets:timerActions.ticketNotFound');
+    if (TICKET_GONE.has(code)) return t('tickets:timerActions.ticketNotFound');
     const key = EDIT_FRIENDLY[code];
     return key ? t(/* i18n-dynamic */ `longTail.time.TimesheetPage.${key}`) : undefined;
   }, [t]);
@@ -545,8 +547,9 @@ function WeekTimesheet({ active }: { active: boolean }) {
   const editSession = useRef(0);
   // As the form was opened: only what differs from it is somebody's work.
   const openedForm = useRef(editForm);
+  const ticketChosen = () => editForm.ticket !== null && editForm.ticket.id !== openedForm.current.ticket?.id;
   /** Another ticket brings its own billing, unless somebody set the entry's by hand. */
-  const ticketRecalculates = (entry: TsEntry) => !entry.billingOverridden && editForm.ticket !== null && editForm.ticket.id !== entry.ticketId;
+  const ticketRecalculates = (entry: TsEntry) => !entry.billingOverridden && ticketChosen();
   const editDirty = editingId !== null && (JSON.stringify(editForm) !== JSON.stringify(openedForm.current)
     || (timesEdit?.entryId === editingId && timesTyped(timesEdit)));
   editDirtyRef.current = editDirty;
@@ -637,6 +640,13 @@ function WeekTimesheet({ active }: { active: boolean }) {
       setTimesEdit((cur) => cur && { ...cur, refusal });
       return;
     }
+    // Chosen here, not merely other than the entry's now: somebody may have moved it meanwhile.
+    const movedTo = editForm.ticket && editForm.ticket.id !== openedForm.current.ticket?.id ? editForm.ticket : null;
+    if (movedTo && (entry.isApproved || entry.billingStatus === 'billed')) {
+      // Approved or invoiced since the form was opened: the choice is not dropped in silence.
+      showToast({ type: 'error', message: t(entry.isApproved ? 'longTail.time.TimesheetPage.friendly.approvedImmutable' : 'longTail.time.TimesheetPage.friendly.entryBilledEdit') });
+      return;
+    }
     const newDay = newTimes.startedAt ? timesheetDayOf(newTimes.startedAt) : null;
     const newWeek = newDay ? timesheetWeekOf(newDay) : week;
     // The person may have gone to the entry's new week meanwhile.
@@ -646,7 +656,6 @@ function WeekTimesheet({ active }: { active: boolean }) {
     let isSaved = false;
     setSaving(true);
     const outcome = watchOutcome();
-    const movedTo = editForm.ticket && editForm.ticket.id !== entry.ticketId ? editForm.ticket : null;
     // Billed rows (#3776 review #5): the API rejects the PATCH when a locked
     // field is present at all, not just when it changed — send only the
     // description. The locked inputs are disabled in the form for the same reason.
@@ -655,7 +664,8 @@ function WeekTimesheet({ active }: { active: boolean }) {
       : {
           description: editForm.description || null,
           ...(movedTo ? { ticketId: movedTo.id } : {}),
-          ...(editForm.workTypeId !== (entry.workTypeId ?? null) ? { workTypeId: editForm.workTypeId } : {}),
+          // Without it the new ticket would bring its own in place of the one shown.
+          ...(editForm.workTypeId !== (entry.workTypeId ?? null) || (movedTo && editForm.workTypeId) ? { workTypeId: editForm.workTypeId } : {}),
           ...(canManageBilling && editForm.isBillable !== entry.isBillable ? { isBillable: editForm.isBillable } : {}),
           ...(canManageBilling && editForm.hourlyRate !== (entry.hourlyRate ?? '') ? { hourlyRate: editForm.hourlyRate === '' ? null : Number(editForm.hourlyRate) } : {}),
           ...newTimes,
@@ -702,6 +712,11 @@ function WeekTimesheet({ active }: { active: boolean }) {
       // The header names the ticket of a running timer.
       if (movedTo && !entry.endedAt) refreshRunningTimer();
       setEditingId((cur) => (cur === entry.id ? null : cur));
+      if (movedTo) {
+        // As below: Edit must open with the ticket that was saved.
+        const now = { ticketId: movedTo.id, ticketNumber: movedTo.internalNumber, ticketSubject: movedTo.subject, orgName: movedTo.orgName ?? null };
+        setSheet((cur) => cur && { ...cur, days: cur.days.map((d) => ({ ...d, entries: d.entries.map((e) => (e.id === entry.id ? { ...e, ...now } : e)) })) });
+      }
       if (timesSent) {
         // Until the sheet is read again, Edit must open with what was saved.
         const now = { startedAt: saved.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt, endedAt: saved.data?.endedAt ?? newTimes.endedAt ?? entry.endedAt };
@@ -729,7 +744,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
       // BQ-6: a 404 means the entry was deleted out from under the edit (e.g.
       // by another session) — leaving the form open just edits a ghost row.
       // Exit edit mode and refetch so it disappears from the list.
-      if (err instanceof ActionError && err.status === 404) {
+      if (err instanceof ActionError && err.status === 404 && !TICKET_GONE.has(err.code ?? '')) {
         setEditingId((cur) => (cur === entry.id ? null : cur));
         void loadSheet(week, tech, true);
       }
@@ -1013,7 +1028,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                           <p className="mt-1 w-full text-xs text-muted-foreground" data-testid="time-entry-note-invoice-cue">
                             {t('longTail.time.TimesheetPage.noteInvoiceCue')}
                           </p>
-                          {canEditTicket(entry) && (
+                          {(canEditTicket(entry) || ticketChosen()) && (
                             <div className="w-full max-w-xl space-y-1">
                               <span id={`timesheet-edit-ticket-label-${entry.id}`} className="block text-xs text-muted-foreground">{t('tickets:ticketTimeBilling.chooseTicket')}</span>
                               <TicketChoice
