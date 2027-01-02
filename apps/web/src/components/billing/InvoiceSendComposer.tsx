@@ -401,7 +401,7 @@ export default function InvoiceSendComposer({
           <p className="text-xs font-medium text-muted-foreground">
             {t('invoiceActions.composer.signaturePreviewLabel')}
           </p>
-          <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{signature}</p>
+          <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground">{signature}</p>
         </div>
       )}
 
