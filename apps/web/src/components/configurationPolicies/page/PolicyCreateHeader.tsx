@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Info, Lock, Play } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
@@ -16,6 +17,63 @@ type PolicyCreateHeaderProps = {
 
 const MSP_VALUE = '__msp__';
 
+const LOCKED_ID = 'config-policy-draft-locked';
+
+/**
+ * Why the fields are locked, with a Retry while no save looks for the policy;
+ * then, once, that there is none. The region stays, so that its text is announced.
+ */
+function DraftLockedLine({ draft, focusFields }: { draft: PolicyDraftApi; focusFields: () => void }) {
+  const { unsure, check, checkResult } = draft;
+  const checking = check?.state === 'checking';
+  const [failed, setFailed] = useState(false);
+  const pressed = useRef(false);
+  useEffect(() => {
+    // Retry goes with the lock: the keyboard goes on at the fields.
+    if (!unsure && pressed.current && (document.activeElement === document.body || !document.activeElement)) focusFields();
+    if (!unsure) {
+      pressed.current = false;
+      setFailed(false);
+    }
+  }, [unsure, focusFields]);
+  const text = !unsure
+    ? checkResult
+    : [
+        i18n.t('policies:configurationPolicies.lostAnswer.draftLocked'),
+        checking
+          ? i18n.t('policies:configurationPolicies.lostAnswer.policyChecking')
+          : failed && i18n.t('policies:configurationPolicies.lostAnswer.policyCheckFailed'),
+      ]
+        .filter(Boolean)
+        .join(' ');
+  return (
+    <div className={text ? 'flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2' : 'sr-only'}>
+      <p id={LOCKED_ID} role="status" data-testid="config-policy-draft-locked" className="min-w-0 flex-1 text-sm text-muted-foreground">
+        {text}
+      </p>
+      {check && (
+        <button
+          type="button"
+          onClick={
+            checking
+              ? undefined
+              : () => {
+                  pressed.current = true;
+                  setFailed(true);
+                  check.retry();
+                }
+          }
+          aria-disabled={checking || undefined}
+          data-testid="config-policy-draft-locked-retry"
+          className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        >
+          {i18n.t('common:actions.retry')}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * The header of `/configuration-policies/new` (plan W03d C1/C2). Name and
  * description, Start from, and the Managed-by line with its default. Nothing
@@ -30,6 +88,7 @@ export default function PolicyCreateHeader({ draft, organizations, onActivate }:
   const orgChoice = offersOrgChoice(kind);
   const ownerOrgId = d.owner.kind === 'org' ? d.owner.orgId : null;
   const ownerOrgName = ownerOrgId ? (organizations.find((o) => o.id === ownerOrgId)?.name ?? null) : null;
+  const nameRef = useRef<HTMLInputElement>(null);
   const ownerValue = d.owner.kind === 'msp' ? MSP_VALUE : (ownerOrgId ?? '');
 
   return (
@@ -55,17 +114,14 @@ export default function PolicyCreateHeader({ draft, organizations, onActivate }:
         </button>}
       />
 
-      <fieldset disabled={draft.unsure} aria-describedby={draft.unsure ? 'config-policy-draft-locked' : undefined} className="grid min-w-0 max-w-2xl gap-4">
-        {draft.unsure && (
-          <p id="config-policy-draft-locked" role="status" data-testid="config-policy-draft-locked" className="text-sm text-muted-foreground">
-            {i18n.t('policies:configurationPolicies.lostAnswer.draftLocked')}
-          </p>
-        )}
+      <DraftLockedLine draft={draft} focusFields={() => nameRef.current?.focus()} />
+      <fieldset disabled={draft.unsure} aria-describedby={draft.unsure ? LOCKED_ID : undefined} className="grid min-w-0 max-w-2xl gap-4">
         <div>
           <label htmlFor="config-policy-create-name" className="text-sm font-medium">
             {i18n.t('common:labels.name')}
           </label>
           <input
+            ref={nameRef}
             id="config-policy-create-name"
             data-testid="config-policy-create-name"
             value={d.name}

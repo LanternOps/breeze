@@ -140,6 +140,96 @@ describe('creating a policy without an answer', () => {
   });
 });
 
+describe('it is still not known whether the policy exists', () => {
+  const locked = () => screen.getByTestId('config-policy-draft-locked');
+  const retry = () => screen.findByTestId('config-policy-draft-locked-retry');
+  const name = () => screen.getByTestId('config-policy-create-name');
+  const creates = () => posts(/^\/configuration-policies$/);
+
+  it('the check is refused: no second policy is made, however often Save is pressed', async () => {
+    server.writeFaults = ['lostAfter'];
+    await openNew();
+    server.readsRefused = 429;
+    fireEvent.click(saveButton());
+    expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('it is not known whether the policy was created');
+    for (const _ of [1, 2]) {
+      const looked = server.calls.length;
+      fireEvent.click(saveButton());
+      await waitFor(() => expect(server.calls.length).toBeGreaterThan(looked));
+      expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('it is not known whether the policy was created');
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+    }
+    expect(creates()).toHaveLength(1);
+    expect(name()).toBeDisabled();
+    server.readsRefused = 0;
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
+    expect(server.policies).toHaveLength(1);
+    expect(creates()).toHaveLength(1);
+  });
+
+  /** The answer was lost, the check failed, and the person went to another feature. */
+  async function leftTheFeature(fault: 'lostBefore' | 'lostAfter') {
+    server.writeFaults = [fault];
+    await openNew();
+    server.readsDown = true;
+    fireEvent.click(saveButton());
+    await screen.findByTestId('config-policy-not-known-retry');
+    // One Retry at a time: while the feature checks, the header only says why.
+    expect(screen.queryByTestId('config-policy-draft-locked-retry')).toBeNull();
+    act(() => {
+      window.location.hash = '#helper';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    const leave = screen.queryByTestId('config-policy-discard-confirm');
+    if (leave) fireEvent.click(leave);
+    await waitFor(() => expect(screen.queryByTestId('config-policy-not-known')).toBeNull());
+  }
+
+  it('Retry beside the locked fields: the page goes on with the policy it finds, and says so once', async () => {
+    await leftTheFeature('lostAfter');
+    const button = await retry();
+    expect(button).toBeEnabled();
+    expect(name()).toBeDisabled();
+    fireEvent.click(button);
+    await waitFor(() => expect(locked()).toHaveTextContent('The check did not succeed'));
+    expect(screen.getByTestId('config-policy-draft-locked-retry')).toBe(button);
+    server.readsDown = false;
+    fireEvent.click(button);
+    await waitFor(() => expect(window.location.pathname).toBe(`/configuration-policies/${server.policies[0].id}`));
+    expect(toasts('success')).toEqual(['Saved as Inactive. It applies to no device yet.']);
+    expect(creates()).toHaveLength(1);
+  });
+
+  it('the browser is back online: the check finds no policy, and the fields can be used again', async () => {
+    await leftTheFeature('lostBefore');
+    await retry();
+    server.readsDown = false;
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(name()).toBeEnabled());
+    expect(locked()).toHaveTextContent('the policy was not created');
+    expect(shown(/the policy was not created/)).toBe(1);
+    expect(screen.queryByTestId('config-policy-draft-locked-retry')).toBeNull();
+    expect(toasts('error')).toEqual([]);
+    expect(creates()).toHaveLength(1);
+  });
+
+  it('Retry keeps the focus while it checks, and the name gets it when the fields are free', async () => {
+    await leftTheFeature('lostBefore');
+    const button = await retry();
+    button.focus();
+    server.readsDown = false;
+    let release!: () => void;
+    server.readGate = new Promise<void>((resolve) => { release = resolve; });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    expect(button).toHaveFocus();
+    expect(locked()).toHaveTextContent('Looking for the policy');
+    await act(async () => release());
+    await waitFor(() => expect(name()).toHaveFocus());
+  });
+});
+
 const POLICY = '10000000-0000-4000-8000-0000000000aa';
 const policyRow = { id: POLICY, name: 'Workstations', description: 'All desks', status: 'inactive', orgId: null, partnerId: 'p-1', parentPolicyId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
 const eventLogLink = (settings: Record<string, unknown> = {}) => ({
@@ -457,6 +547,16 @@ describe('leaving, and the keyboard', () => {
     await act(async () => release());
     await waitFor(() => expect(toasts('success')).toEqual(['Saved']));
     await waitFor(() => expect(saveButton()).toHaveFocus());
+  });
+
+  it('the line over the locked fields stands there before its text', async () => {
+    server.writeFaults = ['lostAfter'];
+    await openNew();
+    const region = screen.getByTestId('config-policy-draft-locked');
+    expect(region).toBeEmptyDOMElement();
+    server.readsDown = true;
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(region).toHaveTextContent('locked until it is known'));
   });
 
   it('what a policy was created with is locked while that is not known', async () => {

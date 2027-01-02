@@ -19,6 +19,8 @@ export type EnsurePolicyResult =
        * it; rejects while that read gets no answer either.
        */
       settle?: () => Promise<EnsurePolicyResult>;
+      /** With `settle`: the caller looks no longer. The create page then offers the check itself. */
+      release?: () => void;
     };
 
 export type PolicyCreateApi = {

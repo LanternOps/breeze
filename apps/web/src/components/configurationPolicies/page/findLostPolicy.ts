@@ -11,7 +11,7 @@ export type LostPolicy = {
   userId: string | null;
 };
 
-/** `refused`: the server answered, and this person may not read it. */
+/** `refused`: the server answered, but not with what is stored. */
 export type LostPolicySearch = { kind: 'found'; row: Record<string, unknown> } | { kind: 'absent' } | { kind: 'refused' };
 
 /** The `Date` header counts in whole seconds. */
@@ -50,9 +50,14 @@ export async function findLostPolicy(lost: LostPolicy): Promise<LostPolicySearch
       (!lost.userId || !row.createdBy || row.createdBy === lost.userId) &&
       Date.parse(String(row.createdAt)) >= since,
   );
+  let refused = false;
   for (const row of candidates) {
-    const features = await readJson(await fetchWithAuth(`/configuration-policies/${String(row.id)}/features`));
-    if (features && Array.isArray(features.data) && features.data.length === 0) return { kind: 'found', row };
+    const read = await fetchWithAuth(`/configuration-policies/${String(row.id)}/features`);
+    // Deleted since the list was read.
+    if (read.status === 404) continue;
+    const features = await readJson(read);
+    if (!features) refused = true;
+    else if (Array.isArray(features.data) && features.data.length === 0) return { kind: 'found', row };
   }
-  return { kind: 'absent' };
+  return { kind: refused ? 'refused' : 'absent' };
 }

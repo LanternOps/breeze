@@ -121,6 +121,7 @@ export function useFeatureLink(policyId: string) {
         let ensured = create ? await create.ensurePolicy() : null;
         if (ensured && !ensured.ok && ensured.settle) {
           const known = page ? await page.readUntilKnown(ensured.settle) : null;
+          ensured.release?.();
           ensured = known ?? { ok: false, message: ensured.message };
         }
         if (!ensured || !ensured.ok) {
