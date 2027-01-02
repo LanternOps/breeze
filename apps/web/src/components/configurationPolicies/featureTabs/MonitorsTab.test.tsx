@@ -4,6 +4,8 @@ import MonitorsTab from './MonitorsTab';
 import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEditing';
 
 // Ledger requests and lifecycle behavior are covered by ConversionLedger.test.tsx.
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../monitoring/conversion/ConversionLedger', () => ({ default: () => null }));
 
 // useFeatureLink wraps the save/remove API calls; stub it so we can assert the

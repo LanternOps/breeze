@@ -6,6 +6,8 @@ import MonitorsTab from './MonitorsTab';
 import type { FeatureLink, FeatureTabProps } from './types';
 
 const { fetchMock, saveMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), saveMock: vi.fn() }));
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: fetchMock }));
 vi.mock('./useFeatureLink', () => ({ useFeatureLink: () => ({
   save: saveMock, remove: vi.fn(), saving: false, error: undefined, clearError: vi.fn(),

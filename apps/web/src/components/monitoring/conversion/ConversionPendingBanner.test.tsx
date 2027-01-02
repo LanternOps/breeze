@@ -12,6 +12,8 @@ const { fetchWithAuth, showToast, fetchPendingCounts, claims, canManagePartnerWi
   canManagePartnerWide: { value: true },
   viewer: { id: 'viewer-1' },
 }));
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth, registerOrgIdProvider: vi.fn(),
   useAuthStore: (sel: (s: { user: { id: string; canManagePartnerWide: boolean } }) => unknown) => sel({ user: { id: viewer.id, canManagePartnerWide: canManagePartnerWide.value } }),

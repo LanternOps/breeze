@@ -9,6 +9,8 @@ const { fetchWithAuth, showToast, fetchPolicyPreview } = vi.hoisted(() => ({
   showToast: vi.fn(),
   fetchPolicyPreview: vi.fn(),
 }));
+// Somebody with every permission; what the others see is in the permission tests.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
 vi.mock('../../shared/Toast', () => ({ showToast }));
 vi.mock('./conversionApi', async (importOriginal) => {
