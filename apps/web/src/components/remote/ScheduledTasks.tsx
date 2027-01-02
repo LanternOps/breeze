@@ -583,7 +583,6 @@ function TaskDetailPanel({
 
 // Main Component
 export default function ScheduledTasks({
-  deviceId,
   deviceName,
   tasks: propTasks,
   loading: propLoading,
@@ -1061,9 +1060,6 @@ export default function ScheduledTasks({
           {cut && !loadError && (
             <span className="ml-2" data-testid="tasks-coverage">{t('scheduledTasks.listCut', { count: tasks.length, limit: 500 })}</span>
           )}
-        </span>
-        <span className="text-xs">
-          {t('scheduledTasks.deviceId', { id: deviceId })}
         </span>
       </div>
     </div>
