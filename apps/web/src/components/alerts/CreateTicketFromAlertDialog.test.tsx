@@ -7,6 +7,8 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
 }));
+let mayReadTickets = true;
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => mayReadTickets }) }));
 
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -231,5 +233,64 @@ describe('CreateTicketFromAlertDialog', () => {
     render(<CreateTicketFromAlertDialog {...baseProps} />);
     const failed = await screen.findByTestId('alert-ticket-categories-failed');
     expect(within(failed).queryByRole('button')).toBeNull();
+  });
+});
+
+describe('the way to the ticket', () => {
+  beforeEach(() => { vi.clearAllMocks(); mayReadTickets = true; });
+  const create = async (answer: unknown) => {
+    fetchMock.mockImplementation(async (_url, init) => (init?.method === 'POST' ? makeJsonResponse(answer, true, 201) : makeJsonResponse({ data: [] })));
+    render(<CreateTicketFromAlertDialog {...baseProps} />);
+    fireEvent.click(screen.getByTestId('alert-ticket-submit'));
+    await waitFor(() => expect(baseProps.onCreated).toHaveBeenCalled());
+    expect(showToast).toHaveBeenCalledTimes(1);
+    return showToast.mock.calls[0]![0] as { type: string; message: string; action?: { label: string; onClick: () => void } };
+  };
+
+  it('the message after Create ticket opens it', async () => {
+    const toast = await create({ data: { id: 't-1', internalNumber: 'T-2026-0099' } });
+    expect(toast).toMatchObject({ type: 'success', message: 'Ticket T-2026-0099 created', action: { label: 'Open ticket' } });
+    toast.action!.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/tickets/t-1');
+  });
+
+  it.each([
+    ['the answer names no ticket', { data: { internalNumber: 'T-2026-0099' } }, true],
+    ['the person may not read tickets', { data: { id: 't-1', internalNumber: 'T-2026-0099' } }, false],
+  ])('without a link when %s', async (_name, answer, may) => {
+    mayReadTickets = may;
+    expect(await create(answer)).toEqual({ type: 'success', message: 'Ticket T-2026-0099 created' });
+  });
+
+  const linked = [
+    { id: 't-old', internalNumber: 'T-2026-0001', status: 'closed' },
+    { id: 't-42', internalNumber: 'T-2026-0042', status: 'open' },
+  ];
+  const open = (answer: () => Promise<Response>, props: object) => {
+    fetchMock.mockImplementation(async (url) => (String(url) === `/alerts/${ALERT_ID}/tickets` ? answer() : makeJsonResponse({ data: [] })));
+    return render(<CreateTicketFromAlertDialog {...baseProps} {...props} />);
+  };
+  const reads = () => fetchMock.mock.calls.filter(([url]) => String(url) === `/alerts/${ALERT_ID}/tickets`);
+
+  it.each([
+    ['by its number', { openTicketNumber: 'T-2026-0042' }],
+    ['as the open one when it has no number yet', { openTicketNumber: null, hasOpenTicket: true }],
+  ])('an alert that has a ticket links to it, %s', async (_name, props) => {
+    open(async () => makeJsonResponse({ data: linked }), props);
+    const link = await within(screen.getByTestId('alert-ticket-duplicate-warning')).findByRole('link', { name: 'Open ticket' });
+    expect(link).toHaveAttribute('href', '/tickets/t-42');
+  });
+
+  it('shows the warning alone when the ticket could not be read, and asks nobody when there is none', async () => {
+    const { unmount } = open(async () => makeJsonResponse({ error: 'x' }, false, 500), { openTicketNumber: 'T-2026-0042' });
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByTestId('alert-ticket-duplicate-warning')).toHaveTextContent('T-2026-0042');
+    expect(screen.queryByRole('link')).toBeNull();
+    unmount();
+    fetchMock.mockClear();
+    open(async () => makeJsonResponse({ data: [] }), {});
+    await act(async () => { await Promise.resolve(); });
+    expect(reads()).toHaveLength(0);
   });
 });
