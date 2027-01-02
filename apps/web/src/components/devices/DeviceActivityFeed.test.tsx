@@ -283,7 +283,7 @@ describe('DeviceActivityFeed', () => {
       },
     ]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
-    await waitFor(() => expect(screen.getByText('AI requested a script run')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Requested an AI-assisted script run')).toBeTruthy());
 
     expect(screen.getByText('AI')).toBeTruthy();
     const link = screen.getByRole('link', { name: /view proposal/i });
@@ -328,7 +328,7 @@ describe('DeviceActivityFeed', () => {
       },
     ]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
-    await waitFor(() => expect(screen.getByText('AI requested a script run')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Requested an AI-assisted script run')).toBeTruthy());
 
     expect(screen.queryByRole('link', { name: /view proposal/i })).toBeNull();
   });
