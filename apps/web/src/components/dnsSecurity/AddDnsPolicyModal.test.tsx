@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AddDnsPolicyModal from './AddDnsPolicyModal';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -90,5 +91,56 @@ describe('AddDnsPolicyModal', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Failed to create policy');
+  });
+});
+
+describe('where a new policy starts', () => {
+  const organizations = useOrgStore.getState();
+  const rows = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `int-${i}`, orgId: `org-${i}`, name: `Resolver ${i}`, provider: 'cloudflare' }));
+  /** The integrations come when they are let go. */
+  const open = async (count: number) => {
+    const arrives = Promise.withResolvers<void>();
+    fetchWithAuthMock.mockImplementation(async () => { await arrives.promise; return makeJsonResponse({ data: rows(count) }); });
+    render(<AddDnsPolicyModal onClose={() => {}} onCreated={() => {}} />);
+    await waitFor(() => expect(screen.getByLabelText('Policy name')).toHaveFocus());
+    return async () => { arrives.resolve(); return screen.findByRole('combobox', { name: 'Integration' }); };
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizations: [] });
+  });
+  afterEach(() => useOrgStore.setState(organizations, true));
+
+  it('on Integration while none is chosen there', async () => {
+    const field = await (await open(2))();
+    expect(field).toHaveValue('');
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it('on the name when the only integration is chosen already', async () => {
+    const field = await (await open(1))();
+    expect(field).toHaveValue('int-0');
+    expect(screen.getByLabelText('Policy name')).toHaveFocus();
+  });
+
+  it('takes nobody out of the name who types there when the integrations arrive', async () => {
+    const arrive = await open(2);
+    fireEvent.change(screen.getByLabelText('Policy name'), { target: { value: 'B' } });
+    await arrive();
+    expect(screen.getByLabelText('Policy name')).toHaveFocus();
+  });
+
+  it('takes nobody out of the name who pressed it to type there', async () => {
+    const arrive = await open(2);
+    fireEvent.pointerDown(screen.getByLabelText('Policy name'));
+    await arrive();
+    expect(screen.getByLabelText('Policy name')).toHaveFocus();
+  });
+
+  it('takes nobody out of another field', async () => {
+    const arrive = await open(2);
+    act(() => screen.getByLabelText('Type').focus());
+    await arrive();
+    expect(screen.getByLabelText('Type')).toHaveFocus();
   });
 });

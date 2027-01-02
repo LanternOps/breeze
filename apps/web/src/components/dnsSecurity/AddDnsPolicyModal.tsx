@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Dialog } from '../shared/Dialog';
@@ -75,6 +75,16 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   const descFieldId = useId();
   const domainsFieldId = useId();
 
+  // The integrations come after the window has opened on the name, the first field there was.
+  // Nobody who pressed a key or a field since is moved: letters typed in the list choose in it.
+  const integrationField = useRef<HTMLSelectElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const touched = useRef(false);
+  const toChoose = integrations !== null && integrations.length > 0 && !namesPending && integrationId === '';
+  useEffect(() => {
+    if (toChoose && !touched.current && nameField.current?.value === '' && document.activeElement === nameField.current) integrationField.current?.focus();
+  }, [toChoose]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
@@ -135,7 +145,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
           {t('dnsSecurityAddDnsPolicyModal.description')}
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} onKeyDownCapture={() => { touched.current = true; }} onPointerDownCapture={() => { touched.current = true; }} className="mt-4 space-y-4">
           <div>
             <label htmlFor={integrationFieldId} className="mb-1 block text-sm font-medium">
               {t('dnsSecurityAddDnsPolicyModal.fields.integration')}
@@ -160,6 +170,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
               </p>
             ) : (
               <select
+                ref={integrationField}
                 id={integrationFieldId}
                 value={integrationId}
                 onChange={(e) => setIntegrationId(e.target.value)}
@@ -181,6 +192,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
               {t('dnsSecurityAddDnsPolicyModal.fields.policyName')}
             </label>
             <input
+              ref={nameField}
               id={nameFieldId}
               type="text"
               value={name}
