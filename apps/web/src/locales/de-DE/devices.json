@@ -2387,7 +2387,7 @@
       "lastChecked": "Zuletzt überprüft",
       "memory": "Arbeitsspeicher",
       "name": "Name",
-      "pid": "Pid",
+      "pid": "PID",
       "status": "Status",
       "type": "Typ"
     },
@@ -2402,7 +2402,7 @@
     "searchPlaceholder": "Nach Prozess, Adresse oder Port suchen...",
     "table": {
       "local": "Lokal",
-      "pid": "Pid",
+      "pid": "PID",
       "process": "Prozess",
       "protocol": "Protokoll",
       "remote": "Gegenstelle",
@@ -3681,8 +3681,8 @@
     },
     "fields": {
       "assetType": "Typ",
-      "discoveryMethods": "Entdeckungsmethoden",
-      "discoveryProfile": "Entdeckungsprofil",
+      "discoveryMethods": "Erkennungsmethoden",
+      "discoveryProfile": "Erkennungsprofil",
       "displayName": "Anzeigename",
       "firstSeen": "Zum ersten Mal gesehen",
       "hostname": "Hostname",
@@ -3757,7 +3757,7 @@
     },
     "resetToAutoDetected": "Auf „Automatisch erkannt“ zurücksetzen",
     "sections": {
-      "discovery": "Entdeckung",
+      "discovery": "Erkennung",
       "identity": "Identität",
       "monitoringStatus": "Überwachungsstatus",
       "openPorts": "Offene Ports",
@@ -4185,7 +4185,7 @@
     },
     "table": {
       "cpu": "CPU",
-      "pid": "Pid",
+      "pid": "PID",
       "process": "Prozess",
       "ram": "RAM"
     },
@@ -6551,7 +6551,9 @@
       "folder": "Autostart-Ordner",
       "service": "Dienst",
       "scheduled_task": "Geplante Aufgabe",
-      "login_item": "Anmeldeobjekt"
+      "login_item": "Anmeldeobjekt",
+      "run_key": "Registrierung (Run-Schlüssel)",
+      "startup_folder": "Autostart-Ordner"
     },
     "totalBootTime": "Gesamte Startzeit",
     "join": {

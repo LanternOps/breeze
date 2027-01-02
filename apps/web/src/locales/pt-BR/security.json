@@ -2423,9 +2423,9 @@
     },
     "actions": {
       "refresh": "Atualizar",
-      "allowed": "permitido",
-      "blocked": "bloqueado",
-      "redirected": "redirecionado"
+      "allowed": "Permitido",
+      "blocked": "Bloqueado",
+      "redirected": "Redirecionado"
     },
     "empty": {
       "allTitle": "Nenhum evento DNS registrado",

@@ -6551,7 +6551,9 @@
       "folder": "Cartella di avvio",
       "service": "Servizio",
       "scheduled_task": "Attività pianificata",
-      "login_item": "Elemento login"
+      "login_item": "Elemento login",
+      "run_key": "Registro di sistema (chiave Run)",
+      "startup_folder": "Cartella di avvio"
     },
     "totalBootTime": "Tempo totale di avvio",
     "join": {

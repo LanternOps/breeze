@@ -181,7 +181,7 @@
       "warning": "Warnung"
     },
     "logTitle": "{{name}} Protokoll",
-    "lookupEventId": "Suchereignis-ID",
+    "lookupEventId": "Ereignis-ID nachschlagen",
     "noEvents": "Keine Ereignisprotokolle verfügbar.",
     "noHandler": "Keine Ereignisprotokolle verfügbar. Verbinden Sie einen Abfrage-Handler, um Ereignisse von diesem Gerät abzurufen.",
     "noMatches": "Keine Ereignisse gefunden. Passen Sie Ihre Filter an.",
@@ -340,7 +340,7 @@
     },
     "details": {
       "commandLine": "Befehlszeile",
-      "parentPid": "Übergeordnete Pid",
+      "parentPid": "Übergeordnete PID",
       "priority": "Priorität",
       "startTime": "Startzeit",
       "threads": "Threads"

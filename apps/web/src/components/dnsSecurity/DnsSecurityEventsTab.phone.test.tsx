@@ -69,7 +69,7 @@ describe('DNS events as cards on a phone', () => {
     await open();
     const first = card('a');
     expect(first.textContent!.indexOf(DOMAIN)).toBe(0);
-    for (const text of ['Front desk', 'host-a', 'organization org-1', 'trojan', 'blocked']) expect(first).toHaveTextContent(text);
+    for (const text of ['Front desk', 'host-a', 'organization org-1', 'trojan', 'Blocked']) expect(first).toHaveTextContent(text);
     expect(within(first).getByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
     expect(within(first).queryByText('Domain')).toBeNull();
   });

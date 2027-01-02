@@ -160,16 +160,16 @@
       "computer": "Computer",
       "dateTime": "Date Time",
       "details": "Details",
-      "eventId": "Event Id",
+      "eventId": "Event ID",
       "keywords": "Keywords",
       "level": "Level",
       "logName": "Log Name",
       "message": "Message",
-      "processId": "Process Id",
-      "rawXml": "Raw Xml",
+      "processId": "Process ID",
+      "rawXml": "Raw XML",
       "source": "Source",
       "taskCategory": "Task Category",
-      "threadId": "Thread Id"
+      "threadId": "Thread ID"
     },
     "filters": "Filters",
     "levels": {
@@ -181,16 +181,16 @@
       "warning": "Warning"
     },
     "logTitle": "{{name}} Log",
-    "lookupEventId": "Lookup Event Id",
+    "lookupEventId": "Look up event ID",
     "noEvents": "No event logs available.",
     "noHandler": "No event logs available. Connect a query handler to fetch events from this device.",
     "noMatches": "No events found. Try adjusting your filters.",
     "page": "Page {{current}} of {{total}}",
     "ranges": {
       "allTime": "All Time",
-      "last24Hours": "Last24 Hours",
-      "last30Days": "Last30 Days",
-      "last7Days": "Last7 Days",
+      "last24Hours": "Last 24 hours",
+      "last30Days": "Last 30 days",
+      "last7Days": "Last 7 days",
       "lastHour": "Last Hour"
     },
     "recordId": "Record ID: {{id}}",
@@ -340,7 +340,7 @@
     },
     "details": {
       "commandLine": "Command Line",
-      "parentPid": "Parent Pid",
+      "parentPid": "Parent PID",
       "priority": "Priority",
       "startTime": "Start Time",
       "threads": "Threads"
@@ -407,7 +407,7 @@
     "target": "Target",
     "title": "Network Proxy",
     "tunnelDetails": "Tunnel Details",
-    "tunnelId": "Tunnel Id",
+    "tunnelId": "Tunnel ID",
     "agentMoved": {
       "title": "Connection interrupted",
       "body": "Opening the page again..."
@@ -902,11 +902,11 @@
     },
     "fields": {
       "dataTransferred": "Data Transferred",
-      "deviceId": "Device Id",
+      "deviceId": "Device ID",
       "duration": "Duration",
       "ended": "Ended",
       "hostname": "Hostname",
-      "sessionId": "Session Id",
+      "sessionId": "Session ID",
       "started": "Started",
       "userId": "User ID",
       "os": "OS",

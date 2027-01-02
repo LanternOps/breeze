@@ -166,7 +166,7 @@
       "logName": "Günlük Adı",
       "message": "Mesaj",
       "processId": "İşlem Kimliği",
-      "rawXml": "Ham Xml",
+      "rawXml": "Ham XML",
       "source": "Kaynak",
       "taskCategory": "Görev Kategorisi",
       "threadId": "Konu Kimliği"
@@ -181,16 +181,16 @@
       "warning": "Uyarı"
     },
     "logTitle": "{{name}} Günlük",
-    "lookupEventId": "Arama Etkinliği Kimliği",
+    "lookupEventId": "Etkinlik Kimliğini Ara",
     "noEvents": "Kullanılabilir olay günlüğü yok.",
     "noHandler": "Kullanılabilir olay günlüğü yok. Bu cihazdan olayları almak için bir sorgu işleyicisi bağlayın.",
     "noMatches": "Olay bulunamadı. Filtrelerinizi değiştirmeyi deneyin.",
     "page": "Sayfa {{current}} / {{total}}",
     "ranges": {
       "allTime": "Tüm Zamanlar",
-      "last24Hours": "Son24 Saat",
-      "last30Days": "Son30 Gün",
-      "last7Days": "Son7 Gün",
+      "last24Hours": "Son 24 Saat",
+      "last30Days": "Son 30 Gün",
+      "last7Days": "Son 7 Gün",
       "lastHour": "Son Saat"
     },
     "recordId": "Kayıt Kimliği: {{id}}",
@@ -340,7 +340,7 @@
     },
     "details": {
       "commandLine": "Komut Satırı",
-      "parentPid": "Ebeveyn Kimliği",
+      "parentPid": "Üst Süreç PID",
       "priority": "Öncelik",
       "startTime": "Başlangıç Zamanı",
       "threads": "Konular"

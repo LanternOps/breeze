@@ -181,7 +181,7 @@
       "warning": "Avertissement"
     },
     "logTitle": "{{name}} Journal",
-    "lookupEventId": "Identifiant d’événement de recherche",
+    "lookupEventId": "Rechercher un identifiant d’événement",
     "noEvents": "Aucun journal d'événements disponible.",
     "noHandler": "Aucun journal d'événements disponible. Connectez un gestionnaire de requêtes pour récupérer les événements de cet appareil.",
     "noMatches": "Aucun événement trouvé. Essayez de modifier vos filtres.",

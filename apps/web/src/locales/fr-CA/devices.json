@@ -2387,7 +2387,7 @@
       "lastChecked": "Dernière vérification",
       "memory": "Mémoire",
       "name": "Nom",
-      "pid": "Pid",
+      "pid": "PID",
       "status": "Statut",
       "type": "Type"
     },
@@ -2402,7 +2402,7 @@
     "searchPlaceholder": "Rechercher par processus, adresse ou port...",
     "table": {
       "local": "Local",
-      "pid": "Pid",
+      "pid": "PID",
       "process": "Processus",
       "protocol": "Protocole",
       "remote": "Distant",
@@ -4185,7 +4185,7 @@
     },
     "table": {
       "cpu": "CPU",
-      "pid": "Pid",
+      "pid": "PID",
       "process": "Processus",
       "ram": "RAM"
     },
@@ -6551,7 +6551,9 @@
       "folder": "Dossier de démarrage",
       "service": "Service",
       "scheduled_task": "Tâche planifiée",
-      "login_item": "Élément d’ouverture"
+      "login_item": "Élément d’ouverture",
+      "run_key": "Registre (clé Run)",
+      "startup_folder": "Dossier de démarrage"
     },
     "totalBootTime": "Durée totale du démarrage",
     "join": {

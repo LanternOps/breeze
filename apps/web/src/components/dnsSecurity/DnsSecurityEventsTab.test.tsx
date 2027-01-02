@@ -94,7 +94,7 @@ describe('DnsSecurityEventsTab', () => {
     await waitFor(() => expect(tableScreen.getByText('malware.example.com')).toBeInTheDocument());
     expect(tableScreen.getByText('TST-LAPTOP-01')).toBeInTheDocument();
     expect(tableScreen.getByText('10.0.0.99')).toBeInTheDocument(); // sourceIp fallback for the unknown row
-    expect(tableScreen.getAllByText('blocked').length).toBeGreaterThan(0);
+    expect(tableScreen.getAllByText('Blocked').length).toBeGreaterThan(0);
     expect(tableScreen.getByRole('columnheader', { name: 'When' })).toHaveAttribute('aria-sort', 'descending');
   });
 

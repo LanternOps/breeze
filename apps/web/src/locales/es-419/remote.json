@@ -181,7 +181,7 @@
       "warning": "Advertencia"
     },
     "logTitle": "registro {{name}}",
-    "lookupEventId": "ID de evento de búsqueda",
+    "lookupEventId": "Buscar ID de evento",
     "noEvents": "No hay registros de eventos disponibles.",
     "noHandler": "No hay registros de eventos disponibles. Conecte un controlador de consultas para obtener eventos de este dispositivo.",
     "noMatches": "No se encontraron eventos. Intente ajustar los filtros.",
@@ -340,7 +340,7 @@
     },
     "details": {
       "commandLine": "Línea de comando",
-      "parentPid": "PID de los padres",
+      "parentPid": "PID del proceso principal",
       "priority": "Prioridad",
       "startTime": "Hora de inicio",
       "threads": "Hilos"

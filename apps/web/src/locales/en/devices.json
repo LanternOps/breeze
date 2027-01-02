@@ -2387,7 +2387,7 @@
       "lastChecked": "Last Checked",
       "memory": "Memory",
       "name": "Name",
-      "pid": "Pid",
+      "pid": "PID",
       "status": "Status",
       "type": "Type"
     },
@@ -2402,7 +2402,7 @@
     "searchPlaceholder": "Search by process, address, port...",
     "table": {
       "local": "Local",
-      "pid": "Pid",
+      "pid": "PID",
       "process": "Process",
       "protocol": "Protocol",
       "remote": "Remote",
@@ -4185,7 +4185,7 @@
     },
     "table": {
       "cpu": "CPU",
-      "pid": "Pid",
+      "pid": "PID",
       "process": "Process",
       "ram": "RAM"
     },
@@ -6551,7 +6551,9 @@
       "folder": "Startup Folder",
       "service": "Service",
       "scheduled_task": "Scheduled Task",
-      "login_item": "Login Item"
+      "login_item": "Login Item",
+      "run_key": "Registry Run key",
+      "startup_folder": "Startup Folder"
     },
     "totalBootTime": "Total Boot Time",
     "join": {

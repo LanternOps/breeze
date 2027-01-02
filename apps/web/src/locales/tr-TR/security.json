@@ -2423,9 +2423,9 @@
     },
     "actions": {
       "refresh": "Yenile",
-      "allowed": "izin verildi",
-      "blocked": "engellendi",
-      "redirected": "yönlendirildi"
+      "allowed": "İzin verildi",
+      "blocked": "Engellendi",
+      "redirected": "Yönlendirildi"
     },
     "empty": {
       "allTitle": "DNS olay kaydedilmedi",

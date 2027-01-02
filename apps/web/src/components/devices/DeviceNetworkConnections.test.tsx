@@ -41,7 +41,7 @@ describe('the network connections of a device', () => {
   it('reads them once, and shows the columns of before in their order', async () => {
     render(<DeviceNetworkConnections deviceId="d-1" />);
     const heads = within(await table()).getAllByRole('columnheader').map((th) => th.textContent?.trim());
-    expect(heads.slice(0, 6)).toEqual(['Protocol', 'Local', 'Remote', 'State', 'Process', 'Pid']);
+    expect(heads.slice(0, 6)).toEqual(['Protocol', 'Local', 'Remote', 'State', 'Process', 'PID']);
     expect(within(screen.getByTestId('device-connections-table')).getAllByRole('row')[2]).toHaveTextContent(
       /TCP.*10\.0\.0\.5:50123.*203\.0\.113\.9:8443.*ESTABLISHED.*chrome.*70/,
     );

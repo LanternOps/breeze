@@ -29,7 +29,7 @@ function texts(node: Messages, prefix = ''): Array<[string, string]> {
 }
 
 const WRONG: Record<string, RegExp> = {
-  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung|\(gefälscht\)|\(imitiert\)|^Passt$|\{\{status\}\} kostet|Nachbestellung|Unbekannte Standort|^Laden Sie PDF|^Bill zu$|^SLA Compliance$/,
+  'de-DE': /Berufsverlauf|Entschlossenheit|Hervorragend|Gleichgewicht|Schurke|[Ss]tiefel\b|^Umwelt$|Produktkopierstil|OID zählen|^Auf den Herausgeber|Kerndienstleistung|\(gefälscht\)|\(imitiert\)|^Passt$|\{\{status\}\} kostet|Nachbestellung|Unbekannte Standort|^Laden Sie PDF|^Bill zu$|^SLA Compliance$|^Anerkennung\.\.\.|Entdeckungs(?:profil|methode)|^Suchereignis-ID$/,
   'es-419': /Historial de Trabajo\b|estilo de copia|\(suplantado\)|el ticket es \{\{|\b[Bb]otas\b/,
   'fr-CA': /Historique professionnel|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b|\b[Bb]ottes?\b|[Ss]cénario|devoirs|^Puissance$|de puissance/,
   'fr-FR': /Historique professionnel|accouchement|\}\} exceptionnel|^Voleur$|Comptage des OID|usurp|réordonnance\b|\b[Bb]ottes?\b|[Ss]cénario|devoirs|^Puissance$|de puissance/,
@@ -72,6 +72,11 @@ describe('words taken in the wrong sense', () => {
     ['tr-TR', 'Metrik anomalisi', ['common:longTail.fleet.FindingsFeed.kinds.metricAnomalyPattern', 'common:longTail.fleet.FindingDrawer.sourceKinds.metric_anomaly_episode']],
     ['es-419', 'Todas las asignaciones', ['devices:deviceIpHistoryTab.allAssignments']],
     ['es-419', 'Historial de asignaciones de IP', ['devices:deviceIpHistoryTab.ipAssignmentHistory']],
+    ['de-DE', 'Bestätigt', ['discovery:networkChangesPanel.status.acknowledged', 'discovery:networkChangeDetailModal.status.acknowledged']],
+    ['de-DE', 'Erkennungsprofile', ['discovery:discoveryProfileList.title']],
+    ['de-DE', 'Baseline erstellen', ['discovery:networkBaselinesPanel.actions.create', 'discovery:networkBaselinesPanel.form.createTitle']],
+    ['en', 'Blocked', ['security:dnsSecurityDnsSecurityEventsTab.actions.blocked', 'security:dnsSecurityDnsSecurityEventsTab.filters.actions.blocked']],
+    ['en', 'Last 24 hours', ['remote:eventViewer.ranges.last24Hours']],
   ])('%s says "%s" where it is meant', (locale, text, keys) => {
     expect(keys.map((key) => [key, read(locale, ...(key.split(':') as [string, string]))])).toEqual(keys.map((key) => [key, text]));
   });
@@ -86,8 +91,18 @@ describe('abbreviations', () => {
   it.each(LOCALES)('%s writes them in capitals', (locale) => {
     const found = Object.entries(files)
       .filter(([path]) => path.startsWith(`./${locale}/`))
-      .flatMap(([path, messages]) => texts(messages).filter(([, text]) => /(?<!\p{L})(?:Cpu|Ram)(?!\p{L})/u.test(text)).map(([key, text]) => `${path} ${key}: ${text}`));
+      .flatMap(([path, messages]) => texts(messages).filter(([, text]) => /(?<!\p{L})(?:Cpu|Ram|Pid|Xml|(?:Event|Process|Thread|Tunnel|Device|Session) Id)(?!\p{L})/u.test(text)).map(([key, text]) => `${path} ${key}: ${text}`));
     expect(found).toEqual([]);
+  });
+});
+
+describe('the kinds of startup items that the Windows agent sends', () => {
+  it.each(LOCALES)('%s has a word for each', (locale) => {
+    for (const type of ['service', 'run_key', 'startup_folder']) {
+      const word = read(locale, 'devices', `recordWords.startup.${type}`);
+      expect(word, type).toBeTruthy();
+      expect(word).not.toContain('_');
+    }
   });
 });
 

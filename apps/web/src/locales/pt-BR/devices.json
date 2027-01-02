@@ -6551,7 +6551,9 @@
       "folder": "Pasta de inicialização",
       "service": "Serviço",
       "scheduled_task": "Tarefa agendada",
-      "login_item": "Item de início"
+      "login_item": "Item de início",
+      "run_key": "Registro (chave Run)",
+      "startup_folder": "Pasta de inicialização"
     },
     "totalBootTime": "Tempo total de inicialização",
     "join": {

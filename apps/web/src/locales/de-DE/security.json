@@ -2423,9 +2423,9 @@
     },
     "actions": {
       "refresh": "Aktualisieren",
-      "allowed": "erlaubt",
-      "blocked": "blockiert",
-      "redirected": "umgeleitet"
+      "allowed": "Erlaubt",
+      "blocked": "Blockiert",
+      "redirected": "Umgeleitet"
     },
     "empty": {
       "allTitle": "Keine DNS Ereignisse aufgezeichnet",
@@ -2930,7 +2930,7 @@
     "empty": {
       "title": "Keine Compliance-Ergebnisse",
       "description": "Es wurden noch keine Geräte anhand dieser Baseline bewertet.",
-      "inactiveSuffix": "Aktivieren Sie diese Basislinie, um mit der Driftbewertung zu beginnen."
+      "inactiveSuffix": "Aktivieren Sie diese Baseline, um mit der Driftbewertung zu beginnen."
     },
     "cards": {
       "devicesEvaluated": "Bewertete Geräte",

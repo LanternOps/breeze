@@ -235,7 +235,7 @@
       "community": "Community-String",
       "dayOfMonth": "Tag des Monats",
       "dayOfWeek": "Wochentag",
-      "methods": "Entdeckungsmethoden",
+      "methods": "Erkennungsmethoden",
       "port": "Port",
       "privacyPassphrase": "Datenschutz-Passphrase",
       "privacyProtocol": "Datenschutzprotokoll",
@@ -379,12 +379,12 @@
       "draft": "Entwurf",
       "error": "Fehler"
     },
-    "title": "Entdeckungsprofile"
+    "title": "Erkennungsprofile"
   },
   "networkBaselinesPanel": {
     "actions": {
       "changes": "Änderungen",
-      "create": "Basislinie erstellen",
+      "create": "Baseline erstellen",
       "creating": "Erstellen...",
       "runNow": "Jetzt ausführen",
       "saveSettings": "Grundeinstellungen speichern",
@@ -411,7 +411,7 @@
     },
     "deleteDialog": {
       "confirm": "Baseline löschen",
-      "message": "Sind Sie sicher, dass Sie die Basislinie {{subnet}} löschen möchten? Zugehörige Änderungsereignisse werden ebenfalls gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+      "message": "Sind Sie sicher, dass Sie die Baseline {{subnet}} löschen möchten? Zugehörige Änderungsereignisse werden ebenfalls gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
       "title": "Netzwerk-Baseline löschen"
     },
     "empty": "Noch keine Netzwerk-Baselines. Erstellen Sie eine, um eine kontinuierliche Änderungserkennung zu ermöglichen.",
@@ -434,7 +434,7 @@
     },
     "form": {
       "createDescription": "Erstellen Sie eine Subnetz-Baseline für geplante Erkennungsvergleiche.",
-      "createTitle": "Basislinie erstellen",
+      "createTitle": "Baseline erstellen",
       "editDescription": "Aktualisieren Sie den Scanrhythmus und das Warnverhalten.",
       "editTitle": "Baseline bearbeiten",
       "immutableHint": "Standort und Subnetz sind nach der Erstellung unveränderlich."
@@ -480,7 +480,7 @@
     "acknowledgeTitle": "Ereignis bestätigen",
     "actions": {
       "acknowledge": "Bestätigen",
-      "acknowledging": "Anerkennung...",
+      "acknowledging": "Wird bestätigt...",
       "linkDevice": "Gerät verknüpfen",
       "linking": "Verlinkung..."
     },
@@ -494,7 +494,7 @@
     },
     "eventDetailsTitle": "Ereignisdetails",
     "fields": {
-      "acknowledgedAt": "Bestätigt bei",
+      "acknowledgedAt": "Bestätigt am",
       "alert": "Alarm",
       "assetType": "Asset-Typ",
       "linkedDevice": "Verknüpftes Gerät",
@@ -530,14 +530,14 @@
     "stateNotRecorded": "Nicht aufgezeichnet",
     "statesTitle": "Was sich geändert hat",
     "status": {
-      "acknowledged": "Anerkannt",
+      "acknowledged": "Bestätigt",
       "unacknowledged": "Unbestätigt"
     },
     "summary": "IP {{ip}} • MAC {{mac}} • Erkannt {{detected}}"
   },
   "networkChangesPanel": {
     "actions": {
-      "acknowledging": "Anerkennung...",
+      "acknowledging": "Wird bestätigt...",
       "details": "Details",
       "goToProfiles": "Gehen Sie zu Profile",
       "link": "Link",
@@ -602,7 +602,7 @@
     "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Alarme bestätigen.",
     "permissionLink": "Der Server hat die Verknüpfung des Geräts abgelehnt. Das Verknüpfen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
     "status": {
-      "acknowledged": "Anerkannt",
+      "acknowledged": "Bestätigt",
       "unacknowledged": "Unbestätigt"
     },
     "title": "Netzwerkänderungen",

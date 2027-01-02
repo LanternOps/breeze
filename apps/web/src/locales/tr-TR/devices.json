@@ -2387,7 +2387,7 @@
       "lastChecked": "Son Kontrol Edildi",
       "memory": "Bellek",
       "name": "Ad",
-      "pid": "Pid",
+      "pid": "PID",
       "status": "Durum",
       "type": "Tür"
     },
@@ -2402,7 +2402,7 @@
     "searchPlaceholder": "İşleme, adrese, bağlantı noktasına göre arayın...",
     "table": {
       "local": "Yerel",
-      "pid": "Pid",
+      "pid": "PID",
       "process": "Süreç",
       "protocol": "Protokol",
       "remote": "Uzak",
@@ -4185,7 +4185,7 @@
     },
     "table": {
       "cpu": "İşlemci",
-      "pid": "Pid",
+      "pid": "PID",
       "process": "Süreç",
       "ram": "RAM"
     },
@@ -6551,7 +6551,9 @@
       "folder": "Başlangıç klasörü",
       "service": "Hizmet",
       "scheduled_task": "Zamanlanmış görev",
-      "login_item": "Oturum açma öğesi"
+      "login_item": "Oturum açma öğesi",
+      "run_key": "Kayıt defteri (Run anahtarı)",
+      "startup_folder": "Başlangıç klasörü"
     },
     "totalBootTime": "Toplam açılış süresi",
     "join": {
