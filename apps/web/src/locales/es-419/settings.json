@@ -7398,7 +7398,7 @@
       "notifications": "Notificaciones",
       "notificationsDescription": "Correo electrónico, Slack, webhooks",
       "ticketing": "Gestión de tickets",
-      "ticketingDescription": "SLA y anulaciones de facturación",
+      "ticketingDescription": "SLA, horario laboral y aprobación del cliente",
       "ai": "IA",
       "aiDescription": "Presupuesto, límites de frecuencia y modo de aprobación de Breeze AI"
     },
@@ -7605,7 +7605,7 @@
       "editProvisioning": "Detalles de aprovisionamiento",
       "saveDetails": "Guardar detalles",
       "cancelEdit": "Cancelar",
-      "reviewSubmit": "Validar y enviar",
+      "reviewSubmit": "Revisar y enviar",
       "reconcile": "Conciliar",
       "completed": "Pedido completado"
     },
@@ -7624,7 +7624,6 @@
       "lineAdded": "Producto agregado al pedido",
       "lineUpdated": "Detalles de aprovisionamiento guardados",
       "lineRemoved": "Línea de pedido eliminada",
-      "preflightPassed": "Validación de Pax8 aprobada",
       "submitted": "Pedido de Pax8 enviado",
       "submitNeedsAttention": "Algunos elementos necesitan atención",
       "reconciled": "Pedido de Pax8 conciliado"
@@ -7643,7 +7642,30 @@
       "removeLine": "No se pudo quitar la línea del pedido.",
       "preflight": "Falló la validación de Pax8.",
       "submit": "No se pudo enviar el pedido de Pax8.",
-      "reconcile": "No se pudo conciliar el pedido de Pax8."
+      "reconcile": "No se pudo conciliar el pedido de Pax8.",
+      "submitNotKnown": "No se sabe si Pax8 recibió este pedido. Revisa este pedido y los pedidos en Pax8 antes de volver a enviarlo.",
+      "orderChanged": "Este pedido cambió desde que lo abriste. Revísalo de nuevo antes de enviarlo. No se pidió nada.",
+      "notOrdered": "No se pudo volver a leer el pedido. No se pidió nada. Inténtalo de nuevo.",
+      "nothingOrdered": "No se pidió nada.",
+      "submitRefused": {
+        "restage": "Un cambio de cantidad ya no coincide con el contrato en Breeze. Quítalo del pedido y vuelve a prepararlo.",
+        "contractLineChanged": "Una suscripción de este pedido ahora está vinculada a otra línea de contrato. Quítala del pedido y vuelve a prepararla.",
+        "contractLineMissing": "La línea de contrato de un elemento de este pedido ya no existe.",
+        "baseline": "No se pudo registrar la cantidad del contrato antes del pedido. Inténtalo de nuevo.",
+        "running": "Otro envío de este pedido está en curso o no terminó."
+      }
+    },
+    "submitQuestion": {
+      "title": "¿Hacer este pedido en Pax8?",
+      "message": "El pedido para {{customer}} se envía a Pax8 en cuanto confirmes. No puedes retirarlo desde aquí.",
+      "messageNoName": "El pedido para esta organización se envía a Pax8 en cuanto confirmes. No puedes retirarlo desde aquí.",
+      "confirm": "Hacer pedido",
+      "quantity": "Cantidad: {{quantity}}",
+      "checked": "Pax8 revisó las suscripciones nuevas y no encontró errores.",
+      "notChecked": "Pax8 solo revisa las suscripciones nuevas antes de un pedido. Los cambios de cantidad y las cancelaciones no se revisaron.",
+      "noPrice": "Esta página no sabe cuánto cuesta el pedido completo. Lo ves en Pax8.",
+      "namesMissing": "Una suscripción cuyo nombre no se conoce aparece con su ID de Pax8.",
+      "quantityChange": "Cantidad: {{quantity}} (antes: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {

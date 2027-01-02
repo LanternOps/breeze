@@ -978,7 +978,8 @@
     "minimum": "Mínimo de {{minutes}} min",
     "missingRate": "Faturável · tarifa não configurada",
     "recalculated": "O faturamento é recalculado para este tipo de trabalho ao salvar.",
-    "unavailable": "Resultado do faturamento indisponível"
+    "unavailable": "Resultado do faturamento indisponível",
+    "setByHand": "Cobrança definida manualmente"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1059,7 @@
       },
       "cancel": "Cancelar solicitação",
       "cancelConfirmTitle": "Cancelar esta solicitação de aprovação?",
-      "cancelConfirmMessage": "O cliente não poderá mais responder. O tempo já retido continua retido até que você solicite novamente ou dê baixa nele.",
+      "cancelConfirmMessage": "O cliente não poderá mais responder a esta solicitação. O tempo retido é verificado novamente na hora: o que agora atende às regras de aprovação é liberado para faturamento. O restante continua retido, e o cliente recebe uma nova solicitação para ele.",
       "cancelled": "Solicitação de aprovação cancelada",
       "cancelFailed": "Não foi possível cancelar a solicitação",
       "reask": "Solicitar novamente",
@@ -1093,7 +1094,8 @@
       "writeOffFailed": "Não foi possível dar baixa no tempo"
     },
     "timer": {
-      "startNonBillable": "Iniciar como não faturável"
+      "startNonBillable": "Iniciar como não faturável",
+      "openApprovals": "Abrir Aprovações"
     },
     "loadError": "Não foi possível carregar as aprovações do cliente",
     "retry": "Tentar novamente"

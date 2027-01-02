@@ -1151,14 +1151,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "Dadurch wird „{{name}}“ aus dem Angebot entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeLineMessage": "Dadurch wird „{{name}}“ aus dem Angebot entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "removeLineTitle": "Position entfernen",
-        "removeSectionMessage": "Dadurch wird dieser Abschnitt entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeSectionMessage": "Dadurch wird dieser Abschnitt entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "removeSectionTitle": "Abschnitt entfernen",
-        "removeSectionWithLines_one": "Dadurch werden die Preistabelle und ihre {{count}}-Position entfernt. Dies kann nicht rückgängig gemacht werden.",
-        "removeSectionWithLines_other": "Dadurch werden die Preistabelle und ihre {{count}}-Positionen entfernt. Dies kann nicht rückgängig gemacht werden.",
+        "removeSectionWithLines_one": "Dadurch werden die Preistabelle und ihre {{count}} Position entfernt. Sie können es einige Sekunden lang rückgängig machen.",
+        "removeSectionWithLines_other": "Dadurch werden die Preistabelle und ihre {{count}} Positionen entfernt. Sie können es einige Sekunden lang rückgängig machen.",
         "thisLine": "diese Position",
-        "removeSectionWithLines": "Dadurch werden die Preistabelle und ihre Positionen entfernt. Dies kann nicht rückgängig gemacht werden."
+        "removeSectionWithLines": "Dadurch werden die Preistabelle und ihre Positionen entfernt. Sie können es einige Sekunden lang rückgängig machen."
       },
       "customer": {
         "confirmLabel": "Angebot verschieben",
@@ -1387,7 +1387,7 @@
       "contract": {
         "templateLabel": "Vereinbarungsvorlage",
         "templatePlaceholder": "Vorlage auswählen…",
-        "noTemplates": "Noch keine Vereinbarungsvorlagen. <templatesLink>Erstellen Sie eine</templatesLink> unter Verträge → Vereinbarungsvorlagen.",
+        "noTemplates": "Noch keine Vereinbarungsvorlagen. <templatesLink>Erstellen Sie eine</templatesLink> unter Vereinbarungen → Vereinbarungsvorlagen.",
         "noPublishedVersion": "Diese Vorlage hat noch keine veröffentlichte Version. Veröffentlichen Sie sie, bevor Sie sie einem Angebot hinzufügen.",
         "pinnedVersion": "Angeheftet an v{{version}}",
         "autoVariablesTitle": "Automatisch aus dem Angebot ausgefüllt",
@@ -1504,7 +1504,7 @@
         "paymentNoteNoStripe": "Bei Annahme hat der Kunde keine Online-Zahlungsoption. Verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>, um eine anzubieten.",
         "paymentWarningDeposit": "Für dieses Angebot ist eine Anzahlung konfiguriert, aber Kunden können noch nicht online zahlen – verbinden Sie Stripe unter <integrationsLink>Einstellungen → Integrationen</integrationsLink>, damit die Anzahlung bei Annahme eingezogen werden kann.",
         "recipientRequired": "Geben Sie mindestens einen Empfänger ein, um zu senden.",
-        "signaturePreviewLabel": "Signatur (festgelegt unter Einstellungen → Branding):",
+        "signaturePreviewLabel": "Signatur (festgelegt unter Einstellungen → Partner → Unternehmen):",
         "subjectLabel": "Betreff",
         "subjectPartnerFallback": "Ihrem Unternehmen",
         "subjectPlaceholder": "Angebot {{number}} von {{partner}}",
@@ -1614,7 +1614,8 @@
           "newContract": "Neuer Entwurf aus diesem Angebot",
           "existingContract": "Bestehender Vertrag",
           "done": "Fertig"
-        }
+        },
+        "signerNameHelp": "Der Name der Person bei {{company}}, die zugestimmt hat."
       },
       "declineOnBehalf": {
         "button": "Im Auftrag ablehnen",
@@ -3238,7 +3239,11 @@
       "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:",
       "linkEnds": "Ein früher gesendeter Link funktioniert dann nicht mehr."
     },
-    "selectFirst": "Wählen Sie mindestens eine Organisation aus."
+    "selectFirst": "Wählen Sie mindestens eine Organisation aus.",
+    "stripePermission": {
+      "write": "{{resource}} (Schreiben)",
+      "read": "{{resource}} (Lesen)"
+    }
   },
   "reminders": {
     "title": "Zahlungserinnerungen",

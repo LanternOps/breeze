@@ -7454,7 +7454,7 @@
       "notifications": "Notifiche",
       "notificationsDescription": "email, Slack, webhook",
       "ticketing": "Ticketing",
-      "ticketingDescription": "Override SLA e fatturazione",
+      "ticketingDescription": "SLA, orario di lavoro e approvazione del cliente",
       "ai": "IA",
       "aiDescription": "Budget di Breeze AI, limiti di frequenza e modalità di approvazione"
     },
@@ -7661,7 +7661,7 @@
       "editProvisioning": "Dettagli provisioning",
       "saveDetails": "Salva dettagli",
       "cancelEdit": "Annulla",
-      "reviewSubmit": "Preflight e invia",
+      "reviewSubmit": "Verifica e invia",
       "reconcile": "Riconcilia",
       "completed": "Ordine completato"
     },
@@ -7680,7 +7680,6 @@
       "lineAdded": "Prodotto aggiunto all'ordine",
       "lineUpdated": "Dettagli provisioning salvati",
       "lineRemoved": "Riga ordine rimossa",
-      "preflightPassed": "Preflight Pax8 superato",
       "submitted": "Ordine Pax8 inviato",
       "submitNeedsAttention": "Ordine Pax8 concluso con elementi che richiedono attenzione",
       "reconciled": "Ordine Pax8 riconciliato"
@@ -7699,7 +7698,30 @@
       "removeLine": "Impossibile rimuovere la riga ordine.",
       "preflight": "Preflight Pax8 non riuscito.",
       "submit": "Impossibile inviare l'ordine Pax8.",
-      "reconcile": "Impossibile riconciliare l'ordine Pax8."
+      "reconcile": "Impossibile riconciliare l'ordine Pax8.",
+      "submitNotKnown": "Non si sa se Pax8 ha ricevuto questo ordine. Controlla questo ordine e gli ordini in Pax8 prima di inviarlo di nuovo.",
+      "orderChanged": "Questo ordine è cambiato da quando l'hai aperto. Controllalo di nuovo prima di inviarlo. Non è stato ordinato nulla.",
+      "notOrdered": "Impossibile rileggere l'ordine. Non è stato ordinato nulla. Riprova.",
+      "nothingOrdered": "Non è stato ordinato nulla.",
+      "submitRefused": {
+        "restage": "Una modifica di quantità non corrisponde più al contratto in Breeze. Rimuovila dall'ordine e preparala di nuovo.",
+        "contractLineChanged": "Un abbonamento di questo ordine è ora collegato a un'altra riga di contratto. Rimuovilo dall'ordine e preparalo di nuovo.",
+        "contractLineMissing": "La riga di contratto di un elemento di questo ordine non esiste più.",
+        "baseline": "Impossibile annotare la quantità del contratto prima dell'ordine. Riprova.",
+        "running": "Un altro invio di questo ordine è in corso o non è terminato."
+      }
+    },
+    "submitQuestion": {
+      "title": "Effettuare questo ordine su Pax8?",
+      "message": "L'ordine per {{customer}} va a Pax8 appena confermi. Da qui non puoi ritirarlo.",
+      "messageNoName": "L'ordine per questa organizzazione va a Pax8 appena confermi. Da qui non puoi ritirarlo.",
+      "confirm": "Effettua ordine",
+      "quantity": "Quantità: {{quantity}}",
+      "checked": "Pax8 ha controllato i nuovi abbonamenti e non ha trovato errori.",
+      "notChecked": "Pax8 controlla solo i nuovi abbonamenti prima di un ordine. Le quantità modificate e gli annullamenti non sono stati controllati.",
+      "noPrice": "Questa pagina non conosce il costo dell'intero ordine. Lo vedi in Pax8.",
+      "namesMissing": "Un abbonamento di cui non si conosce il nome è indicato con il suo ID Pax8.",
+      "quantityChange": "Quantità: {{quantity}} (prima: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {

@@ -7398,7 +7398,7 @@
       "notifications": "Benachrichtigungen",
       "notificationsDescription": "E-Mail, Slack, Webhooks",
       "ticketing": "Ticketverkauf",
-      "ticketingDescription": "SLA und Abrechnungsüberschreibungen",
+      "ticketingDescription": "SLA, Geschäftszeiten und Kundenfreigabe",
       "ai": "KI",
       "aiDescription": "Budget, Ratenlimits und Genehmigungsmodus für Breeze AI"
     },
@@ -7605,7 +7605,7 @@
       "editProvisioning": "Bereitstellungsdetails",
       "saveDetails": "Details speichern",
       "cancelEdit": "Abbrechen",
-      "reviewSubmit": "Vorprüfung und senden",
+      "reviewSubmit": "Prüfen und senden",
       "reconcile": "Abgleichen",
       "completed": "Bestellung abgeschlossen"
     },
@@ -7624,7 +7624,6 @@
       "lineAdded": "Produkt zur Bestellung hinzugefügt",
       "lineUpdated": "Bereitstellungsdetails gespeichert",
       "lineRemoved": "Bestellposition entfernt",
-      "preflightPassed": "Pax8-Vorprüfung bestanden",
       "submitted": "Pax8-Bestellung gesendet",
       "submitNeedsAttention": "Einige Positionen benötigen Aufmerksamkeit",
       "reconciled": "Pax8-Bestellung abgeglichen"
@@ -7643,7 +7642,30 @@
       "removeLine": "Die Bestellposition konnte nicht entfernt werden.",
       "preflight": "Pax8-Vorprüfung fehlgeschlagen.",
       "submit": "Die Pax8-Bestellung konnte nicht gesendet werden.",
-      "reconcile": "Die Pax8-Bestellung konnte nicht abgeglichen werden."
+      "reconcile": "Die Pax8-Bestellung konnte nicht abgeglichen werden.",
+      "submitNotKnown": "Es ist nicht bekannt, ob Pax8 diese Bestellung angenommen hat. Sehen Sie sich diese Bestellung und die Bestellungen in Pax8 an, bevor Sie sie erneut senden.",
+      "orderChanged": "Diese Bestellung wurde geändert, seit Sie sie geöffnet haben. Sehen Sie sie noch einmal an, bevor Sie sie senden. Es wurde nichts bestellt.",
+      "notOrdered": "Die Bestellung konnte nicht noch einmal gelesen werden. Es wurde nichts bestellt. Versuchen Sie es erneut.",
+      "nothingOrdered": "Es wurde nichts bestellt.",
+      "submitRefused": {
+        "restage": "Eine Mengenänderung passt nicht mehr zum Vertrag in Breeze. Entfernen Sie sie aus der Bestellung und merken Sie sie erneut vor.",
+        "contractLineChanged": "Ein Abonnement in dieser Bestellung ist jetzt mit einer anderen Vertragsposition verknüpft. Entfernen Sie es aus der Bestellung und merken Sie es erneut vor.",
+        "contractLineMissing": "Die Vertragsposition eines Postens in dieser Bestellung gibt es nicht mehr.",
+        "baseline": "Die Menge im Vertrag konnte vor der Bestellung nicht festgehalten werden. Versuchen Sie es erneut.",
+        "running": "Diese Bestellung wird bereits gesendet, oder ein früheres Senden wurde nicht beendet."
+      }
+    },
+    "submitQuestion": {
+      "title": "Diese Bestellung bei Pax8 aufgeben?",
+      "message": "Die Bestellung für {{customer}} geht an Pax8, sobald Sie bestätigen. Von hier aus können Sie sie nicht zurücknehmen.",
+      "messageNoName": "Die Bestellung für diese Organisation geht an Pax8, sobald Sie bestätigen. Von hier aus können Sie sie nicht zurücknehmen.",
+      "confirm": "Bestellung aufgeben",
+      "quantity": "Menge: {{quantity}}",
+      "checked": "Pax8 hat die neuen Abonnements geprüft und keine Fehler gefunden.",
+      "notChecked": "Pax8 prüft vor einer Bestellung nur neue Abonnements. Geänderte Mengen und Kündigungen wurden nicht geprüft.",
+      "noPrice": "Diese Seite weiß nicht, was die ganze Bestellung kostet. Sie sehen es in Pax8.",
+      "namesMissing": "Ein Abonnement, dessen Name nicht bekannt ist, steht mit seiner Pax8-ID in der Liste.",
+      "quantityChange": "Menge: {{quantity}} (vorher: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {

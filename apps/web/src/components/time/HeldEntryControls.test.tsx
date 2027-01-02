@@ -1,0 +1,121 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+let canManageBilling = true;
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => canManageBilling }) }));
+const fetchWithAuth = vi.fn();
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+import { WriteOffHeldButton } from './HeldEntryControls';
+import { broadcastBillingChanged } from '../../lib/timerActions';
+
+const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as Response;
+const summaryOf = (...requests: Array<[id: string, status: string]>) =>
+  answer(200, { data: { requests: requests.map(([id, status]) => ({ id, status })) } });
+const reads = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).endsWith('/approval-summary')).length;
+
+const entry = (over: Record<string, unknown> = {}) => ({ id: 'te-1', ticketId: 'tk-1', approvalRequestId: 'rq-1', ...over });
+const button = (id = 'te-1') => screen.queryByTestId(`time-entry-write-off-${id}`);
+/** The read is answered and drawn. */
+const settled = () => act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+
+beforeEach(() => { canManageBilling = true; fetchWithAuth.mockReset(); });
+
+describe('WriteOffHeldButton', () => {
+  it.each(['denied', 'expired', 'cancelled'])('is offered once the request is %s', async (status) => {
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-other', 'pending'], ['rq-1', status]));
+    render(<WriteOffHeldButton entry={entry()} />);
+    expect(await screen.findByTestId('time-entry-write-off-te-1')).toBeInTheDocument();
+  });
+
+  it('is not offered while the customer has not answered, nor before that is known', async () => {
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'pending'], ['rq-old', 'denied']));
+    render(<WriteOffHeldButton entry={entry()} />);
+    expect(button()).toBeNull();
+    await settled();
+    expect(reads()).toBe(1);
+    expect(button()).toBeNull();
+  });
+
+  it('appears when the request ends while the page is open, and goes when it is asked again', async () => {
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'pending']));
+    const { rerender } = render(<WriteOffHeldButton entry={entry()} />);
+    await settled();
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied']));
+    act(() => broadcastBillingChanged());
+    expect(await screen.findByTestId('time-entry-write-off-te-1')).toBeInTheDocument();
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied'], ['rq-2', 'pending']));
+    rerender(<WriteOffHeldButton entry={entry({ approvalRequestId: 'rq-2' })} />);
+    await settled();
+    expect(button()).toBeNull();
+  });
+
+  it('drops an answer that arrives after a newer one', async () => {
+    const resolvers: Array<(res: Response) => void> = [];
+    fetchWithAuth.mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    render(<WriteOffHeldButton entry={entry()} />);
+    await settled();
+    act(() => broadcastBillingChanged());
+    await waitFor(() => expect(resolvers).toHaveLength(2));
+    await act(async () => { resolvers[1]!(summaryOf(['rq-1', 'pending'])); });
+    await act(async () => { resolvers[0]!(summaryOf(['rq-1', 'denied'])); });
+    await settled();
+    expect(button()).toBeNull();
+  });
+
+  // The server decides in any case, and its refusal has its own message.
+  it.each([
+    ['a failed read', () => Promise.reject(new Error('offline'))],
+    ['a server error', () => Promise.resolve(answer(500, {}))],
+    ['a refused read', () => Promise.resolve(answer(403, {}))],
+    ['a request that is not in the answer', () => Promise.resolve(summaryOf(['rq-9', 'pending']))],
+  ])('stays offered after %s', async (_name, read) => {
+    fetchWithAuth.mockImplementation(read);
+    render(<WriteOffHeldButton entry={entry()} />);
+    expect(await screen.findByTestId('time-entry-write-off-te-1')).toBeInTheDocument();
+  });
+
+  it('is offered without a read when the entry does not name its request', () => {
+    render(<WriteOffHeldButton entry={entry({ approvalRequestId: undefined })} />);
+    expect(button()).toBeInTheDocument();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('reads a ticket once for all of its held entries', async () => {
+    fetchWithAuth.mockResolvedValue(summaryOf(['rq-1', 'denied'], ['rq-2', 'pending']));
+    render(<>
+      <WriteOffHeldButton entry={entry()} />
+      <WriteOffHeldButton entry={entry({ id: 'te-2' })} />
+      <WriteOffHeldButton entry={entry({ id: 'te-3', approvalRequestId: 'rq-2' })} />
+    </>);
+    await screen.findByTestId('time-entry-write-off-te-1');
+    expect(button('te-2')).toBeInTheDocument();
+    expect(button('te-3')).toBeNull();
+    expect(reads()).toBe(1);
+  });
+
+  it('neither reads nor draws anything without time_entries:manage_billing', async () => {
+    canManageBilling = false;
+    render(<WriteOffHeldButton entry={entry()} />);
+    await settled();
+    expect(button()).toBeNull();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('sends one write for two clicks on the confirmation', async () => {
+    let done: (res: Response) => void = () => {};
+    fetchWithAuth.mockImplementation((url: string) => String(url).endsWith('/approval-summary')
+      ? Promise.resolve(summaryOf(['rq-1', 'denied']))
+      : new Promise((resolve) => { done = resolve; }));
+    const onDone = vi.fn();
+    render(<WriteOffHeldButton entry={entry()} onDone={onDone} />);
+    fireEvent.click(await screen.findByTestId('time-entry-write-off-te-1'));
+    const confirm = screen.getByTestId('time-entry-write-off-confirm-te-1');
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await act(async () => { done(answer(200, { data: {} })); });
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(fetchWithAuth.mock.calls.filter(([url]) => String(url).endsWith('/write-off-held'))).toHaveLength(1);
+  });
+});

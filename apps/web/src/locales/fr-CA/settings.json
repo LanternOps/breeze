@@ -7454,7 +7454,7 @@
       "notifications": "Notifications",
       "notificationsDescription": "Courriel, Slack, webhooks",
       "ticketing": "Billetterie",
-      "ticketingDescription": "SLA et les dérogations de facturation",
+      "ticketingDescription": "SLA, heures d'ouverture et approbation du client",
       "ai": "IA",
       "aiDescription": "Budget de Breeze AI, limites de fréquence et mode d’approbation"
     },
@@ -7661,7 +7661,7 @@
       "editProvisioning": "Détails de provisionnement",
       "saveDetails": "Enregistrer",
       "cancelEdit": "Annuler",
-      "reviewSubmit": "Prévalider et envoyer",
+      "reviewSubmit": "Vérifier et envoyer",
       "reconcile": "Rapprocher",
       "completed": "Commande terminée"
     },
@@ -7680,7 +7680,6 @@
       "lineAdded": "Produit ajouté à la commande",
       "lineUpdated": "Détails de provisionnement enregistrés",
       "lineRemoved": "Ligne de commande supprimée",
-      "preflightPassed": "Prévalidation Pax8 réussie",
       "submitted": "Commande Pax8 envoyée",
       "submitNeedsAttention": "Certains éléments nécessitent une intervention",
       "reconciled": "Commande Pax8 rapprochée"
@@ -7699,7 +7698,30 @@
       "removeLine": "Impossible de supprimer la ligne de commande.",
       "preflight": "La prévalidation Pax8 a échoué.",
       "submit": "Impossible d’envoyer la commande Pax8.",
-      "reconcile": "Impossible de rapprocher la commande Pax8."
+      "reconcile": "Impossible de rapprocher la commande Pax8.",
+      "submitNotKnown": "On ne sait pas si Pax8 a reçu cette commande. Consultez cette commande et les commandes dans Pax8 avant de l’envoyer de nouveau.",
+      "orderChanged": "Cette commande a changé depuis que vous l’avez ouverte. Consultez-la de nouveau avant de l’envoyer. Rien n’a été commandé.",
+      "notOrdered": "Impossible de relire la commande. Rien n’a été commandé. Réessayez.",
+      "nothingOrdered": "Rien n’a été commandé.",
+      "submitRefused": {
+        "restage": "Un changement de quantité ne correspond plus au contrat dans Breeze. Retirez-le de la commande et préparez-le de nouveau.",
+        "contractLineChanged": "Un abonnement de cette commande est maintenant lié à une autre ligne de contrat. Retirez-le de la commande et préparez-le de nouveau.",
+        "contractLineMissing": "La ligne de contrat d’un article de cette commande n’existe plus.",
+        "baseline": "La quantité du contrat n’a pas pu être notée avant la commande. Réessayez.",
+        "running": "Un autre envoi de cette commande est en cours ou ne s’est pas terminé."
+      }
+    },
+    "submitQuestion": {
+      "title": "Passer cette commande auprès de Pax8?",
+      "message": "La commande pour {{customer}} part chez Pax8 dès que vous confirmez. Vous ne pouvez pas la retirer d’ici.",
+      "messageNoName": "La commande pour cette organisation part chez Pax8 dès que vous confirmez. Vous ne pouvez pas la retirer d’ici.",
+      "confirm": "Passer la commande",
+      "quantity": "Quantité : {{quantity}}",
+      "checked": "Pax8 a vérifié les nouveaux abonnements et n’a trouvé aucune erreur.",
+      "notChecked": "Pax8 ne vérifie que les nouveaux abonnements avant une commande. Les quantités modifiées et les résiliations n’ont pas été vérifiées.",
+      "noPrice": "Cette page ne connaît pas le coût total de la commande. Vous le voyez dans Pax8.",
+      "namesMissing": "Un abonnement dont le nom n’est pas connu figure avec son identifiant Pax8.",
+      "quantityChange": "Quantité : {{quantity}} (avant : {{before}})"
     }
   },
   "orgTicketSettingsEditor": {

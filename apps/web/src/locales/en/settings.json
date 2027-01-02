@@ -7459,7 +7459,7 @@
       "notifications": "Notifications",
       "notificationsDescription": "Email, Slack, webhooks",
       "ticketing": "Ticketing",
-      "ticketingDescription": "SLA and billing overrides",
+      "ticketingDescription": "SLA, business hours and customer approval",
       "ai": "AI",
       "aiDescription": "Breeze AI budget, rate limits and approval mode"
     },
@@ -7666,7 +7666,7 @@
       "editProvisioning": "Provisioning details",
       "saveDetails": "Save details",
       "cancelEdit": "Cancel",
-      "reviewSubmit": "Preflight and submit",
+      "reviewSubmit": "Review and submit",
       "reconcile": "Reconcile",
       "completed": "Order completed"
     },
@@ -7685,7 +7685,6 @@
       "lineAdded": "Product added to the order",
       "lineUpdated": "Provisioning details saved",
       "lineRemoved": "Order line removed",
-      "preflightPassed": "Pax8 preflight passed",
       "submitted": "Pax8 order submitted",
       "submitNeedsAttention": "Pax8 order finished with items that need attention",
       "reconciled": "Pax8 order reconciled"
@@ -7704,7 +7703,30 @@
       "removeLine": "The order line could not be removed.",
       "preflight": "Pax8 preflight failed.",
       "submit": "The Pax8 order could not be submitted.",
-      "reconcile": "The Pax8 order could not be reconciled."
+      "reconcile": "The Pax8 order could not be reconciled.",
+      "submitNotKnown": "It is not known whether Pax8 took this order. Look at this order and at the orders in Pax8 before you submit it again.",
+      "orderChanged": "This order has changed since you opened it. Nothing was ordered. Look at it again before you submit it.",
+      "notOrdered": "The order could not be read again. Nothing was ordered. Try again.",
+      "nothingOrdered": "Nothing was ordered.",
+      "submitRefused": {
+        "restage": "A quantity change no longer fits the contract in Breeze. Remove it from the order and stage it again.",
+        "contractLineChanged": "A subscription in this order is linked to another contract line now. Remove it from the order and stage it again.",
+        "contractLineMissing": "The contract line of an item in this order no longer exists.",
+        "baseline": "The contract quantity could not be noted before the order. Try again.",
+        "running": "Another submit of this order is running or did not finish."
+      }
+    },
+    "submitQuestion": {
+      "title": "Place this order with Pax8?",
+      "message": "The order for {{customer}} goes to Pax8 as soon as you confirm. You cannot take it back from here.",
+      "messageNoName": "The order for this organization goes to Pax8 as soon as you confirm. You cannot take it back from here.",
+      "confirm": "Place order",
+      "quantity": "Quantity: {{quantity}}",
+      "checked": "Pax8 checked the new subscriptions and found no errors.",
+      "notChecked": "Pax8 checks only new subscriptions before an order. Changed quantities and cancellations were not checked.",
+      "noPrice": "This page does not know what the whole order costs. You see it in Pax8.",
+      "namesMissing": "A subscription whose name is not known is listed with its Pax8 ID.",
+      "quantityChange": "Quantity: {{quantity}} (before: {{before}})"
     }
   },
   "orgTicketSettingsEditor": {

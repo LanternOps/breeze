@@ -1151,14 +1151,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "Esto elimina \"{{name}}\" de la cita. Esto no se puede deshacer.",
+        "removeLineMessage": "Esto elimina \"{{name}}\" de la cotización. Podrá deshacerlo durante unos segundos.",
         "removeLineTitle": "Quitar línea",
-        "removeSectionMessage": "Esto elimina esta sección. Esto no se puede deshacer.",
+        "removeSectionMessage": "Esto elimina esta sección. Podrá deshacerlo durante unos segundos.",
         "removeSectionTitle": "Eliminar sección",
-        "removeSectionWithLines_one": "Esto elimina la tabla de precios y su artículo de línea {{count}}. Esto no se puede deshacer.",
-        "removeSectionWithLines_other": "Esto elimina la tabla de precios y sus líneas de pedido {{count}}. Esto no se puede deshacer.",
+        "removeSectionWithLines_one": "Esto elimina la tabla de precios y su {{count}} línea. Podrá deshacerlo durante unos segundos.",
+        "removeSectionWithLines_other": "Esto elimina la tabla de precios y sus {{count}} líneas. Podrá deshacerlo durante unos segundos.",
         "thisLine": "esta linea",
-        "removeSectionWithLines": "Esto elimina la tabla de precios y sus líneas. Esto no se puede deshacer."
+        "removeSectionWithLines": "Esto elimina la tabla de precios y sus líneas. Podrá deshacerlo durante unos segundos."
       },
       "customer": {
         "confirmLabel": "Mover cotización",
@@ -1387,7 +1387,7 @@
       "contract": {
         "templateLabel": "Plantilla de acuerdo",
         "templatePlaceholder": "Selecciona una plantilla…",
-        "noTemplates": "Aún no hay plantillas de acuerdo. <templatesLink>Crea una</templatesLink> en Contratos → Plantillas de acuerdo.",
+        "noTemplates": "Aún no hay plantillas de acuerdo. <templatesLink>Crea una</templatesLink> en Acuerdos → Plantillas de acuerdo.",
         "noPublishedVersion": "Esta plantilla aún no tiene una versión publicada. Publícala antes de agregarla a una cotización.",
         "pinnedVersion": "Fijado a v{{version}}",
         "autoVariablesTitle": "Se completa automáticamente desde la cotización",
@@ -1504,7 +1504,7 @@
         "paymentNoteNoStripe": "Cuando el cliente acepte, no tendrá una opción de pago en línea. Conecta Stripe en <integrationsLink>Configuración → Integraciones</integrationsLink> para ofrecerla.",
         "paymentWarningDeposit": "Esta propuesta solicita un depósito, pero los clientes aún no pueden pagar en línea: conecta Stripe en <integrationsLink>Configuración → Integraciones</integrationsLink> para poder cobrar el depósito al aceptar.",
         "recipientRequired": "Ingresa al menos un destinatario para enviar.",
-        "signaturePreviewLabel": "Firma (configurada en Configuración → Marca):",
+        "signaturePreviewLabel": "Firma (configurada en Configuración → Socio → Compañía):",
         "subjectLabel": "Asunto",
         "subjectPartnerFallback": "tu empresa",
         "subjectPlaceholder": "Propuesta {{number}} de {{partner}}",
@@ -1614,7 +1614,8 @@
           "newContract": "Nuevo borrador de esta cotización",
           "existingContract": "Contrato existente",
           "done": "Listo"
-        }
+        },
+        "signerNameHelp": "El nombre de la persona de {{company}} que aceptó."
       },
       "declineOnBehalf": {
         "button": "Rechazar en nombre del cliente",
@@ -3238,7 +3239,11 @@
       "message_other": "{{count}} organizaciones recibirán un correo que solicita el pago automático:",
       "linkEnds": "Cualquier enlace enviado antes deja de funcionar."
     },
-    "selectFirst": "Seleccione al menos una organización."
+    "selectFirst": "Seleccione al menos una organización.",
+    "stripePermission": {
+      "write": "{{resource}} (escritura)",
+      "read": "{{resource}} (lectura)"
+    }
   },
   "reminders": {
     "title": "Recordatorios de pago",

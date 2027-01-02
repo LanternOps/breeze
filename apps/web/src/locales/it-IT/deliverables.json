@@ -91,7 +91,17 @@
     "checklistTemplate": "Modello di checklist",
     "checklistTemplateNone": "Nessuno",
     "checklistTemplateAllOrgs": "Tutte le org",
-    "checklistTemplateManage": "Gestisci i modelli di checklist"
+    "checklistTemplateManage": "Gestisci i modelli di checklist",
+    "ownerNone": "Nessun responsabile",
+    "ownerHelp": "Il ticket di ogni occorrenza viene assegnato a questa persona, se ha accesso a questa organizzazione.",
+    "ownersFailed": "Impossibile caricare l’elenco delle persone. Il responsabile non cambia.",
+    "ticketCategoryNone": "Nessuna categoria",
+    "ticketCategoryHelp": "Il ticket di ogni occorrenza riceve questa categoria.",
+    "ticketCategoriesFailed": "Impossibile caricare le categorie dei ticket. La categoria non cambia.",
+    "choicesLoading": "Caricamento…",
+    "choiceInactive": "{{name}} (non attivo)",
+    "choiceUnlisted": "Scelta attuale (nome sconosciuto)",
+    "ownerUnusable": "{{name}} (non può accedere)"
   },
   "drawer": {
     "title": "Occorrenze",
@@ -124,13 +134,17 @@
     "linkAgreementLoading": "Caricamento degli accordi firmati…",
     "linkAgreementPlaceholder": "Scegli un accordo firmato…",
     "linkAgreementEmpty": "Nessun accordo firmato per questa organizzazione.",
-    "link": "Collega"
+    "link": "Collega",
+    "reportRunNone": "Nessuna esecuzione del report",
+    "reportRunsLoading": "Caricamento delle esecuzioni dei report…",
+    "reportRunsEmpty": "Questa organizzazione non ha esecuzioni di report terminate utilizzabili come evidenza.",
+    "reportRunsCut": "Nell’elenco ci sono solo le esecuzioni più recenti.",
+    "reportRunsOlder": "Carica esecuzioni precedenti"
   },
   "evidence": {
     "reportRun": "Esecuzione del report",
     "document": "Documento",
-    "signedAgreement": "Accordo firmato",
-    "reportRunId": "ID dell'esecuzione del report"
+    "signedAgreement": "Accordo firmato"
   },
   "upcoming": {
     "title": "Prossimi 90 giorni",
@@ -152,7 +166,9 @@
     "linkFailed": "Impossibile collegare il documento.",
     "libraryLoadFailed": "Impossibile caricare la libreria documenti.",
     "agreementsLoadFailed": "Impossibile caricare gli accordi firmati.",
-    "agreementsForbidden": "Non hai l’autorizzazione per visualizzare gli accordi firmati."
+    "agreementsForbidden": "Non hai l’autorizzazione per visualizzare gli accordi firmati.",
+    "reportRunsLoadFailed": "Impossibile caricare le esecuzioni dei report.",
+    "reportRunsForbidden": "Non hai l’autorizzazione per visualizzare le esecuzioni dei report."
   },
   "confirm": {
     "deactivate": "Disattivare {{name}}? Le occorrenze aperte verranno chiuse e non ne verranno pianificate di nuove.",

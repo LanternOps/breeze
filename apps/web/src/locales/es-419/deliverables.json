@@ -91,7 +91,17 @@
     "checklistTemplate": "Plantilla de lista de verificación",
     "checklistTemplateNone": "Ninguna",
     "checklistTemplateAllOrgs": "Todas las orgs",
-    "checklistTemplateManage": "Administrar plantillas de lista de verificación"
+    "checklistTemplateManage": "Administrar plantillas de lista de verificación",
+    "ownerNone": "Sin responsable",
+    "ownerHelp": "El ticket de cada ocurrencia se asigna a esta persona si tiene acceso a esta organización.",
+    "ownersFailed": "No se pudo cargar la lista de personas. El responsable no cambia.",
+    "ticketCategoryNone": "Sin categoría",
+    "ticketCategoryHelp": "El ticket de cada ocurrencia recibe esta categoría.",
+    "ticketCategoriesFailed": "No se pudieron cargar las categorías de tickets. La categoría no cambia.",
+    "choicesLoading": "Cargando…",
+    "choiceInactive": "{{name}} (sin uso)",
+    "choiceUnlisted": "Selección actual (nombre desconocido)",
+    "ownerUnusable": "{{name}} (no puede iniciar sesión)"
   },
   "drawer": {
     "title": "Ocurrencias",
@@ -124,13 +134,17 @@
     "linkAgreementLoading": "Cargando acuerdos firmados…",
     "linkAgreementPlaceholder": "Elige un acuerdo firmado…",
     "linkAgreementEmpty": "Aún no hay acuerdos firmados para esta organización.",
-    "link": "Vincular"
+    "link": "Vincular",
+    "reportRunNone": "Ninguna ejecución de informe",
+    "reportRunsLoading": "Cargando ejecuciones de informes…",
+    "reportRunsEmpty": "Esta organización no tiene ninguna ejecución de informe terminada que sirva como evidencia.",
+    "reportRunsCut": "Solo las ejecuciones más recientes están en la lista.",
+    "reportRunsOlder": "Cargar ejecuciones anteriores"
   },
   "evidence": {
     "reportRun": "Ejecución de informe",
     "document": "Documento",
-    "signedAgreement": "Acuerdo firmado",
-    "reportRunId": "ID de la ejecución de informe"
+    "signedAgreement": "Acuerdo firmado"
   },
   "upcoming": {
     "title": "Próximos 90 días",
@@ -152,7 +166,9 @@
     "linkFailed": "No se pudo vincular el documento.",
     "libraryLoadFailed": "No se pudo cargar la biblioteca de documentos.",
     "agreementsLoadFailed": "No se pudieron cargar los acuerdos firmados.",
-    "agreementsForbidden": "No tienes permiso para ver los acuerdos firmados."
+    "agreementsForbidden": "No tienes permiso para ver los acuerdos firmados.",
+    "reportRunsLoadFailed": "No se pudieron cargar las ejecuciones de informes.",
+    "reportRunsForbidden": "No tienes permiso para ver las ejecuciones de informes."
   },
   "confirm": {
     "deactivate": "¿Desactivar {{name}}? Las ocurrencias abiertas se cerrarán y no se programarán nuevas.",

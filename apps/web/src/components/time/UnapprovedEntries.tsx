@@ -24,7 +24,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { readBody, useRead } from '../shared/states/useRead';
 import BillingOutcome from './BillingOutcome';
 import { timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
-import { billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { BillingByHandMark, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 
 const PAGE_SIZE = 50;
 const NO_ENTRIES: TsEntry[] = [];
@@ -190,6 +190,7 @@ export default function UnapprovedEntries() {
                         <div className="text-xs text-muted-foreground">{billedVsWorked(t, entry.durationMinutes, entry.billableMinutes)}</div>
                       )}
                       <BillingOutcome stamp={entry} testId={`unapproved-outcome-${entry.id}`} />
+                      <BillingByHandMark entry={entry} />
                     </div>
                     <HashLink
                       hash={weekHash(entry)}

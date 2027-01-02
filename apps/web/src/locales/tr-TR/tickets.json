@@ -978,7 +978,8 @@
     "minimum": "En az {{minutes}} dk.",
     "missingRate": "Faturalandırılabilir · ücret yapılandırılmamış",
     "recalculated": "Kaydedildiğinde bu iş türü için faturalandırma yeniden hesaplanır.",
-    "unavailable": "Faturalandırma sonucu kullanılamıyor"
+    "unavailable": "Faturalandırma sonucu kullanılamıyor",
+    "setByHand": "Faturalama elle belirlendi"
   },
   "ticketApproval": {
     "errors": {
@@ -1058,7 +1059,7 @@
       },
       "cancel": "Talebi iptal et",
       "cancelConfirmTitle": "Bu onay talebi iptal edilsin mi?",
-      "cancelConfirmMessage": "Müşteri artık yanıt veremeyecek. Zaten bekletilen süre, yeniden isteyene veya silene kadar bekletilmeye devam eder.",
+      "cancelConfirmMessage": "Müşteri bu talebi artık yanıtlayamaz. Bekletilen süre hemen yeniden denetlenir: artık onay kurallarına uyan kısım faturalamaya açılır. Kalanı bekletilmeye devam eder ve müşteriye bunun için yeni bir talep gider.",
       "cancelled": "Onay talebi iptal edildi",
       "cancelFailed": "Talep iptal edilemedi",
       "reask": "Yeniden iste",
@@ -1093,7 +1094,8 @@
       "writeOffFailed": "Süre silinemedi"
     },
     "timer": {
-      "startNonBillable": "Faturalanamaz olarak başlat"
+      "startNonBillable": "Faturalanamaz olarak başlat",
+      "openApprovals": "Onaylar bölümünü aç"
     },
     "loadError": "Müşteri onayları yüklenemedi",
     "retry": "Yeniden dene"

@@ -1151,14 +1151,14 @@
         "software": "Software"
       },
       "confirm": {
-        "removeLineMessage": "This removes \"{{name}}\" from the quote. This can't be undone.",
+        "removeLineMessage": "This removes \"{{name}}\" from the quote. You can undo it for a few seconds.",
         "removeLineTitle": "Remove line",
-        "removeSectionMessage": "This removes this section. This can't be undone.",
+        "removeSectionMessage": "This removes this section. You can undo it for a few seconds.",
         "removeSectionTitle": "Remove section",
-        "removeSectionWithLines_one": "This removes the pricing table and its {{count}} line item. This can't be undone.",
-        "removeSectionWithLines_other": "This removes the pricing table and its {{count}} line items. This can't be undone.",
+        "removeSectionWithLines_one": "This removes the pricing table and its {{count}} line item. You can undo it for a few seconds.",
+        "removeSectionWithLines_other": "This removes the pricing table and its {{count}} line items. You can undo it for a few seconds.",
         "thisLine": "this line",
-        "removeSectionWithLines": "This removes the pricing table and its lines. This can't be undone."
+        "removeSectionWithLines": "This removes the pricing table and its lines. You can undo it for a few seconds."
       },
       "customer": {
         "confirmLabel": "Move quote",
@@ -1387,7 +1387,7 @@
       "contract": {
         "templateLabel": "Agreement template",
         "templatePlaceholder": "Select a template…",
-        "noTemplates": "No agreement templates yet. <templatesLink>Create one</templatesLink> under Contracts → Agreement templates.",
+        "noTemplates": "No agreement templates yet. <templatesLink>Create one</templatesLink> under Agreements → Agreement templates.",
         "noPublishedVersion": "This template has no published version yet. Publish it before adding it to a quote.",
         "pinnedVersion": "Pinned to v{{version}}",
         "autoVariablesTitle": "Filled automatically from the quote",
@@ -1504,7 +1504,7 @@
         "paymentNoteNoStripe": "When the customer accepts, they won't have an online payment option. Connect Stripe in <integrationsLink>Settings → Integrations</integrationsLink> to offer one.",
         "paymentWarningDeposit": "This proposal asks for a deposit, but customers can't pay online yet — connect Stripe in <integrationsLink>Settings → Integrations</integrationsLink> so the deposit can be collected on acceptance.",
         "recipientRequired": "Enter at least one recipient to send.",
-        "signaturePreviewLabel": "Signature (set in Settings → Branding):",
+        "signaturePreviewLabel": "Signature (set in Settings → Partner → Company):",
         "subjectLabel": "Subject",
         "subjectPartnerFallback": "your company",
         "subjectPlaceholder": "Proposal {{number}} from {{partner}}",
@@ -1614,7 +1614,8 @@
           "newContract": "New draft from this quote",
           "existingContract": "Existing contract",
           "done": "Done"
-        }
+        },
+        "signerNameHelp": "The name of the person at {{company}} who agreed."
       },
       "declineOnBehalf": {
         "button": "Decline on behalf",
@@ -3238,7 +3239,11 @@
       "message_other": "{{count}} organizations get an email that asks for automatic payment:",
       "linkEnds": "Any link sent earlier stops working."
     },
-    "selectFirst": "Select at least one organization."
+    "selectFirst": "Select at least one organization.",
+    "stripePermission": {
+      "write": "{{resource}} (write)",
+      "read": "{{resource}} (read)"
+    }
   },
   "reminders": {
     "title": "Payment reminders",

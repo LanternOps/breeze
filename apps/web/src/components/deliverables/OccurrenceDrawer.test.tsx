@@ -91,7 +91,7 @@ const occurrence: Occurrence = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  signIn('contracts:read', 'contracts:write', 'documents:read', 'documents:write', 'agreements:read');
+  signIn('contracts:read', 'contracts:write', 'documents:read', 'documents:write', 'agreements:read', 'reports:read');
 });
 
 describe('OccurrenceDrawer offers what the routes take from this person', () => {
@@ -317,8 +317,80 @@ describe('OccurrenceDrawer', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
   });
 
-  it('sends report-run evidence with Deliver only when an id was entered', async () => {
+  describe('the report run of a delivery', () => {
+    const run = (id: string, more: Record<string, unknown> = {}) => ({
+      id, reportId: 'r-1', status: 'completed', reportName: 'Patch compliance', reportType: 'patch_compliance',
+      orgId: 'org-1', completedAt: '2026-09-30T08:15:00Z', createdAt: '2026-09-30T08:00:00Z', ...more,
+    });
+    const openDelivery = async (runs: (path: string) => Response | Promise<Response>) => {
+      const fetcher = vi.fn(async (path: string, _init?: RequestInit) => (path.startsWith('/reports/runs')
+        ? runs(path) : jsonResp(200, { data: [occurrence] })));
+      render(<OccurrenceDrawer fetcher={fetcher} orgId="org-1" deliverable={deliverable} onClose={vi.fn()} />);
+      const deliver = await screen.findByTestId('occurrence-deliver-oc-1');
+      expect(fetcher.mock.calls.some(([path]) => path.startsWith('/reports/runs'))).toBe(false);
+      fireEvent.click(deliver);
+      return fetcher;
+    };
+    const options = () => Array.from((screen.getByLabelText('Report run') as HTMLSelectElement).options).map((o) => o.textContent ?? '');
+
+    it('offers the finished runs of this organization by name and date, without those that are no evidence', async () => {
+      const fetcher = await openDelivery(() => jsonResp(200, {
+        data: [run('run-9'), run('run-8', { reportType: 'quote_win_rate' })], pagination: { page: 1, limit: 100, total: 2 },
+      }));
+      await waitFor(() => expect(options()).toHaveLength(2));
+      expect(options()[0]).toBe('No report run');
+      expect(options()[1]).toMatch(/^Patch compliance — .*2026/);
+      expect(fetcher).toHaveBeenCalledWith('/reports/runs?orgId=org-1&status=completed&limit=100&page=1', expect.objectContaining({ orgIdOverride: 'org-1' }));
+      expect(screen.queryByTestId('occurrence-report-runs-older')).toBeNull();
+    });
+
+    it('reads older runs on request and keeps the chosen one', async () => {
+      await openDelivery((path) => jsonResp(200, {
+        data: [run(path.endsWith('page=2') ? 'run-1' : 'run-9')], pagination: { page: 1, limit: 100, total: 101 },
+      }));
+      await waitFor(() => expect(options()).toHaveLength(2));
+      fireEvent.change(screen.getByLabelText('Report run'), { target: { value: 'run-9' } });
+      fireEvent.click(screen.getByTestId('occurrence-report-runs-older'));
+      await waitFor(() => expect(options()).toHaveLength(3));
+      expect(screen.getByLabelText('Report run')).toHaveValue('run-9');
+      expect(screen.queryByTestId('occurrence-report-runs-older')).toBeNull();
+    });
+
+    it('says that there is none', async () => {
+      await openDelivery(() => jsonResp(200, { data: [], pagination: { page: 1, limit: 100, total: 0 } }));
+      expect(await screen.findByText('This organization has no finished report run that can be evidence.')).toBeInTheDocument();
+    });
+
+    it('tells a failed read from none, and reads again', async () => {
+      let fail = true;
+      await openDelivery(() => (fail ? jsonResp(500, { error: 'x' }) : jsonResp(200, { data: [run('run-9')], pagination: { total: 1 } })));
+      expect(await screen.findByText('Could not load the report runs.')).toBeInTheDocument();
+      expect(screen.queryByText(/has no finished report run/)).toBeNull();
+      fail = false;
+      fireEvent.click(screen.getByTestId('occurrence-report-runs-retry'));
+      await waitFor(() => expect(options()).toHaveLength(2));
+    });
+
+    it('offers no retry after a refusal', async () => {
+      await openDelivery(() => jsonResp(403, { error: 'x' }));
+      expect(await screen.findByText('You do not have permission to view report runs.')).toBeInTheDocument();
+      expect(screen.queryByTestId('occurrence-report-runs-retry')).toBeNull();
+    });
+
+    it('asks nothing of a person who may not read reports: the delivery works without', async () => {
+      signIn('contracts:read', 'contracts:write');
+      const fetcher = await openDelivery(() => jsonResp(403, {}));
+      expect(screen.getByLabelText('Delivery note')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Report run')).toBeNull();
+      expect(fetcher.mock.calls.some(([path]) => path.startsWith('/reports/runs'))).toBe(false);
+    });
+  });
+
+  it('sends report-run evidence with Deliver only when a run was chosen', async () => {
     const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/reports/runs')) {
+        return jsonResp(200, { data: [{ id: 'run-9', reportName: 'Patch compliance', reportType: 'patch_compliance', completedAt: '2026-09-30T08:15:00Z' }], pagination: { total: 1 } });
+      }
       if ((init?.method ?? 'GET') === 'GET') return jsonResp(200, { data: [occurrence] });
       if (path.endsWith('/deliver')) return jsonResp(200, { data: { ...occurrence, status: 'delivered' } });
       throw new Error(`unexpected ${init?.method} ${path}`);
@@ -329,7 +401,8 @@ describe('OccurrenceDrawer', () => {
     );
     fireEvent.click(await screen.findByTestId('occurrence-deliver-oc-1'));
     fireEvent.change(screen.getByLabelText('Delivery note'), { target: { value: 'Sent by email' } });
-    fireEvent.change(screen.getByLabelText('Report run ID'), { target: { value: 'run-9' } });
+    await waitFor(() => expect(screen.getByLabelText('Report run')).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Report run'), { target: { value: 'run-9' } });
     fireEvent.click(screen.getByTestId('occurrence-action-save'));
 
     await waitFor(() =>

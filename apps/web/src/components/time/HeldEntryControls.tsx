@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { approvalFriendly } from '../../lib/ticketApproval';
-import { broadcastBillingChanged } from '../../lib/timerActions';
+import { approvalFriendly, type ApprovalRequest } from '../../lib/ticketApproval';
+import { broadcastBillingChanged, onBillingChanged } from '../../lib/timerActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { CHIP_TONE } from '../shared/chipTones';
 
 /** True for time held until the customer approves it (#8196). */
 export const isAwaitingApproval = (e: { billingStatus?: string | null }) => e.billingStatus === 'awaiting_approval';
@@ -15,7 +16,7 @@ export function AwaitingApprovalChip({ entryId, className = '' }: { entryId: str
   const { t } = useTranslation('tickets');
   return (
     <span
-      className={`rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 ${className}`}
+      className={`rounded-full border px-1.5 py-0.5 text-xs font-medium ${CHIP_TONE.warning} ${className}`}
       data-testid={`time-entry-awaiting-approval-${entryId}`}
     >
       {t('ticketApproval.held.chip')}
@@ -23,17 +24,76 @@ export function AwaitingApprovalChip({ entryId, className = '' }: { entryId: str
   );
 }
 
+export interface HeldEntry {
+  id: string;
+  ticketId?: string | null;
+  /** The request the time waits for; absent on an older API. */
+  approvalRequestId?: string | null;
+}
+
+type RequestState = Pick<ApprovalRequest, 'id' | 'status'>;
+
+/** The reads of this tick: a ticket's held entries ask for the same answer together. */
+const readsOfTick = new Map<string, Promise<RequestState[] | null>>();
+
+/** The approval requests of a ticket, or null when they could not be read. */
+function readRequests(ticketId: string): Promise<RequestState[] | null> {
+  const shared = readsOfTick.get(ticketId);
+  if (shared) return shared;
+  const read = (async () => {
+    try {
+      const res = await fetchWithAuth(`/tickets/${encodeURIComponent(ticketId)}/approval-summary`);
+      const body = res.ok ? ((await res.json()) as { data?: { requests?: RequestState[] } }) : null;
+      return Array.isArray(body?.data?.requests) ? body.data.requests : null;
+    } catch {
+      return null;
+    }
+  })();
+  readsOfTick.set(ticketId, read);
+  setTimeout(() => { if (readsOfTick.get(ticketId) === read) readsOfTick.delete(ticketId); }, 0);
+  return read;
+}
+
+/**
+ * Whether held time can be written off: not while the customer may still
+ * answer its request, nor before that is known. Where the request cannot be
+ * read it stays offered, because the server decides and says why it refuses.
+ */
+function useCanWriteOff({ ticketId, approvalRequestId }: HeldEntry, allowed: boolean): boolean {
+  const key = allowed && ticketId && approvalRequestId ? `${ticketId}/${approvalRequestId}` : null;
+  const [known, setKnown] = useState<{ key: string; open: boolean } | null>(null);
+  useEffect(() => {
+    if (key === null) return undefined;
+    let newest = 0;
+    const read = () => {
+      const mine = ++newest;
+      void readRequests(ticketId!).then((requests) => {
+        if (mine !== newest) return;
+        const status = requests?.find((r) => r.id === approvalRequestId)?.status;
+        setKnown((prev) => (requests === null && prev?.key === key ? prev : { key, open: status === 'pending' }));
+      });
+    };
+    read();
+    const off = onBillingChanged(read);
+    return () => { newest = -1; off(); };
+  }, [key, ticketId, approvalRequestId]);
+  return allowed && (key === null || (known?.key === key && !known.open));
+}
+
 /**
  * Write off a held entry (time_entries:manage_billing): marks it no charge.
- * Renders nothing without the permission. The server only allows it once the
- * entry's request was denied, expired or cancelled (409 ENTRY_NOT_RESOLVABLE).
+ * Renders nothing without the permission, and nothing while the customer has
+ * not answered: the server only allows it once the entry's request was denied,
+ * expired or cancelled (409 ENTRY_NOT_RESOLVABLE).
  */
-export function WriteOffHeldButton({ entryId, onDone, className = '' }: { entryId: string; onDone?: () => void; className?: string }) {
+export function WriteOffHeldButton({ entry, onDone, className = '' }: { entry: HeldEntry; onDone?: () => void; className?: string }) {
   const { t } = useTranslation('tickets');
   const { can } = usePermissions();
+  const entryId = entry.id;
+  const offered = useCanWriteOff(entry, can('time_entries', 'manage_billing'));
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!can('time_entries', 'manage_billing')) return null;
+  if (!offered) return null;
 
   const confirm = async () => {
     if (busy) return;

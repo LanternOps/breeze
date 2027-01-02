@@ -44,7 +44,7 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { AwaitingApprovalChip, WriteOffHeldButton, isAwaitingApproval } from './HeldEntryControls';
 import { laborBreakdown } from './laborBreakdown';
 import UnapprovedEntries from './UnapprovedEntries';
-import { FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
+import { BillingByHandMark, FRIENDLY, MAX_APPROVE, billedVsWorked, entryName, isSameEntry, useApproveEntries, useTechnicians, type TsEntry } from './timesheetShared';
 import { CalendarDays, ClipboardCheck } from 'lucide-react';
 import { OverflowTabs } from '../shared/OverflowTabs';
 import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
@@ -1086,6 +1086,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                             {!entry.isBillable && (
                               <span className="order-2 self-center text-xs text-muted-foreground lg:order-none">{t('longTail.time.TimesheetPage.nonBillable')}</span>
                             )}
+                            <BillingByHandMark entry={entry} className="order-2 self-center lg:order-none" />
                           </div>
                           <div className="order-3 flex flex-wrap items-center gap-2 lg:order-none lg:ml-auto lg:justify-end">
                             <BillingOutcome stamp={entry} testId={`timesheet-outcome-${entry.id}`} />
@@ -1118,7 +1119,7 @@ function WeekTimesheet({ active }: { active: boolean }) {
                               {t('common:actions.edit')}
                             </button>
                             {isAwaitingApproval(entry) && (
-                              <WriteOffHeldButton entryId={entry.id} className="max-lg:min-h-9 max-lg:px-3" onDone={() => void loadSheet(week, tech)} />
+                              <WriteOffHeldButton entry={entry} className="max-lg:min-h-9 max-lg:px-3" onDone={() => void loadSheet(week, tech)} />
                             )}
                             {canWriteTime && entry.billingStatus !== 'billed' && (
                               <button

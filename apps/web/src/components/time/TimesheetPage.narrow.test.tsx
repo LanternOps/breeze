@@ -14,13 +14,14 @@ vi.mock('../../stores/auth', () => {
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import TimesheetPage from './TimesheetPage';
+import { AwaitingApprovalChip } from './HeldEntryControls';
 import { expectReadable, palette, PANE_BASES } from '../../testUtils/themeContrast';
 
 const entry = {
   id: 'te-1', startedAt: '2026-06-08T09:00:00Z', endedAt: '2026-06-08T10:30:00Z', durationMinutes: 90,
   description: 'patching', isBillable: false, hourlyRate: null, currencyCode: null, isApproved: true,
   ticketId: 'tk-1', ticketNumber: 'T-1', ticketSubject: 'Printer', orgId: 'o-1', orgName: 'Example',
-  userName: 'Tech', billingStatus: 'not_billed', source: 'remote_session',
+  userName: 'Tech', billingStatus: 'not_billed', source: 'remote_session', billingOverridden: true,
 };
 const week = {
   weekStart: '2026-06-08',
@@ -56,18 +57,25 @@ describe('the timesheet in a small window', () => {
     expect(what).toContainElement(screen.getByTestId('ticket-record-link'));
     expect(what).toContainElement(screen.getByTestId('org-record-link'));
     expect(what).toHaveTextContent('patching');
-    for (const other of ['timesheet-work-type-te-1', 'timesheet-approved-te-1', 'time-entry-source-te-1', 'timesheet-outcome-te-1']) {
+    for (const other of ['timesheet-work-type-te-1', 'timesheet-approved-te-1', 'time-entry-source-te-1', 'timesheet-outcome-te-1', 'time-entry-billing-by-hand-te-1']) {
       expect(what).not.toContainElement(screen.getByTestId(other));
     }
   });
 
   it('marks an entry in colours that are readable in both themes', async () => {
     render(<TimesheetPage />);
-    for (const id of ['timesheet-approved-te-1', 'time-entry-source-te-1']) {
+    for (const id of ['timesheet-approved-te-1', 'time-entry-source-te-1', 'time-entry-billing-by-hand-te-1']) {
       const classes = (await screen.findByTestId(id)).className;
       expect(paletteClasses(classes), id).toEqual([]);
       expectReadable(id, classes, [], PANE_BASES);
     }
+  });
+
+  it('marks an entry that waits for the customer in such colours', () => {
+    render(<AwaitingApprovalChip entryId="te-2" />);
+    const { className } = screen.getByTestId('time-entry-awaiting-approval-te-2');
+    expect(paletteClasses(className)).toEqual([]);
+    expectReadable('awaiting approval', className, [], PANE_BASES);
   });
 
   it('says in such colours that another sheet was refused', async () => {
