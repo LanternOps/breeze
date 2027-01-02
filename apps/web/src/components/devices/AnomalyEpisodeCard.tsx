@@ -8,6 +8,7 @@ import type { EpisodeAction, MetricAnomalyEpisodeDto } from '@breeze/shared';
 import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { usePermissions } from '@/lib/permissions';
 import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
@@ -67,6 +68,8 @@ export default function AnomalyEpisodeCard({
 }: AnomalyEpisodeCardProps) {
   const { t } = useTranslation('devices');
   const mlFlags = useMlFeatureFlags(useRecordOrgId());
+  // PATCH of an episode asks for alerts:write, whatever the action.
+  const mayAct = usePermissions().can('alerts', 'write') && !compact;
   const [updating, setUpdating] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const remediationEnabled = mlFlags.flags['ml.remediation_suggestions.enabled']?.enabled === true;
@@ -173,7 +176,7 @@ export default function AnomalyEpisodeCard({
         )}
       </div>
 
-      {!compact && episode.status === 'open' && (
+      {mayAct && episode.status === 'open' && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button type="button" aria-disabled={updating} onClick={() => void applyAction('dismiss')}
             aria-label={t('deviceAnomaliesPanel.dismissFor7DaysNamed', { anomaly: headline })}
@@ -197,7 +200,7 @@ export default function AnomalyEpisodeCard({
           )}
         </div>
       )}
-      {!compact && episode.status === 'dismissed' && episode.snoozed && (
+      {mayAct && episode.status === 'dismissed' && episode.snoozed && (
         <div className="mt-3">
           <button type="button" aria-disabled={updating} onClick={() => void applyAction('unsnooze')}
             aria-label={t('deviceAnomaliesPanel.stopSnoozingNamed', { anomaly: headline })}
