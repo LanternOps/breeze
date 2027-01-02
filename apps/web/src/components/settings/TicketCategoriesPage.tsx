@@ -372,8 +372,8 @@ export default function TicketCategoriesPage() {
         {t('ticketCategoriesPage.intro')}</p>
 
       <ReadOnlyNote allowed={mayChange} className="mt-4" />
-      {mayChange && <div className="mt-4 flex items-end gap-2">
-        <div className="flex-1">
+      {mayChange && <div className="mt-4 flex flex-wrap items-end gap-2">
+        <div className="min-w-40 flex-1">
           <label className="text-sm font-medium" htmlFor="cat-name">{t('ticketCategoriesPage.newCategory')}</label>
           <input
             ref={nameInput}
@@ -396,7 +396,7 @@ export default function TicketCategoriesPage() {
         <select
           value={createParentId}
           onChange={(e) => setCreateParentId(e.target.value)}
-          className="rounded-md border bg-background px-2.5 py-1.5 text-sm"
+          className="min-w-0 max-w-full rounded-md border bg-background px-2.5 py-1.5 text-sm"
           aria-label={t('ticketCategoriesPage.parentCategory')}
           data-testid="ticket-categories-parent-input"
         >
@@ -410,7 +410,7 @@ export default function TicketCategoriesPage() {
           onClick={() => void create()}
           aria-disabled={!name.trim() || adding}
           aria-describedby={name.trim() ? undefined : 'category-add-missing'}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           data-testid="ticket-categories-create-button"
         >
           {t('ticketCategoriesPage.add')}</button>
@@ -418,7 +418,8 @@ export default function TicketCategoriesPage() {
         <div className="sr-only"><MissingFieldsHint id="category-add-missing" fields={name.trim() ? [] : [t('ticketCategoriesPage.newCategory')]} /></div>
       </div>}
 
-      <table className="mt-4 min-w-full divide-y" data-testid="ticket-categories-table">
+      <div className="mt-4 overflow-x-auto">
+      <table className="min-w-full divide-y" data-testid="ticket-categories-table">
         <thead className="bg-muted/40">
           <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             <th className="px-4 py-2">{t('ticketCategoriesPage.name')}</th>
@@ -621,7 +622,7 @@ export default function TicketCategoriesPage() {
                         onClick={() => void saveEdit(c.id)}
                         aria-disabled={saving || !draft.name.trim()}
                         aria-describedby={draft.name.trim() ? undefined : 'category-edit-missing'}
-                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                        className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         data-testid={`ticket-category-save-${c.id}`}
                       >
                         {t('ticketCategoriesPage.save')}</button>
@@ -641,6 +642,7 @@ export default function TicketCategoriesPage() {
           ))}
         </tbody>
       </table>
+      </div>
       {discardDialog}
     </div>
   );

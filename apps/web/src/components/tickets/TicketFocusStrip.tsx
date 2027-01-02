@@ -86,7 +86,7 @@ export function TicketNextOffer({ ticket, onOpen }: { ticket: TicketSummary; onO
       <button
         type="button"
         onClick={onOpen}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-white hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
         aria-label={t('ticketFocus.nextOffer.openAria', { number, subject: ticket.subject })}
         aria-keyshortcuts="Enter"
         data-testid="ticket-next-offer-open"

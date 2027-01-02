@@ -155,7 +155,7 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
               // Close only on success — the 409 guidance renders inside this form.
               void handleMoveOrg(moveOrgTargetId).then((ok) => { if (ok) onClose(); });
             }}
-            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             {t('ticketWorkbench.move.confirm')}
           </button>

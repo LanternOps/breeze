@@ -267,7 +267,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
                 disabled={sendingDraftId === draft.id || discardingDraftId === draft.id || sendingAsAi || !currentText.trim()}
                 className={reviewState
                   ? 'rounded-md border px-2 py-1 text-xs hover:bg-muted disabled:opacity-50'
-                  : 'rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50'}
+                  : 'rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50'}
                 data-testid={`ticket-ai-draft-${draft.kind}-send`}
               >
                 {sendingDraftId === draft.id ? t('ticketWorkbench.aiDraft.sending') : t('ticketWorkbench.aiDraft.sendAsMe')}
@@ -278,7 +278,7 @@ export default function TicketAiCards({ config, categories, ai }: Props) {
                 type="button"
                 onClick={() => void ai.sendAiDraftAsAi(draft, currentText)}
                 disabled={!reviewState.canSendAsAi || sendingAsAi || sendingDraftId === draft.id || discardingDraftId === draft.id || !currentText.trim()}
-                className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
+                className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
                 data-testid="ticket-ai-draft-reply-send-as-ai"
               >
                 {sendingAsAi ? t('ticketWorkbench.aiDraft.sendingAsAi') : t('ticketWorkbench.aiDraft.sendAsAi')}

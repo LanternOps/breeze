@@ -254,7 +254,7 @@ export default function TicketPrioritiesTab() {
                 type="button"
                 onClick={() => void save()}
                 aria-disabled={saving}
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 data-testid="priorities-save"
               >
                 {saving ? t('ticketPrioritiesTab.saving') : t('ticketPrioritiesTab.save')}

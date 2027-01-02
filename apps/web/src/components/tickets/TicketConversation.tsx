@@ -105,7 +105,7 @@ export default function TicketConversation({ ticket, merged, canWrite, currentUs
                     onSaveDescription(textareaRef.current?.value ?? '');
                     setEditing(false);
                   }}
-                  className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white"
+                  className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
                   data-testid="ticket-workbench-description-save-btn"
                 >
                   {t('common:actions.save')}

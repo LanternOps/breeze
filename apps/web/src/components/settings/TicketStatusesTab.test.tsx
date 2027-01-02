@@ -599,3 +599,27 @@ describe('TicketStatusesTab: a change that broke on this side, in another langua
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: i18n.t('settings:ticketStatusesTab.updateFailedRetry') }));
   });
 });
+
+describe('TicketStatusesTab: the core states in another language', () => {
+  beforeEach(async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+  });
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const NAMES = ['Neu', 'Offen', 'Ausstehend', 'In der Warteschleife', 'Gelöst', 'Geschlossen'];
+  const choices = (testId: string) => [...(screen.getByTestId(testId) as HTMLSelectElement).options].map((option) => option.text);
+
+  it('names the groups and the choices in that language', async () => {
+    mockGetStatuses([STATUS_NEW_SYSTEM, STATUS_CUSTOM_OPEN]);
+    render(<TicketStatusesTab />);
+    const group = await screen.findByTestId('status-group-new');
+    expect(within(group).getByRole('heading')).toHaveTextContent('Neu');
+    expect(within(screen.getByTestId('status-group-open')).getByRole('heading')).toHaveTextContent('Offen');
+
+    fireEvent.click(screen.getByTestId('status-add-toggle'));
+    expect(choices('status-form-core')).toEqual(NAMES);
+    fireEvent.click(screen.getByTestId('status-edit-s-custom'));
+    expect(choices('status-edit-core-s-custom')).toEqual(NAMES);
+  });
+});

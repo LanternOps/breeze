@@ -272,7 +272,7 @@ export default function BulkContactImport({ orgId, onImported, onUnauthorized, o
       setFailures(s.errors);
       setSkipped(s.skipped);
       setFailureLabels(labels);
-      setLastSummary(message);
+      setLastSummary(notice);
       resetPreview();
       if (outcome !== 'nothing') onImported?.();
     } catch {
@@ -475,7 +475,7 @@ export default function BulkContactImport({ orgId, onImported, onUnauthorized, o
 
       {lastSummary && !previewRows && (
         <p className="mt-4 text-sm text-muted-foreground" data-testid="bulk-contact-import-summary">
-          {lastSummary}.
+          {lastSummary}
         </p>
       )}
 

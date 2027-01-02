@@ -153,7 +153,7 @@ export default function RecordApprovalDialog({ open, request, onClose, onRecorde
           <button type="button" onClick={onClose} disabled={busy} className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="record-approval-cancel">
             {t('common:actions.cancel')}
           </button>
-          <button type="button" onClick={() => void submit()} disabled={!valid || busy} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50" data-testid="record-approval-submit">
+          <button type="button" onClick={() => void submit()} disabled={!valid || busy} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50" data-testid="record-approval-submit">
             {busy ? t('common:states.saving') : t('ticketApproval.record.submit')}
           </button>
         </div>

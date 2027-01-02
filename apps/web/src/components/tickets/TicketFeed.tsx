@@ -218,7 +218,7 @@ function CommentEditor({ session, onCancel, onSave }: { session: EditSession; on
         <button
           type="button"
           onClick={() => onSave(draft)}
-          className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-white"
+          className="rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
           data-testid={`ticket-comment-edit-save-${session.id}`}
         >
           {t('common:actions.save')}

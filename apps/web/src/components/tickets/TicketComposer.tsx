@@ -663,7 +663,7 @@ function Composer({ compact, requesterName, requesterEmail, requesterHasPortalLo
             aria-disabled={sendBlocked}
             data-testid="ticket-composer-send"
             className={cn(
-              'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
+              'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium text-primary-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-50',
               isPublic ? 'bg-primary hover:bg-primary/90' : 'bg-warning hover:bg-warning/90 text-warning-foreground'
             )}
           >

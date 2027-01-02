@@ -316,7 +316,7 @@ export default function TicketBudgetCard({ ticketId, summary, onChanged, readOnl
             <textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} className={`${inputClass} mt-0.5`} data-testid="ticket-budget-request-message" />
           </label>
           {requestError && <p className="text-[11px] text-destructive" data-testid="ticket-budget-request-error">{requestError}</p>}
-          <button type="button" onClick={() => void sendRequest()} disabled={sending} className="w-full rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50" data-testid="ticket-budget-request-submit">
+          <button type="button" onClick={() => void sendRequest()} disabled={sending} className="w-full rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50" data-testid="ticket-budget-request-submit">
             {sending ? t('common:states.saving') : t('ticketApproval.request.submit')}
           </button>
         </div>
