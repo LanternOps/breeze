@@ -17,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { submitSignIn } from '../auth-state';
 import { waitForLoginFormReady } from '../pages/hydration';
 import { skipProductTour } from '../helpers/skipProductTour';
 
@@ -127,8 +128,7 @@ async function login(page: Page): Promise<void> {
   await waitForLoginFormReady(page);
   await page.getByTestId('login-email-input').fill(process.env.E2E_ADMIN_EMAIL!);
   await page.getByTestId('login-password-input').fill(process.env.E2E_ADMIN_PASSWORD!);
-  await page.getByTestId('login-submit').click();
-  await page.waitForURL('/', { timeout: 30_000 });
+  await submitSignIn(page, '/');
 }
 
 const DEVICE_ID = process.env.E2E_MACOS_DEVICE_ID ?? process.env.E2E_WINDOWS_DEVICE_ID;

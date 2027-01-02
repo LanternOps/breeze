@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ConfigPolicyPage } from '../pages/ConfigPolicyPage';
+import { submitSignIn } from '../auth-state';
 import { waitForLoginFormReady } from '../pages/hydration';
 import { skipProductTour } from '../helpers/skipProductTour';
 
@@ -51,8 +52,7 @@ async function loginAs(browser: Browser, baseURL: string, email: string): Promis
   await waitForLoginFormReady(page);
   await page.locator('[data-testid="login-email-input"]').fill(email);
   await page.locator('[data-testid="login-password-input"]').fill(password);
-  await page.locator('[data-testid="login-submit"]').click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+  await submitSignIn(page);
   await page.close();
   return ctx;
 }

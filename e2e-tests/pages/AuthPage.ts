@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { submitSignIn } from '../auth-state';
 import { waitForLoginFormReady } from './hydration';
 
 export class AuthPage {
@@ -33,7 +34,6 @@ export class AuthPage {
   async signIn(email: string, password: string, expectedUrl: string | RegExp) {
     await this.emailInput().fill(email);
     await this.passwordInput().fill(password);
-    await this.submitButton().click();
-    await this.page.waitForURL(expectedUrl, { timeout: 30_000 });
+    await submitSignIn(this.page, expectedUrl);
   }
 }

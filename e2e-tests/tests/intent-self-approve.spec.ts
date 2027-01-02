@@ -74,8 +74,8 @@ test.describe('inline sole-operator self-approve', () => {
     const authenticator = await addVirtualAuthenticator(cleanPage);
 
     const auth = new AuthPage(cleanPage);
-    await auth.goto('/dashboard');
-    await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, /\/dashboard(\?|$|#)/);
+    await auth.goto('/');
+    await auth.signIn(process.env.E2E_ADMIN_EMAIL!, process.env.E2E_ADMIN_PASSWORD!, '/');
 
     // ---- 1. Register an approver device through the real API, in the real
     // browser, against the virtual authenticator. This is the registration

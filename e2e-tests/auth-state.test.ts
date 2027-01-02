@@ -8,6 +8,7 @@ import {
   renewSession,
   REFRESH_COOKIE_NAME,
   snapshotAfterMountRefresh,
+  submitSignIn,
   trackRefreshes,
   workerStoragePath,
 } from './auth-state';
@@ -123,6 +124,25 @@ describe('snapshotAfterMountRefresh (#9252)', () => {
       snapshotAfterMountRefresh(ctx, page, tracker, { pollMs: 5, deadlineMs: 50 })
     ).rejects.toThrow(/mount heartbeat never completed/);
     expect(ctx.storageState).not.toHaveBeenCalled();
+  });
+
+  it('submitSignIn returns only once the page has left the form and the refresh after it has ended', async () => {
+    const steps: string[] = [];
+    const page = Object.assign(fakePage(), {
+      getByTestId: (id: string) => ({
+        click: async () => {
+          steps.push(`click ${id}`);
+          setTimeout(() => {
+            const req = refreshReq();
+            page.emit('request', req);
+            setTimeout(() => { steps.push('refreshed'); page.emit('requestfinished', req); }, 30);
+          }, 30);
+        },
+      }),
+      waitForURL: async () => { steps.push('landed'); },
+    });
+    await submitSignIn(page, '/');
+    expect(steps).toEqual(['click login-submit', 'landed', 'refreshed']);
   });
 
   it('refuses to snapshot after a failed refresh', async () => {

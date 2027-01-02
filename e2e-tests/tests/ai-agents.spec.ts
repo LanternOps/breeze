@@ -1,6 +1,7 @@
 import type { BrowserContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { AiAgentsPage } from '../pages/AiAgentsPage';
+import { trackRefreshes, waitForMountRefresh } from '../auth-state';
 import { waitForLoginFormReady } from '../pages/hydration';
 import { sql } from '../helpers/devicesListPreview';
 import { skipProductTour } from '../helpers/skipProductTour';
@@ -62,6 +63,7 @@ async function readAccessToken(page: Page): Promise<string> {
         (res) => res.request().method() === 'POST' && res.url().includes('/api/v1/auth/login') && res.status() !== 428,
         { timeout: 30_000 },
       );
+      const refreshes = trackRefreshes(page);
       await page.getByTestId('login-submit').click();
       const res = await loginResponse;
       if (!res.ok()) throw new Error(`login failed: POST /api/v1/auth/login -> ${res.status()} ${(await res.text()).slice(0, 200)}`);
@@ -69,6 +71,7 @@ async function readAccessToken(page: Page): Promise<string> {
       const fromLogin = body.tokens?.accessToken ?? body.accessToken;
       if (typeof fromLogin === 'string' && fromLogin) token = fromLogin;
       await page.waitForURL((url) => !/\/login/.test(url.pathname), { timeout: 30_000 });
+      await waitForMountRefresh(page, refreshes);
     }
     await expect.poll(() => token, {
       message: 'an authenticated /api/v1 request from the app',

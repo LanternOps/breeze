@@ -43,7 +43,7 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT id INTO v_site_id FROM sites WHERE org_id = v_org_id LIMIT 1;
+  SELECT id INTO v_site_id FROM sites WHERE org_id = v_org_id ORDER BY created_at, id LIMIT 1;
   IF v_site_id IS NULL THEN
     RAISE NOTICE 'No site found — run autoMigrate seed first.';
     RETURN;

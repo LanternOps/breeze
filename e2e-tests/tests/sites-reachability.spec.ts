@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import { persistStorageState } from '../auth-state';
+import { persistStorageState, submitSignIn } from '../auth-state';
 import { SitesPage } from '../pages/SitesPage';
 import { DevicesPage } from '../pages/DevicesPage';
 import { startInAllOrganizations } from '../helpers/orgScope';
@@ -69,11 +69,10 @@ async function loginAsOrgUser(browser: Browser, baseURL: string): Promise<Browse
   await waitForLoginFormReady(page);
   await page.getByTestId('login-email-input').fill(ORG_USER_EMAIL);
   await page.getByTestId('login-password-input').fill(password);
-  await page.getByTestId('login-submit').click();
   try {
-    await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+    await submitSignIn(page);
   } catch (err) {
-    throw new Error(`org-scoped login did not leave /login (landed on ${page.url()}): ${String(err)}`);
+    throw new Error(`org-scoped login did not end signed in (landed on ${page.url()}): ${String(err)}`);
   }
   await page.close();
   return ctx;

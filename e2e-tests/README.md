@@ -146,6 +146,10 @@ test('login round-trip', async ({ cleanPage }) => { ... });
 All three mark the product tour as seen. A spec that signs in a user of its own calls `skipProductTour(ctx)`
 (`helpers/skipProductTour.ts`) before its first page, otherwise the tour covers the page under test.
 
+A spec that fills the sign-in form itself presses the button with `submitSignIn(page, landing?)` from `auth-state.ts`
+(`LoginPage.login` and `AuthPage.signIn` do). It also waits for the refresh that the first page makes: a page load
+before that loses the new cookie, and the browser is signed out a little later.
+
 ### Specs share one stack
 
 The whole folder runs on one seeded stack with several workers, in any order, and more than once:

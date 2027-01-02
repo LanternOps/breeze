@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import { persistStorageState } from '../auth-state';
+import { persistStorageState, submitSignIn } from '../auth-state';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -110,8 +110,7 @@ async function loginAsTenantB(browser: Browser, baseURL: string): Promise<Browse
   await waitForLoginFormReady(page);
   await page.locator('[data-testid="login-email-input"]').fill(TENANT_B_EMAIL);
   await page.locator('[data-testid="login-password-input"]').fill(password);
-  await page.locator('[data-testid="login-submit"]').click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 });
+  await submitSignIn(page);
   await page.close();
   return ctx;
 }

@@ -19,10 +19,10 @@ import { AI_MODELS_LOCK, actionSideEffects, MockLlm, mockLlmUrl, seedTopologyAi,
  * INSIDE the stack network. It cannot run on the host: safeFetch refuses
  * loopback and OrbStack's host.docker.internal (0.250.250.254), while an
  * RFC1918 container address is dialable on a self-hosted (IS_HOSTED=false)
- * stack. docker-compose.yml maps no MCP_LLM_* into the api container, so the
- * overlay at the repo root, `docker-compose.override.yml.topology-ai-e2e`,
- * adds that mapping plus the mock service (image node:22, ./e2e-tests/fixtures
- * mounted, port 8080 published to the host for the counters/mode switch).
+ * stack. docker-compose.yml maps MCP_LLM_* into the api container; the overlay
+ * at the repo root, `docker-compose.override.yml.topology-ai-e2e`, adds the mock
+ * service (image node:22, ./e2e-tests/fixtures mounted, port 8080 published to
+ * the host for the counters/mode switch).
  *
  * Run it:
  *   # root .env (untracked) additionally carries:
@@ -30,11 +30,12 @@ import { AI_MODELS_LOCK, actionSideEffects, MockLlm, mockLlmUrl, seedTopologyAi,
  *   #   MCP_LLM_API_KEY=e2e-mock-key  MCP_LLM_MODEL=e2e-mock-model
  *   #   MCP_LLM_PRICE_INPUT_PER_M_USD=0  MCP_LLM_PRICE_OUTPUT_PER_M_USD=0
  *   pnpm wt-stack up
- *   # The mock first (`up -d --no-deps mock-llm`), then the api: a boot that cannot reach the mock leaves chat
- *   # without a model, and a later start does not repair it.
+ *   # The mock first, then a NEW api container: `wt-stack up` booted the api before the mock was there, which
+ *   # leaves chat without a model until a later retry, and its settings are unchanged, so a plain `up` keeps it.
  *   docker compose -p <project from .breeze-stack.json> --env-file .env --env-file .env.stack \
  *     -f docker-compose.yml -f docker-compose.override.yml.dev -f docker-compose.override.yml.worktree \
- *     -f docker-compose.override.yml.topology-ai-e2e up -d --no-deps api mock-llm
+ *     -f docker-compose.override.yml.topology-ai-e2e up -d --no-deps --wait mock-llm
+ *   # the same command again, ending in: up -d --no-deps --force-recreate --wait api
  *   pnpm wt-stack test -- tests/topology-ai.spec.ts
  *   # teardown: `docker compose -p <project> down -v --remove-orphans` (the mock is
  *   # an orphan to `pnpm wt-stack down`, which does not load the overlay)

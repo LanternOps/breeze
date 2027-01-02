@@ -17,7 +17,7 @@ BEGIN
     FROM organizations o JOIN users u ON u.partner_id = o.partner_id
    WHERE u.email = 'admin@breeze.local' AND o.name = 'Default Organization' LIMIT 1;
   IF v_org IS NULL THEN RAISE EXCEPTION 'seed: Default Organization missing'; END IF;
-  SELECT id INTO v_site FROM sites WHERE org_id = v_org LIMIT 1;
+  SELECT id INTO v_site FROM sites WHERE org_id = v_org ORDER BY created_at, id LIMIT 1;
   IF v_site IS NULL THEN RAISE EXCEPTION 'seed: no site in Default Organization'; END IF;
 
   -- The agent version is the floor above which Repair and Re-check are offered.

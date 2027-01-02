@@ -73,7 +73,7 @@ BEGIN
         coalesce(settings->'mlFeatureFlags', '{}'::jsonb) || '{"ml.remediation_suggestions.enabled": true}'::jsonb)
   WHERE id = v_org_id;
 
-  SELECT id INTO v_site_id FROM sites WHERE org_id = v_org_id LIMIT 1;
+  SELECT id INTO v_site_id FROM sites WHERE org_id = v_org_id ORDER BY created_at, id LIMIT 1;
   IF v_site_id IS NULL THEN
     INSERT INTO sites (org_id, name, timezone) VALUES (v_org_id, 'E2E Site', 'UTC') RETURNING id INTO v_site_id;
   END IF;

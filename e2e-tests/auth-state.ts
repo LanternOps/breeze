@@ -100,6 +100,42 @@ export function trackRefreshes(page: RefreshEvents): RefreshTracker {
 }
 
 /**
+ * Waits until the refresh that a page makes soon after a sign-in has ended. A page load
+ * (or a closed page) before that loses the cookie the server has already rotated to.
+ */
+export async function waitForMountRefresh(
+  page: Pick<RefreshPage, 'waitForTimeout'>,
+  tracker: RefreshTracker,
+  opts: { deadline?: number; pollMs?: number; what?: string } = {}
+): Promise<void> {
+  const { deadline = Date.now() + 30_000, pollMs = 100, what = 'sign-in' } = opts;
+  while (tracker.starts < 1 || tracker.inflight > 0) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `[auth-state] ${what}: saw ${tracker.starts} POST /auth/refresh start(s), ${tracker.inflight} still in flight. ` +
+          "The page's mount heartbeat never completed, so its refresh cookie may be one the server " +
+          'has rotated past (stale-cookie race, #9252).'
+      );
+    }
+    await page.waitForTimeout(pollMs);
+  }
+}
+
+/** Presses the button of a filled sign-in form, waits for the page after it and for that page's first refresh. */
+export async function submitSignIn(
+  page: RefreshPage & {
+    getByTestId(id: string): { click(): Promise<void> };
+    waitForURL(url: string | RegExp | ((url: URL) => boolean), opts: { timeout: number }): Promise<void>;
+  },
+  landing: string | RegExp | ((url: URL) => boolean) = (url) => !url.pathname.startsWith('/login'),
+): Promise<void> {
+  const tracker = trackRefreshes(page);
+  await page.getByTestId('login-submit').click();
+  await page.waitForURL(landing, { timeout: 30_000 });
+  await waitForMountRefresh(page, tracker);
+}
+
+/**
  * Snapshot a freshly logged-in context's storage state only once the
  * dashboard's mount heartbeat (`AdminSessionManager`, a POST /auth/refresh that
  * fires a few seconds after landing on '/', later on a loaded runner) has
@@ -119,21 +155,8 @@ export async function snapshotAfterMountRefresh<S>(
 ): Promise<S> {
   const { deadlineMs = 30_000, pollMs = 100, maxAttempts = 3 } = opts;
   const deadline = Date.now() + deadlineMs;
-  const settled = () => tracker.starts >= 1 && tracker.inflight === 0;
-  const waitSettled = async (what: string) => {
-    while (!settled()) {
-      if (Date.now() > deadline) {
-        throw new Error(
-          `[auth-state] ${what}: saw ${tracker.starts} POST /auth/refresh start(s), ${tracker.inflight} still in flight, ` +
-            `${Math.round(deadlineMs / 1000)}s after landing on '/'. The dashboard's mount heartbeat never completed, ` +
-            'so refusing to save a storage state whose refresh cookie may be pre-rotation (stale-cookie race, #9252).'
-        );
-      }
-      await page.waitForTimeout(pollMs);
-    }
-  };
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    await waitSettled(`snapshot attempt ${attempt}`);
+    await waitForMountRefresh(page, tracker, { deadline, pollMs, what: `snapshot attempt ${attempt}` });
     const before = tracker.starts;
     const snap = await ctx.storageState();
     if (tracker.failures.length > 0) {
