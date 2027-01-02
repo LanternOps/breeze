@@ -270,3 +270,66 @@ describe("other forms of these cards", () => {
     expect(asksBeforeLeaving()).toBe(false);
   });
 });
+
+describe("Accounting: the status is read again, and the forms start over", () => {
+  const show = async () => {
+    render(<PageWithGuard><AccountingConnectionPanel provider="quickbooks" /></PageWithGuard>);
+    await settle();
+  };
+  const reads = () => fetchWithAuth.mock.calls.filter(([url, init]) => url === "/accounting/quickbooks" && !init?.method).length;
+  const fee = () => find("autopay-accounting-fee-ref");
+
+  it("Refresh asks first when something is typed, and Cancel keeps it", async () => {
+    await show();
+    type("autopay-accounting-fee-ref", "fee-two");
+    press("quickbooks-refresh");
+    expect(screen.getByTestId("settings-discard-dialog")).toHaveTextContent("Refresh reads the connection again and discards what you entered but did not save.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await settle();
+    expect(fee()).toHaveValue("fee-two");
+    expect(reads()).toBe(1);
+    expect(asksBeforeLeaving()).toBe(true);
+
+    press("quickbooks-refresh");
+    press("settings-discard-confirm");
+    await settle();
+    expect(reads()).toBe(2);
+    expect(fee()).toHaveValue("fee-item");
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("with nothing typed Refresh reads at once", async () => {
+    await show();
+    press("quickbooks-refresh");
+    expect(screen.queryByTestId("settings-discard-dialog")).toBeNull();
+    await settle();
+    expect(reads()).toBe(2);
+  });
+
+  it("so does Retry after a refresh that failed", async () => {
+    await show();
+    const answer = server["GET /accounting/quickbooks"]!;
+    server["GET /accounting/quickbooks"] = () => json({ error: "busy" }, 500);
+    press("quickbooks-refresh");
+    await settle();
+    server["GET /accounting/quickbooks"] = answer;
+    type("autopay-accounting-fee-ref", "fee-two");
+    press("Retry");
+    expect(screen.getByTestId("settings-discard-dialog")).toBeInTheDocument();
+    press("settings-discard-confirm");
+    await settle();
+    expect(fee()).toHaveValue("fee-item");
+    expect(screen.queryByTestId("quickbooks-refresh-failed")).toBeNull();
+  });
+
+  it("Refresh settings takes nothing away, so it does not ask", async () => {
+    server["POST /accounting/quickbooks/settings/refresh"] = () => json({ homeCurrency: "GBP", multiCurrencyEnabled: true });
+    await show();
+    type("autopay-accounting-fee-ref", "fee-two");
+    press("quickbooks-settings-refresh");
+    await settle();
+    expect(screen.queryByTestId("settings-discard-dialog")).toBeNull();
+    expect(screen.getByTestId("quickbooks-home-currency")).toHaveTextContent("GBP");
+    expect(fee()).toHaveValue("fee-two");
+  });
+});

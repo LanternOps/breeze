@@ -100,10 +100,10 @@ export default function EdrProvidersIntegration() {
   }, [load]);
 
   const selected = providers.find((p) => p.key === form.provider) ?? providers[0];
-  useUnsavedForm(
-    canManage && adding && (selected?.key !== providers[0]?.key
-      || [form.name, form.baseUrl, form.detectionInterval, form.inventoryInterval, ...Object.values(form.creds)].some((typed) => typed !== "")),
-  );
+  const typed = adding && (selected?.key !== providers[0]?.key
+    || [form.name, form.baseUrl, form.detectionInterval, form.inventoryInterval, ...Object.values(form.creds)].some((value) => value !== ""));
+  useUnsavedForm(canManage && typed);
+  const firstField = useRef<HTMLSelectElement>(null);
   const fields = selected?.credentialFields ?? [];
   const policy = selected?.baseUrlPolicy ?? null;
   const detection = parseInterval(form.detectionInterval);
@@ -118,6 +118,11 @@ export default function EdrProvidersIntegration() {
     inventory !== undefined;
 
   const openAdd = () => {
+    // Cancel gives up what was typed; this button does not.
+    if (typed) {
+      firstField.current?.focus();
+      return;
+    }
     setAdding((v) => !v);
     setForm(EMPTY_FORM);
   };
@@ -179,8 +184,9 @@ export default function EdrProvidersIntegration() {
           <button
             type="button"
             data-testid="edr-providers-add"
+            disabled={submitting}
             onClick={openAdd}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             <Plus className="h-4 w-4" /> {t("edrProviders.addConnection")}
           </button>
@@ -205,6 +211,7 @@ export default function EdrProvidersIntegration() {
                 <label className="text-sm">
                   <span className="text-xs text-muted-foreground">{t("edrProviders.providerLabel")}</span>
                   <select
+                    ref={firstField}
                     data-testid="edr-add-provider"
                     value={selected.key}
                     onChange={(e) => setForm({ ...EMPTY_FORM, provider: e.target.value, name: form.name })}
@@ -303,7 +310,7 @@ export default function EdrProvidersIntegration() {
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {t("common:actions.save")}
             </button>
-            <button type="button" data-testid="edr-add-cancel" onClick={() => { setAdding(false); setForm(EMPTY_FORM); }} className="rounded-md border px-3 py-1.5 text-sm font-medium">
+            <button type="button" data-testid="edr-add-cancel" disabled={submitting} onClick={() => { setAdding(false); setForm(EMPTY_FORM); }} className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               {t("common:actions.cancel")}
             </button>
           </div>

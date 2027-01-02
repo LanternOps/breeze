@@ -203,11 +203,8 @@ export default function TrustActionPage() {
   if (state.kind === 'loading') {
     return <p role="status" className="py-12 text-center text-sm text-muted-foreground">{t('admin.trustAct.loading')}</p>;
   }
-  if (state.kind === 'forbidden') {
-    return <PlatformAdminOnly title={t('pages:titles.adminTrustAct')} testId="trust-action-requires-platform-admin" />;
-  }
-  if (state.kind === 'signedOut') {
-    return <p role="alert" className="rounded-lg border bg-card p-6">{t('admin.trustQueue.requiresPlatformAdmin')}</p>;
+  if (state.kind === 'signedOut' || state.kind === 'forbidden') {
+    return <PlatformAdminOnly title={t('pages:titles.adminTrustAct')} signedOut={state.kind === 'signedOut'} testId="trust-action-requires-platform-admin" />;
   }
   if (state.kind === 'invalid') {
     return <p role="alert" className="rounded-lg border bg-card p-6">{invalidText(t, state.reason)}</p>;

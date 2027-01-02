@@ -108,11 +108,19 @@ function M365ConnectionCard({
   const [showSecret, setShowSecret] = useState(false);
   // What the form was filled with or last saved as: only a difference from it is unsaved text.
   const [kept, setKept] = useState({ tenantId: "", clientId: "" });
-  const fillForm = (from: Pick<Connection, "tenantId" | "clientId"> | null) => {
+  const typed = useRef({ tenantId, clientId, clientSecret });
+  typed.current = { tenantId, clientId, clientSecret };
+  // What the last save sent, until a read has filled the form after it.
+  const sent = useRef<typeof typed.current | null>(null);
+  /** With `since`, what is no longer as it was sent then was typed in the meantime, and stays. */
+  const fillForm = (from: Pick<Connection, "tenantId" | "clientId"> | null, since: typeof sent.current = null) => {
+    sent.current = null;
     const filled = { tenantId: from?.tenantId ?? "", clientId: from?.clientId ?? "" };
     setKept(filled);
-    setTenantId(filled.tenantId);
-    setClientId(filled.clientId);
+    if (!since || typed.current.tenantId === since.tenantId) setTenantId(filled.tenantId);
+    if (!since || typed.current.clientId === since.clientId) setClientId(filled.clientId);
+    // The save itself has emptied this one.
+    if (since) return;
     setClientSecret("");
     setShowSecret(false);
   };
@@ -159,6 +167,7 @@ function M365ConnectionCard({
     (clientSecret.trim().length > 0 || keepsStoredSecret);
 
   const fetchConnection = useCallback(async () => {
+    const since = sent.current;
     try {
       const res = await fetchWithAuth("/m365/connection");
       if (!res.ok) {
@@ -182,7 +191,8 @@ function M365ConnectionCard({
       const data = (await res.json()) as Connection;
       setConnection(data);
       setLoadError(null);
-      if (data.connected) fillForm(data);
+      // A save that began after this read has a read of its own.
+      if (data.connected && sent.current === since) fillForm(data, since);
     } catch (err) {
       setLoadError(
         t("m365Integration.loadConnectionFailed", {
@@ -204,6 +214,7 @@ function M365ConnectionCard({
 
   const handleSave = async () => {
     setSaveState({ status: "saving" });
+    sent.current = { tenantId, clientId, clientSecret };
     try {
       const res = await fetchWithAuth("/m365/connection", {
         method: "POST",
@@ -228,8 +239,10 @@ function M365ConnectionCard({
         message: t("m365Integration.connectionVerifiedAndSaved"),
       });
       setKept({ tenantId, clientId });
-      setClientSecret("");
-      setShowSecret(false);
+      if (typed.current.clientSecret === clientSecret) {
+        setClientSecret("");
+        setShowSecret(false);
+      }
       await fetchConnection();
     } catch (err) {
       setSaveState({
@@ -531,6 +544,7 @@ function M365ConnectionCard({
               <input
                 id={`${fieldId}-secret`}
                 type={showSecret ? "text" : "password"}
+                autoComplete="new-password"
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
                 placeholder={

@@ -337,7 +337,6 @@
   "auth.partnerRegister.createCompanyAccount",
   "auth.partnerRegister.terms.privacyPolicy",
   "auth.passwordStrength.levels.tooShort",
-  "auth.resetPassword.form.backTo",
   "auth.setup.account.changePassword",
   "auth.setup.account.confirmNewPassword",
   "auth.setup.account.currentPassword",

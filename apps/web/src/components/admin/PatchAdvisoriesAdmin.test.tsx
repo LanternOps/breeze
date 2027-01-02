@@ -97,6 +97,14 @@ describe('PatchAdvisoriesAdmin', () => {
     expect(screen.queryByTestId('patch-advisories-empty')).toBeNull();
   });
 
+  it('asks to sign in when the session has ended, and does not speak of a missing right', async () => {
+    api.list.mockRejectedValue(new AdvisoryListRefused(401));
+    render(<PatchAdvisoriesAdmin />);
+    expect(await screen.findByTestId('patch-advisories-unauthorized')).toHaveTextContent('Sign in as a platform admin');
+    expect(screen.queryByText('Access denied')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Patch advisories');
+  });
+
   it('shows an error with retry that reloads', async () => {
     api.list.mockRejectedValueOnce(new Error('500'));
     render(<PatchAdvisoriesAdmin />);

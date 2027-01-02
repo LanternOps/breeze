@@ -6070,7 +6070,7 @@
       {
         "heading": "Reconnecting and disconnecting",
         "anchor": "reconnecting-and-disconnecting",
-        "text": "- If the panel shows a **Reconnect required** badge, Intuit's authorization has expired — click **Reconnect QuickBooks** to run the consent flow again. The last error is shown to help you understand why.\n- **Refresh** re-checks the current connection status.\n- **Disconnect** asks for confirmation (MFA-gated). Breeze then deletes the stored sign-in, the sync settings, and all mappings of customers, items, invoices and payments. Records in QuickBooks stay.\n\n**Xero:**\n\nXero connects on the same **Accounting** page. Invoice push, payment sync, payment push, mapping and import stand on the same kind of panel as for QuickBooks. This section covers the steps that differ."
+        "text": "- If the panel shows a **Reconnect required** badge, Intuit's authorization has expired — click **Reconnect QuickBooks** to run the consent flow again. The last error is shown to help you understand why.\n- **Refresh** re-checks the current connection status. If something you entered on the panel is not saved, it asks before discarding it.\n- **Disconnect** asks for confirmation (MFA-gated). Breeze then deletes the stored sign-in, the sync settings, and all mappings of customers, items, invoices and payments. Records in QuickBooks stay.\n\n**Xero:**\n\nXero connects on the same **Accounting** page. Invoice push, payment sync, payment push, mapping and import stand on the same kind of panel as for QuickBooks. This section covers the steps that differ."
       },
       {
         "heading": "Connecting Xero",

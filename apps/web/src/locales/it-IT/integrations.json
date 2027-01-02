@@ -1437,6 +1437,7 @@
     "connectToProvider": "Connetti a {{provider}}",
     "automaticOnIssue": "Automatico all'emissione",
     "manual": "Manuale",
+    "refreshDiscards": "L'aggiornamento rilegge la connessione e scarta ciò che ha inserito senza salvarlo.",
     "refreshSettings": "Aggiorna impostazioni",
     "settingsRefreshed": "Impostazioni {{provider}} aggiornate.",
     "failedToRefreshSettings": "Impossibile aggiornare le impostazioni {{provider}}.",

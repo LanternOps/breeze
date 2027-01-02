@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -76,11 +76,19 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const [showKey, setShowKey] = useState(false);
   // What the form was filled with or last saved as: only a difference from it is unsaved text.
   const [kept, setKept] = useState({ customerDomain: "", adminEmail: "" });
-  const fillForm = (from: Pick<Connection, "customerDomain" | "adminEmail"> | null) => {
+  const typed = useRef({ customerDomain, adminEmail, serviceAccountKey });
+  typed.current = { customerDomain, adminEmail, serviceAccountKey };
+  // What the last save sent, until a read has filled the form after it.
+  const sent = useRef<typeof typed.current | null>(null);
+  /** With `since`, what is no longer as it was sent then was typed in the meantime, and stays. */
+  const fillForm = (from: Pick<Connection, "customerDomain" | "adminEmail"> | null, since: typeof sent.current = null) => {
+    sent.current = null;
     const filled = { customerDomain: from?.customerDomain ?? "", adminEmail: from?.adminEmail ?? "" };
     setKept(filled);
-    setCustomerDomain(filled.customerDomain);
-    setAdminEmail(filled.adminEmail);
+    if (!since || typed.current.customerDomain === since.customerDomain) setCustomerDomain(filled.customerDomain);
+    if (!since || typed.current.adminEmail === since.adminEmail) setAdminEmail(filled.adminEmail);
+    // The save itself has emptied this one.
+    if (since) return;
     setServiceAccountKey("");
     setShowKey(false);
   };
@@ -109,6 +117,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
     (serviceAccountKey.trim().length > 0 || keepsStoredKey);
 
   const fetchConnection = useCallback(async () => {
+    const since = sent.current;
     try {
       const res = await fetchWithAuth("/google/connection", orgScope);
       if (!res.ok) {
@@ -132,7 +141,8 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
       const data = (await res.json()) as Connection;
       setConnection(data);
       setLoadError(null);
-      if (data.connected) fillForm(data);
+      // A save that began after this read has a read of its own.
+      if (data.connected && sent.current === since) fillForm(data, since);
     } catch (err) {
       setLoadError(
         t("googleWorkspaceIntegration.loadConnectionFailed", {
@@ -154,6 +164,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
 
   const handleSave = async () => {
     setSaveState({ status: "saving" });
+    sent.current = { customerDomain, adminEmail, serviceAccountKey };
     try {
       const res = await fetchWithAuth("/google/connection", {
         ...orgScope,
@@ -179,8 +190,10 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
         message: t("googleWorkspaceIntegration.connectionVerifiedAndSaved"),
       });
       setKept({ customerDomain, adminEmail });
-      setServiceAccountKey("");
-      setShowKey(false);
+      if (typed.current.serviceAccountKey === serviceAccountKey) {
+        setServiceAccountKey("");
+        setShowKey(false);
+      }
       await fetchConnection();
     } catch (err) {
       setSaveState({

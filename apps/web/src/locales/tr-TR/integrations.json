@@ -1437,6 +1437,7 @@
     "connectToProvider": "{{provider}} ile bağlanın",
     "automaticOnIssue": "Otomatik sorun var",
     "manual": "Kılavuz",
+    "refreshDiscards": "Yenileme bağlantıyı yeniden okur ve girip kaydetmediğiniz bilgileri siler.",
     "refreshSettings": "Ayarları yenile",
     "settingsRefreshed": "{{provider}} ayarları yenilendi.",
     "failedToRefreshSettings": "{{provider}} ayarları yenilenemedi.",

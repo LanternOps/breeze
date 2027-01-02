@@ -758,6 +758,7 @@ export default function SecurityIntegration() {
                 <input
                   id="s1-api-token"
                   type={showToken ? "text" : "password"}
+                  autoComplete="new-password"
                   value={apiToken}
                   onChange={(e) => setApiToken(e.target.value)}
                   placeholder={

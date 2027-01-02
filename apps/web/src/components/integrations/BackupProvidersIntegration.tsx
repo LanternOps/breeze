@@ -44,10 +44,25 @@ export default function BackupProvidersIntegration() {
   const providerForm = getBackupProviderForm(form.provider);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  useUnsavedForm(
+  const typed =
     adding && (form.provider !== emptyForm.provider || form.name !== "" || (providerForm.baseUrl !== null && form.baseUrl !== "") || form.showInPortal
-      || Object.values(form.values).some((value) => value !== "")),
-  );
+      || Object.values(form.values).some((value) => value !== ""));
+  useUnsavedForm(typed);
+  const firstField = useRef<HTMLSelectElement>(null);
+
+  // The next start is an empty form, with its secret hidden.
+  const closeAdd = () => {
+    setAdding(false);
+    setForm(emptyForm);
+    setShowPassword(false);
+  };
+
+  const pressAdd = () => {
+    // Cancel gives up what was typed; this button does not.
+    if (typed) firstField.current?.focus();
+    else if (adding) closeAdd();
+    else setAdding(true);
+  };
 
   const customerSeq = useRef<Record<string, number>>({});
 
@@ -115,9 +130,7 @@ export default function BackupProvidersIntegration() {
         errorFallback: t("backupProviders.errorSave"),
         successMessage: t("backupProviders.savedToast"),
       });
-      setAdding(false);
-      setForm(emptyForm);
-      setShowPassword(false);
+      closeAdd();
       reload();
     } catch (err) {
       handleActionError(err, t("backupProviders.errorSave"));
@@ -150,8 +163,9 @@ export default function BackupProvidersIntegration() {
         {mayChange && connections.data && <button
           type="button"
           data-testid="backup-providers-add"
-          onClick={() => setAdding((v) => !v)}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+          disabled={submitting}
+          onClick={pressAdd}
+          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
         >
           <Plus className="h-4 w-4" /> {t("backupProviders.addConnection")}
         </button>}
@@ -163,7 +177,7 @@ export default function BackupProvidersIntegration() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm">
               <span className="text-xs text-muted-foreground">{t("backupProviders.providerLabel")}</span>
-              <select data-testid="backup-add-provider" value={form.provider} onChange={(e) => { setForm((f) => ({ ...f, provider: e.target.value, values: {} })); setShowPassword(false); }} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm">
+              <select ref={firstField} data-testid="backup-add-provider" value={form.provider} onChange={(e) => { setForm((f) => ({ ...f, provider: e.target.value, values: {} })); setShowPassword(false); }} className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm">
                 {BACKUP_PROVIDER_FORMS.map((option) => (
                   <option key={option.provider} value={option.provider}>{t(/* i18n-dynamic */ option.labelKey)}</option>
                 ))}
@@ -223,7 +237,7 @@ export default function BackupProvidersIntegration() {
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               {t("common:actions.save")}
             </button>
-            <button type="button" onClick={() => setAdding(false)} className="rounded-md border px-3 py-1.5 text-sm font-medium">
+            <button type="button" disabled={submitting} onClick={closeAdd} className="rounded-md border px-3 py-1.5 text-sm font-medium disabled:opacity-50">
               {t("common:actions.cancel")}
             </button>
           </div>
