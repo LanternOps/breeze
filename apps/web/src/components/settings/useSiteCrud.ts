@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { runAction, ActionError } from '@/lib/runAction';
-import { findMade } from '@/lib/findMade';
+import { findMade, holds } from '@/lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer, type LostAnswer } from '@/lib/useLostAnswer';
 import { showToast } from '../shared/Toast';
@@ -135,6 +135,20 @@ export interface UseSiteCrudOptions {
    *  count elsewhere can re-read it (#12294). */
   onChanged?: () => void;
 }
+
+const addressOf = (values: Record<string, unknown>) => ({
+  line1: values.addressLine1,
+  line2: values.addressLine2,
+  city: values.city,
+  state: values.state,
+  postalCode: values.postalCode,
+  country: values.country,
+});
+const contactOf = (values: Record<string, unknown>) => ({
+  name: values.contactName,
+  email: values.contactEmail,
+  phone: values.contactPhone,
+});
 
 export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): UseSiteCrud {
   const { onUnauthorized, t, fleet = false, onChanged } = opts;
@@ -319,19 +333,8 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
           orgId: targetOrgId,
           name: values.name,
           timezone: values.timezone,
-          address: {
-            line1: values.addressLine1,
-            line2: values.addressLine2,
-            city: values.city,
-            state: values.state,
-            postalCode: values.postalCode,
-            country: values.country,
-          },
-          contact: {
-            name: values.contactName,
-            email: values.contactEmail,
-            phone: values.contactPhone,
-          },
+          address: addressOf(values),
+          contact: contactOf(values),
         };
 
         const url = edited ? `/orgs/sites/${edited.id}` : '/orgs/sites';
@@ -367,18 +370,19 @@ export function useSiteCrud(orgId: string | null, opts: UseSiteCrudOptions): Use
                 `/orgs/sites?organizationId=${targetOrgId}&page=${page}&limit=${limit}`,
                 { orgIdOverride: targetOrgId },
               ),
-              fits: (site) => site.name.trim() === name,
+              fits: (site) => site.name.trim() === name
+                && holds(site, { timezone: values.timezone, address: addressOf(values), contact: contactOf(values) }),
             });
             return made && {
               name: made.name,
               done: () => showAdded(made, t('common:lostAnswer.found', { name: made.name })),
-              keep: (now) => {
+              keep: () => {
                 madeSite.current = { site: made, orgId: targetOrgId };
                 onChanged?.();
                 void latest.current.refresh();
-                // Another organization chosen since: that is another site.
-                return ((now as { orgId?: string | null }).orgId ?? targetOrgId) === targetOrgId;
               },
+              // Another organization chosen since: that is another site.
+              changes: (now) => ((now as { orgId?: string | null }).orgId ?? targetOrgId) === targetOrgId,
             };
           }, () => {
             showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name }) });

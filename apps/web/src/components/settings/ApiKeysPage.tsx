@@ -8,7 +8,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { findMade, madeBy } from '@/lib/findMade';
+import { findMade, holds, madeBy } from '@/lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { PageHeader } from '../shared/PageHeader';
@@ -149,7 +149,7 @@ export default function ApiKeysPage() {
           const made = await findMade<ApiKey>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/api-keys?${new URLSearchParams({ orgId: targetOrgId, search: values.name, page: String(page), limit: String(limit) })}`),
-            fits: (key) => key.id !== keptKey.current && key.name === values.name && madeBy(key, useAuthStore.getState().user?.id),
+            fits: (key) => key.id !== keptKey.current && key.name === values.name && holds(key, { scopes: values.scopes, ...(values.rateLimit ? { rateLimit: values.rateLimit } : {}) }) && madeBy(key, useAuthStore.getState().user?.id),
             newestFirst: true,
           });
           return made && {
@@ -159,7 +159,7 @@ export default function ApiKeysPage() {
               showToast({ type: 'warning', message: t('apiKeysPage.lostKeyFound', { name: made.name, prefix: made.keyPrefix }), duration: 0 });
               readAgain();
             },
-            keep: () => { keptKey.current = made.id; readAgain(); return false; },
+            keep: () => { keptKey.current = made.id; readAgain(); },
           };
         }, () => {
           showToast({ type: 'warning', message: tc('lostAnswer.closed', { name: values.name }) });

@@ -28,12 +28,16 @@ export interface Found {
   name: string;
   /** As after an answer: say so, close the form. */
   done(): void;
+  /** The form is no longer what was sent, and stays open with it: read the list behind it. */
+  keep(): void;
   /**
-   * The form is no longer what was sent, and stays open with it: read the list
-   * behind it. `form` is what it holds now. True: the next press changes what
-   * was made; false: it makes another one.
+   * The next press with this form changes what was made; without it, or when
+   * false, it makes another one. 'name': which the server takes only under
+   * another name. Asked again while the form changes.
    */
-  keep(form: unknown): boolean;
+  changes?(form: unknown): boolean | 'name';
+  /** Closes the form without what was changed, where `done` leaves it open. */
+  close?(): void;
 }
 
 /**
@@ -94,7 +98,7 @@ export function useOutcomeCheck() {
   /** What the form holds, set by `LostAnswerFields`: to see whether it was changed since it was sent. */
   const content = useRef<(() => unknown) | undefined>(undefined);
   const pressed = useRef<string | undefined>(undefined);
-  const [saved, setSaved] = useState<{ name: string; changes: boolean; done: () => void } | null>(null);
+  const [saved, setSaved] = useState<Pick<Found, 'name' | 'changes' | 'done'> | null>(null);
   const closed = useRef<{ say?: () => void; signOuts: number }>({ signOuts });
   const mounted = useRef(true);
 
@@ -102,7 +106,8 @@ export function useOutcomeCheck() {
     let failed = false;
     const answer = await run(async () => {
       try {
-        for (const from of looks.current) {
+        // The newest first: the older ones can fit its entry, too.
+        for (const from of [...looks.current].reverse()) {
           const there = await from.look();
           if (there) return { there, from };
         }
@@ -116,12 +121,12 @@ export function useOutcomeCheck() {
     if (answer === null) return show('open');
     if (answer.value) {
       const { there, from } = answer.value;
-      const form = content.current?.();
-      if (typeof there !== 'function' && from.sent !== undefined && from.sent !== JSON.stringify(form)) {
+      if (typeof there !== 'function' && from.sent !== undefined && from.sent !== JSON.stringify(content.current?.())) {
         const others = looks.current.filter((item) => item !== from);
         // None while `keep` runs: it can call `clear`, and nothing is unknown about this one.
         looks.current = [];
-        setSaved({ name: there.name, changes: there.keep(form), done: there.done });
+        there.keep();
+        setSaved({ name: there.name, changes: there.changes, done: there.close ?? there.done });
         looks.current = others;
         return show('saved');
       }

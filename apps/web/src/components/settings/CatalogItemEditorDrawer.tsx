@@ -2,7 +2,7 @@ import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runAction, handleActionError } from '../../lib/runAction';
-import { findMade } from '../../lib/findMade';
+import { findMade, holds } from '../../lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '../../lib/useLostAnswer';
 import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
@@ -636,6 +636,8 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
         clearLostItem();
         onSaved();
       };
+      /** Its components go in a request of their own, which was never sent. */
+      const sayBundle = (bundle: string) => showToast({ type: 'warning', message: t('catalogItemEditorDrawer.lostBundleFound', { name: bundle }) });
       /** A create carries its whole price book. */
       const notePrices = () => setBasePrices(prices.map((p) => ({ currencyCode: p.currencyCode, unitPrice: p.unitPrice.toFixed(2) })));
       try {
@@ -659,6 +661,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
               read: (page, limit) => listCatalog({ search: body.name.slice(0, MAX_SEARCH), limit, page }),
               // The next save of a bundle edits this row: it must not be the one of a colleague.
               fits: (row) => row.name === body.name
+                && holds(row, { description: body.description })
                 && (row.sku ?? null) === body.sku
                 && row.itemType === body.itemType
                 && row.isBundle === body.isBundle
@@ -670,13 +673,14 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
             return made && {
               name: made.name,
               // The drawer edits it from here on, as after an answer whose components failed.
-              keep: () => { noteStored(made.id); notePrices(); return true; },
+              keep: () => { noteStored(made.id); notePrices(); if (isBundle) sayBundle(made.name); },
+              changes: () => true,
+              close: () => { if (!isBundle) showToast({ type: 'success', message: t('common:lostAnswer.found', { name: made.name }) }); onClose(); },
               done: () => {
                 noteStored(made.id);
                 notePrices();
-                // The components go in a request of their own, which was never sent.
                 if (isBundle) {
-                  showToast({ type: 'warning', message: t('catalogItemEditorDrawer.lostBundleFound', { name: made.name }) });
+                  sayBundle(made.name);
                   return;
                 }
                 showToast({ type: 'success', message: t('common:lostAnswer.found', { name: made.name }) });

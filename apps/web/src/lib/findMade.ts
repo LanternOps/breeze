@@ -7,6 +7,25 @@ import { assertRead, notBefore } from './outcomeCheck';
 export const madeBy = (row: { createdBy?: string | null }, userId: string | undefined): boolean =>
   row.createdBy === undefined || userId === undefined || row.createdBy === userId;
 
+const blank = (value: unknown) => value === undefined || value === null || value === '';
+const same = (stored: unknown, sent: unknown): boolean => {
+  if (stored === undefined || (blank(stored) && blank(sent))) return true;
+  if (Array.isArray(stored) && Array.isArray(sent)) {
+    return stored.length === sent.length && sent.every((item) => stored.includes(item));
+  }
+  if (typeof stored === 'object' && stored && typeof sent === 'object' && sent) return holds(stored, sent);
+  return String(stored ?? '').trim() === String(sent ?? '').trim();
+};
+
+/**
+ * The row has what was sent, as far as it says it: a colleague can make one of
+ * the same name, and so can another press of the same form. Name only fields
+ * that the server stores as they come.
+ */
+export function holds(row: object, sent: object): boolean {
+  return Object.entries(sent).every(([key, value]) => same((row as Record<string, unknown>)[key], value));
+}
+
 const LIMIT = 100;
 /** As in `fetchAllPages`: a wrong total never spins. */
 const MAX_PAGES = 100;

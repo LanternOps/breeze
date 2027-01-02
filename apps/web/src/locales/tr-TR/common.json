@@ -3869,6 +3869,8 @@
     "savedBefore": "\"{{name}}\" daha önce gönderdiğiniz hâliyle kaydedildi. O zamandan beri yaptığınız değişiklik kaydedilmedi.",
     "changesIt": "Şimdi kaydederseniz o kayıt değişir, ikincisi oluşturulmaz.",
     "makesAnother": "O kayıt olduğu gibi kalır. Şimdi kaydederseniz bir tane daha oluşturulur.",
-    "keepAsSent": "Değişikliğim olmadan kapat"
+    "keepAsSent": "Değişikliğim olmadan kapat",
+    "refusedOther": "Bunun görüneceği yer sizin erişiminizle okunamıyor; bu yüzden bilinmiyor. Yeniden yapmadan önce görebilen birine sorun.",
+    "needsName": "O kayıt olduğu gibi kalır. Bir başkası için farklı bir ad gerekir."
   }
 }

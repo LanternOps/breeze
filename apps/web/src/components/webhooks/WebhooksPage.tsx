@@ -19,7 +19,7 @@ import { lastPage, ListPager } from '../shared/list/ListPager';
 import { useListFocus } from '../shared/list/useListFocus';
 import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { fetchAllPages } from '@/lib/fetchAllPages';
-import { findMade, madeBy } from '@/lib/findMade';
+import { findMade, holds, madeBy } from '@/lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '@/lib/useLostAnswer';
 import { webhookEventLabel } from './webhookEventLabel';
@@ -456,6 +456,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             read: (page, limit) => fetchWithAuth(`/webhooks?page=${page}&limit=${limit}`),
             fits: (row) => row.name === values.name
               && madeBy(row, useAuthStore.getState().user?.id)
+              && holds(row, { url: values.url, events: values.events })
               && isSameOwner(row, values) && (row.ownerScope === 'partner' || !currentOrgId || row.orgId === currentOrgId),
             newestFirst: true,
           });
@@ -466,11 +467,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
               showToast({ type: 'success', message: t('lostAnswer.found', { name: made.name }) });
               void fetchWebhooks({ quiet: true });
             },
-            keep: (now) => {
+            keep: () => {
               madeHook.current = made;
               void fetchWebhooks({ quiet: true });
-              return isSameOwner(made, now as WebhookFormValues);
             },
+            changes: (now) => isSameOwner(made, now as WebhookFormValues),
           };
         }, closed);
         return;

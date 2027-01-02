@@ -97,6 +97,18 @@ describe('WebhooksPage: a new webhook without an answer', () => {
     expect(JSON.parse(String(patch?.[1]?.body))).toMatchObject({ url: 'https://hooks.example.com/b' });
   });
 
+  it('two lost answers with the same name: the second is found as what it is', async () => {
+    server.losesBefore();
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    fireEvent.change(screen.getByRole('dialog').querySelector('#webhook-url')!, { target: { value: 'https://hooks.example.com/b' } });
+    server.losesAfter({ ...made(), url: 'https://hooks.example.com/b' });
+    save();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'success', message: expect.stringMatching(/it was saved/) }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(server.posts()).toBe(2);
+  });
+
   it('an entry of the same name that a colleague made at this moment is not this one', async () => {
     server.losesBefore();
     server.list = [{ ...made(), createdBy: 'colleague' }, ...server.list];

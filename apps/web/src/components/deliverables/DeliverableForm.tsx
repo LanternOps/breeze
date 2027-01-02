@@ -21,7 +21,7 @@ import { listChecklistTemplates, type ChecklistTemplate } from '../../lib/api/ti
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
 import { useAuthStore } from '../../stores/auth';
-import { findMade, madeBy } from '../../lib/findMade';
+import { findMade, holds, madeBy } from '../../lib/findMade';
 import { isUnknownOutcome } from '../../lib/unknownOutcome';
 import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchAllPages, ListFetchError } from '../../lib/fetchAllPages';
@@ -194,15 +194,17 @@ export default function DeliverableForm({
   const id = (field: string) => `${uid}-${field}`;
   /** Found after a lost answer, with the form changed since: the next Save changes it. */
   const [made, setMade] = useState<Deliverable | null>(null);
-  const initial = opened ?? made ?? undefined;
+  const [form, setForm] = useState<FormState>(() => initialState(opened, fixedContractId, contractStartDate));
+  /** Nobody can change these two later. */
+  const canBecome = (row: Deliverable, next: FormState) => next.cadence === row.cadence && next.anchorDueDate === row.anchorDueDate;
+  const initial = opened ?? (made && canBecome(made, form) ? made : undefined);
   const isEdit = Boolean(initial);
-  const [form, setForm] = useState<FormState>(() => initialState(initial, fixedContractId, contractStartDate));
   // #9308: contract start seeds effectiveFrom (and the due date) only until the user edits them.
   const touched = useRef({ effectiveFrom: false, anchorDueDate: false });
   // #9315. Until the user touches the portal toggle it follows the cadence
   // (off for one-time, on for recurring). Edit mode starts "touched": the
   // stored value is a real choice, and cadence is read-only there anyway.
-  const [portalTouched, setPortalTouched] = useState(isEdit);
+  const [portalTouched, setPortalTouched] = useState(Boolean(opened));
   const [saving, setSaving] = useState(false);
   const lostAnswer = useLostAnswer();
   const [error, setError] = useState<string | null>(null);
@@ -320,7 +322,16 @@ export default function DeliverableForm({
     setError(null);
     setSaving(true);
     const pressedAt = Date.now();
-    const sent = { name: form.name.trim(), contractId: resolvedContractId() ?? null };
+    const sent = {
+      name: form.name.trim(),
+      contractId: resolvedContractId() ?? null,
+      cadence: form.cadence,
+      anchorDueDate: form.anchorDueDate,
+      effectiveFrom: form.effectiveFrom,
+      effectiveUntil: form.effectiveUntil,
+      description: form.description,
+      instructions: form.instructions,
+    };
     try {
       const common = {
         name: form.name.trim(),
@@ -378,7 +389,7 @@ export default function DeliverableForm({
             // The whole list: this route has no pages.
             read: () => fetcher(`/orgs/${encodeURIComponent(orgId)}/deliverables?includeInactive=true`),
             fits: (row) => row.name === sent.name && row.contractId === sent.contractId
-              && madeBy(row, useAuthStore.getState().user?.id),
+              && madeBy(row, useAuthStore.getState().user?.id) && holds(row, sent),
           });
           return made && {
             name: made.name,
@@ -386,13 +397,13 @@ export default function DeliverableForm({
               showToast({ type: 'success', message: tCommon('lostAnswer.found', { name: made.name }) });
               onSaved(made);
             },
-            keep: (now) => {
+            keep: () => {
+              setMade(made);
               onUnknown?.();
-              const { cadence, anchorDueDate } = now as FormState;
-              // Nobody can change these two later.
-              const changes = cadence === made.cadence && anchorDueDate === made.anchorDueDate;
-              if (changes) setMade(made);
-              return changes;
+            },
+            changes: (now) => {
+              const next = now as FormState;
+              return canBecome(made, next) || (next.name.trim() === made.name ? 'name' : false);
             },
           };
         }, () => {

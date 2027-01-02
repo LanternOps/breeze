@@ -15,7 +15,7 @@ import { ObjectList, type ObjectAction } from '../shared/list';
 import { PageHeader } from '../shared/PageHeader';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
-import { findMade, madeBy } from '../../lib/findMade';
+import { findMade, holds, madeBy } from '../../lib/findMade';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { isLostAnswer, useLostAnswer } from '../../lib/useLostAnswer';
 import { HELD_BUTTON, heldBy, LostAnswerFields, LostAnswerNotice } from '../shared/LostAnswerNotice';
@@ -377,7 +377,7 @@ export default function EnrollmentKeyManager() {
           const made = await findMade<EnrollmentKey>({
             pressedAt,
             read: (page, limit) => fetchWithAuth(`/enrollment-keys?page=${page}&limit=${limit}${orgId ? `&orgId=${orgId}` : ''}`),
-            fits: (key) => key.id !== keptKey.current && key.name === formName && key.siteId === formSiteId && madeBy(key, useAuthStore.getState().user?.id),
+            fits: (key) => key.id !== keptKey.current && key.name === formName && key.siteId === formSiteId && holds(key, formMaxUsage ? { maxUsage: Number(formMaxUsage) } : {}) && madeBy(key, useAuthStore.getState().user?.id),
             newestFirst: true,
           });
           return made && {
@@ -387,7 +387,7 @@ export default function EnrollmentKeyManager() {
               showToast({ type: 'warning', message: t('enrollmentKeys.lostKeyFound', { name: made.name }), duration: 0 });
               readAgain();
             },
-            keep: () => { keptKey.current = made.id; readAgain(); return false; },
+            keep: () => { keptKey.current = made.id; readAgain(); },
           };
         }, () => {
           showToast({ type: 'warning', message: t('common:lostAnswer.closed', { name: formName }) });

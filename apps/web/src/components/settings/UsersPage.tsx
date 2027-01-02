@@ -11,6 +11,7 @@ import OrgAccessFields, { type OrgAccessLevel } from './OrgAccessFields';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
+import { ReadRefusedError } from '@/lib/outcomeCheck';
 import { isLostAnswer } from '@/lib/useLostAnswer';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
@@ -127,6 +128,7 @@ export default function UsersPage() {
         }
         if (response.status === 403) {
           setForbidden(true);
+          if (quiet) throw new ReadRefusedError('403');
           return null;
         }
         throw new Error(t('usersPage.errors.fetchUsers'));
@@ -139,6 +141,7 @@ export default function UsersPage() {
       setUsers(rows);
       return rows;
     } catch (err) {
+      if (err instanceof ReadRefusedError) throw err;
       if (read === readRef.current && !quiet) setError(err instanceof Error ? err.message : t('usersPage.errors.generic'));
       return null;
     } finally {

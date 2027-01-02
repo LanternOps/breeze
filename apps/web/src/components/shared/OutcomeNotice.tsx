@@ -47,7 +47,7 @@ export default function OutcomeNotice({ id, state, message, lines = {}, onRetry,
       <p role="alert">{message}</p>
       {children}
       {state === 'open' || state === 'saved'
-        ? line && <p>{line}</p>
+        ? line && <p role="alert">{line}</p>
         : <CheckLine line={line!} retrying={state === 'checking' || state === 'retrying'} onRetry={onRetry} returnFocus={returnFocus} retryTestId={retryTestId} />}
     </div>
   );

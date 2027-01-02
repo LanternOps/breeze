@@ -93,7 +93,11 @@ describe('DeliverableForm: a save without an answer', () => {
     list = [made({ cadence: 'monthly', anchorDueDate: (screen.getByLabelText('First due date') as HTMLInputElement).value })];
     fireEvent.change(screen.getByLabelText('Cadence'), { target: { value: 'quarterly' } });
     save();
-    expect(await screen.findByText(/Saving now makes another one/)).toBeInTheDocument();
+    expect(await screen.findByText(/Another one needs a different name/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Quarterly report' } });
+    expect(screen.getByText(/Saving now makes another one/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Cadence'), { target: { value: 'monthly' } });
+    expect(screen.getByText(/Saving now changes that entry/)).toBeInTheDocument();
     expect(onSaved).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Close without my change' }));
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'd-new' }));

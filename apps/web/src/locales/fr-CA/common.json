@@ -3869,6 +3869,8 @@
     "savedBefore": "« {{name}} » a été enregistré tel que vous l’avez envoyé. Ce que vous avez modifié depuis n’est pas enregistré.",
     "changesIt": "Enregistrer maintenant modifie cet élément, sans en créer un deuxième.",
     "makesAnother": "Cet élément reste tel quel. Enregistrer maintenant en crée un autre.",
-    "keepAsSent": "Fermer sans ma modification"
+    "keepAsSent": "Fermer sans ma modification",
+    "refusedOther": "Votre accès ne permet pas de lire l’endroit où cela se verrait : on ne peut donc pas le savoir. Demandez à quelqu’un qui peut le voir avant de recommencer.",
+    "needsName": "Cet élément reste tel quel. Un autre doit avoir un nom différent."
   }
 }

@@ -24,7 +24,8 @@ export function LostAnswerFields({ lost, content, noticeId, className = '', chil
   const fields = useRef<HTMLFieldSetElement>(null);
   const cameFrom = useRef<HTMLElement | null>(null);
   const waiting = lost?.waiting ?? false;
-  useLayoutEffect(() => { if (lost) lost.content.current = content; });
+  // Here and not in an effect: the notice after it asks for it in the same drawing.
+  if (lost) lost.content.current = content;
   useLayoutEffect(() => {
     const active = document.activeElement;
     const nowhere = !active || active === document.body;
@@ -58,7 +59,10 @@ export function LostAnswerNotice({ lost, id, messages, testId = 'lost-answer', r
   if (!lost.state) return null;
   const { notKnown, savedBefore, ...lines } = messages ?? { notKnown: t('lostAnswer.notKnown'), open: t('lostAnswer.refused') };
   const saved = lost.state === 'saved' ? lost.saved : null;
-  const general = saved && { saved: saved.changes ? t('lostAnswer.changesIt') : t('lostAnswer.makesAnother') };
+  const changes = saved?.changes?.(lost.content.current?.()) ?? false;
+  const general = saved && {
+    saved: changes === 'name' ? t('lostAnswer.needsName') : changes ? t('lostAnswer.changesIt') : t('lostAnswer.makesAnother'),
+  };
   return (
     <OutcomeNotice
       id={id}

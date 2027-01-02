@@ -49,8 +49,8 @@ interface Props {
 /** The most entries of a ticket that one read answers with, newest start first. */
 const READ_LIMIT = 200;
 
-interface EntryRow { userId: string; startedAt: string; endedAt: string | null; description: string | null; billingStatus?: string; createdAt?: string }
-type Saved = { startedAt?: string; approvalHold?: unknown };
+interface EntryRow { id?: string; userId: string; startedAt: string; endedAt: string | null; description: string | null; billingStatus?: string; createdAt?: string }
+type Saved = { id?: string; startedAt?: string; approvalHold?: unknown };
 
 /** How often an open form looks whether midnight has passed. */
 const DAY_CHECK_MS = 30_000;
@@ -106,6 +106,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   const [busy, setBusy] = useState(false);
   // State is a render late: the ref is what makes two quick presses one entry.
   const sending = useRef(false);
+  /** What this form has logged: an entry of the same times and text from just before is not the lost one. */
+  const logged = useRef(new Set<string>());
   // After a lost answer: whether the entry is on the ticket.
   const lostAnswer = useOutcomeCheck();
   const userId = useAuthStore((s) => s.user?.id);
@@ -234,6 +236,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     const savedText = (entry: Saved | undefined) =>
       withApprovalHold(savedMessage?.({ startedAt: entry?.startedAt ?? start.toISOString() }) ?? t('ticketTimeBilling.toast.logged'), entry);
     const finish = async (entry: Saved | undefined) => {
+      if (entry?.id) logged.current.add(entry.id);
       setWorkTypeId(undefined);
       setMinutes('');
       setDescription('');
@@ -254,7 +257,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     /** The entry of this person with the times that were sent. Undefined: the list does not say. */
     const findEntry = ({ data: rows, since }: ServerRead<EntryRow[]>): EntryRow | null | undefined => {
       const at = (time: string | null) => (time ? Date.parse(time) : NaN);
-      const found = rows.find((row) => row.userId === userId && at(row.startedAt) === start.getTime()
+      const found = rows.find((row) => !(row.id && logged.current.has(row.id)) && row.userId === userId && at(row.startedAt) === start.getTime()
         && at(row.endedAt) === end.getTime() && (row.description ?? '').trim() === description.trim()
         // Two entries of an earlier day can have the same times.
         && (!row.createdAt || since(row.createdAt, pressedAt)));
@@ -295,7 +298,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
         }, (entries) => !!findEntry(entries));
         const entry = answer && typeof answer === 'object' ? findEntry(answer.value) : undefined;
         if (entry) {
-          const found: Saved = { startedAt: start.toISOString(), approvalHold: entry.billingStatus === 'awaiting_approval' };
+          const found: Saved = { id: entry.id, startedAt: start.toISOString(), approvalHold: entry.billingStatus === 'awaiting_approval' };
           showToast({ type: 'success', message: text(savedText(found)) });
           await finish(found);
         } else if (entry === null) showToast({ type: 'error', message: text(t('ticketTimeBilling.toast.notSaved')) });

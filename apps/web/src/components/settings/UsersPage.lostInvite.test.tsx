@@ -107,6 +107,18 @@ describe('UsersPage: an invitation without an answer', () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'success', message: 'Invitation sent to other.person@example.com' }));
   });
 
+  it('a list that may not be read any more is not read again and again', async () => {
+    invite = async () => {
+      const read = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) => (url === '/users' && !init?.method ? json({}, 403) : read(url, init)));
+      throw new TypeError('Failed to fetch');
+    };
+    await sendInvite();
+    await waitFor(() => expect(calls('/users')).toBe(2));
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(calls('/users')).toBe(2);
+  });
+
   it('a person who was in the list before is no proof: nothing is said of this invitation being sent', async () => {
     list = [person('sent')];
     invite = async () => { throw new TypeError('Failed to fetch'); };

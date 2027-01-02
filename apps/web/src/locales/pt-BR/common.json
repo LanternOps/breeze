@@ -3869,6 +3869,8 @@
     "savedBefore": "\"{{name}}\" foi salvo como você o enviou antes. O que você mudou desde então não está salvo.",
     "changesIt": "Salvar agora altera essa entrada e não cria uma segunda.",
     "makesAnother": "Essa entrada fica como está. Salvar agora cria outra.",
-    "keepAsSent": "Fechar sem a minha alteração"
+    "keepAsSent": "Fechar sem a minha alteração",
+    "refusedOther": "Com o seu acesso não dá para ler onde isso apareceria, então não se sabe. Pergunte a alguém que possa ver antes de fazer de novo.",
+    "needsName": "Essa entrada fica como está. Outra precisa de um nome diferente."
   }
 }

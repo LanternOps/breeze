@@ -67,6 +67,7 @@ export default function SaveProposalToLibraryDialog({
   });
 
   const submit = () => {
+    if (kept.current) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setNameError(t('ai:scriptProposal.nameRequired'));
@@ -102,13 +103,13 @@ export default function SaveProposalToLibraryDialog({
           return scriptId ? {
             name: trimmed,
             done: () => sayAlready(scriptId),
-            keep: () => { kept.current = scriptId; return false; },
+            keep: () => { kept.current = scriptId; },
           } : null;
         }, () => showToast({ type: 'warning', message: t('ai:scriptProposal.lostSave.closed') }));
         return;
       }
       // A saved proposal cannot be saved twice: the server refuses it for its state.
-      if (err instanceof ActionError && (err.status === 409 || err.status === 403) && !kept.current) {
+      if (err instanceof ActionError && (err.status === 409 || err.status === 403)) {
         const scriptId = await savedAs(proposalId).catch(() => null);
         if (scriptId) return sayAlready(scriptId);
       }
@@ -192,6 +193,7 @@ export default function SaveProposalToLibraryDialog({
           messages={{
             notKnown: t('ai:scriptProposal.lostSave.notKnown'),
             savedBefore: t('ai:scriptProposal.lostSave.savedBefore'),
+            open: t('common:lostAnswer.refusedOther'),
             checking: t('common:lostAnswer.checking'),
             unread: t('common:lostAnswer.checkFailed'),
             absent: t('ai:scriptProposal.lostSave.absent'),
@@ -210,7 +212,8 @@ export default function SaveProposalToLibraryDialog({
             type="button"
             data-testid="promote-submit"
             aria-disabled={submitting}
-            {...heldBy(lostSave, LOST_ID)}
+            // A saved proposal cannot be saved a second time.
+            {...heldBy({ waiting: lostSave.waiting || lostSave.state === 'saved' }, LOST_ID)}
             onClick={submitting ? undefined : submit}
             className={`rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-500 ${HELD_BUTTON}`}
           >

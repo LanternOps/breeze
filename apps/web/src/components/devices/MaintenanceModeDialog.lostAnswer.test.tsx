@@ -104,6 +104,16 @@ describe('MaintenanceModeDialog: a start without an answer', () => {
     expect(posts()).toBe(2);
   });
 
+  it('devices that may not be read any more end the check: the button is free, and it says that nobody knows', async () => {
+    start = async () => { throw new TypeError('Failed to fetch'); };
+    const read = held.fetch.getMockImplementation()!;
+    held.fetch.mockImplementation(async (path: string, init?: RequestInit) => (path.startsWith('/devices/options?') ? json({}, 403) : read(path, init)));
+    await send();
+    expect(await screen.findByText(/may not be read with your access/)).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('maintenance-submit')).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('maintenance-reason')).toBeEnabled();
+  });
+
   it('holds the button, with the reason, until the device could be read', async () => {
     start = async () => { until.d1 = inHours(4); readFails = true; return new Response('<html>', { status: 504 }); };
     await send();

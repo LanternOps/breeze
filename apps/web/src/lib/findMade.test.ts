@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { findMade } from './findMade';
+import { findMade, holds } from './findMade';
 import { ReadRefusedError } from './outcomeCheck';
 
 const NOW = Date.parse('2026-10-21T08:00:00Z');
@@ -40,4 +40,18 @@ describe('findMade', () => {
   it.each([403, 404])('says that the list may not be read (%i), so that the check ends', async (status) => {
     await expect(findMade({ pressedAt: NOW, read: async () => answer([], { status }), fits: named })).rejects.toBeInstanceOf(ReadRefusedError);
   });
+});
+
+describe('holds', () => {
+  const row = { url: 'https://a.example.com', note: null, events: ['b', 'a'], address: { city: 'Utrecht', line1: '' }, days: 7 };
+  it.each([
+    ['the same', { url: 'https://a.example.com', days: '7' }, true],
+    ['an empty field that is stored as nothing', { note: '' }, true],
+    ['a list in another order', { events: ['a', 'b'] }, true],
+    ['a field that the row does not say', { ttl: 5 }, true],
+    ['a part that is the same', { address: { city: 'Utrecht ', line1: undefined } }, true],
+    ['another value', { url: 'https://b.example.com' }, false],
+    ['a longer list', { events: ['a', 'b', 'c'] }, false],
+    ['a part that is different', { address: { city: 'Zeist' } }, false],
+  ])('%s', (_, sent, expected) => { expect(holds(row, sent)).toBe(expected); });
 });

@@ -105,6 +105,17 @@ describe('SitesPage: a new site without an answer', () => {
     expect(posts()).toBe(1);
   });
 
+  it('a site of the same name with another address is the one of a colleague, and is never changed', async () => {
+    create = async () => { throw new TypeError('Failed to fetch'); };
+    await send();
+    await screen.findByText(/the new entry is not in the list yet/);
+    list = [OLD, { ...site('theirs', 'Branch', new Date().toISOString()), address: { city: 'Utrecht' } }];
+    fireEvent.change(screen.getByTestId('site-form-name'), { target: { value: 'Branch North' } });
+    save();
+    await waitFor(() => expect(posts()).toBe(2));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+  });
+
   it('holds the button, with the reason, until the list could be read', async () => {
     create = async () => { list = [OLD, site('new', 'Branch', new Date().toISOString())]; listFails = true; return new Response('<html>', { status: 504 }); };
     await send();

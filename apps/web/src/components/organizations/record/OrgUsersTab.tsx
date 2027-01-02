@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { assertRead } from '@/lib/outcomeCheck';
 import { UserCog } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -111,8 +112,11 @@ export default function OrgUsersTab({ orgId, orgName, orgFetch, keepFocus }: Org
   const rolesError = roles.error ? t('orgRecord.users.rolesError') : undefined;
 
   const lostInvite = useLostInvite({
-    readUsers: async () =>
-      ((await readBody<{ data?: Record<string, unknown>[] }>(await orgFetch(membersUrl))).data ?? []).map(toMember),
+    readUsers: async () => {
+      const response = await orgFetch(membersUrl);
+      assertRead(response);
+      return ((await readBody<{ data?: Record<string, unknown>[] }>(response)).data ?? []).map(toMember);
+    },
     onFound: () => {
       setInviting(false);
       members.reload();

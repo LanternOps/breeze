@@ -8,7 +8,7 @@ import { discoverReauthTier } from '../../lib/reauthTier';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
 import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import { submitOnEnter } from '../../lib/submitOnEnter';
-import { notBefore } from '../../lib/outcomeCheck';
+import { assertRead, notBefore } from '../../lib/outcomeCheck';
 import { isUnknownOutcome } from '../../lib/unknownOutcome';
 import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchWithAuth } from '../../stores/auth';
@@ -68,8 +68,9 @@ async function allInMaintenance(deviceIds: readonly string[], durationHours: num
   for (let from = 0; from < deviceIds.length; from += IDS_PER_READ) {
     const ids = deviceIds.slice(from, from + IDS_PER_READ);
     const response = await fetchWithAuth(`/devices/options?limit=1&includeIds=${ids.join(',')}`, { skipOrgIdInjection: true });
+    assertRead(response);
     const body = (await response.json().catch(() => null)) as { data?: Array<{ id: string; maintenanceUntil: string | null }> } | null;
-    if (!response.ok || !Array.isArray(body?.data)) throw new Error(`the devices answered ${response.status}`);
+    if (!Array.isArray(body?.data)) throw new Error('the devices answered without rows');
     const until = new Map(body.data.map((device) => [device.id, device.maintenanceUntil]));
     const length = durationHours * 3_600_000;
     const isThis = (end: string | null | undefined) =>
@@ -236,7 +237,7 @@ export default function MaintenanceModeDialog({
                 onClose();
               },
               // The next start takes the place of this one.
-              keep: () => { onUnknown?.(); return true; },
+              keep: () => onUnknown?.(),
             }
           : null), () => {
           showToast({ type: 'warning', message: t('maintenanceModeDialog.lost.closed') });
@@ -400,6 +401,7 @@ export default function MaintenanceModeDialog({
             messages={{
               notKnown: t('maintenanceModeDialog.lost.notKnown'),
               savedBefore: t('maintenanceModeDialog.lost.savedBefore'),
+              open: t('common:lostAnswer.refusedOther'),
               checking: t('maintenanceModeDialog.lost.reading'),
               unread: t('maintenanceModeDialog.lost.unread'),
               absent: isBulk ? t('maintenanceModeDialog.lost.absentMany') : t('maintenanceModeDialog.lost.absent'),

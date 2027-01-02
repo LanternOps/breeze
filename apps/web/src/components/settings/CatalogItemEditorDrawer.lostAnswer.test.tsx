@@ -123,6 +123,19 @@ describe('CatalogItemEditorDrawer: a new item without an answer', () => {
     expect(server.fetch.mock.calls.some(([path, init]) => path.startsWith('/catalog/new/prices') && String(init?.body).includes('70'))).toBe(true);
   });
 
+  it('a bundle found after the form was changed: says that its parts are not saved, and the button closes', async () => {
+    server.losesBefore();
+    await send({ bundle: true });
+    await screen.findByText(/the new entry is not in the list yet/);
+    server.list = [made(true), OLD];
+    fireEvent.change(screen.getByTestId('catalog-form-price-0'), { target: { value: '70' } });
+    save();
+    await waitFor(() => expect(toast.mock.calls).toEqual([[{ type: 'warning', message: expect.stringMatching(/components are not saved yet/) }]]));
+    fireEvent.click(screen.getByRole('button', { name: 'Close without my change' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
   it('a row that came after the look is found by the next press, which makes no second one', async () => {
     server.losesBefore();
     await send();

@@ -402,6 +402,25 @@ describe('Log time: saving', () => {
       expect(posts()).toHaveLength(1);
     });
 
+    it('an entry that this form logged just before is not the lost one', async () => {
+      const host = hosts();
+      const lose = post;
+      post = async () => json({ data: { id: 'te-9' } }, 201);
+      render(<TicketQuickTimeEntry ticketId="tk-1" defaults={defaults} {...host} />);
+      const fill = () => { type('minutes', '30'); type('description', 'patched'); type('day', daysAgo(2)); };
+      fill();
+      save();
+      await waitFor(() => expect(host.onLogged).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(value('minutes')).toBe(''));
+      post = lose;
+      read = async () => json({ data: [row({ id: 'te-9' })] });
+      fill();
+      save();
+      await waitFor(() => expect(posts()).toHaveLength(2));
+      await waitFor(() => expect(showToast.mock.calls.at(-1)?.[0]).toMatchObject({ type: 'error', message: expect.stringContaining('not in it yet') }));
+      expect(host.onLogged).toHaveBeenCalledTimes(1);
+    });
+
     it('an entry that waits for the customer is said so', async () => {
       read = async () => json({ data: [row({ billingStatus: 'awaiting_approval' })] });
       log(hosts());
