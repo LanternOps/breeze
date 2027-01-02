@@ -50,7 +50,8 @@ describe('CisRemediationsTab device cell (#14760)', () => {
       }] }),
     } as unknown as Response);
     render(<CisRemediationsTab refreshKey={0} />);
-    expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
-    expect(screen.getByText('fd-01')).toHaveAttribute('title', 'fd-01');
+    const table = within(await screen.findByRole('table'));
+    expect(table.getByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(table.getByText('fd-01')).toHaveAttribute('title', 'fd-01');
   });
 });

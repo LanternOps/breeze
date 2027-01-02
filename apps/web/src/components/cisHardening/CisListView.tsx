@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { SearchBox } from '../shared/filter/SearchBox';
+import { ResponsiveTable } from '../shared/ResponsiveTable';
 import { ListPager } from '../shared/list';
 import { shownPage } from '../shared/list/usePagedRead';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
@@ -13,9 +14,9 @@ import type { CisList } from './useCisList';
 export function CisListSearch({ list, scope, className, testId }: {
   list: { view: Pick<CisList<unknown, FilterValues>['view'], 'search' | 'setSearch'> };
   scope: string;
-  testId: string;
   /** Another width, for a hint that the usual one cuts. */
   className?: string;
+  testId: string;
 }): JSX.Element {
   return (
     <SearchBox framed value={list.view.search} onChange={list.view.setSearch} scope={scope} className={className} testId={`${testId}-search`} />
@@ -37,6 +38,8 @@ export function CisListView<Row, F extends FilterValues>({
   columnCount,
   testId,
   children,
+  card,
+  cardsHead,
 }: {
   list: CisList<Row, F>;
   label: string;
@@ -49,6 +52,10 @@ export function CisListView<Row, F extends FilterValues>({
   columnCount: number;
   testId: string;
   children: (row: Row) => ReactNode;
+  /** A row on a phone, in place of the table; an `li`. */
+  card?: (row: Row) => ReactNode;
+  /** Above the cards: what the head of the table holds for all rows. */
+  cardsHead?: ReactNode;
 }): JSX.Element {
   const { t } = useTranslation('security');
   const { view, read, rows, total, narrowed } = list;
@@ -70,16 +77,27 @@ export function CisListView<Row, F extends FilterValues>({
       ? <NoMatchState object={object} size="sm" onClearFilters={view.clear} testId={`${testId}-no-match`} />
       : <EmptyState size="sm" title={emptyText} testId={`${testId}-empty`} />;
   } else {
+    const table = (
+      <table className="min-w-full divide-y">
+        <thead className="bg-muted/40">
+          <tr className="text-left text-xs font-medium text-muted-foreground">{head}</tr>
+        </thead>
+        <tbody className="divide-y">{rows.map(children)}</tbody>
+      </table>
+    );
     content = (
-      <div className="rounded-md border" aria-busy={read.loading}>
-        <div className={cn('overflow-x-auto', read.loading && 'opacity-60')}>
-          <table className="min-w-full divide-y">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-medium text-muted-foreground">{head}</tr>
-            </thead>
-            <tbody className="divide-y">{rows.map(children)}</tbody>
-          </table>
-        </div>
+      <div className={card ? 'rounded-md sm:border' : 'rounded-md border'} aria-busy={read.loading}>
+        {card ? (
+          // A container: a line in the table can be as wide as the part of it that is in view.
+          <ResponsiveTable
+            variant="flat"
+            className={cn('@container', read.loading && 'opacity-60')}
+            table={table}
+            cards={<>{cardsHead}<ul role="list" className="space-y-2">{rows.map(card)}</ul></>}
+          />
+        ) : (
+          <div className={cn('overflow-x-auto', read.loading && 'opacity-60')}>{table}</div>
+        )}
         <ListPager
           page={shownPage(view.page, view.pageSize, total, read.loading)}
           pageSize={view.pageSize}

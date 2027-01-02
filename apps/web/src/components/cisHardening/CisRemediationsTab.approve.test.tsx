@@ -74,7 +74,7 @@ function approveCalls() {
 }
 
 function row(hostname: string) {
-  return screen.getByText(hostname).closest('tr') as HTMLElement;
+  return screen.getByText(hostname, { selector: 'table *' }).closest('tr') as HTMLElement;
 }
 
 beforeEach(() => {
@@ -89,13 +89,13 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('links the device of each remediation to its record', async () => {
     mockApi();
     render(<CisRemediationsTab refreshKey={0} />);
-    expect(await screen.findByRole('link', { name: 'host-pending' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(within(await screen.findByRole('table')).getByRole('link', { name: 'host-pending' })).toHaveAttribute('href', '/devices/dev-1');
   });
 
   it('shows Approve and Reject only on pending_approval rows', async () => {
     mockApi();
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
 
     expect(within(row('host-pending')).getByRole('button', { name: /approve/i })).toBeInTheDocument();
     expect(within(row('host-pending')).getByRole('button', { name: /reject/i })).toBeInTheDocument();
@@ -107,7 +107,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
     granted.delete('devices:execute');
     mockApi();
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
 
     expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /reject/i })).toBeNull();
@@ -116,7 +116,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('lets the caller approve their own request (#15922)', async () => {
     mockApi(() => json({ approved: true, queued: 1, actionIds: [OWN_PENDING.id], skippedIds: [] }));
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-own');
+    await screen.findByText('host-own', { selector: 'table *' });
 
     const approve = within(row('host-own')).getByRole('button', { name: /approve/i });
     expect(approve).toBeEnabled();
@@ -135,7 +135,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
     const onMutate = vi.fn();
     mockApi();
     render(<CisRemediationsTab refreshKey={0} onMutate={onMutate} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
 
     fireEvent.click(within(row('host-pending')).getByRole('button', { name: /approve/i }));
     expect(approveCalls()).toHaveLength(0);
@@ -160,7 +160,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('refetches the table itself when no onMutate is wired', async () => {
     mockApi();
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
     const listCalls = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/cis/remediations')).length;
     const before = listCalls();
 
@@ -173,7 +173,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('takes no decision from a row while the list is read again', async () => {
     mockApi();
     const { rerender } = render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
     expect(within(row('host-pending')).getByRole('button', { name: /approve/i })).toBeEnabled();
     fetchWithAuth.mockImplementation(() => new Promise(() => {}));
     rerender(<CisRemediationsTab refreshKey={1} />);
@@ -184,7 +184,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('keeps the dialog and note open after a server error so the user can retry', async () => {
     mockApi(() => json({ error: 'Failed to queue remediation actions, approval rolled back' }, 500));
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
 
     fireEvent.click(within(row('host-pending')).getByRole('button', { name: /approve/i }));
     fireEvent.change(await screen.findByTestId('cis-remediation-decision-note'), { target: { value: 'retry me' } });
@@ -199,7 +199,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('closes the dialog when the row was already decided elsewhere (non-retryable 400)', async () => {
     mockApi(() => json({ error: 'No pending remediation actions eligible for approval update', skippedIds: [PENDING.id] }, 400));
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
 
     fireEvent.click(within(row('host-pending')).getByRole('button', { name: /approve/i }));
     fireEvent.click(await screen.findByTestId('cis-remediation-decision-confirm'));
@@ -211,7 +211,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('rejects with approved:false and omits an empty note', async () => {
     mockApi(() => json({ approved: false, rejected: 1, actionIds: [OWN_PENDING.id], skippedIds: [] }));
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-own');
+    await screen.findByText('host-own', { selector: 'table *' });
 
     fireEvent.click(within(row('host-own')).getByRole('button', { name: /reject/i }));
     fireEvent.click(await screen.findByTestId('cis-remediation-decision-confirm'));
@@ -232,7 +232,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('surfaces the MFA requirement instead of a generic failure', async () => {
     mockApi(() => json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403));
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
 
     fireEvent.click(within(row('host-pending')).getByRole('button', { name: /approve/i }));
     fireEvent.click(await screen.findByTestId('cis-remediation-decision-confirm'));
@@ -249,7 +249,7 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
   it('warns when the approval was accepted but the action could not be queued', async () => {
     mockApi(() => json({ approved: true, queued: 0, actionIds: [], skippedIds: [], failedActionIds: [PENDING.id] }));
     render(<CisRemediationsTab refreshKey={0} />);
-    await screen.findByText('host-pending');
+    await screen.findByText('host-pending', { selector: 'table *' });
 
     fireEvent.click(within(row('host-pending')).getByRole('button', { name: /approve/i }));
     fireEvent.click(await screen.findByTestId('cis-remediation-decision-confirm'));
