@@ -1,7 +1,7 @@
 import '@/lib/i18n';
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceHeaderFacts, { factsToFold } from './DeviceHeaderFacts';
 import ContactResponsibilitiesCard from '../shared/ContactResponsibilitiesCard';
@@ -69,6 +69,11 @@ const settle = async () => {
   await fetched();
   await waitFor(() => expect(document.querySelector('[data-testid="device-header-facts"][aria-busy="true"]')).toBeNull());
 };
+
+const utilities = document.createElement('style');
+utilities.textContent = '.hidden { display: none; }';
+beforeAll(() => { document.head.append(utilities); });
+afterAll(() => { utilities.remove(); });
 
 describe('DeviceHeaderFacts', () => {
   beforeEach(() => {
@@ -507,7 +512,11 @@ describe('DeviceHeaderFacts', () => {
       }
       for (const id of ['device-fact-contact', 'device-fact-placement', 'device-network-asset-link']) {
         expect(screen.getByTestId(id)).not.toBeVisible();
+        // Paper has no "3 more" to press: there it stands on the next line.
+        expect(screen.getByTestId(id).closest('li')).toHaveClass('hidden', 'print:flex');
+        expect(screen.getByTestId(id).closest('li')).not.toHaveAttribute('hidden');
       }
+      expect(screen.getByTestId('device-header-facts')).toHaveClass('print:flex-wrap', 'print:h-auto');
       expect(more).toHaveTextContent('3 more');
       expect(more).toHaveAttribute('aria-expanded', 'false');
       // Expanding is the user's choice, so the row may wrap then; loading never wraps it.
