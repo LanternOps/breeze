@@ -469,7 +469,7 @@ function MssqlPage({ orgId, onSeeJobs, root }: MssqlDashboardProps & { root: Ref
         {discoveryResult && <div className="mt-4 max-w-lg">{discoveryResult}</div>}
         {backupResults.length > 0 && <div className="mt-4 max-w-lg space-y-2">{backupResults}</div>}
         {canExecute && discoveryTargets.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-4 flex max-w-full flex-wrap items-center justify-center gap-2">
             {singleEligibleDiscoveryTarget ? (
               <div className="min-w-64 rounded-md border bg-background px-3 py-2 text-left text-sm">
                 <div className="font-medium text-foreground">
@@ -480,7 +480,7 @@ function MssqlPage({ orgId, onSeeJobs, root }: MssqlDashboardProps & { root: Ref
             ) : (
               <select
                 aria-label={t('mssqlDashboard.deviceToDiscover')}
-                className="min-w-64 rounded-md border bg-background px-3 py-2 text-sm"
+                className="min-w-64 max-w-full rounded-md border bg-background px-3 py-2 text-sm"
                 value={discoveryDeviceId}
                 onChange={(event) => setDiscoveryDeviceId(event.target.value)}
               >
