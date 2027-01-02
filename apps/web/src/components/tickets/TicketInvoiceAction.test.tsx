@@ -220,6 +220,19 @@ describe('work that the invoice left out', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
+  it('Escape closes it, and the focus is on "Create invoice" again', async () => {
+    post = () => ok({ ...made, leftOut });
+    show();
+    const button = screen.getByTestId('ticket-workbench-create-invoice');
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('ticket-invoice-blocked')).toBeNull());
+    await waitFor(() => expect(button).toHaveFocus());
+  });
+
   it('is named when there was nothing to invoice', async () => {
     post = () => failed(409, { error: 'x', code: 'NOTHING_TO_INVOICE', details: { leftOut } });
     show(); press();
