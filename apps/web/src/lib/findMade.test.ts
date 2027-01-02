@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { findMade } from './findMade';
+import { ReadRefusedError } from './outcomeCheck';
 
 const NOW = Date.parse('2026-10-21T08:00:00Z');
 const at = (ms: number) => new Date(ms).toISOString();
@@ -34,5 +35,9 @@ describe('findMade', () => {
   it('throws for a list that cannot be read: that is not "not there"', async () => {
     await expect(findMade({ pressedAt: NOW, read: async () => answer([], { status: 503 }), fits: named })).rejects.toThrow();
     await expect(findMade({ pressedAt: NOW, read: async () => answer('no list'), fits: named })).rejects.toThrow();
+  });
+
+  it.each([403, 404])('says that the list may not be read (%i), so that the check ends', async (status) => {
+    await expect(findMade({ pressedAt: NOW, read: async () => answer([], { status }), fits: named })).rejects.toBeInstanceOf(ReadRefusedError);
   });
 });

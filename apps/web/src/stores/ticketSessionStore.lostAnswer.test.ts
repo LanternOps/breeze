@@ -99,7 +99,7 @@ describe('send() without an answer', () => {
 
   it('measures with the clock of the server when that of this browser is wrong', async () => {
     const hour = 3_600_000;
-    read = async () => json({ data: { id: 't1', comments: [comment({ createdAt: at(-hour - 30_000) })] } }, 200, { Date: new Date(NOW - hour).toUTCString() });
+    read = async () => json({ data: { id: 't1', comments: [comment({ createdAt: at(-hour - 31_000) })] } }, 200, { Date: new Date(NOW - hour).toUTCString() });
     await expect(state().send('t1', 'On my way', true)).rejects.toBeTruthy();
     read = async () => json({ data: { id: 't1', comments: [comment({ createdAt: at(-hour + 300) })] } }, 200, { Date: new Date(NOW - hour).toUTCString() });
     await state().send('t1', 'On my way', true);

@@ -8,7 +8,7 @@ import { discoverReauthTier } from '../../lib/reauthTier';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
 import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import { submitOnEnter } from '../../lib/submitOnEnter';
-import { notBefore } from '../../lib/findMade';
+import { notBefore } from '../../lib/outcomeCheck';
 import { isUnknownOutcome } from '../../lib/unknownOutcome';
 import { useLostAnswer } from '../../lib/useLostAnswer';
 import { fetchWithAuth } from '../../stores/auth';
