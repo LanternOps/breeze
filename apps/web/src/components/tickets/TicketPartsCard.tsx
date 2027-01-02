@@ -78,7 +78,10 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
     setPartsLoaded(false);
     setLoadFailed(false);
   }
+  /** When this ticket's list was last read; 0 while it was not. */
+  const readAt = useRef(0);
   const latestTicketId = useRef(ticketId);
+  if (latestTicketId.current !== ticketId) readAt.current = 0;
   latestTicketId.current = ticketId;
   const loadSeq = useRef(0);
   const onCountRef = useRef(onCountChange);
@@ -120,6 +123,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
       .catch(() => null);
     if (seq !== loadSeq.current || ticketId !== latestTicketId.current) return;
     if (!Array.isArray(res?.data)) { if (!quiet) setLoadFailed(true); return; }
+    readAt.current = Date.now();
     setParts(res.data as PartRow[]);
     setPartsLoaded(true);
     setLoadFailed(false);
@@ -128,7 +132,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly: merg
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  useReadOnReturn(() => refresh(true));
+  useReadOnReturn(() => refresh(true), readAt);
 
   // The items the picker offers before a search. The link is optional, so a
   // failed read is said in the form and leaves parts free-text.

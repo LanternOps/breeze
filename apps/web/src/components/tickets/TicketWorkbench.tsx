@@ -265,6 +265,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const mutationEpochRef = useRef(0);
   const askedRef = useRef(0);
   const answeredRef = useRef(0);
+  /** When the ticket was last read, for a return to the window; 0 while it was not. */
+  const readAtRef = useRef(0);
   const hasTicketRef = useRef(false);
   hasTicketRef.current = ticket !== null;
   const load = useCallback(async (opts?: { background?: boolean; keepIfUnchanged?: boolean }) => {
@@ -285,6 +287,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       if (stale()) return;
       if (!next) throw { kind: 'error', retryable: true } satisfies LoadError;
       answeredRef.current = asked;
+      readAtRef.current = Date.now();
       setTicket((prev) => (opts?.keepIfUnchanged && prev && prev.id === next.id && sameTicket(prev, next) ? prev : next));
       setRefreshFailed(false);
     } catch (e) {
@@ -396,7 +399,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // stays mounted, keyed by ticket id), skipped when nothing changed.
   const reloadLiveFeed = useCallback(() => load({ background: true, keepIfUnchanged: true }), [load]);
   // The cards beside it (time, parts, checklist, related tickets) do the same for themselves.
-  useReadOnReturn(async () => { if (hasTicketRef.current) await reloadLiveFeed(); });
+  useReadOnReturn(async () => { if (hasTicketRef.current) await reloadLiveFeed(); }, readAtRef);
   const reloadAfterRefusedJoin = useCallback(() => { void load(); }, [load]);
   useTicketOnScreen(ticketId, reloadLiveFeed, ticket);
   useEffect(() => {
@@ -432,6 +435,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const formOpenWhenLeavingRef = useRef(false);
   formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
   useEffect(() => {
+    readAtRef.current = 0;
     setTicket(null);
     setResolveOpen(false);
     resolutionNote.setState('');

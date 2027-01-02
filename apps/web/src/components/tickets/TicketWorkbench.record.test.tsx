@@ -622,6 +622,10 @@ describe('what is typed in the resolve and pending forms', () => {
 });
 
 describe('back in the window', () => {
+  // Only the date stands still: what was read is as old as a case says.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const later = (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000);
   const comeBack = () => act(async () => {
     // A browser says it twice: the tab is visible again, and the window has the focus.
     document.dispatchEvent(new Event('visibilitychange'));
@@ -635,12 +639,35 @@ describe('back in the window', () => {
     await screen.findByTestId('ticket-workbench-priority');
     const before = ticketReads();
     ticket = makeTicket({ priority: 'urgent', description: 'Now error 50.' });
+    later(31);
     await comeBack();
     expect(ticketReads()).toBe(before + 1);
     expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('urgent');
     expect(screen.getByText('Now error 50.')).toBeInTheDocument();
+    later(31);
     await comeBack();
     expect(ticketReads()).toBe(before + 2);
+  });
+
+  it('within half a minute of any read of the ticket nothing is asked, and what the person does is still read at once', async () => {
+    api((url, init) => {
+      if (reads(url, init)) return json({ data: makeTicket() });
+      return init?.method === 'PATCH' ? json({ data: { priority: 'high' } }) : undefined;
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    const priority = await screen.findByTestId('ticket-workbench-priority');
+    const opened = ticketReads();
+    later(20);
+    await comeBack();
+    expect(ticketReads()).toBe(opened);
+    await act(async () => { fireEvent.change(priority, { target: { value: 'high' } }); });
+    await waitFor(() => expect(ticketReads()).toBe(opened + 1));
+    later(20);
+    await comeBack();
+    expect(ticketReads()).toBe(opened + 1);
+    later(10);
+    await comeBack();
+    expect(ticketReads()).toBe(opened + 2);
   });
 
   it('keeps everything that is being typed', async () => {
@@ -660,6 +687,7 @@ describe('back in the window', () => {
     const subject = screen.getByTestId('ticket-workbench-subject-edit');
     fireEvent.change(subject, { target: { value: 'Half a subject' } });
     ticket = makeTicket({ priority: 'urgent', subject: 'Theirs', description: 'Theirs too' });
+    later(31);
     await comeBack();
     expect(screen.getByTestId('ticket-workbench-priority')).toHaveValue('urgent');
     expect(reply).toHaveValue('Half a reply');
@@ -679,6 +707,7 @@ describe('back in the window', () => {
     await screen.findByTestId('ticket-workbench-subject');
     status = 503;
     const before = ticketReads();
+    later(31);
     await comeBack();
     expect(ticketReads()).toBe(before + 1);
     expect(screen.getByTestId('ticket-workbench-subject')).toHaveTextContent('Printer is down');
