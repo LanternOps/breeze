@@ -1739,6 +1739,7 @@ function DeploymentWizardSteps({
             modes={["groups"]}
             groupOwnerScope="partner"
             executionTarget
+            maxDevices={MAX_FLEET_DEPLOYMENT_DEVICES}
             showPreview={false}
           />
           <FleetTargetsLimit body={fleetBody} />

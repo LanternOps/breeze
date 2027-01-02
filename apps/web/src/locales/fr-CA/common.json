@@ -539,6 +539,7 @@
       "selectedGroups": "{{count}} groupes sélectionnés",
       "noGroups": "Aucun groupe d’appareils disponible",
       "deviceCount": "{{count}} appareils",
+      "groupOverLimit": "Plus que les {{max}} appareils qu'une demande peut atteindre",
       "dynamic": "Dynamique",
       "savedGroupNotSelected": "« {{name}} » a été enregistré comme groupe d'appareils, mais pas sélectionné : la cible reste ce filtre.",
       "unavailableGroup": "Non disponible comme cible ici (groupe {{id}}). Décochez-le pour le retirer.",

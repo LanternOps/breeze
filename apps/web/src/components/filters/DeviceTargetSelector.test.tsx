@@ -289,6 +289,21 @@ describe('DeviceTargetSelector group owner scope (#13184 W4b)', () => {
     expect(groupRequests()).toEqual(['/device-groups?ownerScope=partner']);
   });
 
+  it('says at a group that it holds more devices than one run takes, and at no other', async () => {
+    serveGroups([
+      { id: 'p-1', name: 'All computers', type: 'dynamic', deviceCount: 5000 },
+      { id: 'p-2', name: 'Web servers', type: 'static', deviceCount: 500 },
+    ]);
+    const selector = (maxDevices?: number) => (
+      <DeviceTargetSelector value={{ type: 'groups', groupIds: [] }} onChange={vi.fn()} groupOwnerScope="partner" maxDevices={maxDevices} />
+    );
+    const { rerender } = render(selector(500));
+    expect(await screen.findByTestId('group-over-limit-p-1')).toHaveTextContent('More than the 500 devices one request reaches');
+    expect(screen.queryByTestId('group-over-limit-p-2')).toBeNull();
+    rerender(selector());
+    expect(screen.queryByTestId('group-over-limit-p-1')).toBeNull();
+  });
+
   it('lists the partner groups without the header-selected organization, so member counts span the partner', async () => {
     serveGroups([{ id: 'p-1', name: 'All web servers', type: 'dynamic' }]);
     render(<DeviceTargetSelector value={{ type: 'groups', groupIds: [] }} onChange={vi.fn()} groupOwnerScope="partner" />);

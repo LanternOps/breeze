@@ -539,6 +539,7 @@
       "selectedGroups": "{{count}} grupos seleccionados",
       "noGroups": "No hay grupos de dispositivos disponibles",
       "deviceCount": "dispositivos {{count}}",
+      "groupOverLimit": "Más de los {{max}} dispositivos que alcanza una solicitud",
       "dynamic": "Dinámico",
       "savedGroupNotSelected": "\"{{name}}\" se guardó como grupo de dispositivos, pero no se seleccionó: el destino sigue siendo este filtro.",
       "unavailableGroup": "No disponible como destino aquí (grupo {{id}}). Desmárquelo para quitarlo.",

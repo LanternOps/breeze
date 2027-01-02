@@ -12,7 +12,10 @@ vi.mock('@/lib/authScope', async () => ({
 }));
 vi.mock('@/stores/orgStore', async () => ({
   ...(await vi.importActual<object>('@/stores/orgStore')),
-  useOrgStore: () => ({ organizations: ORGS, partners: [], sites: [] }),
+  useOrgStore: (pick?: (state: unknown) => unknown) => {
+    const state = { organizations: ORGS, partners: [], sites: [] };
+    return pick ? pick(state) : state;
+  },
 }));
 vi.mock('@/stores/auth', async () => ({
   ...(await vi.importActual<object>('@/stores/auth')),

@@ -142,6 +142,8 @@ For **Reboot** and **Reboot in safe mode**, the dialog also shows a **Don't susp
 
 **Lock** locks the signed-in user's session on Windows and Linux devices running agent 0.134.0 or later. Other selected devices are skipped, and the confirmation and the result say how many and why: macOS is not supported, other operating systems are not supported, and older agents need an update. When you select every device matching a filter, the count and the per-action limit cover only the devices that can be locked. A lock for an offline device waits at most 15 minutes for it to reconnect; after that it expires and never runs. For one device, **Lock** is also in the row menu, on the grid card and in the device page's actions menu. It is greyed out there, with the reason, for a device that cannot be locked.
 
+When some devices refuse a command, exactly those stay selected, so you can go on with them. The message names up to three devices for each reason and counts the rest.
+
 ### Moving devices to another site
 
 To move devices between sites of the same organization, use **Move to site** (v0.125.0+):
