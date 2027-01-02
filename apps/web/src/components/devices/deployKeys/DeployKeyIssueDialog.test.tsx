@@ -23,6 +23,7 @@ vi.mock('../../../lib/reauthTier', () => ({
 }));
 vi.mock('../../shared/Toast', () => ({ showToast: toastMock }));
 
+import { confirmLeave } from '@/lib/unsavedWork';
 import DeployKeyIssueDialog from './DeployKeyIssueDialog';
 
 const PARTNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -255,4 +256,47 @@ it('stays open on Escape while its request is under way', async () => {
   expect(screen.getByTestId('deploy-key-issue-cancel')).toBeDisabled();
   await user.keyboard('{Escape}');
   expect(onClose).not.toHaveBeenCalled();
+});
+
+describe('what was typed for the key', () => {
+  it('is asked about once before Escape or Cancel drops it, and holds the page', async () => {
+    const user = userEvent.setup();
+    const leave = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { onClose } = renderDialog();
+    await user.type(screen.getByTestId('deploy-key-issue-name'), 'Front desk');
+    expect(confirmLeave()).toBe(false);
+    expect(leave).toHaveBeenCalledTimes(1);
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    leave.mockRestore();
+  });
+
+  it('is nothing in a rotation that opened with the values of the old key, until one is changed', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderDialog({ rotateFrom: oldKey });
+    await user.click(screen.getByTestId('deploy-key-issue-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await user.clear(screen.getByTestId('deploy-key-issue-max-usage'));
+    await user.type(screen.getByTestId('deploy-key-issue-max-usage'), '300');
+    await user.click(screen.getByTestId('deploy-key-issue-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    await user.type(screen.getByTestId('deploy-key-issue-source-cidrs'), '1');
+    await user.click(screen.getByTestId('deploy-key-issue-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+  });
+
+  it('is saved once the key is shown: Done closes, and a link goes', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockReset().mockResolvedValue(json(201, { key: PLAINTEXT }));
+    const { onClose } = renderDialog();
+    await fillMint(user);
+    await user.click(screen.getByTestId('deploy-key-issue-submit'));
+    await screen.findByTestId('deploy-key-reveal');
+    expect(confirmLeave()).toBe(true);
+    await user.click(screen.getByTestId('deploy-key-reveal-done'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
