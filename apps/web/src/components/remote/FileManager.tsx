@@ -1115,7 +1115,7 @@ export default function FileManager({
             onClick={() => setShowTrash(!showTrash)}
             className={cn(
               'flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors',
-              showTrash ? 'bg-red-600/20 text-red-400' : 'hover:bg-muted'
+              showTrash ? 'bg-destructive/10 text-destructive-ink' : 'hover:bg-muted'
             )}
           >
             <Trash2 className="h-4 w-4" />
@@ -1223,7 +1223,7 @@ export default function FileManager({
           onClick={() => setShowActivity(!showActivity)}
           className={cn(
             'flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors',
-            showActivity ? 'bg-blue-600/20 text-blue-400' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+            showActivity ? 'bg-primary/15 text-primary-ink' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
           )}
         >
           <History className="h-3.5 w-3.5" />
@@ -1598,23 +1598,23 @@ export default function FileManager({
       {contextMenu && (
         <div
           className={cn(
-            'fixed z-50 min-w-[160px] rounded-lg border border-gray-700 bg-gray-800 py-1 shadow-xl',
+            'fixed z-50 min-w-[160px] rounded-lg border bg-popover py-1 shadow-xl',
             leftPxClass(contextMenu.x),
             topPxClass(contextMenu.y)
           )}
         >
-          <button type="button" onClick={contextCopyTo} className="w-full px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 flex items-center gap-2">
+          <button type="button" onClick={contextCopyTo} className="w-full px-3 py-2 text-left text-sm text-foreground hover:bg-muted flex items-center gap-2">
             <Copy className="w-4 h-4" /> {t('fileManager.copyTo')}
           </button>
-          <button type="button" onClick={contextMoveTo} className="w-full px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 flex items-center gap-2">
+          <button type="button" onClick={contextMoveTo} className="w-full px-3 py-2 text-left text-sm text-foreground hover:bg-muted flex items-center gap-2">
             <Move className="w-4 h-4" /> {t('fileManager.moveTo')}
           </button>
-          <div className="border-t border-gray-700 my-1" />
-          <button type="button" onClick={contextDelete} className="w-full px-3 py-2 text-left text-sm text-red-400 hover:bg-gray-700 flex items-center gap-2">
+          <div className="border-t my-1" />
+          <button type="button" onClick={contextDelete} className="w-full px-3 py-2 text-left text-sm text-destructive-ink hover:bg-destructive/10 flex items-center gap-2">
             <Trash2 className="w-4 h-4" /> {t('common:actions.delete')}
           </button>
           {contextMenu.entry.type === 'file' && (
-            <button type="button" onClick={() => { initiateDownload(contextMenu.entry); setContextMenu(null); }} className="w-full px-3 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 flex items-center gap-2">
+            <button type="button" onClick={() => { initiateDownload(contextMenu.entry); setContextMenu(null); }} className="w-full px-3 py-2 text-left text-sm text-foreground hover:bg-muted flex items-center gap-2">
               <Download className="w-4 h-4" /> {t('common:actions.download')}
             </button>
           )}

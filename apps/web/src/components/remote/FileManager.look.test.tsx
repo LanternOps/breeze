@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FileManager from './FileManager';
+import { expectReadable } from '../../testUtils/themeContrast';
 
 const mockFetchWithAuth = vi.fn();
 vi.mock('@/stores/auth', () => ({
@@ -39,5 +40,25 @@ describe('the File Browser on a phone', () => {
     await open();
     fireEvent.click(button('Trash'));
     expect((await screen.findByRole('button', { name: 'Empty Trash' })).parentElement).toHaveClass('flex-wrap', '[&>button]:shrink-0');
+  });
+});
+
+describe('the File Browser can be read in light and dark mode', () => {
+  it.each(['Trash', /^Activity/])('the pressed button %s', async (name) => {
+    await open();
+    fireEvent.click(button(name));
+    expectReadable(String(name), button(name).className, [], ['card']);
+  });
+
+  it('the menu of a file', async () => {
+    fireEvent.contextMenu(await open());
+    const items = ['Copy To', 'Move To', 'Delete', 'Download'].map((name) => screen.getAllByRole('button', { name }).at(-1)!);
+    const menu = items[0]!.parentElement!;
+    expect(menu).toHaveClass('fixed', 'bg-popover');
+    for (const item of items) {
+      expect(item.parentElement).toBe(menu);
+      expectReadable(item.textContent!, item.className, [menu.className], ['card']);
+    }
+    for (const el of [menu, ...menu.querySelectorAll('*')]) expect(el.getAttribute('class') ?? '').not.toMatch(/-(gray|red)-\d/);
   });
 });
