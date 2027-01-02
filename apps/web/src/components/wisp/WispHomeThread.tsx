@@ -14,6 +14,7 @@ import AiChatInput from '../ai/AiChatInput';
 import AiThinkingIndicator, { approvalWaitFromPending } from '../ai/AiThinkingIndicator';
 import AiContinuationPrompt from '../ai/AiContinuationPrompt';
 import AiModelPicker from '../ai/AiModelPicker';
+import { useMayFlagConversation } from '../ai/useMayFlagConversation';
 import BuyCreditsLink from '../ai/BuyCreditsLink';
 import { useWispInstructionCaptureStore } from '@/stores/wispInstructionCaptureStore';
 import WispCheckInChip from './WispCheckInChip';
@@ -457,6 +458,7 @@ export default function WispHomeThread({
     </>
   );
 
+  const mayFlag = useMayFlagConversation(isFlagged);
   const flagLabel = isFlagged ? t('aiChatSidebar.unflagConversation') : t('aiChatSidebar.flagConversation');
 
   return (
@@ -573,7 +575,7 @@ export default function WispHomeThread({
                     </button>
                   )}
                   {/* Flag this session for review: the docked panel's control, on the page that is the conversation. */}
-                  {storeSessionId && (
+                  {storeSessionId && mayFlag && (
                     <button
                       type="button"
                       data-testid="wisp-home-thread-flag"

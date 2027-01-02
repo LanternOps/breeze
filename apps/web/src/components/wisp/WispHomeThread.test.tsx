@@ -86,6 +86,12 @@ vi.mock('../ai/AiModelPicker', () => ({
 vi.mock('../ai/AiContinuationPrompt', () => ({ default: () => null }));
 vi.mock('../ai/BuyCreditsLink', () => ({ default: () => null }));
 
+const viewer = vi.hoisted(() => ({ canWriteOrgs: true, scope: 'partner' }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'organizations' && a === 'write' && viewer.canWriteOrgs }),
+}));
+vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'resolved', claims: { scope: viewer.scope } }) }));
+
 import WispHomeThread from './WispHomeThread';
 import { ActionError } from '@/lib/runAction';
 import { useWispInstructionCaptureStore } from '@/stores/wispInstructionCaptureStore';
@@ -1150,6 +1156,20 @@ describe('WispHomeThread check-ins (W05 #10996)', () => {
   });
 
   describe('flag conversation', () => {
+    afterEach(() => { Object.assign(viewer, { canWriteOrgs: true, scope: 'partner' }); });
+
+    it.each([
+      ['without organizations:write', { canWriteOrgs: false }, false],
+      ['without organizations:write, when it is flagged', { canWriteOrgs: false }, true],
+      ['to an organization user when it is flagged: taking a flag away is the partner\'s', { scope: 'organization' }, true],
+    ])('is not offered %s', async (_, person, isFlagged) => {
+      Object.assign(viewer, person);
+      reset({ wisp, sessionId: 's-live', isFlagged });
+      render(<WispHomeThread {...extra} wisp={wisp} lastSessionId="s-old" />);
+      expect(await screen.findByTestId('wisp-composer-link')).toBeInTheDocument();
+      expect(screen.queryByTestId('wisp-home-thread-flag')).toBeNull();
+    });
+
     it('the composer offers Flag for the bound session and flags it', async () => {
       reset({ wisp, sessionId: 's-live' });
       render(<WispHomeThread {...extra} wisp={wisp} lastSessionId="s-old" />);

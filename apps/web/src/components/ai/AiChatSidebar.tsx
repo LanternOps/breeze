@@ -31,6 +31,7 @@ import { useOrgStore } from "@/stores/orgStore";
 import AiContextBadge from "./AiContextBadge";
 import AiCostIndicator from "./AiCostIndicator";
 import AiConversationList from "./AiConversationList";
+import { useMayFlagConversation } from "./useMayFlagConversation";
 import { useAiConversationSource, type ConversationRow } from "./useAiConversationSource";
 import { useContinueInPanel } from "../workspace/useContinueInPanel";
 import { requestDockFocus } from "../layout/dockFocus";
@@ -153,6 +154,7 @@ export default function AiChatSidebar() {
   // Hooks above/below still run unconditionally — only the render is gated.
   const { can } = usePermissions();
   const canUseAi = can("ai_sessions", "use");
+  const mayFlag = useMayFlagConversation(isFlagged);
 
   const restoredSessionIdRef = useRef<string | null>(null);
 
@@ -456,7 +458,7 @@ export default function AiChatSidebar() {
     </>
   );
   // Under a Wisp header, Flag is an item in Wisp's overflow menu.
-  const wispPaneMenuItems: ActionMenuItem[] = sessionId
+  const wispPaneMenuItems: ActionMenuItem[] = sessionId && mayFlag
     ? [{
         id: "flag",
         label: isFlagged ? t("aiChatSidebar.unflagConversation") : t("aiChatSidebar.flagConversation"),
@@ -530,7 +532,7 @@ export default function AiChatSidebar() {
               </button>
             )}
             {newConversationControl}
-            {!showHistory && sessionId && (
+            {!showHistory && sessionId && mayFlag && (
               <button
                 onClick={() => (isFlagged ? unflagSession() : flagSession())}
                 className={`rounded p-1.5 transition-colors ${
