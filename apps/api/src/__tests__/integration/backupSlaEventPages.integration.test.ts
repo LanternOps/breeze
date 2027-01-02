@@ -30,12 +30,14 @@ interface Answer {
   data: Array<{ id: string; deviceId: string | null; eventType: string; detectedAt: string }>;
   pagination: { limit: number; offset: number; count: number; total: number };
 }
-type Read = (query: string) => Promise<Answer>;
+type Read = ((query: string) => Promise<Answer>) & { activeBreaches(): Promise<number> };
 
 interface Fixture {
   deviceOne: string;
   everySite: Read;
   siteOneOnly: Read;
+  /** Limited to a site without any device. */
+  emptySiteOnly: Read;
 }
 
 async function insertDevice(orgId: string, siteId: string): Promise<string> {
@@ -92,13 +94,19 @@ async function seed(): Promise<Fixture> {
       sub: user.id, email: user.email, roleId: role.id, orgId: org.id, partnerId: partner.id,
       scope: 'organization', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
     });
-    return async (query) => {
-      const res = await app.request(`/backup/sla/events${query}`, { headers: { Authorization: `Bearer ${token}` } });
+    const get = async <T>(path: string) => {
+      const res = await app.request(`/backup/sla${path}`, { headers: { Authorization: `Bearer ${token}` } });
       expect(res.status).toBe(200);
-      return await res.json() as Answer;
+      return await res.json() as T;
     };
+    return Object.assign((query: string) => get<Answer>(`/events${query}`), {
+      activeBreaches: async () => (await get<{ data: { activeBreaches: number } }>('/dashboard')).data.activeBreaches,
+    });
   };
-  return { deviceOne, everySite: await reader(null), siteOneOnly: await reader([siteOne.id]) };
+  const emptySite = await createSite({ orgId: org.id, name: 'Site without a device' });
+  return {
+    deviceOne, everySite: await reader(null), siteOneOnly: await reader([siteOne.id]), emptySiteOnly: await reader([emptySite.id]),
+  };
 }
 
 async function everyPage(read: Read, limit: number, filters = ''): Promise<{ rows: Answer['data']; totals: number[] }> {
@@ -151,5 +159,28 @@ describe('SLA breach events beyond the first 100 (real Postgres)', () => {
     const period = await everyPage(f.siteOneOnly, 20, '&from=2026-04-01T01:00:00Z&to=2026-04-01T02:00:00Z');
     expect(new Set(period.totals)).toEqual(new Set([80]));
     expect(period.rows).toHaveLength(80);
+  });
+
+  it('lists with state=open exactly the events that "Active breaches" counts, for each reader', async () => {
+    // Also in the other organization, which nobody here may read.
+    await getTestDb().execute(sql`UPDATE backup_sla_events SET resolved_at = now() WHERE event_type = 'missed_backup'`);
+    const all = { every: SITE_ONE + SITE_TWO + NO_DEVICE, one: SITE_ONE + NO_DEVICE };
+    // Every third of 130, 60 and 10 is resolved.
+    const resolved = { every: 44 + 20 + 4, one: 44 + 4 };
+
+    for (const [read, open, closed] of [
+      [f.everySite, all.every - resolved.every, resolved.every],
+      [f.siteOneOnly, all.one - resolved.one, resolved.one],
+    ] as const) {
+      const listed = await everyPage(read, 25, '&state=open');
+      expect(await read.activeBreaches()).toBe(open);
+      expect(new Set(listed.totals)).toEqual(new Set([open]));
+      expect(new Set(listed.rows.map((row) => row.id)).size).toBe(open);
+      expect(listed.rows.every((row) => row.eventType === 'rpo_breach')).toBe(true);
+      expect((await read('?state=resolved')).pagination.total).toBe(closed);
+    }
+
+    expect(await f.emptySiteOnly.activeBreaches()).toBe(0);
+    expect((await f.emptySiteOnly('?state=open')).pagination.total).toBe(0);
   });
 });

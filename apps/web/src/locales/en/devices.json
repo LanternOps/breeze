@@ -4272,6 +4272,7 @@
       "definitions": "Field definitions",
       "values": "Device values"
     },
+    "definitionsLocked": "Only people whose access is not limited to some sites can create fields here. You can import values for devices of your sites. Values for a field that does not exist are left out.",
     "backToDefinitions": "Back to field definitions"
   },
   "customFieldDefinitionImport": {

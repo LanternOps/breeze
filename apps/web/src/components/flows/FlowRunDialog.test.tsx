@@ -175,8 +175,8 @@ describe('FlowRunDialog', () => {
   });
 
   it.each([
-    ['permissions shape', { error: 'permission_missing', permissions: ['scripts.execute', 'devices.write'] }, ['scripts.execute', 'devices.write']],
-    ['missing shape', { error: 'permission_missing', missing: [{ permission: 'alerts.write' }, 'tickets.write'] }, ['alerts.write', 'tickets.write']],
+    ['permissions shape', { error: 'permission_missing', permissions: ['scripts.execute', 'devices.write'] }, ['Scripts: Execute', 'Devices: Write']],
+    ['missing shape', { error: 'permission_missing', missing: [{ permission: 'alerts.write' }, 'tickets.write'] }, ['Alerts: Write', 'Tickets: Write']],
   ])('renders permission_missing (%s) inline', async (_n, body, expected) => {
     const user = userEvent.setup();
     api.startFlowRun.mockRejectedValueOnce(new ActionError('x', 403, undefined, body));

@@ -16,6 +16,9 @@ import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { ListFetchError } from "../../lib/fetchAllSites";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { ListPager } from "../shared/list/ListPager";
+import { SortableTh } from "../shared/SortableTh";
+import { useSortedPages } from "../settings/useSortedPages";
 import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
 import { useJwtClaims, loginPathWithNext } from "../../lib/authScope";
@@ -23,6 +26,7 @@ import { type Organization, useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ReadOnlyNote, useMayChange } from "../settings/PermissionFieldset";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import { pollUntil, type SyncSnapshot } from "./pax8SyncPoll";
 
@@ -134,6 +138,7 @@ function syncStatusBadge(
 
 export default function SecurityIntegration() {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write", { partnerWide: true });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -186,6 +191,18 @@ export default function SecurityIntegration() {
     () => sites.filter((row) => !row.mappedOrgId).length,
     [sites],
   );
+
+  const siteList = useSortedPages({
+    rows: sites,
+    testId: "s1-sites",
+    // The address holds the tab of the page and the provider.
+    inAddress: false,
+    valueOf: {
+      site: (site) => site.s1SiteName || site.s1SiteId,
+      agents: (site) => site.agentsCount,
+      org: (site) => site.mappedOrgName,
+    },
+  });
   const canSave =
     name.trim().length > 0 &&
     managementUrl.trim().length > 0 &&
@@ -596,6 +613,8 @@ export default function SecurityIntegration() {
             {syncStatusBadge(integration, t)}
           </div>
 
+          <ReadOnlyNote allowed={mayChange} className="mt-4" />
+          <fieldset disabled={!mayChange} className="m-0 min-w-0 border-0 p-0">
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium">
@@ -725,6 +744,7 @@ export default function SecurityIntegration() {
               </span>
             )}
           </div>
+          </fieldset>
         </div>
       )}
 
@@ -844,20 +864,14 @@ export default function SecurityIntegration() {
             <table className="w-full min-w-[720px] text-sm">
               <thead>
                 <tr className="border-b text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="pb-2 pr-4">
-                    {t("securityIntegration.s1Site")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("securityIntegration.agents")}
-                  </th>
-                  <th className="pb-2 pr-4">
-                    {t("securityIntegration.breezeOrganization")}
-                  </th>
+                  <SortableTh {...siteList.column("site", t("securityIntegration.s1Site"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                  <SortableTh {...siteList.column("agents", t("securityIntegration.agents"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
+                  <SortableTh {...siteList.column("org", t("securityIntegration.breezeOrganization"))} className="px-0 pb-2 pr-4 pt-0 font-semibold" />
                   <th className="pb-2">{t("common:labels.status")}</th>
                 </tr>
               </thead>
               <tbody>
-                {sites.map((site) => (
+                {siteList.pageRows.map((site) => (
                   <tr
                     key={site.s1SiteId}
                     className="border-b last:border-0"
@@ -885,7 +899,7 @@ export default function SecurityIntegration() {
                         onChange={(e) =>
                           void handleMap(site.s1SiteId, e.target.value || null)
                         }
-                        disabled={mappingSaving[site.s1SiteId]}
+                        disabled={!mayChange || mappingSaving[site.s1SiteId]}
                         className="h-9 w-full max-w-xs rounded-md border bg-background px-2 text-sm outline-hidden focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
                         data-testid={`s1-site-map-${site.s1SiteId}`}
                         aria-label={`Map ${site.s1SiteName || site.s1SiteId} to a Breeze organization`}
@@ -927,6 +941,7 @@ export default function SecurityIntegration() {
               </tbody>
             </table>
           </div>
+          {siteList.pager && <ListPager {...siteList.pager} />}
         </div>
       )}
 

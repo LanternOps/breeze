@@ -67,7 +67,7 @@ function source(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const WRITE = [{ resource: 'tool_sources', action: 'write' }];
+const WRITE = [{ resource: 'tool_sources', action: 'write' }, { resource: 'external_tools', action: 'use' }];
 
 beforeEach(() => {
   vi.clearAllMocks();

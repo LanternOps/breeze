@@ -985,12 +985,12 @@
   "heldVersions": {
     "loading": "Chargement des versions suspendues",
     "loadFailed": "Impossible de charger les versions suspendues.",
-    "refreshFailed": "Impossible d'actualiser la liste. Le dernier résultat est affiché.",
     "description": "Versions que Breeze n'installera pas. Une version concerne tous les appareils de votre compte partenaire, sauf s'il est indiqué qu'elle est suspendue pour une seule organisation.",
+    "search": "Rechercher des versions suspendues...",
+    "object": "versions suspendues",
     "onlyFor": "Uniquement pour {{organization}}. Suspendue pour toutes si une deuxième organisation la signale.",
     "oneOrganization": "une seule organisation",
     "holdForAll": "Suspendre pour toutes",
-    "holdForAllRow": "Suspendre {{packageId}} {{version}} pour toutes les organisations",
     "holdButton": "Suspendre une version",
     "empty": "Aucune version suspendue.",
     "release": "Lever",
@@ -1001,7 +1001,6 @@
       "version": "Version",
       "why": "Motif",
       "until": "Jusqu'au",
-      "actions": "Actions",
       "type": "Origine"
     },
     "why": {

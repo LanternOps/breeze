@@ -13,6 +13,11 @@ import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
+import { ListPager } from '../shared/list/ListPager';
+import { SortableTh } from '../shared/SortableTh';
+import { usePermissions } from '@/lib/permissions';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
+import { SortedPages, useSortedPages } from './useSortedPages';
 import { EntityLink, entityHref } from '../shared/EntityLink';
 import { ErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 
@@ -45,6 +50,9 @@ const SOURCE_LABEL_KEYS: Record<AllowlistRule['source'], string> = {
 const tunnelTarget = (tunnel: ActiveTunnel): string =>
   `${tunnel.targetHost.includes(':') ? `[${tunnel.targetHost}]` : tunnel.targetHost}:${tunnel.targetPort}`;
 
+/** `GET /tunnels` answers this many at most, the newest, without a total. */
+const TUNNELS_AT_MOST = 100;
+const NO_RULES: AllowlistRule[] = [];
 /** From this many sites on, the list gets a search box. */
 const SITE_SEARCH_FROM = 10;
 
@@ -53,6 +61,10 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
   // Every request names THIS org. The tunnel allowlist routes take their org
   // from `?orgId=`, which fetchWithAuth otherwise fills from the header
   // switcher — a different org whenever the switcher is not on this page's.
+  const mayChangeRules = useMayChange('devices', 'execute');
+  const mayOpenTunnels = useMayChange('remote', 'access');
+  const mayCloseTunnels = mayChangeRules && mayOpenTunnels;
+  const opensSites = usePermissions().can('sites', 'read');
   const orgFetch = useMemo(() => makeOrgFetch(orgId), [orgId]);
   const [fetchedSites, setFetchedSites] = useState<Array<{ id: string; name: string }>>([]);
   const sites = propSites ?? fetchedSites;
@@ -194,6 +206,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
 
   const search = siteSearch.trim().toLowerCase();
   const shownSites = search ? sites.filter(site => site.name.toLowerCase().includes(search)) : sites;
+  const sitePages = useSortedPages({ rows: shownSites, valueOf: {}, testId: 'remote-access-sites', inAddress: false });
 
   return (
     <section className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
@@ -203,6 +216,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
           {t('orgRemoteAccessSettings.description')}
         </p>
       </div>
+      <ReadOnlyNote allowed={mayChangeRules} className="" />
 
       <ConfirmDialog
         open={question !== null}
@@ -227,7 +241,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
           <input
             type="search"
             value={siteSearch}
-            onChange={e => setSiteSearch(e.target.value)}
+            onChange={e => { setSiteSearch(e.target.value); sitePages.resetPage(); }}
             placeholder={t('orgRemoteAccessSettings.sites.search')}
             aria-label={t('orgRemoteAccessSettings.sites.search')}
             data-testid="remote-access-site-search"
@@ -251,17 +265,18 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
           <NoMatchState object={t('common:stateParts.objects.sites')} testId="remote-access-sites-no-match" onClearFilters={() => setSiteSearch('')} />
         ) : null}
 
-        {shownSites.map(site => {
+        {sitePages.pageRows.map(site => {
           const open = expanded.has(site.id);
           const loading = loadingSites.has(site.id);
-          const rules = allowlists[site.id] ?? [];
+          const rules = allowlists[site.id] ?? NO_RULES;
           const rulesError = allowlistErrors[site.id];
           const active = tunnels.filter(t => t.siteId === site.id);
 
           return (
             <div key={site.id} className="rounded-lg border">
-              <button type="button" onClick={() => toggle(site.id)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium hover:bg-muted/40">
+              <div className="flex items-center pr-4 hover:bg-muted/40">
+              <button type="button" onClick={() => toggle(site.id)} aria-expanded={open}
+                className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left text-sm font-medium">
                 {open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
                 <Globe className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <span className="flex-1">{site.name}</span>
@@ -271,6 +286,14 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                   </span>
                 )}
               </button>
+              {opensSites && (
+                <a href={entityHref('site', site.id)} data-testid={`remote-access-site-${site.id}`}
+                  aria-label={t('orgRemoteAccessSettings.sites.openNamed', { name: site.name })}
+                  className="inline-flex min-h-[24px] shrink-0 items-center text-xs text-muted-foreground underline decoration-border underline-offset-4 hover:decoration-current">
+                  {t('orgRemoteAccessSettings.sites.open')}
+                </a>
+              )}
+              </div>
 
               {open && (
                 <div className="space-y-4 border-t px-4 py-4">
@@ -291,8 +314,8 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                       <div>
                         <div className="mb-2 flex items-center justify-between">
                           <p className="text-sm font-medium">{t('orgRemoteAccessSettings.allowlist.title')}</p>
-                          <button type="button" onClick={() => { setAddFor(site.id); setRulePattern(''); setRuleDesc(''); }}
-                            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90">
+                          <button type="button" disabled={!mayChangeRules} onClick={() => { setAddFor(site.id); setRulePattern(''); setRuleDesc(''); }}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
                             <Plus className="h-3 w-3" /> {t('orgRemoteAccessSettings.allowlist.addRule')}
                           </button>
                         </div>
@@ -327,19 +350,30 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                         ) : rules.length === 0 ? (
                           <p className="text-xs italic text-muted-foreground">{t('orgRemoteAccessSettings.allowlist.empty')}</p>
                         ) : (
+                          <SortedPages
+                            rows={rules}
+                            testId={`remote-access-rules-${site.id}`}
+                            inAddress={false}
+                            valueOf={{
+                              pattern: (rule: AllowlistRule) => rule.pattern,
+                              source: (rule: AllowlistRule) => t(/* i18n-dynamic */ SOURCE_LABEL_KEYS[rule.source]),
+                              description: (rule: AllowlistRule) => rule.description,
+                              enabled: (rule: AllowlistRule) => (rule.enabled ? 0 : 1),
+                            }}
+                          >{list => (<>
                           <div className="overflow-x-auto">
                             <table className="w-full text-sm">
                               <thead>
                                 <tr className="border-b text-left text-xs font-medium text-muted-foreground">
-                                  <th className="pb-2 pr-3">{t('orgRemoteAccessSettings.allowlist.columns.pattern')}</th>
-                                  <th className="pb-2 pr-3">{t('orgRemoteAccessSettings.allowlist.columns.source')}</th>
-                                  <th className="pb-2 pr-3">{t('common:labels.description')}</th>
-                                  <th className="pb-2 pr-3">{t('common:states.enabled')}</th>
+                                  <SortableTh {...list.column('pattern', t('orgRemoteAccessSettings.allowlist.columns.pattern'))} className="px-0 pb-2 pr-3" />
+                                  <SortableTh {...list.column('source', t('orgRemoteAccessSettings.allowlist.columns.source'))} className="px-0 pb-2 pr-3" />
+                                  <SortableTh {...list.column('description', t('common:labels.description'))} className="px-0 pb-2 pr-3" />
+                                  <SortableTh {...list.column('enabled', t('common:states.enabled'))} className="px-0 pb-2 pr-3" />
                                   <th className="pb-2">{t('common:labels.actions')}</th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {rules.map(rule => (
+                                {list.pageRows.map(rule => (
                                   <tr key={rule.id} className="border-b last:border-0">
                                     <td className="py-2 pr-3">
                                       {editId === rule.id
@@ -368,7 +402,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                                       </span>
                                     </td>
                                     <td className="py-2">
-                                      {rule.source === 'manual' && (
+                                      {rule.source === 'manual' && mayChangeRules && (
                                         <div className="flex items-center gap-1">
                                           {editId === rule.id ? (<>
                                             <button type="button" onClick={() => updateRule(rule, { pattern: editPat, description: editDesc })}
@@ -398,6 +432,8 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                               </tbody>
                             </table>
                           </div>
+                          {list.pager && <ListPager {...list.pager} />}
+                          </>)}</SortedPages>
                         )}
                       </div>
 
@@ -410,6 +446,11 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                             {tunnelsLoading ? t('orgRemoteAccessSettings.tunnels.refreshing') : t('common:actions.refresh')}
                           </button>
                         </div>
+                        {!tunnelsError && tunnels.length >= TUNNELS_AT_MOST && (
+                          <p className="mb-2 text-xs text-muted-foreground" data-testid={`remote-access-tunnels-cut-${site.id}`}>
+                            {t('orgRemoteAccessSettings.tunnels.newestOnly', { count: TUNNELS_AT_MOST })}
+                          </p>
+                        )}
                         {tunnelsError ? (
                           <ErrorState
                             size="sm"
@@ -420,19 +461,43 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                             onRetry={tunnelsError.retryable ? () => void fetchTunnels() : undefined}
                           />
                         ) : active.length === 0 ? (
-                          <p className="text-xs italic text-muted-foreground">{t('orgRemoteAccessSettings.tunnels.empty')}</p>
+                          // Of a list that was cut nobody can say that the site has none.
+                          tunnels.length < TUNNELS_AT_MOST
+                            && <p className="text-xs italic text-muted-foreground">{t('orgRemoteAccessSettings.tunnels.empty')}</p>
                         ) : (
+                          <SortedPages
+                            rows={active}
+                            complete={tunnels.length < TUNNELS_AT_MOST}
+                            testId={`remote-access-tunnels-${site.id}`}
+                            inAddress={false}
+                            valueOf={{
+                              type: (tunnel: ActiveTunnel) => t(/* i18n-dynamic */ `orgRemoteAccessSettings.tunnels.types.${tunnel.type}`),
+                              target: (tunnel: ActiveTunnel) => tunnelTarget(tunnel),
+                              device: (tunnel: ActiveTunnel) => tunnel.deviceName,
+                              // The oldest start is the longest duration.
+                              duration: (tunnel: ActiveTunnel) => -Date.parse(tunnel.startedAt ?? tunnel.createdAt),
+                            }}
+                          >{list => (<>
                           <div className="overflow-x-auto">
                             <table className="w-full text-sm">
                               <thead>
                                 <tr className="border-b text-left text-xs font-medium text-muted-foreground">
-                                  <th className="pb-2 pr-3">{t('common:labels.type')}</th><th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.target')}</th>
-                                  <th className="pb-2 pr-3">{t('common:labels.device')}</th><th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.duration')}</th>
+                                  {tunnels.length >= TUNNELS_AT_MOST ? (<>
+                                    <th className="pb-2 pr-3">{t('common:labels.type')}</th>
+                                    <th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.target')}</th>
+                                    <th className="pb-2 pr-3">{t('common:labels.device')}</th>
+                                    <th className="pb-2 pr-3">{t('orgRemoteAccessSettings.tunnels.columns.duration')}</th>
+                                  </>) : (<>
+                                    <SortableTh {...list.column('type', t('common:labels.type'))} className="px-0 pb-2 pr-3" />
+                                    <SortableTh {...list.column('target', t('orgRemoteAccessSettings.tunnels.columns.target'))} className="px-0 pb-2 pr-3" />
+                                    <SortableTh {...list.column('device', t('common:labels.device'))} className="px-0 pb-2 pr-3" />
+                                    <SortableTh {...list.column('duration', t('orgRemoteAccessSettings.tunnels.columns.duration'))} className="px-0 pb-2 pr-3" />
+                                  </>)}
                                   <th className="pb-2" />
                                 </tr>
                               </thead>
                               <tbody>
-                                {active.map(tunnel => (
+                                {list.pageRows.map(tunnel => (
                                   <tr key={tunnel.id} className="border-b last:border-0">
                                     <td className="py-2 pr-3">
                                       <span className="inline-flex items-center gap-1 text-xs">
@@ -468,16 +533,18 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
                                       })()}
                                     </td>
                                     <td className="py-2">
-                                      <button type="button" onClick={() => setQuestion({ tunnel })} title={t('orgRemoteAccessSettings.tunnels.close')}
+                                      {mayCloseTunnels && <button type="button" onClick={() => setQuestion({ tunnel })} title={t('orgRemoteAccessSettings.tunnels.close')}
                                         className="rounded p-1 text-muted-foreground hover:text-destructive">
                                         <X className="h-3.5 w-3.5" />
-                                      </button>
+                                      </button>}
                                     </td>
                                   </tr>
                                 ))}
                               </tbody>
                             </table>
                           </div>
+                          {list.pager && <ListPager {...list.pager} />}
+                          </>)}</SortedPages>
                         )}
                       </div>
                     </>
@@ -488,6 +555,7 @@ export default function OrgRemoteAccessSettings({ orgId, sites: propSites }: Pro
           );
         })}
         </StateRegion>
+        {sitePages.pager && <ListPager {...sitePages.pager} />}
       </div>
     </section>
   );

@@ -78,6 +78,12 @@
     "back": "Akışlara dön",
     "trigger": "Tetikleyici",
     "inputs": "Girdiler",
+    "inputType": {
+      "string": "Metin",
+      "number": "Sayı",
+      "boolean": "Evet veya hayır",
+      "uuid": "Kimlik"
+    },
     "steps": "Adımlar",
     "version": "Revizyon {{version}}",
     "quietPeriod": "Bekleme süresi: {{duration}}",
@@ -927,6 +933,7 @@
     "notFormShaped": "Form bu belgedeki her şeyi gösteremediği için burada salt okunurdur. Bunun yerine belgeyi düzenleyin.",
     "openDocument": "Belgeyi aç",
     "validateFailed": "Belge denetlenemedi: {{message}}",
+    "validateNoReason": "sunucu bir neden bildirmedi",
     "conflict": "Siz düzenlerken başka biri bu akışı kaydetti. Değişiklikleriniz hâlâ burada. En son sürümü almak için yeniden yükleyin; yeniden yüklemek değişikliklerinizi siler.",
     "reload": "Yeniden yükle",
     "saveInvalid": "Belgede hatalar olduğu için akış kaydedilmedi. Listelenen sorunları düzeltin ve yeniden kaydedin.",

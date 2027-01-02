@@ -2,7 +2,14 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiAgentImpactDto } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+// A person of an organization: only they can be limited to some sites.
+const session = vi.hoisted(() => ({ scope: 'organization' }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) =>
+    select({ user: { id: 'u1' }, tokens: { accessToken: `x.${btoa(JSON.stringify({ scope: session.scope, orgId: 'org-1' }))}.x` } }),
+}));
 let mockCurrentOrgId: string | null = 'org-1';
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: unknown) => unknown) => selector({ currentOrgId: mockCurrentOrgId, allOrgs: mockCurrentOrgId === null }),
@@ -16,6 +23,7 @@ vi.mock('./ImpactSpendSection', () => ({ default: () => null, useImpactSpend: ()
 
 import ImpactPage from './ImpactPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { runLogoutHooks } from '../../stores/logoutHooks';
 import { countedFromHash } from './runFilterQuery';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -30,6 +38,8 @@ let impact: AiAgentImpactDto;
 let me: () => Response;
 
 beforeEach(() => {
+  runLogoutHooks(); // the limit is kept for the session
+  session.scope = 'organization';
   mockCurrentOrgId = 'org-1';
   window.history.pushState({}, '', '/ai-agents/impact');
   // The answer is of days long gone: the link has to take them from here, not from the clock.
@@ -84,6 +94,13 @@ describe('the figure "Tickets triaged"', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/users/me'));
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     expect((await tile()).closest('a')).toBeNull();
+  });
+
+  it('is a link for a person of the partner, who is asked nothing', async () => {
+    session.scope = 'partner';
+    render(<ImpactPage />);
+    expect(await screen.findByRole('link', { name: /Tickets triaged/ })).toHaveTextContent('7');
+    expect(fetchMock).not.toHaveBeenCalledWith('/users/me');
   });
 
   it('is no link when it is 0', async () => {

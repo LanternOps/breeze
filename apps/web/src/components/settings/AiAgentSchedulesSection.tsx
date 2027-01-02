@@ -59,7 +59,7 @@ import {
   type AiAgentScheduleKind,
   type AiSweepKind,
 } from '@breeze/shared';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { badgeClass } from '../aiAgents/statusBadge';
 import { EmptyState } from '../shared/EmptyState';
@@ -69,6 +69,7 @@ import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { browserTimezone } from '@/lib/defaultTimezone';
 import { useDefaultTimezone } from '@/hooks/useDefaultTimezone';
+import { useMayChange } from './PermissionFieldset';
 
 interface Props {
   agentId: string;
@@ -357,25 +358,17 @@ export default function AiAgentSchedulesSection({
 }: Props) {
   const { t } = useTranslation('settings');
   const schedulable = agentOwnerScope === 'partner';
-  const canManageBaselines = schedulable && isPartnerScope;
-  const canOverride = schedulable && orgId !== null;
-  // #4442 W04 — arming act mode on a partner baseline is additionally gated
-  // on `canManagePartnerWidePolicies` server-side, stricter than the plain
-  // `isPartnerScope` that already gates the rest of this editor (a
-  // partner-scope session with org_access='selected' can still edit
-  // cron/timezone/checks, but may not arm unattended execution). This is the
-  // SAME client-side flag CustomFieldsPage.tsx and ScriptForm.tsx already
-  // read for their own partner-wide gating — not a new permission source.
-  // Absent means capable (a session persisted before the field existed),
-  // matching every other reader of it; the server enforces regardless.
-  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+  const mayChange = useMayChange('ai_agents', 'write');
+  // The server asks for both of whoever changes a baseline: the cadence and
+  // the checks as much as arming act mode (`assertAgentWriteAllowed`).
+  const mayChangeForAll = useMayChange('ai_agents', 'write', { partnerWide: true });
+  const canManageBaselines = schedulable && isPartnerScope && mayChangeForAll;
+  const canOverride = schedulable && orgId !== null && mayChange;
   const sweepActEnabled = useFeaturesStore((s) => s.features.aiAgentsSweepAct);
   const loadFeatures = useFeaturesStore((s) => s.load);
   useEffect(() => { void loadFeatures(); }, [loadFeatures]);
-  const canArmActMode = canManageBaselines && canManagePartnerWide && sweepActEnabled;
-  const actModeDisabledHint = sweepActEnabled
-    ? t('aiAgentsPage.schedules.actMode.disabledHint')
-    : t('aiAgentsPage.schedules.actMode.deploymentDisabledHint');
+  const canArmActMode = canManageBaselines && sweepActEnabled;
+  const actModeDisabledHint = t('aiAgentsPage.schedules.actMode.deploymentDisabledHint');
   // See `SCHEDULE_KINDS_FOR_AGENT_KIND`'s docstring — a real lookup keyed by
   // the agent kind, defaulting to the sweep/narrative pair.
   const availableScheduleKinds = scheduleKindsFor(agentKind);

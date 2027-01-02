@@ -293,7 +293,7 @@ export default function NotificationChannelList({
             {hasNoChannelsAtAll ? (
               <>
                 <p className="text-sm text-muted-foreground">
-                  {t('notificationChannelList.noChannelsYet')}
+                  {onCreate ? t('notificationChannelList.noChannelsYet') : t('notificationChannelsPage.noChannelsConfiguredYet')}
                 </p>
                 {onCreate && (
                   <button
@@ -422,8 +422,8 @@ export default function NotificationChannelList({
                 )}
 
                 {/* Actions */}
-                <div className="mt-4 flex items-center gap-2 border-t pt-4">
-                  <button
+                {(onTest || onEdit || onDelete) && <div className="mt-4 flex items-center gap-2 border-t pt-4">
+                  {onTest && <button
                     type="button"
                     onClick={() => handleTest(channel)}
                     disabled={isTesting}
@@ -440,26 +440,26 @@ export default function NotificationChannelList({
                         {t('notificationChannelList.test')}
                       </>
                     )}
-                  </button>
-                  <button
+                  </button>}
+                  {onEdit && <button
                     type="button"
-                    onClick={() => onEdit?.(channel)}
+                    onClick={() => onEdit(channel)}
                     className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
                     title={t('notificationChannelList.editChannel')}
                     aria-label={t('notificationChannelList.editChannel')}
                   >
                     <Pencil className="h-4 w-4" />
-                  </button>
-                  <button
+                  </button>}
+                  {onDelete && <button
                     type="button"
-                    onClick={() => onDelete?.(channel)}
+                    onClick={() => onDelete(channel)}
                     className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive"
                     title={t('notificationChannelList.deleteChannel')}
                     aria-label={t('notificationChannelList.deleteChannel')}
                   >
                     <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
+                  </button>}
+                </div>}
               </div>
             );
           })

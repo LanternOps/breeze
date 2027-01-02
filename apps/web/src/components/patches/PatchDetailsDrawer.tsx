@@ -6,6 +6,7 @@ import ReadFailed from '../shared/ReadFailed';
 import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead, type LoadError } from '../shared/states';
 import { useHashState } from '../../lib/useHashState';
 import { normalizePatch } from './patchHelpers';
+import { sourceLabel } from './patchListFilterCatalog';
 import { fromJobInHash, withOpenJob } from './patchesHash';
 import '../../lib/i18n';
 import { formatDateOnly, parseDateOnly } from '../../lib/dateOnly';
@@ -143,7 +144,7 @@ function PatchFacts({ patch, rings, ringsLoading, ringsFailure, onRetryRings }: 
   return (
     <>
         <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Fact label={t('patchDetails.source')} testId="patch-details-source">{patch.source}</Fact>
+          <Fact label={t('patchDetails.source')} testId="patch-details-source">{sourceLabel(t, patch.source)}</Fact>
           <Fact label={t('patchDetails.packageId')} testId="patch-details-package-id">{patch.packageId || patch.externalId || unknown}</Fact>
           <Fact label={t('patchDetails.severity')} testId="patch-details-severity">
             {t(/* i18n-dynamic */ (SEVERITY_KEYS[patch.severity] ?? SEVERITY_KEYS.unrated))}

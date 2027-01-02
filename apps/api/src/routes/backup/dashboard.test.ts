@@ -684,6 +684,29 @@ describe('backup dashboard routes', () => {
       expect(data.attentionItems.some((i: any) => i.kind === 'destination_failing')).toBe(false);
     });
 
+    it('has a device of another site in no entry', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      // The database answers with both: the limit of the person is applied here too.
+      const rows = [
+        row({ deviceId: 'd1', deviceName: 'Here' }),
+        row({ deviceId: 'd2', deviceName: 'Here too', status: 'completed_with_errors' }),
+        row({ deviceId: 'x1', deviceName: 'Elsewhere' }),
+        row({ deviceId: 'x2', deviceName: 'Elsewhere', status: 'completed_with_errors' }),
+      ];
+      const sites = chainMock([{ id: 'd1', siteId: SITE_A }, { id: 'd2', siteId: SITE_A }, { id: 'x1', siteId: SITE_B }, { id: 'x2', siteId: SITE_B }]);
+      selectMock.mockReturnValueOnce(sites);
+      for (const answer of [[{ count: 0 }], [{ count: 0 }], [{ count: 0 }], [{ completed: 0, failed: 0, running: 0, pending: 0 }], [], [], rows, [], []]) {
+        selectMock.mockReturnValueOnce(chainMock(answer));
+      }
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.attentionItems.map((item: any) => [item.deviceId, item.deviceName]).sort()).toEqual([['d1', 'Here'], ['d2', 'Here too']]);
+      expect(JSON.stringify(data.attentionItems)).not.toMatch(/x1|x2|Elsewhere/);
+      for (const mock of [getProviderAttentionItemsMock, getLargeBackupAttentionMock]) {
+        expect(mock.mock.calls.at(-1)).toMatchObject([ORG_ID, { allowedDeviceIds: ['d1', 'd2'] }]);
+      }
+    });
+
     it('keeps the destination item first under the item cap, ordered by failing devices', async () => {
       const many = Array.from({ length: 25 }, (_, n) => row({ deviceId: `m${n}`, completedAt: new Date(Date.now() - 1000 * n), createdAt: new Date(Date.now() - 1000 * n) }));
       const data = await dashboardWith([
@@ -875,6 +898,8 @@ describe('backup dashboard routes', () => {
     expect(body.data.attentionItems).toHaveLength(1);
     expect(body.data.attentionItems[0]).toMatchObject({
       id: `backup-failing-${FAILING_DEVICE_ID}`,
+      deviceId: FAILING_DEVICE_ID,
+      deviceName: 'Finance Laptop',
       severity: 'critical',
     });
     expect(body.data.attentionItems[0].title).toContain('2 consecutive backup failures');
@@ -2021,6 +2046,19 @@ describe('backup dashboard routes', () => {
       expect(body.data.coverage).toEqual(coverage);
     });
 
+    it.each([
+      ['a part of a first backup', [], true, { protectedDevices: 0, nothingBackedUp: true, firstBackupUnfinished: true }],
+      ['a part of one beside a device that is backed up', [DEVICE_ID], true, { protectedDevices: 1, nothingBackedUp: false }],
+      ['no part', [], false, { protectedDevices: 0, nothingBackedUp: true }],
+    ])('says with %s whether the first backup is not finished yet', async (_label, deviceIds, firstBackupUnfinished, coverage) => {
+      selectMock
+        .mockReturnValueOnce(chainMock([{ count: 1 }]))
+        .mockReturnValueOnce(chainMock([{ count: 3 }]))
+        .mockReturnValueOnce(chainMock([{ count: 1, deviceIds, firstBackupUnfinished }]));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.coverage).toEqual(coverage);
+    });
+
     it('appends critical provider rows to attentionItems with a provider: id', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderAttentionItemsMock.mockResolvedValueOnce([
@@ -2052,7 +2090,7 @@ describe('backup dashboard routes', () => {
       const { data } = await (await app.request('/backup/dashboard')).json();
       expect(getLargeBackupAttentionMock.mock.calls.at(-1)).toEqual([ORG_ID, { allowedDeviceIds: [DEVICE_ID] }]);
       expect(data.attentionItems).toMatchObject([{ id: `backup-parts-${DEVICE_ID}`, kind: 'large_backup_in_parts',
-        deviceName: 'FILES-01', severity: 'critical', stalled: true }]);
+        deviceId: DEVICE_ID, deviceName: 'FILES-01', severity: 'critical', stalled: true }]);
 
       getLargeBackupAttentionMock.mockRejectedValueOnce(new Error('boom'));
       expect((await (await app.request('/backup/dashboard')).json()).data.attentionError).toBe(true);

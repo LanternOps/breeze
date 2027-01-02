@@ -4252,6 +4252,7 @@
       "definitions": "Définitions de champs",
       "values": "Valeurs des appareils"
     },
+    "definitionsLocked": "Seules les personnes dont l’accès n’est pas limité à certains sites peuvent créer des champs ici. Vous pouvez importer des valeurs pour les appareils de vos sites. Les valeurs d’un champ qui n’existe pas sont ignorées.",
     "backToDefinitions": "Retour aux définitions de champs"
   },
   "customFieldDefinitionImport": {

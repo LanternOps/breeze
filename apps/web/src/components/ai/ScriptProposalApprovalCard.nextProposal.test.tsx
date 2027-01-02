@@ -19,7 +19,7 @@ import ScriptProposalApprovalCard from './ScriptProposalApprovalCard';
 const dto = (id: string) => ({
   proposal: {
     id, status: 'reviewed', language: 'powershell', content: 'Get-Date', goal: `Goal of ${id}`, expectedEffect: 'None',
-    rollbackNote: null, verification: { kind: 'none' }, strictHits: ['pattern'], touchClasses: [], riskTier: 'low',
+    rollbackNote: null, verification: { kind: 'none' }, basicHits: [], strictHits: ['pattern'], runAs: 'system', timeoutSeconds: 60, touchClasses: [], riskTier: 'low',
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
   },
   review: null, devices: [], executions: [], verification: { outcome: 'pending' },

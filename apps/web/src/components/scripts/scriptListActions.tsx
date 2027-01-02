@@ -98,7 +98,7 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     } catch (err) {
       // An ActionError was toasted by runAction; the dialog stays open to retry.
       if (!(err instanceof ActionError)) {
-        showToast({ type: 'error', message: err instanceof Error ? err.message : t('scripts:scriptList.bulk.failed') });
+        showToast({ type: 'error', message: t('scripts:scriptList.bulk.failed') });
       }
     } finally {
       setBusy(false);

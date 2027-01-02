@@ -131,7 +131,7 @@ describe('ConversionPanel', () => {
     render(<ConversionPanel job={JOB} conversionId={null} canWrite onClose={vi.fn()} onChanged={onChanged} />);
     expect(await screen.findByTestId('conversion-finding-command_becomes_script')).toBeTruthy();
     expect(screen.getByTestId('conversion-fidelity-badge').textContent).toBe('Needs review');
-    expect(screen.getByTestId('flow-step-builtin-a0_run_script').textContent).toMatch(/Run a script on devices/);
+    expect(screen.getByTestId('flow-step-a0_run_script-tool').textContent).toBe('Run a script on devices');
 
     fireEvent.click(screen.getByTestId('conversion-start-shadow'));
     await waitFor(() => expect(api.createConversion).toHaveBeenCalledWith('a-1', 'd'.repeat(64)));

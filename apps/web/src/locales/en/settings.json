@@ -885,6 +885,7 @@
       "system": "System / agents",
       "loading": "Loading usage…",
       "empty": "No model calls in this period.",
+      "truncated": "Only the {{count}} rows with the highest cost are listed. Choose a shorter range or one organization to see the others.",
       "searchScope": "Search by name",
       "rows": "entries",
       "cut": "Only the {{count}} most expensive rows are listed. The totals cover all of them.",
@@ -1524,6 +1525,10 @@
         "loading": "Loading organizations…",
         "error": "Couldn't load the organizations.",
         "empty": "No organizations in this list.",
+        "notSearched": "The organizations could not be searched.",
+        "noMatch": "No organization in this list matches the search.",
+        "shown_one": "{{shown}} of {{total}} organization",
+        "shown_other": "{{shown}} of {{total}} organizations",
         "loadMore": "Load more",
         "set": "Set",
         "notSet": "Not set",
@@ -2712,7 +2717,9 @@
       "title": "Sites",
       "empty": "(No sites in this organization)",
       "activeCount": "{{count}} active",
-      "search": "Search sites"
+      "search": "Search sites",
+      "open": "Open site",
+      "openNamed": "Open site {{name}}"
     },
     "allowlist": {
       "title": "Destination Allowlist",
@@ -2742,6 +2749,7 @@
       "title": "Active Tunnels",
       "refreshing": "Refreshing...",
       "empty": "(No active tunnels)",
+      "newestOnly": "Only the {{count}} newest tunnels are read, and some of them can belong to other organizations. This site may have more.",
       "close": "Close tunnel",
       "durationHoursMinutes": "{{hours}}h {{minutes}}m",
       "durationMinutesSeconds": "{{minutes}}m {{seconds}}s",
@@ -3054,7 +3062,6 @@
         "label": "Act mode",
         "hint": "When armed, this schedule may apply certain fixes automatically instead of waiting for approval.",
         "deploymentDisabledHint": "Act mode is unavailable because BREEZE_AI_AGENTS_SWEEP_ACT_ENABLED is off for this deployment. Contact your administrator to enable it.",
-        "disabledHint": "Arming act mode requires full partner access to all organizations.",
         "scopeNote": "Unattended fixes are limited to restarting a stopped service, and only on devices whose organization has already been granted manage_services:restart. Everything else still waits for approval.",
         "disableForOrg": "Disable act mode for this organization",
         "disableForOrgHint": "This organization always inherits the partner baseline's act mode setting unless disabled here — it can never be armed independently."
@@ -3170,6 +3177,8 @@
       "at": "Last run {{at}}"
     },
     "nextOccurrence": "Next run {{at}}",
+    "sortByLastRun": "Last run",
+    "sortByNextRun": "Next run",
     "runNowNoOrg": "Select an organization to run a patch plan.",
     "disableDialog": {
       "title": "Disable {{name}}?",
@@ -3248,6 +3257,7 @@
     "editor": {
       "newTitle": "New agent",
       "editTitle": "Edit agent",
+      "viewTitle": "View agent",
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "(partner-wide baseline)",
@@ -7302,6 +7312,9 @@
     },
     "notSet": "Not set"
   },
+  "permissionFieldset": {
+    "readOnly": "You can view these settings but not change them."
+  },
   "orgSettingsPage": {
     "loading": "Loading organization settings...",
     "confirmDiscard": "You have unsaved changes in this section. Switching will discard them. Continue?",
@@ -7766,7 +7779,9 @@
       "updated": "{{count}} updated",
       "skipped": "{{count}} skipped",
       "failed": "{{count}} failed",
-      "allFailed": "Import failed — {{summary}}."
+      "allFailed": "Import failed — {{summary}}.",
+      "nothingImported": "Nothing was imported: {{summary}}.",
+      "nothingImportedEmpty": "Nothing was imported."
     },
     "failures": {
       "title_one": "{{count}} row failed",
@@ -8763,7 +8778,6 @@
       "enforcementHard": "Hard (block until approved)",
       "ttlLabel": "Approval request expires after (hours)",
       "ttlRange": "Expiry must be between {{min}} and {{max}} hours",
-      "readOnly": "You need partner-wide settings rights to change this policy. Showing the current values.",
       "loadFailed": "Could not load the customer approval settings.",
       "source": {
         "org": "Organization",
@@ -8865,7 +8879,6 @@
     "errors": {
       "previewFailed": "Could not check the file against existing contacts.",
       "importFailed": "Could not import the selected contacts.",
-      "fileRead": "Could not read that file. Choose it again.",
       "noColumns": "That file has no header row, so there is nothing to map."
     }
   },
@@ -9937,6 +9950,7 @@
       "orgPending_one": "{{count}} pending",
       "orgPending_other": "{{count}} pending",
       "review": "Review requests",
+      "sortByPending": "Open requests",
       "loadError": "Couldn't load pending access requests."
     },
     "refreshFailed": "Couldn't refresh the access requests, so this list may be out of date.",

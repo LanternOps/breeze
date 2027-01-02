@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Plug, Search } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import PermissionFieldset, { useMayChange } from './PermissionFieldset';
 import { sellPriceDefault } from '../../lib/api/distributors';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
@@ -89,6 +90,8 @@ function toMoney(value: string): number | null {
 
 function TdSynnexEcExpressPanel() {
   const { t } = useTranslation('settings');
+  const mayConnect = useMayChange('catalog', 'write', { partnerWide: true });
+  const mayImport = useMayChange('catalog', 'write');
   const [status, setStatus] = useState<EcStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
   const [loading, setLoading] = useState(true);
@@ -331,6 +334,7 @@ function TdSynnexEcExpressPanel() {
         </div>
       </div>
 
+      <PermissionFieldset allowed={mayConnect} className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className="text-xs font-medium">
           {t('tdSynnexEcExpressPanel.customerNo')}<input
@@ -396,6 +400,7 @@ function TdSynnexEcExpressPanel() {
           {testing ? t('tdSynnexEcExpressPanel.testing') : t('tdSynnexEcExpressPanel.testConnection')}
         </button>
       </div>
+      </PermissionFieldset>
 
       {status?.lastTestStatus === 'failed' && status.lastTestError && (
         <p className="text-sm text-red-600" data-testid="td-synnex-ec-test-error">{status.lastTestError}</p>
@@ -503,7 +508,7 @@ function TdSynnexEcExpressPanel() {
                   <button
                     type="button"
                     onClick={() => void importProduct(product)}
-                    disabled={importingSku === product.synnexSku || toMoney(sellPrices[product.synnexSku] ?? '') === null}
+                    disabled={!mayImport || importingSku === product.synnexSku || toMoney(sellPrices[product.synnexSku] ?? '') === null}
                     className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
                     data-testid="td-synnex-ec-import"
                   >

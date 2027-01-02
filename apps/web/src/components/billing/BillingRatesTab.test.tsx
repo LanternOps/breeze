@@ -7,6 +7,7 @@ import { PageWithGuard, asksBeforeLeaving } from '../settings/unsavedFormsFixtur
 let canManagePartnerWide: boolean | undefined = true;
 let hasWriteGrant = true;
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (sel: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) => sel({ user: { canManagePartnerWide } }),
 }));

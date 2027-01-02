@@ -38,7 +38,7 @@ import type { AiAgentImpactDto, ImpactWeights } from '@breeze/shared';
 // ImpactPage, which renders this component.
 import type { ImpactChartRow } from './ImpactPage';
 import { countedRunsHref } from './runFilterQuery';
-import { useSiteLimit } from './useSiteLimit';
+import { useSiteLimit } from '@/lib/siteLimit';
 
 /** The day under a bar; the buckets are UTC days. */
 const chartDay = (day: string) => formatDate(day, { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -136,7 +136,7 @@ export default function ImpactEstimateBand({
 }: ImpactEstimateBandProps) {
   const { t } = useTranslation('settings');
   // The list leaves out what a person limited to certain sites may not see; the figure does not.
-  const mayLink = useSiteLimit(dto.totals.ticketsTriaged > 0) === false && dto.totals.ticketsTriaged > 0;
+  const mayLink = useSiteLimit() === 'none' && dto.totals.ticketsTriaged > 0;
   const firstDay = dto.series[0]?.day;
   const triagedHref = mayLink && firstDay
     ? countedRunsHref({ counter: 'ticketsTriaged', from: firstDay, to: dto.through }, orgId)

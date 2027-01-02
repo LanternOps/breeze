@@ -18,6 +18,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
 import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from './AuditCorrectionMark';
+import { AuditOrganization } from './AuditOrganization';
 import { AuditResultChip } from './AuditResultChip';
 import {
   appendFilterParams,
@@ -58,6 +59,8 @@ import { auditResourceLink } from './auditResourceLink';
 import { EntityLink } from '../shared/EntityLink';
 import { UserLink } from '../remote/UserLink';
 import { usePermissions } from '@/lib/permissions';
+import { useOrgScope } from '@/hooks/useOrgScope';
+import { useOrgStore } from '../../stores/orgStore';
 
 /**
  * `/audit-logs` returns flat entries (string `resource`, JSON-string `details`).
@@ -91,6 +94,7 @@ const MAX_RESTORED_SEARCH_PAGES = 3;
 
 /** The lines read so far, newest first. */
 type Trail = {
+  /** The organization they were asked for; undefined: all of them. */
   orgId: string | undefined;
   entries: AuditLogEntry[];
   /** How many reads brought them. */
@@ -113,10 +117,16 @@ interface AuditLogViewerProps {
   orgId?: string;
 }
 
-export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps) {
+export default function AuditLogViewer({ timezone, orgId: ownOrgId }: AuditLogViewerProps) {
   const { t } = useTranslation(['admin', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
+  // With one organization in view the header, or the record around this tab, says whose the entries are.
+  const showOrganization = useOrgScope().scope === 'all' && !ownOrgId;
+  // Everything asked for and shown here belongs to this organization. In a fresh session the header
+  // chooses one only after the first request has gone out.
+  const chosenOrgId = useOrgStore((s) => s.currentOrgId);
+  const orgId = ownOrgId ?? chosenOrgId ?? undefined;
   const formatAuditAction = useAuditActionFormatter();
   const formatResourceType = useAuditResourceTypeFormatter();
   const correctionText = useAuditCorrectionText();
@@ -126,7 +136,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const entries = shown?.entries ?? [];
   const totalCount = shown?.total ?? null;
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
-  const [selectedEntry, setSelectedEntry] = useState<AuditLogEntry | null>(null);
+  const [selected, setSelected] = useState<{ orgId: string | undefined; entry: AuditLogEntry } | null>(null);
+  const selectedEntry = selected && selected.orgId === orgId ? selected.entry : null;
   // Counts what the detail view was asked to show, so a late answer cannot replace a newer choice.
   const latestSelection = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -137,7 +148,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const [showFilters, setShowFilters] = useState(false);
   // Null until the hash is read: nothing is asked for before that.
   const [pageHash, setPageHash] = useHashState<string | null>(null, (hash) => hash);
-  const keyPrefix = orgId ? 'activity.' : '';
+  const keyPrefix = ownOrgId ? 'activity.' : '';
   /** The filters alone: a longer list is not another view. Null until the hash is read. */
   const filterKey = pageHash === null ? null : encodeAuditHash('', { ...parseAuditHash(pageHash, keyPrefix), page: 1 });
   const { page: pagesAsked } = useMemo(() => parseAuditHash(pageHash ?? '', keyPrefix), [pageHash, keyPrefix]);
@@ -307,8 +318,13 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
   const selectEntry = (entry: AuditLogEntry | null) => {
     latestSelection.current += 1;
-    setSelectedEntry(entry);
+    setSelected(entry && { orgId, entry });
   };
+  // Another organization: the details that were open do not come back, nor does an entry that is still being read.
+  useEffect(() => () => {
+    latestSelection.current += 1;
+    setSelected(null);
+  }, [orgId]);
 
   /** Shows the entry that the open one corrects, or that corrects it. It can be on another page. */
   const openLinkedEntry = async (id: string) => {
@@ -546,6 +562,12 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       ),
       cardCell: (entry) => [formatDateTime(entry.timestamp, { timeZone: timezone }), formatResourceType(entry.resourceType)].filter(Boolean).join(' · '),
     },
+    ...(showOrganization ? [{
+      id: 'organization',
+      label: t('common:labels.organization'),
+      cell: (entry: AuditLogEntry) => <div className="max-w-32 2xl:max-w-48"><AuditOrganization orgId={entry.orgId} scope={entry.scope} /></div>,
+      cardCell: (entry: AuditLogEntry) => <AuditOrganization orgId={entry.orgId} scope={entry.scope} />,
+    }] : []),
     {
       id: 'user',
       label: t('audit.auditLogViewer.columns.user'),
@@ -652,7 +674,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
   return (
     <div className="space-y-6">
-      {orgId ? (
+      {ownOrgId ? (
         <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       ) : (
         <PageHeader

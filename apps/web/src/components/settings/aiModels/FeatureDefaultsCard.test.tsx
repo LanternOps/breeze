@@ -5,7 +5,8 @@ import { jsonRes, SNAPSHOT } from './testFixtures';
 import { offeringRow } from './offeringFixtures';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+const session = vi.hoisted(() => ({ user: null as unknown }));
+vi.mock('../../../stores/auth', () => ({ useAuthStore: (select: (state: unknown) => unknown) => select({ user: session.user }), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -227,6 +228,15 @@ describe('FeatureDefaultsCard', () => {
     fireEvent.click(screen.getByTestId('ai-defaults-user-choice-script_reviewer'));
     await headerSave();
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/approvals/i) })));
+  });
+
+  it('locks the script reviewer row, and no other, for a person who may not decide approvals', () => {
+    session.user = { permissions: [{ resource: 'billing', action: 'manage' }] };
+    render(<FeatureDefaultsCard snapshot={snapWithDefaults({ extra: [defaultsFor('script_reviewer', A)] })} onSaved={vi.fn()} />);
+    expect(screen.getByTestId('ai-defaults-user-choice-script_reviewer')).toBeDisabled();
+    expect(screen.getByTestId('ai-defaults-row-script_reviewer')).toHaveTextContent('You can view these settings but not change them.');
+    expect(screen.getByTestId('ai-defaults-user-choice-chat')).toBeEnabled();
+    session.user = null;
   });
 
   describe('organizations with their own default', () => {

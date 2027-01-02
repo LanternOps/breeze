@@ -519,6 +519,8 @@
       "message": "Supprimer « {{name}} » ? Il disparaît immédiatement du sélecteur de modèles de l’add-in."
     },
     "editTemplate": "Modifier le modèle",
+    "viewTemplate": "Voir le modèle",
+    "linkFailed": "Impossible d’ouvrir le modèle de ce lien. Il n’existe peut-être plus ou vous n’y avez pas accès.",
     "categoryPlaceholder": "Par exemple, la finance",
     "promptBody": "Corps du prompt",
     "partnerWide": "Toutes les organisations (à l’échelle des partenaires)",
@@ -647,6 +649,7 @@
     "reviewVerdictApprove": "Le réviseur recommande d’approuver",
     "reviewVerdictChanges": "Le réviseur recommande des modifications",
     "reviewVerdictReject": "Le réviseur recommande de refuser",
+    "reviewVerdictOther": "Le réviseur recommande : {{verdict}}",
     "promoteDescription": "Description (facultative)",
     "ownerScopeOrganization": "Cette organisation seulement",
     "ownerScopePartner": "Toutes les organisations de ce partenaire",

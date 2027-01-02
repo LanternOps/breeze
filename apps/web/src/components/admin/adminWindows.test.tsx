@@ -33,6 +33,7 @@ import OrgConnectedAppsPage from './OrgConnectedAppsPage';
 import ThirdPartyCatalog from './ThirdPartyCatalog';
 import TrustQueue from './TrustQueue';
 import UserDevicesPage from './UserDevicesPage';
+import { adminRow, adminRowAction } from './adminListTestKit';
 import { answer, blockedApp, catalogEntry, connectedApp, deletionRequest, hold, killState, partner, phone, rowAction, serve, writesOf } from './adminPagesTestServer';
 
 const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
@@ -70,6 +71,7 @@ const fillDeletion = (box: HTMLElement) => {
 };
 const reason = (box: HTMLElement) => type(within(box).getByLabelText(/^Reason/), 'Checked by hand');
 
+const trustAction = async (name: string) => adminRowAction(await adminRow('Example MSP'), name)!;
 const onProbation = { '/admin/trust/queue': { partners: [{ ...partner, trustState: 'probation', fraudFlagRestore: null, deviceCount: 3 }], nextCursor: null } };
 /** Approve asks for the reason first; for a restricted partner the override is the second question. */
 const reasonForOverride = async () => {
@@ -141,19 +143,19 @@ const WINDOWS: AdminWindow[] = [
     name: 'Edit catalog entry', says: [/Package ID cannot be changed/], fill: () => type(screen.getByTestId('catalog-editor-vendor'), 'Changed'), confirm: 'Save changes',
   },
   {
-    title: 'approve with an override', page: () => <TrustQueue />, opener: () => button('Approve'), before: reasonForOverride,
+    title: 'approve with an override', page: () => <TrustQueue />, opener: () => trustAction('Approve'), before: reasonForOverride,
     name: 'Approve Example MSP with an override?', says: [/Example MSP/, /restricted/], confirm: 'Approve with override',
   },
   {
-    title: 'approve a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => button('Approve'),
+    title: 'approve a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => trustAction('Approve'),
     name: 'Approve Example MSP?', says: [/becomes trusted/, /At least 8 characters/], fill: reason, confirm: 'Approve',
   },
   {
-    title: 'restrict a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => button('Restrict'),
+    title: 'restrict a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => trustAction('Restrict'),
     name: 'Restrict Example MSP?', says: [/stays in the queue as restricted/, /At least 8 characters/], fill: reason, confirm: 'Restrict',
   },
   {
-    title: 'suspend a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => button('Suspend'),
+    title: 'suspend a partner', page: () => <TrustQueue />, reads: onProbation, opener: () => trustAction('Suspend'),
     name: 'Suspend Example MSP?', says: [/uninstall is queued for its devices \(3\)/, /offline.*keeps the agent/, /At least 10 characters/],
     fill: (box) => {
       reason(box);
@@ -162,7 +164,7 @@ const WINDOWS: AdminWindow[] = [
     confirm: 'Suspend',
   },
   {
-    title: 'restore a partner', page: () => <TrustQueue />, opener: () => button('Restore'),
+    title: 'restore a partner', page: () => <TrustQueue />, opener: () => trustAction('Restore'),
     name: 'Restore Example MSP?', says: [/trusted/, /Checkouts closed by the restriction are not reopened/], confirm: 'Restore',
   },
 ];
@@ -204,7 +206,10 @@ describe.each(WINDOWS)('$title', (w) => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writesOf(fetchWithAuth)).toEqual([]);
     // A menu item is gone by then: focus goes to the menu's button.
-    await waitFor(() => expect(opener.isConnected ? [opener] : screen.getAllByRole('button', { name: /^(More actions|Actions for )/ })).toContain(document.activeElement));
+    await waitFor(() => {
+      if (opener.isConnected) expect(opener).toHaveFocus();
+      else expect(document.activeElement).toHaveAccessibleName(/^(More actions|Actions for )/);
+    });
   });
 
   it('a refused request leaves it open and says why', async () => {
@@ -292,7 +297,7 @@ it('an override the server does not allow is told in the window, with the queue 
   const { box } = await open(WINDOWS.find((w) => w.title === 'approve with an override')!, () => answer({ error: 'Second sign-in needed' }, 403));
   confirmIn(box, 'Approve with override');
   expect(await within(box).findByRole('alert')).toHaveTextContent('Second sign-in needed');
-  expect(screen.getByTestId('trust-queue-fraud-restore-partner/1')).toBeInTheDocument();
+  expect(screen.getAllByTestId('trust-queue-fraud-restore-partner/1')[0]).toBeInTheDocument();
 });
 
 describe('after a yes', () => {

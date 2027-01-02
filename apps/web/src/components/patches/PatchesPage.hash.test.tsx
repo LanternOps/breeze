@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import './wideTabsTestKit';
 import '@/lib/i18n';
 
 // #9791 C: the Patches page reads its tab through the shared hash grammar
@@ -52,7 +53,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500) =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
 const activeTabText = () =>
-  screen.getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'page')?.textContent ?? '';
+  screen.getAllByRole('tab').find((b) => b.getAttribute('aria-selected') === 'true')?.textContent ?? '';
 
 describe('PatchesPage hash grammar (#9791 C)', () => {
   beforeEach(() => {
@@ -89,6 +90,26 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     expect(activeTabText()).toMatch(/compliance/i);
     // the page never rewrites a status deep link away
     expect(window.location.hash).toBe(hash);
+  });
+
+  it.each([
+    ['held-versions', 'held.q=acme&held.sort=version.desc'],
+    ['missing-apps', 'missing.q=acme'],
+    ['rings', 'rings.q=pilot&rings.sort=name.desc&rings.page=2'],
+    ['jobs', 'jobs.page=2&jobs.size=25'],
+    ['patches', 'patches.q=acme&patches.page=2'],
+    ['compliance', 'devices.sort=hostname.desc'],
+  ])('a click on the open tab %s leaves its list and the address as they are', async (tab, list) => {
+    window.history.replaceState({}, '', `/patches#${tab}&${list}`);
+    render(<PatchesPage />);
+    const open = await screen.findByTestId(`patch-tab-${tab}`);
+    await waitFor(() => expect(open).toHaveAttribute('aria-selected', 'true'));
+    await act(async () => {});
+    const before = window.location.hash;
+    for (const key of list.split('&')) expect(before).toContain(key.split('=')[0]);
+    fireEvent.click(open);
+    await act(async () => {});
+    expect(window.location.hash).toBe(before);
   });
 
   it('an empty hash is the compliance tab', async () => {
@@ -150,7 +171,7 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     await waitFor(() => expect(activeTabText().trim()).toMatch(/held versions/i));
     await screen.findByTestId('held-versions-tab');
     expect(window.location.hash).toBe('#held-versions');
-    const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    const labels = screen.getAllByRole('tab').map((b) => b.textContent?.trim());
     expect(labels.indexOf('Held versions')).toBe(labels.indexOf('Patches') + 1);
   });
 
@@ -259,14 +280,14 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
       window.history.replaceState({}, '', '/patches');
       render(<PatchesPage />);
       await screen.findByTestId('compliance-tab');
-      fireEvent.click(await screen.findByRole('button', { name: /vendor updates/i }));
+      fireEvent.click(await screen.findByRole('tab', { name: /vendor updates/i }));
       await waitFor(() => expect(window.location.hash).toBe('#vendor-updates'));
     });
   });
 
   describe('the Vendor updates tab with the feature off (#11249)', () => {
     const fleetCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/oem-updates/fleet'));
-    const tabLabels = () => screen.getAllByRole('button').map((b) => b.textContent ?? '');
+    const tabLabels = () => screen.getAllByRole('tab').map((b) => b.textContent ?? '');
 
     it('renders no Vendor updates tab', async () => {
       window.history.replaceState({}, '', '/patches');

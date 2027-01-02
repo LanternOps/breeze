@@ -7,7 +7,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
 import { formatSeconds } from './flowRunFormat';
 import { hashWithStep, stepAnchor, stepOfHash } from './stepHash';
-import { isBuiltinDisplayTool, useFlowStepNames, type BuiltinDisplayTool, type FlowStepNames } from './useFlowStepNames';
+import { flowStepKind, isBuiltinDisplayTool, useFlowStepNames, type BuiltinDisplayTool, type FlowStepNames } from './useFlowStepNames';
 
 type FleetSelector =
   | { kind: 'target'; type: string }
@@ -108,7 +108,7 @@ function ChannelName({ id, name, orgId }: { id: string; name: string; orgId: str
   );
 }
 
-/** What a W5 built-in step does, at a glance (#5220). Reads the literal input; no lookups. */
+/** The details of a W5 built-in step under its name (#5220). Reads the literal input; no lookups. */
 function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; tool: BuiltinDisplayTool; input: unknown; names: FlowStepNames }) {
   const { t } = useTranslation('flows');
   const data = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
@@ -119,7 +119,6 @@ function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; to
   const [channelBefore, channelAfter] = t('step.notify.channel', { channel: SLOT }).split(SLOT);
   return (
     <div className="mt-2 space-y-0.5 text-xs" data-testid={`flow-step-builtin-${stepId}`}>
-      <div className="font-medium">{t(/* i18n-dynamic */ `step.builtin.${tool}`)}</div>
       {tool === 'notify' && typeof data.channelId === 'string' && (
         <div className="font-mono" title={data.channelId}>
           {channel === undefined ? t('step.notify.channel', { channel: data.channelId }) : (
@@ -152,7 +151,11 @@ function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; to
       )}
       {tool === 'resolve_targets' && <SelectorLine selector={fleetSelector(data)} />}
       {tool === 'create_alert' && (
-        <div>{t('step.fleet.alert', { severity: String(data.severity ?? '') })}</div>
+        <div>
+          {t('step.fleet.alert', {
+            severity: t(/* i18n-dynamic */ `alerts:alertList.severityLabel.${data.severity}`, { defaultValue: String(data.severity ?? '') }),
+          })}
+        </div>
       )}
       {tool === 'ai' && (
         <>
@@ -223,7 +226,7 @@ export function FlowStepList({
                   {step.id}
                 </button>
               )}
-              <span className="font-medium" data-testid={`flow-step-${step.id}-tool`}>{step.tool}</span>
+              <span className="font-medium" title={step.tool} data-testid={`flow-step-${step.id}-tool`}>{flowStepKind(t, step.tool)}</span>
               {summary && (
                 <span
                   data-testid={`flow-step-${step.id}-source`}

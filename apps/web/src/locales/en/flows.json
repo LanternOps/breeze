@@ -78,6 +78,12 @@
     "back": "Back to flows",
     "trigger": "Trigger",
     "inputs": "Inputs",
+    "inputType": {
+      "string": "Text",
+      "number": "Number",
+      "boolean": "Yes or no",
+      "uuid": "ID"
+    },
     "steps": "Steps",
     "version": "Revision {{version}}",
     "quietPeriod": "Quiet period: {{duration}}",
@@ -927,6 +933,7 @@
     "notFormShaped": "The form can't show everything in this document, so it is read-only here. Edit the document instead.",
     "openDocument": "Open the document",
     "validateFailed": "Could not check the document: {{message}}",
+    "validateNoReason": "the server gave no reason",
     "conflict": "Someone else saved this flow while you were editing. Your changes are still here. Reload to get the latest version; reloading discards your changes.",
     "reload": "Reload",
     "saveInvalid": "The flow was not saved because the document has errors. Fix the issues listed and save again.",

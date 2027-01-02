@@ -289,7 +289,8 @@
     },
     "scope": {
       "system": "Sistema",
-      "partnerWide": "A livello di partner"
+      "partnerWide": "A livello di partner",
+      "platform": "Piattaforma"
     },
     "toast": {
       "undo": "Annulla",
@@ -305,6 +306,22 @@
       "descending": "Decrescente",
       "sortBy": "Ordina per {{label}}",
       "sortByWithDirection": "Ordina per {{label}}, {{direction}}"
+    },
+    "siteLimitNotice": {
+      "peripheralPolicies": "Il tuo accesso è limitato ad alcune sedi. I criteri per le periferiche valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
+      "ruleSets": "Il tuo accesso è limitato ad alcune sedi. I set di regole valgono per l’intera organizzazione, quindi puoi visualizzarli e provarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
+      "dnsSecurity": "Il tuo accesso è limitato ad alcune sedi. Le integrazioni, i criteri e le regole di dominio DNS valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
+      "alertDelivery": "Il tuo accesso è limitato ad alcune sedi. I canali e i criteri di escalation valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Puoi comunque modificare le regole di instradamento delle tue sedi. Può modificare il resto chi non ha un accesso limitato ad alcune sedi.",
+      "customFields": "Il tuo accesso è limitato ad alcune sedi. I campi personalizzati valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
+      "aiForOffice": "Il tuo accesso è limitato ad alcune sedi. Le impostazioni di AI for Office valgono per l’intera organizzazione, quindi puoi visualizzarle ma non modificarle. Può modificarle chi non ha un accesso limitato ad alcune sedi.",
+      "promptTemplates": "Il tuo accesso è limitato ad alcune sedi. I template prompt valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
+      "aiAgents": "Il tuo accesso è limitato ad alcune sedi. Gli agenti AI valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
+      "scriptAuthoring": "Il tuo accesso è limitato ad alcune sedi. Le impostazioni per la creazione di script valgono per l’intera organizzazione, quindi puoi visualizzarle ma non modificarle. Può modificarle chi non ha un accesso limitato ad alcune sedi.",
+      "aiDataPolicy": "Il tuo accesso è limitato ad alcune sedi. Le impostazioni su dati e privacy dell’IA valgono per l’intera organizzazione, quindi puoi visualizzarle ma non modificarle. Può modificarle chi non ha un accesso limitato ad alcune sedi.",
+      "googleWorkspace": "Il tuo accesso è limitato ad alcune sedi. La connessione a Google Workspace vale per l’intera organizzazione, quindi puoi visualizzarla ma non modificarla. Può modificarla chi non ha un accesso limitato ad alcune sedi.",
+      "microsoft365": "Il tuo accesso è limitato ad alcune sedi. La connessione a Microsoft 365 vale per l’intera organizzazione, quindi puoi visualizzarla ma non modificarla. Può modificarla chi non ha un accesso limitato ad alcune sedi.",
+      "signerGroups": "Il tuo accesso è limitato ad alcune sedi. I gruppi firmatari valgono per l’intera organizzazione, quindi puoi visualizzarli ma non modificarli. Può modificarli chi non ha un accesso limitato ad alcune sedi.",
+      "defaultVerdict": "Il tuo accesso è limitato ad alcune sedi. Il verdetto predefinito vale per l’intera organizzazione, quindi puoi visualizzarlo ma non modificarlo. Può modificarlo chi non ha un accesso limitato ad alcune sedi."
     },
     "siteScope": {
       "label": "Sede: {{name}}",
@@ -3332,6 +3349,12 @@
     "noneConfigured": "Nessun {{source}} configurato",
     "overriding": "Sovrascrive {{source}}",
     "overridingWithValue": "Sovrascrive {{source}} ({{value}})"
+  },
+  "fileField": {
+    "chosen": "File scelto:",
+    "tooLarge": "{{name}} supera {{max}}. Scegli un file più piccolo.",
+    "unreadable": "Impossibile leggere {{name}}. Sceglilo di nuovo.",
+    "wrongType": "{{name}} non può essere usato qui. Scegli un file di questo tipo: {{types}}"
   },
   "newRecordOrg": {
     "elsewhere": "Il salvataggio avviene per {{organization}}, anche se l’intestazione mostra altro. Per cambiare, scegli qui un’altra organizzazione.",

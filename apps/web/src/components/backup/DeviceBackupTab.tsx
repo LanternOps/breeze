@@ -460,13 +460,17 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         return;
       }
       // The API also answers 409 "Device is <status>, cannot execute backup"
-      // when the device is not online (#13805); that is not a running backup,
-      // so show its own words.
+      // when the device is not online (#13805); that is not a running backup.
+      // An older server sends no code with it: then its own words are shown.
       const conflict = (err.body ?? {}) as { error?: unknown; code?: string; jobIds?: string[] };
       if (conflict.code === 'seed_not_due') {
         const message = t('seedJobs.seed_not_due');
         setActionInfo(conflict.jobIds?.length ? `${message} ${t('seedJobs.otherStarted')}` : message);
         if (conflict.jobIds?.length) await handleRefresh();
+        return;
+      }
+      if (conflict.code === 'offline') {
+        setActionInfo(t('deviceBackupTab.backupsStartOnlyWhenOnline'));
         return;
       }
       const notOnline = typeof conflict.error === 'string' && conflict.error.startsWith('Device is ');

@@ -5,7 +5,7 @@ import type { AiAgentImpactDto } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 // Reads for itself; what it decides is tested in ImpactPage.links.test.tsx.
-vi.mock('./useSiteLimit', () => ({ useSiteLimit: () => null }));
+vi.mock('@/lib/siteLimit', () => ({ useSiteLimit: () => 'unknown' }));
 
 // Pin the org-scope selectors so the page doesn't reach for a real store —
 // same pattern as RunsListPage.test.tsx.

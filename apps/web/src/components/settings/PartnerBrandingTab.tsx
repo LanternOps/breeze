@@ -12,6 +12,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useLowResLogo } from '../../lib/useLowResLogo';
 import '@/lib/i18n';
+import { useFormLocked } from './partnerSettings/formLock';
 
 type Props = {
   data: InheritableBrandingSettings;
@@ -20,6 +21,7 @@ type Props = {
 
 export default function PartnerBrandingTab({ data, onChange }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   const set = (patch: Partial<InheritableBrandingSettings>) =>
     onChange({ ...data, ...patch });
 
@@ -119,6 +121,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
           <div className="flex gap-2">
             {/* The swatch and the hex field edit the same value; both carry the one label. */}
             <input
+              disabled={locked}
               type="color"
               aria-labelledby="partner-branding-primary-color-label"
               value={data.primaryColor || '#3b82f6'}
@@ -126,6 +129,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
               className="h-10 w-12 cursor-pointer rounded-md border bg-background p-1"
             />
             <input
+              disabled={locked}
               id="partner-branding-primary-color"
               type="text"
               value={data.primaryColor ?? ''}
@@ -148,6 +152,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
           <div className="flex gap-2">
             {/* The swatch and the hex field edit the same value; both carry the one label. */}
             <input
+              disabled={locked}
               type="color"
               aria-labelledby="partner-branding-secondary-color-label"
               value={data.secondaryColor || '#64748b'}
@@ -155,6 +160,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
               className="h-10 w-12 cursor-pointer rounded-md border bg-background p-1"
             />
             <input
+              disabled={locked}
               id="partner-branding-secondary-color"
               type="text"
               value={data.secondaryColor ?? ''}
@@ -175,6 +181,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
         <div className="space-y-2">
           <label htmlFor="partner-branding-theme" className="text-sm font-medium">{t('partnerBranding.theme')}</label>
           <select
+            disabled={locked}
             id="partner-branding-theme"
             value={data.theme ?? ''}
             onChange={e => set({ theme: (e.target.value || undefined) as InheritableBrandingSettings['theme'] })}
@@ -205,6 +212,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
               <div className="flex flex-col gap-2">
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
                   <input
+                    disabled={locked}
                     id="logo-file-input"
                     type="file"
                     accept={LOGO_ACCEPT}
@@ -215,6 +223,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
                 </label>
                 {data.logoUrl && (
                   <button
+                    disabled={locked}
                     type="button"
                     onClick={() => { set({ logoUrl: undefined }); setLogoError(null); }}
                     className="text-xs text-destructive hover:underline text-left"
@@ -242,6 +251,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
               <div className="space-y-1">
                 <label htmlFor="logo-url-input" className="text-xs text-muted-foreground">{t('partnerBranding.pasteUrl')}</label>
                 <input
+                  disabled={locked}
                   id="logo-url-input"
                   type="url"
                   value={urlDraft}
@@ -274,6 +284,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
               <div className="flex flex-col gap-2">
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium transition hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
                   <input
+                    disabled={locked}
                     id="tray-icon-file-input"
                     type="file"
                     accept={TRAY_ICON_ACCEPT}
@@ -285,6 +296,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
                 </label>
                 {data.trayIconUrl && (
                   <button
+                    disabled={locked}
                     type="button"
                     onClick={() => { set({ trayIconUrl: null }); setTrayIconError(null); }}
                     className="text-xs text-destructive hover:underline text-left"
@@ -312,6 +324,7 @@ export default function PartnerBrandingTab({ data, onChange }: Props) {
       <div className="space-y-2">
         <label htmlFor="partner-branding-custom-css" className="text-sm font-medium">{t('partnerBranding.customCss')}</label>
         <textarea
+          disabled={locked}
           id="partner-branding-custom-css"
           aria-describedby="partner-branding-custom-css-help"
           value={data.customCss ?? ''}

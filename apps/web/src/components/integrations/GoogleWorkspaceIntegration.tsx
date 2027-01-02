@@ -15,8 +15,11 @@ import { useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import PermissionFieldset, { useMayChange } from "../settings/PermissionFieldset";
 import { ErrorState } from "../shared/states/ErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
+import SiteLimitNotice from "../shared/SiteLimitNotice";
+import { useCloseWhenSiteLimited, useSiteLimit } from "@/lib/siteLimit";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import MaturityBadge from "../shared/MaturityBadge";
@@ -55,6 +58,9 @@ export default function GoogleWorkspaceIntegration() {
 /** `orgId`: the organization the card was mounted for; every request names it. */
 function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const { t } = useTranslation("integrations");
+  const mayChange = useMayChange("organizations", "write");
+  // The connection holds for the whole organization: with a limit to some sites there is no form, only its state.
+  const siteLimited = useSiteLimit() === "limited" && mayChange;
   const orgScope = useMemo(() => (orgId ? { orgIdOverride: orgId } : {}), [orgId]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -70,6 +76,15 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
 
   const isConnected = !!connection?.connected;
+  // What was typed before the limit was known is gone, the key first of all.
+  useCloseWhenSiteLimited(siteLimited, !loading, () => {
+    setCustomerDomain(connection?.customerDomain ?? "");
+    setAdminEmail(connection?.adminEmail ?? "");
+    setServiceAccountKey("");
+    setShowKey(false);
+    setConfirmingDisconnect(false);
+    setSaveState({ status: "idle" });
+  });
   const needsAttention = isConnected && connection?.lastProbeStatus === "failed";
   // The stored key belongs to the domain and admin it was entered for: with
   // either one edited it has to be pasted again (the server refuses otherwise).
@@ -306,6 +321,9 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
           {t("googleWorkspaceIntegration.connection")}
           <MaturityBadge feature="google_workspace" className="ml-2 align-middle" />
         </h2>
+        {/* The answer to what was sent just before the limit was known. */}
+        {siteLimited && saveState.status === "error" && <p role="alert" className="mt-2 text-sm text-destructive">{saveState.message}</p>}
+        {siteLimited ? <div className="mt-2"><SiteLimitNotice about="googleWorkspace" /></div> : <>
         <p className="mb-4 text-sm text-muted-foreground">
           {t("googleWorkspaceIntegration.pasteTheServiceAccountJSONKeyAndThe")}
           {!isConnected && " Saving requires MFA verification."}
@@ -379,6 +397,7 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
           </pre>
         </details>
 
+        <PermissionFieldset allowed={mayChange}>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label className="mb-1 block text-sm font-medium">
@@ -490,6 +509,8 @@ function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
             </span>
           )}
         </div>
+        </PermissionFieldset>
+        </>}
       </div>
 
       {/* Status card */}

@@ -845,6 +845,15 @@
       "partiallyAdmitted": "Alcuni dispositivi sono stati ammessi e messi in coda. Esamina le destinazioni rimanenti.",
       "rejected": "Nessun dispositivo è stato ammesso. Esamina i motivi qui sotto.",
       "queued": "In coda",
+      "notQueued": {
+        "excluded": "Escluso",
+        "suppressed": "Saltato",
+        "denied": "Rifiutato"
+      },
+      "judged": {
+        "excluded": "Il server ha escluso questo dispositivo dall'esecuzione",
+        "suppressed": "Il server ha saltato questo dispositivo"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Dispositivo non trovato o non accessibile",
         "site_access_denied": "Non hai accesso al sito di questo dispositivo",
@@ -1490,10 +1499,6 @@
     "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
     "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
     "deviceUnnamed": "Dispositivo senza nome",
-    "riskLow": "Basso",
-    "riskMedium": "Medio",
-    "riskHigh": "Alto",
-    "riskCritical": "Critico",
     "reviewInApprovals": "Rivedi in Approvazioni",
     "status": {
       "proposed": "In attesa di revisione",

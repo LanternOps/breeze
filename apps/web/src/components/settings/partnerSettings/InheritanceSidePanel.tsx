@@ -10,7 +10,8 @@ import { useInheritanceStore, type TabInheritanceState } from './useTabInheritan
 
 const K = 'partnerSettingsPage.inheritance';
 
-export type DrillSelection = { fieldId: string; bucket: InheritanceBucket };
+/** What is listed: the orgs behind one count, and the name typed to find one of them. A new choice has no search. */
+export type DrillSelection = { fieldId: string; bucket: InheritanceBucket; search?: string };
 
 /** A field's display name (its editor label), falling back to its catalog id. */
 export function useFieldLabel() {
@@ -42,11 +43,13 @@ export default function InheritanceSidePanel({
   state,
   selection,
   onSelect,
+  onSearch,
   onClear,
 }: {
   state: TabInheritanceState | null;
   selection: DrillSelection | null;
   onSelect: (selection: DrillSelection) => void;
+  onSearch: (search: string) => void;
   onClear: () => void;
 }) {
   const { t } = useTranslation('settings');
@@ -64,7 +67,8 @@ export default function InheritanceSidePanel({
           {t(/* i18n-dynamic */ `${K}.summary.back`)}
         </button>
         <h3 className="text-sm font-semibold"><DrilldownHeading selection={selection} /></h3>
-        <InheritanceDrilldown key={`${selection.fieldId}:${selection.bucket}:${revision}`} fieldId={selection.fieldId} bucket={selection.bucket} />
+        <InheritanceDrilldown key={`${selection.fieldId}:${selection.bucket}`} fieldId={selection.fieldId} bucket={selection.bucket}
+          search={selection.search ?? ''} onSearchChange={onSearch} revision={revision} />
       </div>
     );
   } else if (!state || state.status === 'loading') {
@@ -125,7 +129,11 @@ export default function InheritanceSidePanel({
 }
 
 /** Below 1920 px the drill-down is the shared drawer (a full-height sheet on narrow screens). */
-export function InheritanceDrawer({ selection, onClose }: { selection: DrillSelection | null; onClose: () => void }) {
+export function InheritanceDrawer({ selection, onSearch, onClose }: {
+  selection: DrillSelection | null;
+  onSearch: (search: string) => void;
+  onClose: () => void;
+}) {
   const revision = useInheritanceStore(s => s.revision);
   return (
     <Drawer
@@ -137,7 +145,8 @@ export function InheritanceDrawer({ selection, onClose }: { selection: DrillSele
     >
       {selection && (
         <div className="flex-1 overflow-y-auto px-5 py-4">
-          <InheritanceDrilldown key={`${selection.fieldId}:${selection.bucket}:${revision}`} fieldId={selection.fieldId} bucket={selection.bucket} />
+          <InheritanceDrilldown key={`${selection.fieldId}:${selection.bucket}`} fieldId={selection.fieldId} bucket={selection.bucket}
+          search={selection.search ?? ''} onSearchChange={onSearch} revision={revision} />
         </div>
       )}
     </Drawer>

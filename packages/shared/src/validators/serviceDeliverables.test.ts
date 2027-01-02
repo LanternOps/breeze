@@ -6,6 +6,7 @@ import {
   moveDeliverablesSchema,
   rescheduleOccurrenceSchema,
   bulkRescheduleOccurrencesSchema,
+  listOccurrencesQuerySchema,
   updateDeliverableSchema,
 } from './serviceDeliverables';
 
@@ -75,6 +76,13 @@ describe('serviceDeliverables validators', () => {
     expect(addEvidenceSchema.safeParse({ kind: 'report_run', reportRunId: 'nope' }).success).toBe(false));
   it('reschedule requires an ISO date', () =>
     expect(rescheduleOccurrenceSchema.safeParse({ dueAt: '31/10/2026' }).success).toBe(false));
+
+  it('listOccurrencesQuerySchema: state and order are optional and take only known values', () => {
+    expect(listOccurrencesQuerySchema.parse({})).toEqual({ limit: 24 });
+    expect(listOccurrencesQuerySchema.parse({ state: 'live', order: 'asc', limit: '1' })).toEqual({ state: 'live', order: 'asc', limit: 1 });
+    expect(listOccurrencesQuerySchema.safeParse({ state: 'missed' }).success).toBe(false);
+    expect(listOccurrencesQuerySchema.safeParse({ order: 'oldest' }).success).toBe(false);
+  });
 
   describe('bulkRescheduleOccurrencesSchema (#9314)', () => {
     const id = '11111111-1111-4111-8111-111111111111';

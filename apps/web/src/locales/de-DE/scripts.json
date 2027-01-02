@@ -845,6 +845,15 @@
       "partiallyAdmitted": "Einige Geräte wurden zugelassen und in die Warteschlange gestellt. Prüfen Sie die übrigen Ziele.",
       "rejected": "Keine Geräte wurden zugelassen. Prüfen Sie die Gründe unten.",
       "queued": "In Warteschlange",
+      "notQueued": {
+        "excluded": "Ausgelassen",
+        "suppressed": "Übersprungen",
+        "denied": "Abgelehnt"
+      },
+      "judged": {
+        "excluded": "Der Server hat dieses Gerät vom Lauf ausgenommen",
+        "suppressed": "Der Server hat dieses Gerät übersprungen"
+      },
       "reasons": {
         "not_found_or_inaccessible": "Gerät nicht gefunden oder nicht zugänglich",
         "site_access_denied": "Sie haben keinen Zugriff auf den Standort dieses Geräts",
@@ -1490,10 +1499,6 @@
     "noDevices": "Kein für Sie sichtbares Zielgerät.",
     "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
     "deviceUnnamed": "Gerät ohne Namen",
-    "riskLow": "Niedrig",
-    "riskMedium": "Mittel",
-    "riskHigh": "Hoch",
-    "riskCritical": "Kritisch",
     "reviewInApprovals": "In Genehmigungen prüfen",
     "status": {
       "proposed": "Wartet auf Prüfung",

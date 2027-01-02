@@ -144,10 +144,7 @@
       }
     },
     "archived": {
-      "banner": "Cette organisation est archivée et en lecture seule. Restaurez-la pour apporter des modifications.",
-      "restored": "{{orgName}} a été restaurée.",
-      "restoreNotKnown": "Aucune réponse n’est arrivée. On ne sait donc pas si {{orgName}} a été restaurée. La fiche est en cours de relecture.",
-      "restoreError": "Impossible de restaurer cette organisation."
+      "banner": "Cette organisation est archivée et en lecture seule. Restaurez-la pour apporter des modifications."
     },
     "lifecycle": {
       "inaccessible": "Cette organisation est {{status}}, donc ses données en direct ne sont pas disponibles. Vous pouvez tout de même la voir dans la liste des organisations.",
@@ -769,8 +766,8 @@
       "billingAddress": "Adresse de facturation",
       "overdueInvoices_one": "{{count}} facture en retard",
       "overdueInvoices_other": "{{count}} factures en retard",
-      "invitation_one": "{{count}} invitation non acceptée",
-      "invitation_other": "{{count}} invitations non acceptées",
+      "invitation_one": "{{count}} invitation non acceptée · ouvrir les contacts",
+      "invitation_other": "{{count}} invitations non acceptées · ouvrir les contacts",
       "complete": "Complet",
       "notApplicable": "Sans objet",
       "unavailable": "Indisponible",
@@ -783,7 +780,8 @@
       "devices": "Ouvrir l'onglet Appareils de {{orgName}}",
       "policies": "Ouvrir les politiques de configuration de {{orgName}}",
       "contacts": "Ouvrir l'onglet Contacts de {{orgName}}",
-      "settings": "Ouvrir les paramètres de {{orgName}}",
+      "overdueInvoices": "Ouvrir les factures en retard de {{orgName}}",
+      "billingSettings": "Ouvrir les paramètres de facturation de {{orgName}}",
       "billing": "Ouvrir l'onglet Facturation de {{orgName}}",
       "backup": "Ouvrir la sauvegarde pour {{orgName}}"
     },
@@ -857,6 +855,7 @@
       "recreateRequiredNote": "Avant qu'elle soit à nouveau pleinement utilisable : {{items}}",
       "suspendedNote": "Elle était suspendue avant son archivage ; elle a donc été restaurée à l'état suspendu — réglez ce point avant qu'elle ne reprenne un accès normal.",
       "erasureWithdrawnNote": "Une suppression définitive de cette organisation était confirmée et n'avait pas commencé. Elle est annulée et rien n'a été supprimé. Si elle est toujours souhaitée, elle doit être demandée à nouveau.",
+      "notKnown": "Aucune réponse n’est arrivée. On ne sait donc pas si {{name}} a été restaurée. Son état actuel est en cours de lecture.",
       "errors": {
         "restore": "Échec de la restauration de l'organisation",
         "mfaRequired": "La restauration des organisations nécessite l'authentification multifacteur. Activez la MFA dans les paramètres de sécurité de votre profil, puis réessayez.",

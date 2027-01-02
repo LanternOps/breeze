@@ -73,7 +73,8 @@ const ROW = {
 };
 const READINESS = (deviceId: string, readinessScore: number) => ({
   id: `r-${deviceId}`, orgId: ORG, deviceId, readinessScore, estimatedRtoMinutes: 30, estimatedRpoMinutes: 60,
-  riskFactors: [{ code: 'stale', severity: 'high', message: 'No recent verification' }],
+  // `days`: for the page only; the answer of the tool has no such field.
+  riskFactors: [{ code: 'stale', severity: 'high', message: 'No recent verification', days: 45 }],
   calculatedAt: '2026-11-04T00:00:00.000Z',
 });
 
@@ -237,6 +238,7 @@ describe('manage_backup_verification (W17)', () => {
     service.listRecoveryReadiness.mockResolvedValue([READINESS(DEVICE, 90), READINESS(SIBLING, 10)]);
     const out = await run(verification, { action: 'readiness', limit: 1 });
     expect(out.devices.map((d: { deviceId: string }) => d.deviceId)).toEqual([SIBLING]);
+    expect(out.devices[0].riskFactors).toEqual([{ code: 'stale', severity: 'high', message: 'No recent verification' }]);
     expect(out.summary).toMatchObject({ devices: 2 });
     expect(out.truncated).toBe(true);
     expect(Object.keys(out.devices[0]).sort()).toEqual([

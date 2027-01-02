@@ -590,6 +590,7 @@
     "routing": {
       "everythingElse": "Diğer her şey",
       "everythingElseHint": "Yukarıdaki hiçbir satırla eşleşmeyen her uyarıyı yakalar. Yalnızca gelen kutusu için kanalları boşaltın.",
+      "defaultNotShown": "Bu uyarıların nereye gittiğini yalnızca erişimi bazı sitelerle sınırlı olmayan kişiler görür.",
       "inboxOnly": "Yalnızca gelen kutusu",
       "deletedChannel": "Silinmiş kanal",
       "noLiveChannels": "Mevcut kanal yok",
@@ -610,6 +611,7 @@
       "editDefault": "\"Diğer her şey\" satırını düzenle",
       "priority": "Öncelik (düşük olan önce çalışır)",
       "leaveEmptyForAll": "Tümüyle eşleşmesi için boş bırakın",
+      "siteMissing": "Sitelerinizden en az birini seçin.",
       "defaultSaved": "\"Diğer her şey\" satırı kaydedildi",
       "failedToSaveDefault": "\"Diğer her şey\" satırı kaydedilemedi",
       "deleteConfirm": "\"{{name}}\" yönlendirme kuralı silinsin mi?",
@@ -628,6 +630,7 @@
       "occurrenceLimit": "Bir politika en fazla 50 bildirim gönderebilir.",
       "new": "Yeni yükseltme ilkesi",
       "edit": "Yükseltme ilkesini düzenle",
+      "view": "Yükseltme ilkesini görüntüle",
       "emptyTitle": "Henüz yükseltme ilkesi yok",
       "emptyDescription": "Bir ilke, uyarı onaylanmadığı sürece takip bildirimleri gönderir.",
       "steps": "Adımlar",

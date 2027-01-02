@@ -405,6 +405,17 @@ describe('OrgTicketsTab', () => {
     expect(link.getAttribute('href')).toBe(`/tickets/new#orgId=${ORG_ID}`);
   });
 
+  it.each([
+    ['external', false],
+    ['off', false],
+    ['native', true],
+  ] as const)('service management %s: offers New ticket: %s', async (mode, offered) => {
+    const orgFetch = vi.fn(async () => json({ data: [ticket()] })) as unknown as OrgFetch;
+    render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} mode={mode} />);
+    await screen.findByText('Printer is down');
+    expect(screen.queryByTestId('org-tickets-new') !== null).toBe(offered);
+  });
+
   it('navigates to the full ticket page on select', async () => {
     const orgFetch = vi.fn(async () => json({ data: [ticket()] })) as unknown as OrgFetch;
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);

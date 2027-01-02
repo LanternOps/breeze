@@ -5,7 +5,7 @@ import AuditLogViewer from './AuditLogViewer';
 import { fetchWithAuth } from '../../stores/auth';
 import { tableScreen } from '../history/tableScreen.testUtils';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('./AuditFilters', () => ({
   default: ({ onApply }: { onApply: (f: unknown) => void }) => (

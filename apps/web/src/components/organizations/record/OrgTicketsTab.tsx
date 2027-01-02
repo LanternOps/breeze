@@ -18,10 +18,13 @@ import { OverflowTabs, overflowPanelId, overflowTabId } from '../../shared/Overf
 import { StateRegion } from '../../shared/states/StateRegion';
 import { lastPage, ListPager } from '../../shared/list/ListPager';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
+import type { ServiceManagementMode } from './orgRecordTabs';
 
 export interface OrgTicketsTabProps {
   orgId: string;
   orgFetch: OrgFetch;
+  /** The partner's Service Management mode. New tickets are made here only when it is `native`, as the Tickets page does. */
+  mode?: ServiceManagementMode;
 }
 
 type StatusTab = 'open' | 'all' | 'closed';
@@ -84,7 +87,7 @@ type LoadOutcome = { rows: TicketSummary[]; total: number | null } | 'failed' | 
  * per-org, so pinning it to this org would just bypass the module cache for a
  * result that's identical either way.
  */
-export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
+export default function OrgTicketsTab({ orgId, orgFetch, mode = 'native' }: OrgTicketsTabProps) {
   const { t } = useTranslation('organizations');
   // In the address, so a reload and a copied link show the same tickets.
   const [statusParam, setStatusParam] = useHashParam('tickets.status');
@@ -211,7 +214,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
             ariaLabel={t('common:labels.status')}
           />
         </div>
-        {can('tickets', 'write') && <a
+        {mode === 'native' && can('tickets', 'write') && <a
           href={newTicketHref}
           data-testid="org-tickets-new"
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"

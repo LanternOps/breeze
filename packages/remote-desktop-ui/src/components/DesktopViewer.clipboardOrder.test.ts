@@ -10,8 +10,8 @@ describe('DesktopViewer clipboard input-recency wiring (#11310)', () => {
     expect(sendInputFn).toMatch(/send\(event\);\s*\n\s*if \(countsAsOperatorInput\(event\)\) lastRemoteInputAtRef\.current = Date\.now\(\);/);
   });
 
-  it('gives the WebRTC clipboard controller the input clock', () => {
-    expect(source).toMatch(/lastInputAt: \(\) => lastRemoteInputAtRef\.current,/);
+  it('gives the WebRTC clipboard controller the input clock, but none while the user is not confirmed', () => {
+    expect(source).toMatch(/lastInputAt: \(\) => \(waitsForUser\(\) \? null : lastRemoteInputAtRef\.current\),/);
   });
 
   it('no longer lets focus alone decide (no hasFocus-only controller)', () => {

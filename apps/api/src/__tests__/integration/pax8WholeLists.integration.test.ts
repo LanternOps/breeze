@@ -3,10 +3,12 @@
  * that takes `%` and `_` as they are typed. Real database, as `breeze_app`.
  */
 import './setup';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { catalogItems, pax8Integrations, pax8Orders, pax8ProductMappings } from '../../db/schema';
+import { catalogItems, pax8Integrations, pax8Orders, pax8ProductMappings, quotes } from '../../db/schema';
 import {
+  getOrderWithLines,
   listPax8Orders,
   listPax8OrdersPage,
   listPax8Products,
@@ -89,6 +91,57 @@ describe('Pax8 lists beyond their first page (breeze_app)', () => {
 
     // Without a page the answer is what it was.
     expect(await read(() => listPax8Orders({ partnerId: tenant.partnerId, orgId: tenant.orgId }))).toHaveLength(100);
+  });
+
+  runDb('an order names the quote it came from: in the lists and by itself', async () => {
+    const { tenant, quoteId } = await withSystemDbAccessContext(async () => {
+      const tenant = await seedPartner();
+      const [quote] = await db.insert(quotes).values({
+        partnerId: tenant.partnerId, orgId: tenant.orgId, quoteNumber: 'Q-2026-0042', currencyCode: 'USD',
+      }).returning({ id: quotes.id });
+      const order = { integrationId: tenant.integrationId, partnerId: tenant.partnerId, orgId: tenant.orgId, status: 'ready' as const };
+      await db.insert(pax8Orders).values([
+        { ...order, source: 'quote', sourceQuoteId: quote!.id, dedupeKey: 'from-quote' },
+        { ...order, source: 'direct', dedupeKey: 'direct' },
+      ]);
+      return { tenant, quoteId: quote!.id };
+    });
+    const read = <T,>(fn: () => Promise<T>) => asPartner(tenant.partnerId, [tenant.orgId], fn);
+    const input = { partnerId: tenant.partnerId, orgId: tenant.orgId };
+    const plain = await read(() => listPax8Orders(input));
+    const { rows, total } = await read(() => listPax8OrdersPage({ ...input, page: 1, limit: 10 }));
+    expect(total).toBe(2);
+    for (const list of [plain, rows]) {
+      expect(list.find((row) => row.source === 'quote')).toMatchObject({ sourceQuoteId: quoteId, sourceQuoteNumber: 'Q-2026-0042' });
+      expect(list.find((row) => row.source === 'direct')).toMatchObject({ sourceQuoteId: null, sourceQuoteNumber: null });
+    }
+    const orderId = rows.find((row) => row.source === 'quote')!.id;
+    expect((await read(() => getOrderWithLines({ partnerId: tenant.partnerId, orderId }))).order)
+      .toMatchObject({ id: orderId, sourceQuoteNumber: 'Q-2026-0042' });
+  });
+
+  runDb('an order whose quote is of another organization of the same partner does not name it', async () => {
+    // The foreign key of source_quote_id is on the id alone, so the table takes such a row.
+    const { tenant, otherOrg, orderId, quoteId } = await withSystemDbAccessContext(async () => {
+      const tenant = await seedPartner();
+      const otherOrg = await createOrganization({ partnerId: tenant.partnerId });
+      const [quote] = await db.insert(quotes).values({
+        partnerId: tenant.partnerId, orgId: otherOrg.id, quoteNumber: 'Q-2026-0077', currencyCode: 'USD',
+      }).returning({ id: quotes.id });
+      const [order] = await db.insert(pax8Orders).values({
+        integrationId: tenant.integrationId, partnerId: tenant.partnerId, orgId: tenant.orgId, status: 'ready',
+        source: 'quote', sourceQuoteId: quote!.id, dedupeKey: 'quote-of-another',
+      }).returning({ id: pax8Orders.id });
+      return { tenant, otherOrg, orderId: order!.id, quoteId: quote!.id };
+    });
+    // The caller may see both organizations: it is the join that leaves the number out.
+    const read = <T,>(fn: () => Promise<T>) => asPartner(tenant.partnerId, [tenant.orgId, otherOrg.id], fn);
+    const input = { partnerId: tenant.partnerId, orgId: tenant.orgId };
+    expect(await read(() => db.select({ number: quotes.quoteNumber }).from(quotes).where(eq(quotes.id, quoteId)))).toEqual([{ number: 'Q-2026-0077' }]);
+    const expected = { id: orderId, sourceQuoteId: quoteId, sourceQuoteNumber: null };
+    expect(await read(() => listPax8Orders(input))).toMatchObject([expected]);
+    expect(await read(() => listPax8OrdersPage({ ...input, page: 1, limit: 10 }))).toMatchObject({ rows: [expected], total: 1 });
+    expect((await read(() => getOrderWithLines({ partnerId: tenant.partnerId, orderId }))).order).toMatchObject(expected);
   });
 
   runDb('reaches and finds every product, with % and _ taken as typed', async () => {

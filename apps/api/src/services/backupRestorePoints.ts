@@ -2,24 +2,31 @@ import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { backupProviderDevices, backupSnapshots, devices } from '../db/schema';
 import { getProviderCoverageForDevices } from './backupHealthReadModel';
+import { isPrivateCheckpoint } from './backupSeedProtection';
 
 /**
  * How many restore points an organization has, and the devices behind them.
  * A device that is decommissioned is left out of `deviceIds`, and so is one
  * whose only backups failed their integrity check: those are never restored.
- * Their restore points still count. A checkpoint of an unfinished first backup
- * is neither.
+ * Their restore points still count.
+ *
+ * `count` is the number of rows of `GET /backup/snapshots`, which the overview
+ * opens from it: that list holds a part of an unfinished first backup, whose
+ * files can be restored one by one, and leaves out a private part of a later
+ * one. Such a part is no complete backup, so it never adds to `deviceIds`:
+ * `firstBackupUnfinished` says that a device here has one.
  */
-export async function readRestorePoints(orgId: string, deviceScope?: SQL): Promise<{ count: number; deviceIds: string[] }> {
+export async function readRestorePoints(orgId: string, deviceScope?: SQL): Promise<{ count: number; deviceIds: string[]; firstBackupUnfinished: boolean }> {
   const [row] = await db
     .select({
       count: sql<number>`count(*)::int`,
-      deviceIds: sql<string[] | null>`jsonb_agg(distinct ${backupSnapshots.deviceId}) filter (where ${devices.status} <> 'decommissioned' and ${backupSnapshots.integrityStatus} <> 'attestation_failed')`,
+      deviceIds: sql<string[] | null>`jsonb_agg(distinct ${backupSnapshots.deviceId}) filter (where ${devices.status} <> 'decommissioned' and ${backupSnapshots.integrityStatus} <> 'attestation_failed' and ${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint')`,
+      firstBackupUnfinished: sql<boolean | null>`bool_or(${devices.status} <> 'decommissioned' and ${backupSnapshots.coverageKind} is not distinct from 'seed_checkpoint')`,
     })
     .from(backupSnapshots)
     .leftJoin(devices, eq(devices.id, backupSnapshots.deviceId))
-    .where(and(eq(backupSnapshots.orgId, orgId), deviceScope, sql`${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint'`));
-  return { count: row?.count ?? 0, deviceIds: row?.deviceIds ?? [] };
+    .where(and(eq(backupSnapshots.orgId, orgId), deviceScope, sql`not ${isPrivateCheckpoint()}`));
+  return { count: row?.count ?? 0, deviceIds: row?.deviceIds ?? [], firstBackupUnfinished: row?.firstBackupUnfinished ?? false };
 }
 
 /**

@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { Bot, Coins, DollarSign, MessageSquare, Zap } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
-import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
 import { LoadingState, ReadRegion, readBody, useRead } from '../shared/states';
 import AiUsageBreakdown from './aiModels/AiUsageBreakdown';
@@ -19,6 +18,7 @@ import {
   type AiBudgetField,
   type EffectiveAiBudget,
 } from '@/lib/aiBudget';
+import { OrgName } from './OrgName';
 
 /**
  * Literal keys per alert period, so the i18n key scanner can see them (a
@@ -169,7 +169,7 @@ export default function AiUsagePage() {
         <PageHeader title={t('aiUsagePage.aIUsageBudget')} description={t('aiUsagePage.monitorAIAssistantUsage')} />
         {currentOrgId && orgName && (
           <p className="mt-1 text-sm" data-testid="ai-usage-organization">
-            {t('common:labels.organization')}: <EntityLink kind="org" id={currentOrgId} name={orgName} />
+            {t('common:labels.organization')}: <OrgName id={currentOrgId} name={orgName} />
           </p>
         )}
         {usage?.billedTo === 'partner_key' && (

@@ -18,6 +18,7 @@ import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
+import { useMayChange } from './PermissionFieldset';
 import { getOrgScope, useOrgScope } from '@/hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
@@ -95,6 +96,10 @@ export default function SsoProvidersPage() {
   // enforces regardless — this only keeps the form from offering a create the
   // API is guaranteed to refuse.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
+
+  // Partner-wide providers also need the right to change what holds for every organization.
+  const mayChangeSso = useMayChange('sso', 'admin');
+  const mayChangeProvider = (provider: SsoProvider) => mayChangeSso && (!provider.partnerId || canManagePartnerWide);
 
   // Only the latest read may answer: after a switch of the organization the
   // former one can still be on its way. The list, and a form over it, stay on
@@ -657,7 +662,7 @@ export default function SsoProvidersPage() {
 
   // The organization is still being chosen: what was read so far is not the answer.
   const pending = loading || (isPartnerScope && !customersRead && orgScope.status === 'loading');
-  const addProvider = (
+  const addProvider = mayChangeSso && (
     <button
       type="button"
       onClick={handleAdd}
@@ -723,6 +728,8 @@ export default function SsoProvidersPage() {
             )}
             {(!error || providers.length > 0) && (customersRead || isPartnerScope) && (
               <SsoProviderList
+                mayChange={mayChangeProvider}
+                mayTest={mayChangeSso}
                 providers={providers}
                 partnerWideOnly={!customersRead}
                 onEdit={handleEdit}

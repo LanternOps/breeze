@@ -3,10 +3,15 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import { useMayChange } from '../settings/PermissionFieldset';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { ListPager } from '../shared/list/ListPager';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { SortableTh } from '../shared/SortableTh';
+import { useSortedPages } from '../settings/useSortedPages';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -16,11 +21,14 @@ import { ToolSourceForm } from './ToolSourceForm';
 import { useToolSourceActions } from './useToolSourceActions';
 import { StatusChip, formatDiscoveredAt } from './statusChip';
 
+const NONE: ToolSourceDto[] = [];
+
 /**
  * Tool sources list (#5216 W01 PR C). A row re-discovers, edits or deletes its
  * source; a source's tools live on its detail page.
  */
 export default function ToolSourcesPage() {
+  const mayAdd = useMayChange('tool_sources', 'write');
   const { t } = useTranslation('toolSources');
   const [sources, setSources] = useState<ToolSourceDto[] | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
@@ -41,7 +49,26 @@ export default function ToolSourcesPage() {
     void load();
   }, [load]);
 
-  const rows = sources ?? [];
+  const rows = sources ?? NONE;
+  const kindLabel = (source: ToolSourceDto) => (source.kind === 'openapi' ? t('form.kindOpenapi') : t('form.kindMcp'));
+  const list = useSortedPages({
+    rows,
+    testId: 'tool-sources',
+    valueOf: {
+      name: (source) => source.name,
+      kind: kindLabel,
+      status: (source) => t(/* i18n-dynamic */ `detail.status.${source.status}`),
+      tools: (source) => source.toolCount,
+      discovered: (source) => (source.lastDiscoveredAt ? Date.parse(source.lastDiscoveredAt) : null),
+    },
+  });
+  const columns = [
+    list.column('name', t('list.name')),
+    list.column('kind', t('list.kind')),
+    list.column('status', t('list.status')),
+    list.column('tools', t('list.tools')),
+    list.column('discovered', t('list.lastDiscovered')),
+  ];
   const discoveredText = (source: ToolSourceDto) =>
     isDiscovering(source.id) ? t('detail.discovering') : formatDiscoveredAt(source.lastDiscoveredAt) ?? t('list.never');
   const { menu, dialogs, isDiscovering } = useToolSourceActions({
@@ -55,7 +82,7 @@ export default function ToolSourcesPage() {
 
   return (
     <div className="space-y-4 p-4" data-testid="tool-sources-page">
-      <PageHeader title={t('title')} description={t('subtitle')} actions={(
+      <PageHeader title={t('title')} description={t('subtitle')} actions={mayAdd && (
         <button
           type="button"
           data-testid="tool-sources-add"
@@ -78,21 +105,23 @@ export default function ToolSourcesPage() {
           <p className="mt-1 text-sm text-muted-foreground">{t('empty.body')}</p>
         </div>
       ) : (
+        <div>
+        <ListSortSelect
+          {...list.sortSelect}
+          className="sm:hidden"
+          options={columns.map(({ sortKey, label }) => ({ key: sortKey, label }))}
+        />
         <ResponsiveTable
           table={
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-muted-foreground">
                 <tr>
-                  <th className="p-2">{t('list.name')}</th>
-                  <th className="p-2">{t('list.kind')}</th>
-                  <th className="p-2">{t('list.status')}</th>
-                  <th className="p-2">{t('list.tools')}</th>
-                  <th className="p-2">{t('list.lastDiscovered')}</th>
+                  {columns.map((column) => <SortableTh key={column.sortKey} {...column} className="p-2" />)}
                   <th className="p-2"><span className="sr-only">{t('common:labels.actions')}</span></th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((source) => (
+                {list.pageRows.map((source) => (
                   <tr key={source.id} data-testid={`tool-source-row-${source.id}`} className="border-t">
                     <td className="p-2">
                       <a className="font-medium hover:underline" href={`/settings/tool-sources/${source.id}`}>
@@ -103,7 +132,7 @@ export default function ToolSourcesPage() {
                         <ScopeBadge orgId={source.orgId} partnerId={source.partnerId} isSystem={false} />
                       </div>
                     </td>
-                    <td className="p-2">{source.kind === 'openapi' ? t('form.kindOpenapi') : t('form.kindMcp')}</td>
+                    <td className="p-2">{kindLabel(source)}</td>
                     <td className="p-2"><StatusChip status={source.status} lastError={source.lastError} /></td>
                     <td className="p-2">
                       {t('list.toolCount', { enabled: source.enabledToolCount, total: source.toolCount })}
@@ -117,7 +146,7 @@ export default function ToolSourcesPage() {
           }
           cards={
             <>
-              {rows.map((source) => (
+              {list.pageRows.map((source) => (
                 <DataCard key={source.id}>
                   <div className="flex items-start justify-between gap-2">
                     <a className="min-w-0 break-words font-medium hover:underline" href={`/settings/tool-sources/${source.id}`}>
@@ -137,6 +166,8 @@ export default function ToolSourcesPage() {
             </>
           }
         />
+        {list.pager && <ListPager {...list.pager} />}
+        </div>
       )}
       </StateRegion>
 

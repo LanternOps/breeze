@@ -5,6 +5,7 @@ import { isFlowAdmissionRefusal, type FlowWebhookDeliveryDto } from '@breeze/sha
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { cn } from '@/lib/utils';
 import { useOrgStore } from '../../stores/orgStore';
+import { OrgName } from '../scripts/ScriptScope';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
 import { ErrorState, StateRegion } from '../shared/states';
 import { listWebhookDeliveries } from './api';
@@ -76,7 +77,10 @@ export function FlowDeliveriesList({ flowId }: { flowId: string }) {
     }
   };
 
-  const orgName = (id: string | null) => (id ? orgs?.find((o) => o.id === id)?.name ?? id : '—');
+  const orgName = (id: string | null) => {
+    const name = orgs?.find((o) => o.id === id)?.name;
+    return id && name ? <OrgName orgId={id} name={name} /> : id ?? '—';
+  };
   const refusal = (code: string | null) =>
     code === null ? null : isFlowAdmissionRefusal(code) ? t(/* i18n-dynamic */ `usage.refused.${code}`) : code;
 

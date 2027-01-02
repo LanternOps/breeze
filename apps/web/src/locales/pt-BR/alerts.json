@@ -590,6 +590,7 @@
     "routing": {
       "everythingElse": "Todo o resto",
       "everythingElseHint": "Captura todo alerta que nenhuma linha acima cobre. Esvazie os canais para “somente caixa de entrada”.",
+      "defaultNotShown": "Somente pessoas cujo acesso não é limitado a alguns locais veem para onde vão estes alertas.",
       "inboxOnly": "Somente caixa de entrada",
       "deletedChannel": "Canal excluído",
       "noLiveChannels": "Nenhum canal existente",
@@ -610,6 +611,7 @@
       "editDefault": "Editar “Todo o resto”",
       "priority": "Prioridade (menor executa primeiro)",
       "leaveEmptyForAll": "Deixe vazio para corresponder a todos",
+      "siteMissing": "Escolha pelo menos um dos seus locais.",
       "defaultSaved": "Linha “Todo o resto” salva",
       "failedToSaveDefault": "Falha ao salvar a linha “Todo o resto”",
       "deleteConfirm": "Excluir a regra de roteamento “{{name}}”?",
@@ -628,6 +630,7 @@
       "occurrenceLimit": "Uma política pode enviar no máximo 50 notificações.",
       "new": "Nova política de escalonamento",
       "edit": "Editar política de escalonamento",
+      "view": "Ver política de escalonamento",
       "emptyTitle": "Ainda não há políticas de escalonamento",
       "emptyDescription": "Uma política envia notificações de acompanhamento enquanto um alerta continua sem confirmação.",
       "steps": "Etapas",

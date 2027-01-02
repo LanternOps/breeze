@@ -16,6 +16,7 @@ import { usePermissions } from '../../lib/permissions';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { useOrgStore } from '../../stores/orgStore';
 import { DeviceListView } from '../devices/list/DeviceListView';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import { useListDeviceActions } from '../devices/useListDeviceActions';
@@ -28,7 +29,7 @@ import type { ListColumn } from '../shared/list/types';
 import { LoadingState } from '../shared/states/LoadingState';
 import { MissingValue } from '../shared/states/MissingValue';
 import { NoMatchState } from '../shared/states/NoMatchState';
-import type { MonitorActivityRow } from './MonitorActivityTab';
+import { MAX_COVERED_DEVICES, type MonitorActivityRow } from './MonitorActivityTab';
 import {
   deviceFilterField, matchesCoveredDevice, monitorDeviceFilterFields, monitorDeviceFilterSupports, monitorDeviceQuickFilters, type CoveredDevice,
 } from './monitorDeviceFilter';
@@ -49,8 +50,8 @@ const PILL = 'inline-flex items-center rounded-full border px-2.5 py-1 text-xs f
 export interface MonitorDevicesListProps {
   monitorId: string;
   devices: MonitorActivityRow[];
-  /** The answer was as long as it can be: the monitor may cover more devices. */
-  atLimit: boolean;
+  /** There are devices that the server did not look at: the monitor may cover more. */
+  hasMore: boolean;
   /** The organization of the monitor; null for one that is for every organization. */
   orgId: string | null;
   recurrenceThreshold?: number | null;
@@ -62,7 +63,7 @@ export interface MonitorDevicesListProps {
 const byUrgency = (a: MonitorActivityRow, b: MonitorActivityRow) =>
   Number(b.lastState === 'breach') - Number(a.lastState === 'breach') || a.deviceName.localeCompare(b.deviceName);
 
-export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId, recurrenceThreshold, onShowEpisodes, onReset }: MonitorDevicesListProps) {
+export default function MonitorDevicesList({ monitorId, devices, hasMore, orgId, recurrenceThreshold, onShowEpisodes, onReset }: MonitorDevicesListProps) {
   const { t } = useTranslation(['monitoring', 'devices', 'common']);
   const { can } = usePermissions();
   const mayReadDevices = can('devices', 'read');
@@ -73,16 +74,27 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
   const withFacts = mayReadDevices && facts.options.length > 0;
   // Only then is a device without an answer one that the server does not know.
   const factsSettled = mayReadDevices && ['ready', 'truncated', 'empty'].includes(facts.state);
-  const owners = useSiteOrganizations(orgId === null && withFacts);
+  const organizations = useOrgStore((s) => s.organizations);
+  const organizationsSettled = useOrgStore((s) => s.organizationsLoaded || s.organizationsFailure !== null);
+  const orgNames = useMemo(() => new Map(organizations.map(({ id, name }) => [id, name])), [organizations]);
+  // The server says whose device each is. By way of the sites only for an older one, or for a name that is missing here.
+  const ownersGiven = useMemo(() => devices.every((device) => device.orgId), [devices]);
+  const nameMissing = organizationsSettled && devices.some((device) => device.orgId && !orgNames.has(device.orgId));
+  const owners = useSiteOrganizations(orgId === null && withFacts && (!ownersGiven || nameMissing));
+  const showsOwner = orgId === null && (ownersGiven || owners.wanted);
 
   const covered = useMemo<CoveredDevice[]>(() => {
     const byId = new Map(facts.options.map((option) => [option.id, option]));
     return [...devices].sort(byUrgency).map((state) => {
       const option = byId.get(state.deviceId);
-      const owner = orgId ? { orgId, orgName: '' } : owners.bySite.get(option?.siteId ?? '');
+      const bySite = owners.bySite.get(option?.siteId ?? '');
+      const own = state.orgId
+        ? { orgId: state.orgId, orgName: orgNames.get(state.orgId) ?? (bySite?.orgId === state.orgId ? bySite.orgName : '') }
+        : bySite;
+      const owner = orgId ? { orgId, orgName: '' } : own;
       return { state, known: option !== undefined, row: monitorDeviceRow(state, option, owner) };
     });
-  }, [devices, facts.options, orgId, owners.bySite]);
+  }, [devices, facts.options, orgId, owners.bySite, orgNames]);
 
   const supports = useMemo(() => monitorDeviceFilterSupports(t, withFacts), [t, withFacts]);
   const filter = useListFilterHash({ hashPrefix: 'devices', knownTabs: EDITOR_TABS, supports });
@@ -137,8 +149,8 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
     ];
   }, [t, stateOf, recurrenceThreshold]);
   const defaultColumns = useMemo(
-    () => ['hostname', ...extraColumns.map((column) => column.id), ...(withFacts ? ['status', 'os', ...(owners.wanted ? ['organization'] : []), 'site'] : [])],
-    [extraColumns, withFacts, owners.wanted],
+    () => ['hostname', ...extraColumns.map((column) => column.id), ...(withFacts ? ['status', 'os', ...(showsOwner ? ['organization'] : []), 'site'] : [])],
+    [extraColumns, withFacts, showsOwner],
   );
   const unavailableColumns = useMemo<ListColumn<DeviceRow>[]>(() => [
     {
@@ -198,9 +210,9 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
           retryTestId="monitor-devices-orgs-retry"
         />
       )}
-      {atLimit && (
+      {hasMore && (
         <p className="text-sm text-muted-foreground" data-testid="monitor-devices-limit">
-          {t('monitoring:devices.limit', { formatted: formatNumber(devices.length) })}
+          {t('monitoring:devices.limit', { formatted: formatNumber(MAX_COVERED_DEVICES) })}
         </p>
       )}
       <FilterBar
@@ -216,7 +228,7 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
       {!filter.held && (shown.length > 0 || unavailable.length === 0) && (
         <DeviceListView
           // A ticked row keeps the organization it had then: start anew when those are read again.
-          key={owners.failed ? 'owners-failed' : 'owners'}
+          key={!ownersGiven && owners.failed ? 'owners-failed' : 'owners'}
           listId="monitor-devices"
           hashPrefix="devices-list"
           label={t('monitoring:devices.title')}
@@ -225,7 +237,7 @@ export default function MonitorDevicesList({ monitorId, devices, atLimit, orgId,
           extraColumns={extraColumns}
           defaultColumns={defaultColumns}
           handlers={offered}
-          rowSelection={factsSettled && !(owners.loading && !owners.known)}
+          rowSelection={factsSettled && (ownersGiven || !(owners.loading && !owners.known))}
           pageActions={pageActions}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
           emptyState={<NoMatchState object={t('common:stateParts.objects.devices')} onClearFilters={filter.clearFilters} variant="plain" testId="monitor-devices-no-match" />}

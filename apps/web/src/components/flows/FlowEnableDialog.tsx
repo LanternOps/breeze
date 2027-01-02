@@ -7,6 +7,7 @@ import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { enableFlow, type EnableFlowResult } from './api';
 import { dropShadowedIssues, useDescribeFlowIssue } from './flowIssueMessage';
+import { permissionWords } from './flowRunFormat';
 import { FlowTargetCount } from './FlowTargetCount';
 import { FlowStepTitle } from './FlowStepTitle';
 import { namesOneScript, useFlowStepNames } from './useFlowStepNames';
@@ -242,7 +243,7 @@ export function FlowEnableDialog({
                 <ul className="list-disc pl-5">
                   {(error.missing ?? []).map((m) => (
                     <li key={`${m.stepId}:${m.permission}`}>
-                      <span className="font-mono">{m.stepId}</span>: <span className="font-mono">{m.permission}</span>
+                      <span className="font-mono">{m.stepId}</span>: {permissionWords(m.permission)}
                     </li>
                   ))}
                 </ul>

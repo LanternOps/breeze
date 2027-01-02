@@ -147,7 +147,7 @@ describe('focus after an archive or a restore', () => {
   };
 
   it('a restore gives focus to the page heading when its button goes', async () => {
-    restoreAnswers(() => json({ ok: true }));
+    restoreAnswers(() => json({ status: 'active', recreateRequired: [] }));
     open();
     await userEvent.click(await screen.findByTestId('org-record-restore'));
     await waitFor(() => expect(screen.queryByTestId('org-record-archived-banner')).toBeNull());
@@ -159,7 +159,7 @@ describe('focus after an archive or a restore', () => {
     open();
     await userEvent.click(await screen.findByTestId('org-record-restore'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'warning', message: expect.stringMatching(/^Acme Dental was restored\. A permanent deletion of this organization was confirmed/),
+      type: 'warning', message: expect.stringMatching(/^Acme Dental restored — status: Active\. A permanent deletion of this organization was confirmed/),
     })));
   });
 
@@ -178,7 +178,7 @@ describe('focus after an archive or a restore', () => {
     serve((path, init) => {
       if (path === `${recordPath}/restore` && init?.method === 'POST') {
         restored = true;
-        return json({ ok: true });
+        return json({ status: 'active', recreateRequired: [] });
       }
       if (path === REPORTS) return new Promise<Response>((resolve) => { answerReports = resolve; });
       return path === recordPath ? (restored ? json({}, 404) : json(ARCHIVED)) : undefined;

@@ -5,11 +5,14 @@ import { CheckCircle2, XCircle } from 'lucide-react';
 import type { ListPageSize } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { valueOfField } from '../patches/oneValueFilter';
+import { FilterBar } from '../shared/filter/FilterBar';
 import { DeviceCell, ObjectList, type ListColumn, type ListSource } from '../shared/list';
 import { parsePagedAnswer, type PagedAnswer } from '../shared/list/usePagedRead';
 import { MissingValue } from '../shared/states/MissingValue';
 import { readBody } from '../shared/states';
 import { formatTime } from './backupDashboardHelpers';
+import { SLA_EVENTS_HASH_PREFIX, slaEventFilterFields, slaEventQuickFilters, slaEventSupports } from './slaEventFilter';
 import type { SLAEvent } from './slaTypes';
 import '../../lib/i18n';
 
@@ -82,12 +85,18 @@ function columnsOf(t: TFunction): ListColumn<SLAEvent>[] {
 // The route reads one page, newest first; it takes no order.
 const SOURCE: ListSource<SLAEvent, string> = {
   kind: 'server',
-  toServerQuery: ({ page, pageSize }) => `limit=${pageSize}&offset=${(page - 1) * pageSize}`,
+  toServerQuery: ({ filter, page, pageSize }) => {
+    const state = valueOfField(filter, 'state');
+    return `limit=${pageSize}&offset=${(page - 1) * pageSize}${state ? `&state=${state}` : ''}`;
+  },
   async load(query, signal) {
-    const answer = parsePagedAnswer<PagedAnswer<SLAEvent>>(
+    const answer = parsePagedAnswer<PagedAnswer<SLAEvent> & { state?: string }>(
       await readBody<unknown>(await fetchWithAuth(`/backup/sla/events?${query}`, { signal })),
     );
     if (answer === null) throw new Error('The answer has no list of breach events');
+    // An older server leaves the state out of account, gives and counts every event, and names no state.
+    const state = new URLSearchParams(query).get('state');
+    if (state && answer.state !== state) throw new Error('The server does not know the state of the events');
     return { rows: answer.data, total: answer.pagination.total };
   },
 };
@@ -96,19 +105,34 @@ const SOURCE: ListSource<SLAEvent, string> = {
 export default function SlaEventList({ refreshToken }: { refreshToken: number }) {
   const { t } = useTranslation('backup');
   const columns = useMemo(() => columnsOf(t), [t]);
+  const supports = useMemo(() => slaEventSupports(t('common:longTail.psa.PsaConnectionList.filterNotHere')), [t]);
+  const source = useMemo(() => ({ ...SOURCE, supports }), [supports]);
+  const fields = useMemo(() => slaEventFilterFields(t), [t]);
+  const quickFilters = useMemo(() => slaEventQuickFilters(t), [t]);
   return (
     <ObjectList<SLAEvent, string>
       listId="backup-sla-events"
-      hashPrefix="events"
+      hashPrefix={SLA_EVENTS_HASH_PREFIX}
       label={t('sLADashboard.breachEvents')}
       object={t('sLADashboard.eventsObject')}
       columns={columns}
       defaultColumns={COLUMN_IDS}
-      source={SOURCE}
+      source={source}
       getRowId={(event) => event.id}
       rowSelection={false}
       pageSizes={PAGE_SIZES}
       refreshToken={refreshToken}
+      toolbar={(list) => (
+        <FilterBar
+          state={list}
+          fields={fields}
+          quickFilters={quickFilters}
+          supports={supports}
+          advanced={false}
+          search={false}
+          testId="sla-events-filter"
+        />
+      )}
       states={{
         empty: (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">

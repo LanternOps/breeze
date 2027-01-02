@@ -5,7 +5,6 @@ import { Plus, Trash2 } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
-import { usePermissions } from '@/lib/permissions';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ListPager } from '../shared/list/ListPager';
 import { ListSortSelect } from '../shared/list/ListSortSelect';
@@ -16,6 +15,7 @@ import { EmptyState, ErrorState, LoadingState, MissingValue, NoMatchState, State
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useSortedPages } from './useSortedPages';
+import { ReadOnlyNote, useMayChange } from './PermissionFieldset';
 
 type KnownGuest = {
   id: string;
@@ -44,8 +44,8 @@ const toLogin = () => { void navigateTo('/login', { replace: true }); };
  */
 export default function KnownGuestsSettings() {
   const { t } = useTranslation('settings');
-  const { can } = usePermissions();
-  const mayWrite = can('organizations', 'write');
+  // The route asks for the right to change what holds for every organization, too.
+  const mayWrite = useMayChange('organizations', 'write', { partnerWide: true });
   /** Null until the list was read once; it stays on screen while it is read again. */
   const [guests, setGuests] = useState<KnownGuest[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -166,6 +166,7 @@ export default function KnownGuestsSettings() {
         <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
       )}
 
+      <ReadOnlyNote allowed={mayWrite || refused} className="mt-4" />
       {canWrite && <form onSubmit={(e) => void handleAdd(e)} className="mt-4 flex flex-wrap gap-3">
         <input
           type="text"

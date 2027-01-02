@@ -350,8 +350,13 @@ serviceDeliverableRoutes.get(
   zValidator('param', deliverableParam), zValidator('query', listOccurrencesQuerySchema),
   async (c) => {
     const { orgId, id } = c.req.valid('param');
+    const query = c.req.valid('query');
+    const { state, order } = query;
     try {
-      return c.json({ data: await listOccurrences(orgId, id, c.req.valid('query'), deliverableActorFrom(c)) });
+      const data = await listOccurrences(orgId, id, query, deliverableActorFrom(c));
+      // A server that does not know `state` and `order` ignores them. So the
+      // answer names the ones it followed, and a caller can tell the two apart.
+      return c.json(state || order ? { data, applied: { state, order } } : { data });
     } catch (err) { return handleDeliverableError(c, err); }
   },
 );

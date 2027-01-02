@@ -17,7 +17,7 @@ import CatalogDistributorDrawer from './CatalogDistributorDrawer';
 import Pax8CatalogDrawer from './Pax8CatalogDrawer';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { FilterBar } from '../shared/filter';
-import { ObjectList, type ListColumn, type ListQueryState, type ObjectAction, type Page } from '../shared/list';
+import { ObjectList, type ListColumn, type ListLoadError, type ListQueryState, type ObjectAction, type Page } from '../shared/list';
 import { lastPage } from '../shared/list/ListPager';
 import { EmptyState, MissingValue } from '../shared/states';
 import { loadErrorFromStatus, loadErrorFromThrown } from '../shared/states/loadError';
@@ -33,6 +33,8 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 /** The most characters the server searches by. */
 const SEARCH_MAX_LENGTH = 200;
 const DEFAULT_COLUMNS = ['name', 'type', 'sku', 'unitPrice', 'cost', 'margin'];
+/** The orders an older server refuses with 400. */
+const NEWER_SORTS: readonly string[] = ['type', 'sku', 'cost'];
 const BY_NAME = { key: 'name', dir: 'asc' as const };
 // Without the filter the list is of the active items, which is what quotes and contracts offer.
 const FILTER_VALUES = { type: CATALOG_TYPE_ORDER, state: ['archived'] } as const;
@@ -73,21 +75,27 @@ async function readCatalog(query: CatalogQuery, signal: AbortSignal): Promise<Pa
   if (res.status === 401 && !signal.aborted) UNAUTHORIZED();
   const body = (await res.json().catch(() => null)) as
     { data?: CatalogItem[]; pagination?: { total: number }; partnerCurrencyCode?: unknown } | null;
-  if (!res.ok || !body?.data) throw loadErrorFromStatus(res.ok ? 500 : res.status, body);
+  if (!res.ok || !body?.data) {
+    const error = loadErrorFromStatus(res.ok ? 500 : res.status, body);
+    if (res.status !== 400 || !query.sort || !NEWER_SORTS.includes(query.sort)) throw error;
+    throw { kind: 'invalid', refused: 'sort', message: error?.message ?? '' } satisfies ListLoadError;
+  }
   return { rows: body.data, total: body.pagination?.total ?? body.data.length, currency: normalizePartnerCurrency(body.partnerCurrencyCode) };
 }
 
 interface ColumnOptions {
   t: TFunction;
-  /** The price and margin columns read the price book in it. Without it they say so, and never assume USD. */
+  /** The price and margin columns read the price book in it, and the order by cost compares in it. Without it they say so, and never assume USD. */
   currency: string | null;
   refreshToken: number;
+  sortAllowed: (key: string) => boolean;
   nameOf: (id: string) => string | undefined;
   onOpen: (item: CatalogItem) => void;
 }
 
-function catalogColumns({ t, currency, refreshToken, nameOf, onOpen }: ColumnOptions): ListColumn<CatalogItem>[] {
+function catalogColumns({ t, currency, refreshToken, sortAllowed, nameOf, onOpen }: ColumnOptions): ListColumn<CatalogItem>[] {
   const priceOf = (item: CatalogItem) => (currency ? item.prices?.find((p) => p.currencyCode === currency)?.unitPrice ?? null : null);
+  const newer = (key: string) => (sortAllowed(key) ? key : undefined);
   return [
     {
       id: 'name', label: t('catalogItemsTab.name'), sortKey: 'name', locked: true, card: 'title',
@@ -109,7 +117,7 @@ function catalogColumns({ t, currency, refreshToken, nameOf, onOpen }: ColumnOpt
       ),
     },
     {
-      id: 'type', label: t('catalogItemsTab.type'),
+      id: 'type', label: t('catalogItemsTab.type'), sortKey: newer('type'),
       cell: (item) => (
         <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${CATALOG_TYPE_CHIP[item.itemType]}`}>
           {t(/* i18n-dynamic */ `catalogItemsTab.typeLabel.${item.itemType}`)}
@@ -117,7 +125,7 @@ function catalogColumns({ t, currency, refreshToken, nameOf, onOpen }: ColumnOpt
       ),
     },
     {
-      id: 'sku', label: t('catalogItemsTab.sKU'),
+      id: 'sku', label: t('catalogItemsTab.sKU'), sortKey: newer('sku'),
       cell: (item) => (item.sku ? <span className="break-all font-mono text-xs text-muted-foreground">{item.sku}</span> : <MissingValue reason="none" />),
     },
     {
@@ -142,7 +150,7 @@ function catalogColumns({ t, currency, refreshToken, nameOf, onOpen }: ColumnOpt
       },
     },
     {
-      id: 'cost', label: t('catalogItemsTab.cost'), align: 'right',
+      id: 'cost', label: t('catalogItemsTab.cost'), sortKey: newer('cost'), align: 'right',
       cell: (item) => (item.costBasis
         ? <span className="tabular-nums text-muted-foreground">{formatMoney(item.costBasis, item.costCurrency)}</span>
         : <MissingValue reason="none" />),
@@ -196,6 +204,11 @@ export default function CatalogItemsTab() {
   const canWrite = can('catalog', 'write');
   const canDelete = can('catalog', 'delete');
 
+  // Set after the list has said that the order was refused, and fallen back to the one by name.
+  const [olderServer, setOlderServer] = useState(false);
+  const orderRefused = useRef(false);
+  const sortAllowed = useCallback((key: string) => !olderServer || !NEWER_SORTS.includes(key), [olderServer]);
+
   // The rows as they were read, for the action of a row: the list hands it an id.
   const byId = useRef(new Map<string, CatalogItem>());
   const nameOf = useCallback((id: string) => byId.current.get(id)?.name, []);
@@ -211,12 +224,15 @@ export default function CatalogItemsTab() {
       if (!signal.aborted) {
         byId.current = new Map(answer.rows.map((item) => [item.id, item]));
         setPartnerCurrency(answer.currency);
+        if (orderRefused.current) setOlderServer(true);
         // The drawers opened from here need it too; spare them a read, unless the partner changed meanwhile.
         if (answer.currency && partnerCurrencyCache.generation === generation) partnerCurrencyCache.value = answer.currency;
       }
       return { rows: answer.rows, total: answer.total };
     } catch (err) {
-      throw loadErrorFromThrown(err);
+      if ((err as Partial<ListLoadError> | null)?.refused !== 'sort') throw loadErrorFromThrown(err);
+      if (!signal.aborted) orderRefused.current = true;
+      throw err;
     }
   }, []);
 
@@ -270,8 +286,8 @@ export default function CatalogItemsTab() {
   };
 
   const columns = useMemo(
-    () => catalogColumns({ t, currency: partnerCurrency, refreshToken, nameOf, onOpen: openEdit }),
-    [t, partnerCurrency, refreshToken, nameOf, openEdit],
+    () => catalogColumns({ t, currency: partnerCurrency, refreshToken, sortAllowed, nameOf, onOpen: openEdit }),
+    [t, partnerCurrency, refreshToken, sortAllowed, nameOf, openEdit],
   );
   const fields = useMemo(() => catalogItemFilterFields(t), [t]);
   // Each value is one press away.
@@ -328,6 +344,7 @@ export default function CatalogItemsTab() {
         columns={columns}
         defaultColumns={DEFAULT_COLUMNS}
         defaultSort={BY_NAME}
+        sortAllowed={sortAllowed}
         source={{ kind: 'server', toServerQuery, load, supports }}
         refreshToken={refreshToken}
         getRowId={getRowId}

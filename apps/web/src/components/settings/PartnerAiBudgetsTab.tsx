@@ -9,6 +9,7 @@ import FieldLabel from './partnerSettings/FieldLabel';
 import InheritanceLine from './partnerSettings/InheritanceLine';
 import FieldError from './partnerSettings/FieldError';
 import { AI_LIMIT_FIELD_IDS, AI_LIMIT_RANGES, isAiLimitValid, type AiLimitKey } from './partnerSettings/partnerFieldLimits';
+import { useFormLocked } from './partnerSettings/formLock';
 
 /** The partner's AI switch for every organization: not set (orgs decide), on, or off. */
 type AiAccess = '' | 'on' | 'off';
@@ -36,13 +37,14 @@ const dollarsToCents = (text: string): number | undefined => (text === '' ? unde
  * An amount kept in cents and typed in dollars. It shows what is typed, and
  * writes the amount with two decimals only once the field is left.
  */
-function DollarInput({ id, cents, onChange, placeholder, ...aria }: {
+function DollarInput({ id, cents, onChange, placeholder, disabled, ...aria }: {
   'aria-invalid'?: true;
   'aria-describedby'?: string;
   id: string;
   cents: number | null | undefined;
   onChange: (cents: number | undefined) => void;
   placeholder: string;
+  disabled: boolean;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
   const shown = typed !== null && dollarsToCents(typed) === (cents ?? undefined) ? typed : centsToDollars(cents);
@@ -53,6 +55,7 @@ function DollarInput({ id, cents, onChange, placeholder, ...aria }: {
       step="0.01"
       min={0}
       {...aria}
+      disabled={disabled}
       value={shown}
       onChange={e => {
         setTyped(e.target.value);
@@ -67,6 +70,7 @@ function DollarInput({ id, cents, onChange, placeholder, ...aria }: {
 
 export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, onThresholdsTextChange }: Props) {
   const { t } = useTranslation('settings');
+  const locked = useFormLocked();
   const set = (patch: Partial<InheritableAiBudgetSettings>) =>
     onChange({ ...data, ...patch });
 
@@ -108,6 +112,7 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
       <div className="space-y-2">
         <FieldLabel htmlFor="partner-ai-budget-enabled" fieldId="aiBudgets.enabled">{t('partnerAiBudgets.aiAccess')}</FieldLabel>
         <select
+          disabled={locked}
           id="partner-ai-budget-enabled"
           data-testid="partner-ai-budget-enabled"
           value={aiAccess}
@@ -153,6 +158,7 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-ai-budget-monthly-budget" fieldId="aiBudgets.monthlyBudgetCents">{t('partnerAiBudgets.monthlyBudget')}</FieldLabel>
           <DollarInput
+            disabled={locked}
             id="partner-ai-budget-monthly-budget"
             {...invalidAria('monthlyBudgetCents')}
             cents={data.monthlyBudgetCents}
@@ -166,6 +172,7 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-ai-budget-daily-budget" fieldId="aiBudgets.dailyBudgetCents">{t('partnerAiBudgets.dailyBudget')}</FieldLabel>
           <DollarInput
+            disabled={locked}
             id="partner-ai-budget-daily-budget"
             {...invalidAria('dailyBudgetCents')}
             cents={data.dailyBudgetCents}
@@ -179,6 +186,7 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-ai-budget-max-turns" fieldId="aiBudgets.maxTurnsPerSession">{t('partnerAiBudgets.maxTurns')}</FieldLabel>
           <input
+            disabled={locked}
             id="partner-ai-budget-max-turns"
             type="number"
             value={data.maxTurnsPerSession ?? ''}
@@ -195,6 +203,7 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-ai-budget-messages-per-minute" fieldId="aiBudgets.messagesPerMinutePerUser">{t('partnerAiBudgets.messagesPerMinute')}</FieldLabel>
           <input
+            disabled={locked}
             id="partner-ai-budget-messages-per-minute"
             type="number"
             value={data.messagesPerMinutePerUser ?? ''}
@@ -211,6 +220,7 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-ai-budget-messages-per-hour" fieldId="aiBudgets.messagesPerHourPerOrg">{t('partnerAiBudgets.messagesPerHour')}</FieldLabel>
           <input
+            disabled={locked}
             id="partner-ai-budget-messages-per-hour"
             type="number"
             value={data.messagesPerHourPerOrg ?? ''}
@@ -227,6 +237,7 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-ai-budget-tool-rate-limit-multiplier" fieldId="aiBudgets.toolRateLimitMultiplier">{t('aiUsagePage.toolRateLimitMultiplier')}</FieldLabel>
           <input
+            disabled={locked}
             id="partner-ai-budget-tool-rate-limit-multiplier"
             type="number"
             data-testid="partner-ai-budget-tool-rate-limit-multiplier"
@@ -246,6 +257,7 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
         <div className="space-y-2 sm:col-span-2">
           <FieldLabel htmlFor="partner-ai-budget-thresholds" fieldId="aiBudgets.alertThresholdPercents">{t('partnerAiBudgets.alertThresholds')}</FieldLabel>
           <AiBudgetThresholdsInput
+            disabled={locked}
             id="partner-ai-budget-thresholds"
             value={data.alertThresholdPercents}
             onChange={(v) => set({ alertThresholdPercents: v })}

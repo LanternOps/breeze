@@ -34,6 +34,8 @@ import {
   type PreflightErrors,
 } from './pax8OrderUi';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { usePermissions } from '@/lib/permissions';
+import { EntityLink } from '../shared/EntityLink';
 
 const onUnauthorized = () => void navigateTo('/login', { replace: true });
 const authoringStatuses = new Set(['draft', 'awaiting_details']);
@@ -64,6 +66,7 @@ export default function Pax8OrderBuilder({
   onBack: () => void;
 }) {
   const { t } = useTranslation('settings');
+  const { can } = usePermissions();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { order, lines } = bundle;
   const mutable = authoringStatuses.has(order.status);
@@ -257,6 +260,9 @@ export default function Pax8OrderBuilder({
           <h3 className="text-lg font-semibold">{t('pax8.order.title')}</h3>
           <p className="text-sm text-muted-foreground">
             {order.source === 'quote' ? t('pax8.order.quoteSource') : t('pax8.order.directSource')}
+            {order.source === 'quote' && order.sourceQuoteId && order.sourceQuoteNumber && (
+              <> <EntityLink kind="quote" id={can('quotes', 'read') ? order.sourceQuoteId : ''} name={order.sourceQuoteNumber} /></>
+            )}
           </p>
         </div>
         <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${statusClasses(order.status)}`}>

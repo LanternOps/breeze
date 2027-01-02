@@ -28,6 +28,7 @@ import {
 } from '../services/partnerWideAccess';
 import { urlOriginChanged } from '../services/credentialOriginBinding';
 import { escapeLike } from '../utils/sql';
+import { chosenOrder, listSortParams, textOrder } from '../utils/listSort';
 import { isPgUniqueViolation } from '../utils/pgErrors';
 import {
   describeDisconnectedPax8,
@@ -124,6 +125,8 @@ const companyBulkMapSchema = z.object({
     .refine((items) => new Set(items.map((item) => item.pax8CompanyId)).size === items.length, 'Duplicate company'),
 });
 
+const SUBSCRIPTION_SORTS = ['product', 'company', 'status', 'quantity', 'lastSeen'] as const;
+
 const subscriptionQuerySchema = z.object({
   partnerId: z.string().guid().optional(),
   integrationId: z.string().guid().optional(),
@@ -133,6 +136,7 @@ const subscriptionQuerySchema = z.object({
   search: z.string().trim().max(200).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(100),
+  ...listSortParams(SUBSCRIPTION_SORTS),
 });
 
 const linkSchema = z.object({
@@ -603,13 +607,23 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
   const query = c.req.valid('query');
   const partner = resolvePartnerId(auth, query.partnerId ?? requestedPartnerId(c));
   if ('error' in partner) return c.json({ error: partner.error }, partner.status);
+  // The order that was used, so that a page can tell it from an older server, which ignores the question.
+  const ordered = query.sort ? { sort: query.sort, order: query.order ?? 'asc' } : {};
   const integration = await findActiveIntegration(partner.partnerId, query.integrationId);
-  if (!integration) return c.json({ data: [], integrationId: null, pagination: { page: query.page, limit: query.limit, total: 0 } });
+  if (!integration) return c.json({ data: [], integrationId: null, pagination: { page: query.page, limit: query.limit, total: 0 }, ...ordered });
 
-  const conditions: SQL[] = [eq(pax8SubscriptionSnapshots.integrationId, integration.id)];
+  // What the search finds, whoever may see it; `visible` narrows that to the caller's rows.
+  const found: SQL[] = [eq(pax8SubscriptionSnapshots.integrationId, integration.id)];
+  if (query.search) {
+    const pattern = `%${escapeLike(query.search)}%`;
+    found.push(sql`(${pax8SubscriptionSnapshots.productName} ilike ${pattern} or ${pax8SubscriptionSnapshots.vendorName} ilike ${pattern} or ${pax8CompanyMappings.pax8CompanyName} ilike ${pattern})`);
+  }
+  const unmapped = sql`${pax8SubscriptionSnapshots.orgId} is null`;
+  const visible: SQL[] = [];
+  let leavesOutUnmapped = false;
   if (query.orgId) {
     if (!auth.canAccessOrg(query.orgId)) return c.json({ error: 'Access to organization denied' }, 403);
-    conditions.push(eq(pax8SubscriptionSnapshots.orgId, query.orgId));
+    visible.push(eq(pax8SubscriptionSnapshots.orgId, query.orgId));
   } else if (!query.unmappedOnly) {
     // No specific orgId requested and not filtering to unmapped (NULL-org) rows:
     // apply the caller's org allowlist so a partner member cannot enumerate
@@ -617,14 +631,17 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
     // outside their accessibleOrgIds. System-scope callers get undefined (no
     // filter), which is the intended "see all" behaviour for operators.
     const orgFilter = auth.orgCondition(pax8SubscriptionSnapshots.orgId);
-    if (orgFilter !== undefined) conditions.push(orgFilter);
+    if (orgFilter !== undefined) {
+      visible.push(orgFilter);
+      leavesOutUnmapped = true;
+    }
   }
-  if (query.unmappedOnly) conditions.push(sql`${pax8SubscriptionSnapshots.orgId} is null`);
-  if (query.search) {
-    const pattern = `%${escapeLike(query.search)}%`;
-    conditions.push(sql`(${pax8SubscriptionSnapshots.productName} ilike ${pattern} or ${pax8SubscriptionSnapshots.vendorName} ilike ${pattern} or ${pax8CompanyMappings.pax8CompanyName} ilike ${pattern})`);
-  }
+  if (query.unmappedOnly) visible.push(unmapped);
 
+  const companyOfSubscription = and(
+    eq(pax8SubscriptionSnapshots.integrationId, pax8CompanyMappings.integrationId),
+    eq(pax8SubscriptionSnapshots.pax8CompanyId, pax8CompanyMappings.pax8CompanyId),
+  );
   const readPage = (offset: number, limit: number) => db
     .select({
       id: pax8SubscriptionSnapshots.id,
@@ -653,25 +670,38 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
       total: sql<number>`count(*) over ()`,
     })
     .from(pax8SubscriptionSnapshots)
-    .leftJoin(pax8CompanyMappings, and(
-      eq(pax8SubscriptionSnapshots.integrationId, pax8CompanyMappings.integrationId),
-      eq(pax8SubscriptionSnapshots.pax8CompanyId, pax8CompanyMappings.pax8CompanyId),
-    ))
+    .leftJoin(pax8CompanyMappings, companyOfSubscription)
     .leftJoin(pax8ContractLineLinks, eq(pax8SubscriptionSnapshots.id, pax8ContractLineLinks.subscriptionSnapshotId))
     .leftJoin(contractLines, and(
       eq(pax8ContractLineLinks.contractLineId, contractLines.id),
       eq(pax8ContractLineLinks.orgId, contractLines.orgId),
       eq(pax8SubscriptionSnapshots.orgId, contractLines.orgId),
     ))
-    .where(and(...conditions))
+    .where(and(...found, ...visible))
     // The id breaks ties: one sync gives many rows the same time, and without it pages would overlap.
-    .orderBy(desc(pax8SubscriptionSnapshots.lastSeenAt), desc(pax8SubscriptionSnapshots.id))
+    .orderBy(...chosenOrder({
+      // A product and a company without a name are shown with their id.
+      product: textOrder(sql`coalesce(${pax8SubscriptionSnapshots.productName}, ${pax8SubscriptionSnapshots.productId}, ${pax8SubscriptionSnapshots.pax8SubscriptionId})`),
+      company: textOrder(sql`coalesce(${pax8CompanyMappings.pax8CompanyName}, ${pax8SubscriptionSnapshots.pax8CompanyId})`),
+      status: textOrder(pax8SubscriptionSnapshots.status),
+      // Where Pax8 reported no quantity, the column holds a 0 in its place.
+      quantity: sql`CASE WHEN ${pax8SubscriptionSnapshots.quantityKnown} THEN ${pax8SubscriptionSnapshots.quantity} END`,
+      lastSeen: pax8SubscriptionSnapshots.lastSeenAt,
+    }, query), desc(pax8SubscriptionSnapshots.lastSeenAt), desc(pax8SubscriptionSnapshots.id))
     .limit(limit)
     .offset(offset);
 
   const rows = await readPage((query.page - 1) * query.limit, query.limit);
   // A page past the end has no row to carry the count.
   const counted = rows[0] ?? (query.page > 1 ? (await readPage(0, 1))[0] : undefined);
+  // How many more the same search finds under `unmappedOnly`, so that the page can say what it leaves out.
+  const [leftOut] = leavesOutUnmapped
+    ? await db
+      .select({ total: sql<number>`count(*)` })
+      .from(pax8SubscriptionSnapshots)
+      .leftJoin(pax8CompanyMappings, companyOfSubscription)
+      .where(and(...found, unmapped))
+    : [];
 
   return c.json({
     data: rows.map(({ raw, total: _total, ...row }) => ({
@@ -680,6 +710,8 @@ pax8Routes.get('/subscriptions', partnerScopes, readPerm, zValidator('query', su
     })),
     integrationId: integration.id,
     pagination: { page: query.page, limit: query.limit, total: Number(counted?.total ?? 0) },
+    ...(leftOut ? { unmappedTotal: Number(leftOut.total) } : {}),
+    ...ordered,
   });
 });
 

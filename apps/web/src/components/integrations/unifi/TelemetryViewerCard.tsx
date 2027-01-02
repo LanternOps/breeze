@@ -9,6 +9,9 @@ import { formatNumber } from "@/lib/i18n/format";
 import { formatUptime } from "@/lib/utils";
 import { formatLastSeen } from "@/lib/formatTime";
 import { MissingValue } from "../../shared/states/MissingValue";
+import { ListPager } from "../../shared/list/ListPager";
+import { SortableTh } from "../../shared/SortableTh";
+import { useSortedPages } from "../../settings/useSortedPages";
 import { joinRadios } from "./telemetryRadios";
 import type { SiteGroup, TelemetryClient, TelemetryDevice } from "./unifiTypes";
 
@@ -16,6 +19,8 @@ const NOT_REPORTED = <MissingValue reason="notReported" />;
 // null/undefined -> not reported; a measured 0 is preserved.
 const num = (v: number | null | undefined, suffix = ""): ReactNode =>
   v == null ? NOT_REPORTED : `${formatNumber(v, { maximumFractionDigits: 2 })}${suffix}`;
+const NO_DEVICES: TelemetryDevice[] = [];
+const NO_CLIENTS: TelemetryClient[] = [];
 const mbps = (bps: number | null | undefined): ReactNode =>
   bps == null ? NOT_REPORTED : `${formatNumber(bps / 1_000_000, { maximumFractionDigits: 2 })} Mbps`;
 
@@ -41,6 +46,31 @@ export default function TelemetryViewerCard({
   onLoadTelemetry,
 }: TelemetryViewerCardProps) {
   const { t } = useTranslation("integrations");
+  const linkText = (cl: TelemetryClient) =>
+    cl.isWired ? t("unifiIntegration.wired") : cl.ssid ? `Wi-Fi · ${cl.ssid}` : "Wi-Fi";
+  // The address holds the tab of the Integrations page, so it holds neither list.
+  const deviceList = useSortedPages({
+    rows: telemetry?.devices ?? NO_DEVICES,
+    testId: "unifi-telemetry-devices",
+    inAddress: false,
+    valueOf: {
+      name: (d) => d.name ?? d.unifiDeviceId,
+      mac: (d) => d.mac,
+      clients: (d) => d.numClients,
+    },
+  });
+  const clientList = useSortedPages({
+    rows: telemetry?.clients ?? NO_CLIENTS,
+    testId: "unifi-telemetry-clients",
+    inAddress: false,
+    valueOf: {
+      host: (cl) => cl.hostname,
+      ip: (cl) => cl.ipAddress,
+      mac: (cl) => cl.mac,
+      link: linkText,
+      signal: (cl) => cl.signalDbm,
+    },
+  });
   return (
     <div
       className="rounded-xl border bg-card p-5 shadow-xs"
@@ -58,7 +88,11 @@ export default function TelemetryViewerCard({
         </span>
         <select
           value={telemetrySite}
-          onChange={(e) => void onLoadTelemetry(e.target.value)}
+          onChange={(e) => {
+            deviceList.resetPage();
+            clientList.resetPage();
+            void onLoadTelemetry(e.target.value);
+          }}
           className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
           data-testid="unifi-telemetry-site"
         >
@@ -112,20 +146,16 @@ export default function TelemetryViewerCard({
                 >
                   <thead>
                     <tr className="text-left text-muted-foreground">
-                      <th className="px-3 py-2 font-medium">
-                        {t("common:labels.device")}
-                      </th>
-                      <th className="px-3 py-2 font-medium">MAC</th>
-                      <th className="px-3 py-2 font-medium">
-                        {t("unifiIntegration.clients")}
-                      </th>
+                      <SortableTh {...deviceList.column("name", t("common:labels.device"))} className="px-3 py-2" />
+                      <SortableTh {...deviceList.column("mac", "MAC")} className="px-3 py-2" />
+                      <SortableTh {...deviceList.column("clients", t("unifiIntegration.clients"))} className="px-3 py-2" />
                       <th className="px-3 py-2 font-medium">
                         {t("unifiIntegration.poePorts")}
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {telemetry.devices.map((d) => {
+                    {deviceList.pageRows.map((d) => {
                       const radios = joinRadios(d.radioOverview, d.radioStatistics);
                       const staleAt =
                         d.wifiStatisticsObservedAt ?? d.statisticsLastHeartbeatAt ?? null;
@@ -232,6 +262,7 @@ export default function TelemetryViewerCard({
                 </table>
               </div>
             )}
+            {deviceList.pager && <ListPager {...deviceList.pager} />}
           </div>
           <div>
             <h3 className="mb-2 text-sm font-semibold">
@@ -253,21 +284,15 @@ export default function TelemetryViewerCard({
                 >
                   <thead>
                     <tr className="text-left text-muted-foreground">
-                      <th className="px-3 py-2 font-medium">
-                        {t("unifiIntegration.host")}
-                      </th>
-                      <th className="px-3 py-2 font-medium">IP</th>
-                      <th className="px-3 py-2 font-medium">MAC</th>
-                      <th className="px-3 py-2 font-medium">
-                        {t("unifiIntegration.link")}
-                      </th>
-                      <th className="px-3 py-2 font-medium">
-                        {t("unifiIntegration.signal")}
-                      </th>
+                      <SortableTh {...clientList.column("host", t("unifiIntegration.host"))} className="px-3 py-2" />
+                      <SortableTh {...clientList.column("ip", "IP")} className="px-3 py-2" />
+                      <SortableTh {...clientList.column("mac", "MAC")} className="px-3 py-2" />
+                      <SortableTh {...clientList.column("link", t("unifiIntegration.link"))} className="px-3 py-2" />
+                      <SortableTh {...clientList.column("signal", t("unifiIntegration.signal"))} className="px-3 py-2" />
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {telemetry.clients.map((cl) => (
+                    {clientList.pageRows.map((cl) => (
                       <tr
                         key={cl.id}
                         className={
@@ -285,11 +310,7 @@ export default function TelemetryViewerCard({
                           {cl.mac}
                         </td>
                         <td className="px-3 py-2">
-                          {cl.isWired
-                            ? t("unifiIntegration.wired")
-                            : cl.ssid
-                              ? `Wi-Fi · ${cl.ssid}`
-                              : "Wi-Fi"}
+                          {linkText(cl)}
                         </td>
                         <td className="px-3 py-2 tabular-nums">
                           {cl.signalDbm != null
@@ -302,6 +323,7 @@ export default function TelemetryViewerCard({
                 </table>
               </div>
             )}
+            {clientList.pager && <ListPager {...clientList.pager} />}
           </div>
         </div>
       ) : null}

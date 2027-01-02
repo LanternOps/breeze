@@ -67,13 +67,9 @@
     "accountDeletionRequestsList": {
       "title": "Hesap silme talepleri",
       "description": "Kiracınızda Breeze hesaplarını silmek isteyen kullanıcılar. Bunları işlenmek üzere sıraya koymayı onaylayın veya nedenini açıklayan bir notla reddedin.",
+      "object": "hesap silme talepleri",
       "filterLabel": "Duruma göre filtrele",
       "refresh": "Yenile",
-      "retry": "Tekrar deneyin",
-      "errors": {
-        "network": "Ağ hatası",
-        "requestFailed": "İstek başarısız oldu ({{status}})"
-      },
       "status": {
         "pending": "Beklemede",
         "processing": "İşleniyor",
@@ -91,19 +87,17 @@
       },
       "table": {
         "user": "Kullanıcı",
+        "organization": "Organizasyon",
         "requested": "İstendi",
-        "processBy": "İşlemi gerçekleştiren",
+        "processBy": "Son işlem tarihi",
         "reason": "Sebep",
-        "status": "Durum",
-        "action": "Eylem"
+        "status": "Durum"
       },
+      "sortNotHere": "En yeni talepler en üsttedir ve sıralanamaz.",
       "noReasonGiven": "Sebep belirtilmedi",
       "review": "İncele",
-      "pagination": {
-        "showing": "{{from}}–{{to}} / {{total}} gösteriliyor",
-        "previous": "Önceki",
-        "next": "Sonraki"
-      }
+      "reviewOf": "İncele: {{name}} kişisinin talebi",
+      "reviewOne": "İncele: talep"
     },
     "orgConnectedAppsPage": {
       "title": "Bağlantılı uygulamalar (kurum çapında)",
@@ -548,7 +542,8 @@
       "description": "Wisp yetkilerinin ve bugünkü etkinliğin iş ortağı bazında genel görünümü. Salt okunur.",
       "refresh": "Yenile",
       "retry": "Yeniden dene",
-      "loading": "Yükleniyor...",
+      "object": "iş ortakları",
+      "search": "İş ortağına göre ara",
       "empty": "Henüz Wisp yetkisi olan iş ortağı yok",
       "disabled": "Wisp bu dağıtımda etkin değil (BREEZE_WISP_ENABLED).",
       "errors": {
@@ -570,6 +565,7 @@
       },
       "grants": {
         "loading": "Yetkiler yükleniyor...",
+        "loadingAgain": "Yetkiler yeniden yükleniyor. Gösterilenler öncekilerdir.",
         "error": "Yetkiler yüklenemedi",
         "empty": "Bu iş ortağının yetkisi yok",
         "grantor": "Yetkiyi veren",
@@ -871,12 +867,167 @@
       }
     },
     "trustQueue": {
-      "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi"
+      "loadedMore": "Yüklenen iş ortakları: {{loaded}}. Daha fazlası var.",
+      "loadedAll": "Kuyruktaki iş ortakları: {{loaded}}",
+      "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi",
+      "title": "İş ortağı güven kuyruğu",
+      "description": "İş ortaklarının kanıtlarını inceleyin ve operatör olarak karar verin.",
+      "requiresPlatformAdmin": "Platform yöneticisi olarak oturum açın",
+      "loading": "İş ortağı güven kuyruğu yükleniyor…",
+      "loadFailed": "İş ortağı güven kuyruğu yüklenemedi",
+      "empty": "Güven kuyruğu boş",
+      "emptyDescription": "Güven incelemesi bekleyen iş ortağı yok.",
+      "loadMore": "Daha fazla yükle",
+      "loadingMore": "Yükleniyor…",
+      "columns": {
+        "partner": "İş ortağı",
+        "plan": "Plan",
+        "trustState": "Güven durumu",
+        "reason": "Neden",
+        "changed": "Değiştirilme",
+        "signupIp": "Kayıt IP’si",
+        "blockers": "Onay engelleri",
+        "devices": "Cihazlar",
+        "reviewRequested": "İnceleme isteği"
+      },
+      "trustStates": {
+        "probation": "deneme sürecinde",
+        "trusted": "güvenilir",
+        "restricted": "kısıtlı"
+      },
+      "accountStates": {
+        "pending": "Hesap beklemede",
+        "suspended": "Hesap askıda",
+        "churned": "Hesap sonlandırıldı",
+        "offboarding": "Hesap kapatılıyor"
+      },
+      "ipClasses": {
+        "residential": "konut",
+        "business": "kurumsal",
+        "hosting": "barındırma",
+        "vpn": "VPN",
+        "tor": "Tor",
+        "unknown": "bilinmiyor"
+      },
+      "ipSources": {
+        "notRecorded": "kaydedilmedi",
+        "nothingFound": "çevrimdışı: sonuç yok",
+        "baseline": "çevrimdışı temel veriler",
+        "torOnly": "çevrimdışı: yalnızca Tor listesi",
+        "privateAddress": "özel adres, denetlenmedi"
+      },
+      "notAvailable": "Mevcut değil",
+      "notRequested": "İstenmedi",
+      "yes": "Evet",
+      "no": "Hayır",
+      "none": "Yok",
+      "fraudFlag": "Faturalandırma dolandırıcılık uyarısı ({{flags}}); önceki durum: {{state}}",
+      "blockers": {
+        "heldByRestriction": "Kısıtlama nedeniyle bekletiliyor",
+        "notEvaluated": "Henüz değerlendirilmedi",
+        "asOf": "{{date}} itibarıyla",
+        "card_not_settled": "Kart ödemesi tamamlanmadı",
+        "settled_too_recent": "Kart ödemesi 24 saatten kısa süre önce tamamlandı",
+        "signup_ip_hosting": "Kayıt IP’si barındırma, VPN veya Tor’a ait",
+        "signup_ip_unclassified": "Kayıt IP’si sınıflandırılmamış",
+        "device_on_tor": "Bir cihaz Tor üzerinden kaydedildi",
+        "device_ip_unclassified": "Bir cihazın kayıt IP’si sınıflandırılmamış",
+        "unresolved_alert": "Çözülmemiş kötüye kullanım uyarısı",
+        "billing_hold": "Faturalandırma riski nedeniyle bekletme",
+        "billing_hold_unknown": "Faturalandırma riski bekletmesi bilinmiyor",
+        "email_unverified": "E-posta doğrulanmadı",
+        "too_young": "İş ortağı 24 saatten yeni"
+      },
+      "evidence": {
+        "show": "{{name}} için kanıtları göster",
+        "hide": "{{name}} için kanıtları gizle",
+        "missing": "Kanıtlar mevcut değil.",
+        "userName": "Kullanıcının adı",
+        "cardholderName": "Kart sahibinin adı",
+        "namesMatch": "Adlar eşleşiyor",
+        "billingRegion": "Fatura bölgesi",
+        "paymentMethods": "Ödeme yöntemleri",
+        "paymentFailures": "Başarısız ödemeler",
+        "denials": "Son 24 saatteki retler",
+        "matchedAxes": "Askıya alınmış iş ortaklarıyla eşleşmeler",
+        "axes": {
+          "email_domain": "E-posta alan adı",
+          "billing_card_fingerprint": "Ödeme kartı parmak izi"
+        },
+        "sendingDomains": "Gönderim alan adları",
+        "devices": "Cihazlar",
+        "noDevices": "Kayıtlı cihaz yok",
+        "hostname": "Ana bilgisayar adı",
+        "enrollmentIpClass": "Kayıt IP sınıfı",
+        "virtual": "Sanal"
+      },
+      "actions": {
+        "approve": "Onayla",
+        "approveName": "{{name}} iş ortağını onayla",
+        "restrict": "Kısıtla",
+        "suspend": "Askıya al",
+        "restore": "Geri yükle"
+      },
+      "done": {
+        "approve": "İş ortağı onaylandı",
+        "restrict": "İş ortağı kısıtlandı",
+        "suspend": "İş ortağı askıya alındı",
+        "restore": "İş ortağı geri yüklendi"
+      },
+      "errors": {
+        "approve": "İş ortağı onaylanamadı",
+        "restrict": "İş ortağı kısıtlanamadı",
+        "suspend": "İş ortağı askıya alınamadı",
+        "restore": "İş ortağı geri yüklenemedi"
+      },
+      "partialSuspend": "{{name}} askıya alındı, ancak tüm oturumlar sonlandırılamadı. Kalanları sonlandırmak için yeniden askıya alın.",
+      "leftovers": {
+        "subscription": "Aboneliği iptal edilemedi ve ücretlendirilmeye devam edebilir. Stripe’ta iptal edin.",
+        "checkouts": "Açık ödeme işlemleri kapatılamadı. Stripe’ta kapatın.",
+        "sessions_one": "{{count}} kullanıcının uzak oturumları sonlandırılamadı. Elle sonlandırın.",
+        "sessions_other": "{{count}} kullanıcının uzak oturumları sonlandırılamadı. Elle sonlandırın.",
+        "message": "{{name}} askıya alındı, ancak her şey sonlandırılmadı. {{rest}}"
+      },
+      "override": {
+        "title": "{{name}} istisnayla onaylansın mı?",
+        "message": "{{name}} kısıtlı. İstisna onu yine de onaylar ve kuyruktan çıkarır.",
+        "confirm": "İstisnayla onayla",
+        "reason": "Neden:"
+      },
+      "restore": {
+        "title": "{{name}} geri yüklensin mi?",
+        "message": "{{name}} yeniden “{{state}}” durumuna döner. Bu kısıtlamaya yol açan faturalandırma nesneleri onu yeniden kısıtlamaz. Kısıtlamanın kapattığı ödeme işlemleri yeniden açılmaz."
+      }
     },
     "sendingDomainsAdmin": {
+      "title": "İş ortaklarının gönderim alan adları",
+      "object": "gönderim alan adları",
+      "search": "Alan adı veya iş ortağına göre ara",
+      "empty": "Henüz hiçbir iş ortağı gönderim alan adı eklemedi.",
+      "requiresPlatformAdmin": "Platform yöneticisi olarak oturum açın",
+      "columns": {
+        "partner": "İş ortağı",
+        "domain": "Alan adı",
+        "status": "Durum",
+        "messages": "7 günlük iletiler",
+        "bounceRate": "Geri dönme oranı",
+        "complaints": "Şikâyetler"
+      },
+      "sortNotHere": "Bir iş ortağının sayıları sıralanamaz. İş ortağı, alan adı veya duruma göre sıralayın.",
+      "olderServer": {
+        "note": "Sunucu bu sayfadan daha eski. Durumu en son değişen en fazla {{limit}} alan adını listeler; bunlar aranamaz ve sıralanamaz.",
+        "noSort": "Sunucu bu sayfadan daha eski ve alan adlarını sıralayamaz."
+      },
       "suspended": "{{domain}} askıya alındı",
       "unsuspended": "{{domain}} için askıya alma kaldırıldı",
       "forceReleased": "{{domain}} zorla serbest bırakıldı",
+      "unsuspend": "Askıyı kaldır",
+      "running": "Bu alan adı için bir işlem hâlâ sürüyor.",
+      "errors": {
+        "suspend": "{{domain}} askıya alınamadı",
+        "unsuspend": "{{domain}} için askı kaldırılamadı",
+        "forceRelease": "{{domain}} zorla serbest bırakılamadı"
+      },
       "suspendConfirm": {
         "title": "{{domain}} askıya alınsın mı?",
         "message": "{{partner}} tarafından {{domain}} üzerinden gönderilen e-postalar şu andan itibaren bekletilir ve gönderilmez. Alan adının askıya alınmasını kaldırdığınızda yeniden gönderilebilir.",
@@ -1221,7 +1372,7 @@
       "office_addin_binding": "Office eklenti bağlaması",
       "office_addin_session": "Office eklenti oturumu",
       "org_document": "Kuruluş belgesi",
-      "organization": "Kuruluş",
+      "organization": "Organizasyon",
       "organization_external_link": "Kuruluş harici bağlantısı",
       "pam_org_config": "PAM kuruluş ayarları",
       "pam_rule": "PAM kuralı",
@@ -1445,6 +1596,7 @@
       "requestMetadata": "Meta Veri İste",
       "fields": {
         "timestamp": "Zaman damgası:",
+        "organization": "Organizasyon:",
         "action": "Eylem:",
         "resource": "Kaynak:",
         "details": "Ayrıntılar:",

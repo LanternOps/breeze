@@ -238,6 +238,7 @@
       "site": "Sede",
       "noSite": "Nessuna sede",
       "sitesFailed": "Impossibile caricare le sedi.",
+      "noSiteToTest": "Non hai alcuna sede in questa organizzazione, quindi non c’è alcun avviso da provare.",
       "manage": "Gestisci la consegna",
       "draft": "L’anteprima usa i valori attuali dell’editor.",
       "skipped": "Ignorato {{name}}: {{reason}}",
@@ -590,7 +591,7 @@
     "title": "Dispositivi",
     "count": "Dispositivi ({{formatted}})",
     "countAtLeast": "Dispositivi ({{formatted}} o più)",
-    "limit": "Questo elenco potrebbe non essere completo: contiene al massimo {{formatted}} dispositivi e il monitor può coprirne di più. I numeri riguardano solo i dispositivi elencati.",
+    "limit": "Questo elenco potrebbe non essere completo: per un monitor vengono controllati al massimo {{formatted}} dispositivi e ce ne sono altri che può coprire. I numeri riguardano solo i dispositivi elencati.",
     "unavailable": "Rimosso o non disponibile",
     "unavailableTitle": "Rimossi o non disponibili ({{formatted}})",
     "unavailableHint": "Il monitor ha ancora uno stato per questi dispositivi. Non è possibile eseguire azioni su di essi.",
@@ -601,6 +602,7 @@
       "source": "Criterio di origine"
     },
     "empty": "Nessun dispositivo è ancora coperto da questo monitor.",
+    "noneOfFirst": "Nessuno dei primi {{formatted}} dispositivi è coperto da questo monitor. Ci sono altri dispositivi che non sono stati controllati.",
     "openPolicy": "Apri criterio",
     "errors": {
       "fetch": "Impossibile caricare i dispositivi"
