@@ -35,7 +35,7 @@ function places(source: string, rel: string): number[] {
       const parent = at.parent;
       if (ts.isIfStatement(parent) && parent.thenStatement === at) {
         const condition = textOf(parent.expression);
-        if (condition.includes(`!${response}.ok`) || condition.includes(`${response}.status===`)) return true;
+        if (condition.includes(`!${response}.ok`) || condition.includes(`${response}.status===`) && !condition.includes(`${response}.status===2`)) return true;
       }
       if (ts.isConditionalExpression(parent)) {
         const condition = textOf(parent.condition);
@@ -86,6 +86,7 @@ describe(NAME, () => {
     expect(places('const a = (await res\n  .json()\n  .catch(() => ({}))) as X;', 'a.tsx')).toEqual([2]);
     expect(places('if (!res.ok) { return; }\nconst a = await res.json().catch(() => null);', 'a.ts')).toEqual([2]);
     expect(places('if (!res.ok) { return; } else { a = await res.json().catch(() => null); }', 'a.ts')).toEqual([1]);
+    expect(places('if (res.status === 200) { a = await res.json().catch(() => null); }', 'a.ts')).toEqual([1]);
     expect(places('if (!other.ok) { a = await res.json().catch(() => null); }', 'a.ts')).toEqual([1]);
   });
 

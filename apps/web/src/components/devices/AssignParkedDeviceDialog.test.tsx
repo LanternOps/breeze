@@ -338,7 +338,15 @@ describe('AssignParkedDeviceDialog: no organizations to choose from', () => {
     view.rerender(dialog());
     await act(async () => { done(); });
     expect(screen.getByTestId('assign-parked-target-org')).toBeTruthy();
-    await waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true));
+    // The part itself, not only the dialog, which takes back a lost focus too.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-label', 'Organization'));
+  });
+
+  it('does not say that there are none when an empty list could not be read again', () => {
+    set([], true, 'failed');
+    render(dialog());
+    expect(screen.getByTestId('assign-parked-orgs-retry')).toBeTruthy();
+    expect(screen.queryByTestId('assign-parked-no-orgs')).toBeNull();
   });
 
   it('offers no Retry when the person may not read the list', () => {

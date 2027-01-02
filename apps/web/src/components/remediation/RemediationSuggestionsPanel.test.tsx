@@ -936,3 +936,42 @@ it('a failed read never says that there are no fixes, not while it is tried agai
   expect(screen.queryByTestId('suggestions-error')).toBeNull();
   await waitFor(() => expect(document.activeElement).not.toBe(document.body));
 });
+
+describe('the list, when Generate and a read meet', () => {
+  function answers(generated: unknown, list: () => Promise<Response>) {
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+    fetchWithAuthMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === '/config/ml-feature-flags') return Promise.resolve(makeJsonResponse(remediationFlags(true)));
+      if (url === '/remediation-suggestions/generate') return Promise.resolve(makeJsonResponse(generated));
+      if (url.startsWith('/remediation-suggestions?')) return list();
+      return Promise.resolve(makeJsonResponse({}, false, 404));
+    });
+    render(<RemediationSuggestionsPanel sourceType="alert" sourceId="alert-1" />);
+  }
+
+  it('a skipped Generate does not turn a failed read into "none yet"', async () => {
+    answers({ skipped: true, data: [] }, () => Promise.resolve(makeJsonResponse({}, false, 500)));
+    await screen.findByTestId('suggestions-error');
+    fireEvent.click(screen.getByTestId('suggestions-generate'));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith('/remediation-suggestions/generate', expect.anything()));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId('suggestions-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('suggestions-empty')).toBeNull();
+  });
+
+  it('a failure that arrives after Generate does not stand over its answer', async () => {
+    let fail: () => void = () => {};
+    let reads = 0;
+    answers({ data: [] }, () => (reads += 1) === 1
+      ? Promise.resolve(makeJsonResponse({}, false, 500))
+      : new Promise<Response>((resolve) => { fail = () => resolve(makeJsonResponse({}, false, 500)); }));
+    fireEvent.click(await screen.findByTestId('suggestions-error-retry'));
+    await waitFor(() => expect(reads).toBe(2));
+    fireEvent.click(screen.getByTestId('suggestions-generate'));
+    expect(await screen.findByTestId('suggestions-empty')).toBeInTheDocument();
+    fail();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByTestId('suggestions-error')).toBeNull();
+  });
+});

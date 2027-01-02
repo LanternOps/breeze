@@ -335,6 +335,8 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
   const timezone = useDeviceTimezone();
   const [view, setView] = useState<OemStatusView | null>(null);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'hidden' | 'error'>('loading');
+  // Once the read failed, the place stays: Retry can find that nothing applies, and the focus must not go with the section.
+  const [hasFailed, setHasFailed] = useState(false);
   const [runs, setRuns] = useState<OemRunView[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -377,6 +379,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
     }
     if (result.kind === 'error') {
       setPhase('error');
+      setHasFailed(true);
       return;
     }
     setView(result.view);
@@ -420,10 +423,12 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
     void loadHistory();
   };
 
-  if (phase === 'hidden') return null;
-
   // One region around the states and the section, so that Retry keeps the focus here.
-  const region = (content: ReactNode) => <StateRegion label={t('vendorUpdates.title')}>{content}</StateRegion>;
+  const region = (content: ReactNode, className?: string) =>
+    <StateRegion label={t('vendorUpdates.title')} className={className}>{content}</StateRegion>;
+  const nothing = hasFailed ? region(null, 'sr-only') : null;
+
+  if (phase === 'hidden') return nothing;
 
   if (phase === 'loading') {
     return region(
@@ -446,7 +451,7 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
 
   const { displayState, lane, status, gates } = view;
   const hasHistory = Boolean(status) || view.observe === true;
-  if (!lane && !status) return null;
+  if (!lane && !status) return nothing;
 
   const vendor = (lane ?? status?.lane) ? OEM_VENDOR_NAMES[(lane ?? status?.lane) as OemLane] : '';
   const help = status?.lastOutcome ? outcomeHelp(status.lastOutcome, status.lastErrorCode, t) : null;

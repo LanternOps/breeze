@@ -285,7 +285,8 @@ export default function LinkSubscriptionPicker({
                   {l.description}
                 </option>
               ))}
-              {mayAddLine && (
+              {/* Not under lines that could not be read: the line may be there already. */}
+              {mayAddLine && (failed !== "lines" || lineId === NEW_LINE) && (
                 <option value={NEW_LINE}>
                   {t("linkSubscriptionPicker.newManualLine")}
                 </option>

@@ -47,8 +47,9 @@ export default function ConnectSsoCard() {
     const read = ++readRef.current;
     try {
       const body = await readJsonBody<{ data?: LinkOption[] }>(throwIfNotOk(await fetchWithAuth('/sso/link/options')));
+      if (!Array.isArray(body.data)) throw new Error('no list of providers');
       if (read !== readRef.current) return;
-      setOptions(Array.isArray(body.data) ? body.data : []);
+      setOptions(body.data);
       setLoadError(false);
     } catch (err) {
       console.error('[connect-sso] failed to load link options', err);

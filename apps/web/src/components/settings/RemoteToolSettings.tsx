@@ -51,6 +51,7 @@ export default function RemoteToolSettings({ preferences, onSaved }: RemoteToolS
       const res = await fetchWithAuth('/remote/providers');
       if (!res.ok) throw new Error(String(res.status));
       const body = await readJsonBody<ProviderDirectory>(res);
+      if (!Array.isArray(body.providers)) throw new Error('no list of providers');
       if (read !== readRef.current) return;
       setDirectory(body);
       setLoadFailed(false);

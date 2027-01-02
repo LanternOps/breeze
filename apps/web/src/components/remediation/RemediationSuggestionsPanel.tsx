@@ -82,6 +82,8 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
   const research = useResearchStatus(sourceQuery, onResearchTerminal);
   const fetchSuggestionsRef = useRef<(silent?: boolean, includeList?: boolean) => Promise<void>>(async () => undefined);
 
+  // A late answer must not replace the list of a newer read, of a Generate since then or of another source.
+  const listRead = useRef(0);
   const fetchSuggestions = useCallback(async (silent = false, includeList = true) => {
     if (!silent) setLoading(true);
     const query = sourceQueryRef.current;
@@ -92,16 +94,19 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
     const loadResearch = fetchWithAuth(`/remediation-suggestions/research?${query}`)
       .then(async (r) => (r.ok ? (await r.json())?.data : null))
       .catch(() => null);
+    const read = includeList ? ++listRead.current : 0;
     try {
       if (!includeList) return;
       const params = new URLSearchParams({ sourceType, sourceId, limit: '5' });
       const response = await fetchWithAuth(`/remediation-suggestions?${params.toString()}`);
       if (!response.ok) throw new Error(t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
       const json = await readJsonBody<{ data?: RemediationSuggestion[] }>(response);
+      if (read !== listRead.current) return;
       setSuggestions(Array.isArray(json.data) ? json.data : []);
       // Not when the read begins: until its answer the list is still not known.
       setError(undefined);
     } catch (err) {
+      if (read !== listRead.current) return;
       setError(err instanceof Error ? err.message : t('longTail.remediation.RemediationSuggestionsPanel.errors.loadFailed'));
     } finally {
       const [mem, researchLoaded] = await Promise.all([loadMemory, loadResearch]);
@@ -145,8 +150,12 @@ function SuggestionsPanel({ sourceType, sourceId, orgId, deviceId, device, sourc
           ? t('longTail.remediation.RemediationSuggestionsPanel.messages.disabled')
           : t('longTail.remediation.RemediationSuggestionsPanel.messages.generated'),
       });
-      setSuggestions(Array.isArray(result.data) ? result.data : []);
-      setError(undefined);
+      // Skipped (the feature is off): the server did not look, so the answer says nothing about the list.
+      if (!result.skipped) {
+        listRead.current += 1;
+        setSuggestions(Array.isArray(result.data) ? result.data : []);
+        setError(undefined);
+      }
       research.noteOutcome(result.research);
       // The response already carries the list; only memory needs a re-read (Generate may have attached rows).
       void fetchSuggestions(true, false);

@@ -432,8 +432,12 @@ describe("LinkSubscriptionPicker, when a read fails", () => {
     render(<LinkSubscriptionPicker integrationId="int-1" subscription={sub} onDone={vi.fn()} onCancel={vi.fn()} />);
     await screen.findByRole("option", { name: "Acme Monthly" });
     fireEvent.change(screen.getByTestId("pax8-link-contract"), { target: { value: "c1" } });
-    fireEvent.click(await screen.findByTestId("pax8-link-error-retry"));
+    const retry = await screen.findByTestId("pax8-link-error-retry");
+    // An empty list that could not be read must not invite a second line.
+    expect(screen.queryByRole("option", { name: /new manual line/i })).toBeNull();
+    fireEvent.click(retry);
     expect(await screen.findByRole("option", { name: "Seats" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /new manual line/i })).toBeInTheDocument();
     expect(screen.getByTestId("pax8-link-contract")).toHaveValue("c1");
     expect(screen.queryByTestId("pax8-link-error")).toBeNull();
   });

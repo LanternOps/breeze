@@ -468,7 +468,7 @@ export default function AssignParkedDeviceDialog({
         // Around the form too: after Retry the focus goes on into it.
         <StateRegion label={t('assignParkedDialog.targetOrgLabel')} className="mt-6 space-y-4">
         {targets.length === 0 ? (
-          organizations.length > 0 || organizationsLoaded ? (
+          organizations.length > 0 || (organizationsLoaded && !organizationsFailure) ? (
             <p className="text-sm text-muted-foreground" data-testid="assign-parked-no-orgs">{t('assignParkedDialog.noOrgs')}</p>
           ) : organizationsFailure === 'denied' ? (
             <p className="text-xs text-destructive" role="alert" data-testid="assign-parked-orgs-denied">
