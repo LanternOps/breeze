@@ -193,7 +193,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
       visibleFor: (row) => canWrite || row.mapped,
       primary: true,
     },
-    action("policy", t("orgsTab.policy"), (row) => onOpenPolicy(row.orgId)),
+    action("policy", canWrite ? t("orgsTab.editPolicy") : t("orgsTab.viewPolicy"), (row) => onOpenPolicy(row.orgId)),
     {
       ...action("unmap", t("orgsTab.unmap"), setUnmapOrg),
       permission: "organizations:write",

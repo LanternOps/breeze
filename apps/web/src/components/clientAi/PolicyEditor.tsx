@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import SiteLimitNotice from "../shared/SiteLimitNotice";
 import { ErrorState } from "../shared/states/ErrorState";
+import { ReadOnlyNote, lockedFields, useMayChange } from "../settings/PermissionFieldset";
 import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
 import ModelDefaultsLink from "../settings/aiModels/ModelDefaultsLink";
 import TranscriptRetentionPreview, { previewDays } from "../ai/TranscriptRetentionPreview";
@@ -147,7 +148,9 @@ export default function PolicyEditor({
 }) {
   const { t } = useTranslation("ai");
   // The policy holds for the whole organization: a person limited to some sites only reads it.
-  const readOnly = useSiteLimit() === "limited";
+  const siteLimited = useSiteLimit() === "limited";
+  const mayChange = useMayChange("organizations", "write");
+  const readOnly = siteLimited || !mayChange;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -461,7 +464,7 @@ export default function PolicyEditor({
   }
 
   return (
-    <div className="space-y-6" data-testid="ai-office-policy-editor">
+    <div className={`space-y-6 ${lockedFields(!readOnly)}`} data-testid="ai-office-policy-editor">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -481,7 +484,8 @@ export default function PolicyEditor({
         </div>
       </div>
 
-      {readOnly && <SiteLimitNotice about="aiForOffice" />}
+      <ReadOnlyNote allowed={mayChange} className="" />
+      {siteLimited && mayChange && <SiteLimitNotice about="aiForOffice" />}
       {/* General */}
       <section className="rounded-lg border bg-card p-6">
         <h3 className="mb-4 text-sm font-semibold uppercase tracking-wide text-muted-foreground">

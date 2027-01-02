@@ -169,10 +169,10 @@ describe('OrgsTab', () => {
     await waitFor(() => expect(screen.getByTestId('ai-office-not-enabled')).toBeInTheDocument());
   });
 
-  it('Policy button hands the orgId to onOpenPolicy', async () => {
+  it('Edit policy hands the orgId to onOpenPolicy', async () => {
     mockApi();
     render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
-    fireEvent.click(rowAction(await tableRow('Active Org'), 'Policy'));
+    fireEvent.click(rowAction(await tableRow('Active Org'), 'Edit policy'));
     await waitFor(() => expect(onOpenPolicy).toHaveBeenCalledWith(ORG_C));
   });
 
@@ -196,8 +196,8 @@ describe('OrgsTab', () => {
       ));
       signIn('organizations:read');
       render(<OrgsTab onOpenPolicy={onOpenPolicy} />);
-      expect(rowOffers(await tableRow('Unprovisioned Org'))).toEqual(['Policy']);
-      expect(rowOffers(await tableRow('Active Org'))).toEqual(['Manage', 'Policy']);
+      expect(rowOffers(await tableRow('Unprovisioned Org'))).toEqual(['View policy']);
+      expect(rowOffers(await tableRow('Active Org'))).toEqual(['Manage', 'View policy']);
       fireEvent.click(rowAction(await tableRow('Pending Org'), 'Manage'));
       expect(await screen.findByTestId('ai-office-consent-url')).toHaveTextContent('https://consent.example/b');
       fireEvent.click(screen.getByTestId('ai-office-wizard-consent-done'));

@@ -303,7 +303,8 @@
     },
     "manage": "Yönet",
     "setUp": "Kurulum",
-    "policy": "Politika",
+    "editPolicy": "Politikayı düzenle",
+    "viewPolicy": "Politikayı görüntüle",
     "unmap": "Haritayı kaldır",
     "noOrganizations": "Kuruluş yok",
     "removeMapping": {

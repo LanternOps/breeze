@@ -799,3 +799,14 @@ describe('UpdateRingForm indefinitely held warning (#13079)', () => {
     errSpy.mockRestore();
   });
 });
+
+describe('UpdateRingForm — says what a field really does', () => {
+  it.each([
+    ['Rollout order', /only sets the place of the ring in the list/i],
+    ['Deadline (days)', /counts as overdue.*Nothing is installed/i],
+    ['Reboot grace (hours)', /not used yet/i],
+  ])('%s', (label, text) => {
+    render(<UpdateRingForm onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText(label)).toHaveAccessibleDescription(text);
+  });
+});
