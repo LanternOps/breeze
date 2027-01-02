@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "On ne sait pas si la soumission a été envoyée.",
       "cancelNotKnownAway": "On ne sait pas si l'envoi a été annulé.",
       "openQuote": "Ouvrir la soumission",
       "cancelNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a été annulé. La soumission est en cours de relecture.",

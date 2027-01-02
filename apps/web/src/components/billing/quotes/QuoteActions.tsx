@@ -4,7 +4,6 @@ import { AlertTriangle, Loader2, MoreHorizontal } from 'lucide-react';
 import '../../../lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, mayHaveHappened, ActionError } from '../../../lib/runAction';
-import { reportActionError } from '../../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../../lib/unknownOutcome';
 import ReadFailed from '../../shared/ReadFailed';
 import { SECOND_LOOK_MS } from '../shared/secondLook';
@@ -563,11 +562,13 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
    * A cancellation that the answer does not settle: none came (`lost`), or the
    * server had no schedule to cancel, which is also so after a cancellation
    * whose answer was lost. The next read of the quote says what became of it.
+   * `by: 'send'`: the cancellation went through, and the send after it had no answer.
    * `retry`: nobody pressed it, so one that is still counting is asked once more.
    * `read`: one read was tried, and Undo may be pressed again: a second cancellation harms nothing.
-   * `settled`: the server had its time, and "still counting" can be believed.
+   * `settled`: the server had its time. Before that "still counting" is not believed after a
+   * lost answer, nor a draft without a schedule: "Send now" makes one for a moment before it sends.
    */
-  const [cancelDoubt, setCancelDoubt] = useState<{ by: 'undo' | 'now'; lost: boolean; retry: boolean; read: boolean; settled: boolean } | null>(null);
+  const [cancelDoubt, setCancelDoubt] = useState<{ by: 'undo' | 'now' | 'send'; lost: boolean; retry: boolean; read: boolean; settled: boolean } | null>(null);
   const cancelDoubtRef = useRef(cancelDoubt);
   cancelDoubtRef.current = cancelDoubt;
   /** False once the page was left: what is not said then is said by a message of its own. */
@@ -581,15 +582,14 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       if (open) void sayFateAway(quote.id, open.by, open.lost);
     };
   }, [quote.id]);
-  const askTheQuote = useCallback(async (by: 'undo' | 'now', lost: boolean, retry = false) => {
+  const askTheQuote = useCallback(async (by: 'undo' | 'now' | 'send', lost: boolean, retry = false) => {
     if (!onPage.current) { await sayFateAway(quote.id, by, lost); return; }
-    const asked = { by, lost, retry, read: false, settled: !lost };
+    const asked = { by, lost, retry, read: false, settled: false };
     const read = { ...asked, read: true };
     setCancelDoubt(asked);
     await refresh();
     // A failed read leaves the page `stale`; the one that works later decides then.
     setCancelDoubt((cur) => (cur === asked ? read : cur));
-    if (!lost) return;
     void new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); }).then(async () => {
       if (cancelDoubtRef.current !== read) return;
       await refresh();
@@ -647,8 +647,12 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
     } catch (err) {
       // A failed immediate send after a successful cancel leaves an ordinary
       // draft — refresh restores the plain Send button for a retry.
-      reportActionError(err, t('quotes.actions.sendError'));
-      await refresh();
+      if (gotNoAnswer(err)) {
+        await askTheQuote('send', true);
+      } else {
+        handleActionError(err, t('quotes.actions.sendError'));
+        await refresh();
+      }
     } finally {
       setSendingNow(false);
     }
@@ -1115,7 +1119,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
 
   /** False when it was refused or not asked: the send may still go out. `retry`: nobody pressed it. */
   const undoSend = useCallback(async (retry = false): Promise<boolean> => {
-    if (undoing || sendingNow || (cancelDoubtRef.current && !cancelDoubtRef.current.read)) return false;
+    if (undoing || sendingNow || (cancelDoubtRef.current && (!cancelDoubtRef.current.read || cancelDoubtRef.current.by === 'send'))) return false;
     setUndoing(true);
     try {
       const result = await runAction<{ data?: { canceled?: boolean } }>({
@@ -1151,12 +1155,22 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
   useEffect(() => {
     if (!cancelDoubt?.read || stale || undoing) return;
     const { by, lost, retry, settled } = cancelDoubt;
+    if (by === 'send') {
+      setCancelDoubt(null);
+      cancelDoubtRef.current = null;
+      if (isDraft && scheduledAtMs == null) showToast({ message: stableT('quotes.actions.sendNotSent'), type: 'warning' });
+      // "Sent" is said by the message about the draft that became it.
+      else if (!isDraft && quote.status !== 'sent') showToast({ message: stableT('quotes.actions.sendNowAlready'), type: 'success' });
+      return;
+    }
+    // Someone else's "Send now" may stand between its cancellation and its send.
+    if (isDraft && scheduledAtMs == null && !settled && quote.sendEmailReason !== 'schedule_failed') return;
     // Its time is over and the worker has it: the reads that follow show the end.
     // "Send now" answered by the server is such a case, and the press gets its word at once.
     const withWorker = isDraft && scheduledAtMs != null && !scheduleLive;
     if (withWorker && (by === 'undo' || lost)) return;
     // The server may still be at the cancellation: another look before this is called a failure.
-    if (scheduleLive && !settled && !retry) return;
+    if (scheduleLive && lost && !settled && !retry) return;
     setCancelDoubt(null);
     cancelDoubtRef.current = null;
     if (isDraft && scheduledAtMs == null) {
@@ -1249,7 +1263,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
       data-testid="quote-cancel-not-known"
       className={header ? 'basis-full text-xs text-muted-foreground [grid-area:1/1]' : 'text-center text-xs text-muted-foreground'}
     >
-      {t('quotes.actions.cancelNotKnown')}
+      {cancelDoubt.by === 'send' ? t('quotes.actions.sendNotKnown') : t('quotes.actions.cancelNotKnown')}
     </p>
   ) : (stale ? canResend || (!isEmpty && (canSend || canAcceptOnBehalf)) : (heldReason === 'saving' ? canSend : (canSend || canAcceptOnBehalf) && heldReason) && !isEmpty) && (
     // Same placement rules as the empty-quote hint below: the user must be
@@ -1308,7 +1322,7 @@ export default function QuoteActions({ detail, onChanged, onDocumentDone, varian
               type="button"
               onClick={() => void undoSend()}
               // Not `disabled` while it waits: the keyboard stays on it, and it says why it waits.
-              aria-disabled={undoing || sendingNow || (cancelDoubt !== null && !cancelDoubt.read) || undefined}
+              aria-disabled={undoing || sendingNow || (cancelDoubt !== null && (!cancelDoubt.read || cancelDoubt.by === 'send')) || undefined}
               aria-describedby={cancelDoubt?.lost ? `quote-send-held-hint-${variant}` : undefined}
               data-testid="quote-send-undo"
               className={`${btnBase} border font-medium hover:bg-muted disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}

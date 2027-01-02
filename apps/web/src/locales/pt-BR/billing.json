@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "Não se sabe se a cotação foi enviada.",
       "cancelNotKnownAway": "Não se sabe se o envio foi cancelado.",
       "openQuote": "Abrir a cotação",
       "cancelNotKnown": "Nenhuma resposta chegou, por isso não se sabe se o envio foi cancelado. A cotação está sendo lida novamente.",

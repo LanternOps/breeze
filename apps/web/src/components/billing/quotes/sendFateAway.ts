@@ -2,6 +2,7 @@ import { i18n } from '../../../lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { getQuote } from '../../../lib/api/quotes';
 import { showToast } from '../../shared/Toast';
+import { SECOND_LOOK_MS } from '../shared/secondLook';
 import { serverAhead } from '../shared/serverAhead';
 import type { Quote } from './quoteTypes';
 
@@ -20,7 +21,12 @@ const readQuote = async (id: string): Promise<{ quote: Quote; ahead: number } | 
 
 /** What became of a send that the server had nothing to cancel of. */
 async function readFate(id: string, by: 'undo' | 'now'): Promise<Said | null> {
-  const now = await readQuote(id);
+  let now = await readQuote(id);
+  if (now?.quote.status === 'draft' && !now.quote.sendScheduledAt && now.quote.sendEmailReason !== 'schedule_failed') {
+    // Someone else's "Send now" may stand between its cancellation and its send.
+    await new Promise((resolve) => { setTimeout(resolve, SECOND_LOOK_MS); });
+    now = await readQuote(id);
+  }
   if (!now) return null;
   const { quote, ahead } = now;
   if (quote.status === 'draft' && !quote.sendScheduledAt) {
@@ -40,8 +46,8 @@ async function readFate(id: string, by: 'undo' | 'now'): Promise<Said | null> {
  * The page of the quote was left before it could say what became of a
  * cancellation: a message, which outlives the page, says it with a link.
  */
-export async function sayFateAway(id: string, by: 'undo' | 'now', lost: boolean): Promise<void> {
-  const said = (lost ? null : await readFate(id, by))
-    ?? { type: 'warning' as const, message: i18n.t('billing:quotes.actions.cancelNotKnownAway') };
+export async function sayFateAway(id: string, by: 'undo' | 'now' | 'send', lost: boolean): Promise<void> {
+  const said = (lost || by === 'send' ? null : await readFate(id, by))
+    ?? { type: 'warning' as const, message: by === 'send' ? i18n.t('billing:quotes.actions.sendNotKnownAway') : i18n.t('billing:quotes.actions.cancelNotKnownAway') };
   showToast({ ...said, action: { label: i18n.t('billing:quotes.actions.openQuote'), onClick: () => void navigateTo(`/billing/quotes/${id}`) } });
 }

@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "Teklifin gönderilip gönderilmediği bilinmiyor.",
       "cancelNotKnownAway": "Gönderimin iptal edilip edilmediği bilinmiyor.",
       "openQuote": "Teklifi aç",
       "cancelNotKnown": "Yanıt gelmediği için gönderimin iptal edilip edilmediği bilinmiyor. Teklif yeniden okunuyor.",

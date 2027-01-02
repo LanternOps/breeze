@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "Non si sa se il preventivo sia stato inviato.",
       "cancelNotKnownAway": "Non si sa se l'invio sia stato annullato.",
       "openQuote": "Apri il preventivo",
       "cancelNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se l'invio sia stato annullato. Il preventivo viene riletto.",

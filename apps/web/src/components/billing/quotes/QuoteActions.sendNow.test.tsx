@@ -117,7 +117,7 @@ describe('"Send now": what each answer does', () => {
     onChanged.mockClear();
     fireEvent.click(screen.getByTestId('quote-send-now'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-    expect(shown()).toEqual([expect.stringContaining('the result is not known')]);
+    await waitFor(() => expect(shown()).toEqual([]));
     expect(sends()).toBe(1);
   });
 

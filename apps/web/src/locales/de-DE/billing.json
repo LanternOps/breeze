@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "Es ist nicht bekannt, ob das Angebot gesendet wurde.",
       "cancelNotKnownAway": "Es ist nicht bekannt, ob der Versand abgebrochen wurde.",
       "openQuote": "Angebot öffnen",
       "cancelNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob der Versand abgebrochen wurde. Das Angebot wird erneut gelesen.",

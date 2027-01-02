@@ -242,8 +242,9 @@ describe('a cancellation of the send that has no clear answer', () => {
     }
     expect(cancels()).toBe(1);
     expect(messages()).toEqual([]);
+    readable();
     await answer();
-    expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+    await waitFor(() => expect(messages()).toEqual(['Send canceled — the quote is still a draft.']));
     expect(notKnown()).toBeNull();
     expect(screen.getByTestId('quote-send')).not.toHaveAttribute('aria-disabled');
     expect(posts()).toBe(0);
@@ -295,7 +296,7 @@ describe('a cancellation of the send that has no clear answer', () => {
     expect(messages()).toEqual([]);
     readable();
     await act(async () => { window.dispatchEvent(new Event('online')); });
-    expect(messages()).toEqual(['Send canceled — the quote is still a draft.']);
+    await waitFor(() => expect(messages()).toEqual(['Send canceled — the quote is still a draft.']));
   });
 
   it('the server is back after two seconds and no event says so: the quote is read by itself', async () => {
@@ -339,6 +340,49 @@ describe('a cancellation of the send that has no clear answer', () => {
     expect(notKnown()).toBeNull();
     await press('quote-send-undo');
     expect(cancels()).toBe(2);
+  });
+
+  it('Undo between the two halves of a "Send now" of a colleague: "canceled" is never said about a quote that goes out', async () => {
+    await counting();
+    server.write = () => { server.doc = document_(); setTimeout(() => { server.doc = isSent(); }, 1_000); return json({ data: { canceled: false } }); };
+    await press('quote-send-undo');
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(messages()).toEqual([expect.stringContaining('Too late to undo')]);
+  });
+
+  it('the same when the page is left: the message waits for a second look', async () => {
+    await counting();
+    server.write = () => { server.doc = document_(); setTimeout(() => { server.doc = isSent(); }, 1_000); return json({ data: { canceled: false } }); };
+    fireEvent.click(screen.getByTestId('quote-send-undo'));
+    cleanup();
+    await waitFor(() => expect(messages()).toHaveLength(1));
+    expect(messages()).toEqual([expect.stringContaining('Too late to undo')]);
+  });
+
+  /** "Send now": the cancellation goes through, and the send after it loses its answer. */
+  const loseSecondHalf = async (then: () => void, answer: () => Response = lost) => {
+    await counting();
+    server.write = () => {
+      server.write = () => { then(); return answer(); };
+      return json({ data: { canceled: true } });
+    };
+    await press('quote-send-now');
+  };
+
+  it('the second half of "Send now" has no answer and the page is old: neither Undo nor "Send now" acts until it is known', async () => {
+    await loseSecondHalf(() => { server.doc = isSent(); unreadable(); });
+    expect(notKnown()).toHaveTextContent('it is not known whether this was sent');
+    expect(messages()).toEqual([]);
+    for (const button of ['quote-send-undo', 'quote-send-now']) {
+      expect(screen.getByTestId(button)).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByTestId(button)).toHaveAccessibleDescription(/not known whether this was sent/);
+      await press(button);
+    }
+    expect(cancels()).toBe(1);
+    expect(posts()).toBe(1);
+    readable();
+    await waitFor(() => expect(messages()).toEqual([expect.stringContaining('Proposal sent')]));
+    expect(notKnown()).toBeNull();
   });
 
   describe.each(['quote-send-undo', 'quote-send-now'])('%s, and the page is left', (id) => {

@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "On ne sait pas si le devis a été envoyé.",
       "cancelNotKnownAway": "On ne sait pas si l'envoi a été annulé.",
       "openQuote": "Ouvrir le devis",
       "cancelNotKnown": "Aucune réponse n'est revenue, on ne sait donc pas si l'envoi a été annulé. Le devis est en cours de relecture.",

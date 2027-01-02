@@ -1466,6 +1466,7 @@
       }
     },
     "actions": {
+      "sendNotKnownAway": "It is not known whether the quote was sent.",
       "cancelNotKnownAway": "It is not known whether the send was canceled.",
       "openQuote": "Open the quote",
       "cancelNotKnown": "No answer came back, so it is not known whether the send was canceled. The quote is being read again.",
